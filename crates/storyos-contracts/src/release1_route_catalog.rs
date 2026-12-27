@@ -61,6 +61,7 @@ pub(super) enum Admission {
     AuthorCommand,
     /// A command that writes no Author Command Admission record.
     CommandWithoutRecord,
+    CommandKey,
     AuthorCommandOrAsyncOperation,
     ProducerCause,
     SessionControl,

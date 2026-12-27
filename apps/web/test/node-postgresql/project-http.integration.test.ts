@@ -124,7 +124,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     const refererOnly = await fetch(sessionUrl, {
       method: "POST",
       headers: { referer: `${baseUrl}/projects/${PROJECT_A}`, cookie: "storyos_session=session-a",
-        "content-type": "application/json", "idempotency-key": keys[0], },
+        "content-type": "application/json", "idempotency-key": keys[0] },
       body: JSON.stringify(requests[0]),
     });
     assert.equal(refererOnly.status, 403);

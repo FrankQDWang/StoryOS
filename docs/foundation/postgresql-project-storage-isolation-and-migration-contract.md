@@ -532,9 +532,9 @@ The physical mapping is closed as follows:
 | Artifact, Proposal, Draft, provenance, lifecycle source, and source Snapshot | `artifact-proposal-draft` | Immutable Artifact/Proposal/Draft revisions and typed lifecycle/provenance edges; no shared Head or payload identity with Canonical State |
 | Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt | `operational-receipts-actions` | One independent typed immutable Receipt identity per first attempt; the typed payload contains no nullable or sentinel authority representation, and exact retry returns the same row |
 | Author Action and Author Undo Frontier evidence | `operational-receipts-actions` | One independent scoped Author Action sequence; successful author Proposal edits receive a Forward action, while Admission/refusal/conflict/no-effect evidence does not |
-| Author Command Admission, terminal settlement, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, lifetime, and one terminal settlement; `outcome_unknown` is nonterminal |
+| Author Command Admission, terminal settlement, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, and one terminal settlement; `outcome_unknown` is nonterminal |
 | Editor Session | `operational-admission-editor` | Scope-bound operational evidence; no browser Local Edit Journal row becomes PostgreSQL authority |
-| Application Wire Record | `operational-wire-history` | Store exact accepted schema-valid message-content bytes once with route, method, release, schema, content type, digest profile, idempotency/Command reference, and resulting identity; never store cookies, headers, nonces, secrets, malformed bodies, or query-response archives |
+| Application Wire Record | `operational-wire-history` | Store exact accepted schema-valid message-content bytes once with route, method, release, schema, content type, digest profile, idempotency/Command reference, and resulting identity; never store cookies, headers, secrets, malformed bodies, or query-response archives |
 | Public Event wire representation | `operational-wire-history` | Store the first compact JSON representation with Event identity, Activity profile, schema, redaction profile, and representation digest; duplicate delivery is not another Wire Record |
 | Project Activity Event and position | `operational-project-activity` | Append one immutable Event and scoped `project_activity_position` only when the result has client-visible Activity; for direct `ApplyAuthorEdit.AuthoritativeApplied` this is one exact Receipt, Commit, Revision, and Author Action relation; other Author Edit results and other commands follow their owner-defined Activity allocation |
 | Snapshot, cursor, replay floor, generation, and handoff evidence | `operational-snapshot-replay` and `operational-project-activity` | Snapshot is an authorized Server reading boundary; cursor is bound to Scope/requester/filter/profile/generation; an old-generation cursor returns `activity_cursor_too_old`; the client obtains a fresh authorized Snapshot and resumes after the Snapshot Activity position; handoff evidence preserves the old closing position, new generation, new floor, and Snapshot identity; that evidence is not an executable cursor map |
@@ -641,15 +641,15 @@ those columns null.
 - the same opaque key value in another Scope or command kind addresses an
   independent composite namespace and neither locates nor conflicts with this
   record;
-- a crash before the admission transaction commits leaves no admission, nonce
-  consumption, domain effect, or outcome;
+- a crash before the admission transaction commits leaves no admission,
+  domain effect, or outcome;
 - a crash after terminal Core settlement is recovered from the outcome without
   re-execution;
 - idempotency never suppresses a new physical external retry, which receives a
   new attempt identity and disclosure evidence.
 
 For an author-owned command, the admission transaction atomically claims the
-pre-domain idempotency record, consumes its one-use nonce, and inserts the
+pre-domain idempotency record and inserts the
 immutable `author_command_admission`. The Core transaction atomically writes
 the typed Receipt, the admission's terminal Receipt settlement, and the
 idempotency result reference. Each command adds only the Action, Activity,
@@ -695,15 +695,6 @@ Head. A
 missing, duplicate, mixed, malformed, or surplus relation fails closed. The
 read path never uses an empty identity, zero position, nullable authority field,
 fallback join, or guessed current Head.
-
-A crash after admission but before Core settlement leaves one inspectable
-pending admission. Recovery first queries the idempotency and Receipt facts.
-If no Receipt exists, only an unexpired `direct_editor_action` may resume the
-exact admitted command automatically. An expired admission,
-`explicit_editor_command`, or
-`explicit_project_command` receives a terminal `requires_reconfirmation`
-settlement; a later author confirmation uses a new idempotency record
-and admission.
 
 A command claims the row of its idempotency key in the first group of its one
 transaction, after the lock of its Project

@@ -272,7 +272,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await assertIntent(SECOND);
     assert.deepEqual(errors, []);
 
-    // Statement 5 parks each row of the background work of the Project, so that no later file starts its work.
+    // Statement 3 parks each row of the background work of the Project, so that no later file starts its work.
     await value(`UPDATE storyos.memory_work_schedules SET due_at = NULL WHERE project_id = '${project}'::uuid`);
     assert.equal(await value(`SELECT ((SELECT count(*) FROM storyos.memory_work_schedules
         WHERE project_id = '${project}'::uuid AND due_at IS NOT NULL)

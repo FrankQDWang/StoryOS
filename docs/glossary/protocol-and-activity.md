@@ -25,7 +25,7 @@ An immutable versioned contract fixing public validity ceilings and counting mea
 _Avoid_: Scattered magic limit, client-requested expansion, same-revision narrowing, unversioned token counting, author-facing protocol tuning
 
 **Application Wire Record**:
-The immutable non-secret evidence retaining the exact schema-valid message-content bytes, wire schema and profile, typed-record reference, and digest for an authorized durable command or admission and for each supported public Event representation. It excludes transport headers, cookies, authorization and anti-forgery material, credential-bearing envelopes, unauthorized or malformed request bodies, repeated SSE deliveries, and rebuildable Query response bytes; canonical semantic bytes never stand in for separately claimed original wire bytes.
+The immutable non-secret evidence retaining the exact schema-valid message-content bytes, wire schema and profile, typed-record reference, and digest for an authorized durable command or admission and for each supported public Event representation. It excludes transport headers, cookies, authorization material, credential-bearing envelopes, unauthorized or malformed request bodies, repeated SSE deliveries, and rebuildable Query response bytes; canonical semantic bytes never stand in for separately claimed original wire bytes.
 _Avoid_: HTTP traffic capture, request log, Query-response archive, JCS digest as original wire evidence
 
 **Project Activity Stream**:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Finds two store tests that make the same test IDs (issue 2234).
 
-The store tests of crates/storyos-adapter-postgres share one database. A test makes its IDs,
-idempotency keys, and nonces from a 4-hex suffix, such as `8a09` in
+The store tests of crates/storyos-adapter-postgres share one database. A test makes its IDs
+and idempotency keys from a 4-hex suffix, such as `8a09` in
 `018f0000-0000-7001-8000-000000008a09`. When two tests make the same suffix, the second of the
 two in one run fails, and it passes alone.
 

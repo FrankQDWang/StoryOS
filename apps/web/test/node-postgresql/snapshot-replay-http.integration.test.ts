@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  activityStream, createEditorSession,
+  activityStream,
   getChapter, getEditorSession, getManuscriptTree, getSnapshot, searchManuscript,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetEditorSessionResponse, SearchManuscriptRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { PROJECT_A, TestServer, USER_A, UUID_V7, appliedVolume, createChapterInput, createProject,
-  createVolumeInput, deleteChapterInput, deleteVolumeInput, problemCode, sanitizedProtocolFailure,
+  createVolumeInput, deleteChapterInput, deleteVolumeInput, openEditorSession, problemCode, sanitizedProtocolFailure,
   serverForFile, startServer, updateChapterInput, updateVolumeInput } from "../support/http-harness.ts";
 import type { CommandResponse } from "../support/http-harness.ts";
 import {
@@ -50,18 +50,7 @@ async function ensureCurrentWriter(baseUrl: string): Promise<GetEditorSessionRes
     });
     return session;
   }
-  const request = {
-    command_schema: "storyos.command.create-editor-session.request.v1",
-    client_contract_revision: "storyos.web-client.release-1.v3",
-    security_policy_revision: SECURITY_POLICY_REVISION,
-    correlation_id: "018f0000-0000-7001-8000-000000000201",
-  };
-  const session = await createEditorSession({
-    baseUrl, projectId: PROJECT_A, request,
-    idempotencyKey: "018f0000-0000-7001-8000-000000000202",
-    fetchImpl: browserFetch(baseUrl, "session-a"),
-  });
-  return session;
+  return openEditorSession(baseUrl, "018f0000-0000-7001-8000-000000000201", "018f0000-0000-7001-8000-000000000202");
 }
 
 test("getSnapshot and activityStream use the Editor Session Snapshot identity at the public HTTP boundary", async () => {

@@ -14,7 +14,7 @@
 
 This specification is the sole owner of StoryOS author-command admission. It
 defines the durable identity, exact bindings, action class, replay fence,
-lifetime, lifecycle evidence, and terminal settlement required before StoryOS
+lifecycle evidence, and terminal settlement required before StoryOS
 Core may evaluate one author-owned command.
 
 The Manuscript state machine owns command meaning and atomic domain outcomes.
@@ -80,7 +80,6 @@ One `AuthorCommandAdmission` binds all of these fields:
 
 An Admission has no nonce and no expiry
 ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
-An earlier Admission can have both, and the rules on expiry below apply only to it.
 
 For an `ApplyAuthorEdit`
 ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)),
@@ -94,13 +93,6 @@ assigns the Command and Admission identities, and
 appends the issuance record. A crash before this transaction commits leaves no
 admission, idempotency record, Command, Core effect, or acknowledgement. All
 issuance fields are immutable after commit.
-
-Expiry limits when a pending admission may begin its first Core invocation; it
-may begin only while Server time satisfies
-`issued_at <= now < expires_at`. Expiry never erases the admission, frees its
-key, invalidates a committed Receipt, or changes terminal settlement.
-An exact retry after expiry continues to resolve retained idempotency and
-settlement evidence without executing another Author Action.
 
 `CreateProject` is the only command admitted before its Project row exists.
 The request names a prospective `ProjectId`, and the Server binds the authenticated
@@ -203,7 +195,7 @@ The current `ApplyAuthorEdit` mapping is closed:
 `RequiresReconfirmation` proves that this admission will create no Core effect.
 It carries no Receipt, cannot later become `ReceiptSettled`, and cannot be
 reopened. A later visible author confirmation creates a new idempotency record,
-nonce, Command, Admission, and eventual Receipt.
+Command, Admission, and eventual Receipt.
 
 ## 5. First invocation and recovery rules
 
@@ -212,8 +204,7 @@ binding that can drift: requester User and Project Scope, Client Session
 Binding and generation, accepted client-contract and security-policy
 revisions, applicable Editor Session, action class,
 request contract, canonical digest/profile and every digest-covered field,
-targets, expected Heads or Revisions, idempotency record and key, and
-nonce-consumption record.
+targets, expected Heads or Revisions, and idempotency record and key.
 
 No recovery invokes an admitted command by itself. The author, or the page with the
 same idempotency key, sends the request again (ADR 0163).
@@ -221,7 +212,6 @@ same idempotency key, sends the request again (ADR 0163).
 After validated storage proves that no Receipt exists, recovery must append
 `RequiresReconfirmation` instead of invoking Core when:
 
-- the admission expired before recovery invocation;
 - the action class is `explicit_editor_command` or
   `explicit_project_command`; or
 - any binding is changed, stale, missing, or unverifiable.
@@ -251,7 +241,7 @@ rules.
    execution.
 6. Exact duplicates and retries resolve the same pending state or terminal
    settlement. A distinct or reconfirmed command receives a distinct
-   idempotency key, nonce, Command, Admission, and Receipt.
+   idempotency key, Command, Admission, and Receipt.
 
 Admission permits Core evaluation of one command. Core still determines
 authority ownership, Proposal routing, conflict, refusal, no-effect, and
@@ -260,12 +250,8 @@ committed domain outcome.
 ## 7. Positive failure, duplicate, and recovery evidence
 
 - **Pre-admission refusal.** Invalid or unauthorized input creates no
-  `AuthorCommandAdmissionId`, Command, nonce consumption, Receipt, or Core
-  effect. StoryOS retains a durable, bounded, sanitized refusal record with
-  correlation, reached validation boundary, safe typed reason, applicable
-  server-derived User and in-Scope Project reference, contract/profile
-  identities, and audit time. It retains no rejected body, nonce, session
-  handle, foreign identity, or existence-bearing detail.
+  `AuthorCommandAdmissionId`, Command, Receipt, or Core
+  effect.
 - **Domain refusal.** Once Core begins the valid first attempt, refusal,
   invalidity, conflict, and no effect are positive typed Receipt results and
   settle the admission as `ReceiptSettled`.
@@ -274,9 +260,6 @@ committed domain outcome.
   concurrent duplicate observes `command_in_progress`; an exact retry observes
   the same lifecycle or terminal settlement. A changed digest conflicts
   without another admission or effect.
-- **Expiry.** Expiry is an immutable observed fact. It does not turn a known
-  key, nonce, admission, or command into a reusable identity. An expired
-  pending admission settles as `RequiresReconfirmation`.
 - **Crash and acknowledgement loss.** Before admission commit there is no
   admission effect. After admission commit and before terminal settlement,
   recovery observes the same pending admission and follows section 5. After
@@ -305,10 +288,9 @@ Deterministic verification covers:
   generation;
 - exact client-contract and security-policy revisions;
 - request contract, action class, digest/profile, target, expected-Head,
-  nonce-record, idempotency-record, and Editor Session binding;
-- issued/expiry boundary behavior under a controlled Server clock;
+  idempotency-record, and Editor Session binding;
 - direct and explicit action classes;
-- duplicate, reordered, expired, stale-session, stale-policy, stale-contract,
+- duplicate, reordered, stale-session, stale-policy, stale-contract,
   and stale-Head requests;
 - crash cuts before and after admission, before first Core invocation, during
   Core, after terminal settlement, and before acknowledgement, including the

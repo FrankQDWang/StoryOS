@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 
-import type { DigestValue } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, id, runWorker } from "./acceptance.ts";
 import { createEmpty, restartServer, startServer } from "./http-harness.ts";
 import { queryStoryOSPostgres, sessionFetch, stopStoryOSServer } from "./node-integration.ts";
@@ -14,12 +13,10 @@ export interface ExportFamily<Request extends { command_schema: string }> {
   readonly title: string;
   /** The two lead hex digits of the fixed idempotency keys and correlation IDs of the family. */
   readonly prefix: string;
-  readonly route: string;
   readonly commandKind: string;
   /** The field that only a ready export has. */
   readonly readyField: string;
   request(correlationId: string): Request;
-  digest(request: Request): Promise<DigestValue>;
   send(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch; idempotencyKey: string;
     request: Request }): Promise<{ acknowledgement: string; effect: ExportEffect }>;
   read(options: { baseUrl: string; projectId: string; exportId: string; fetchImpl: typeof fetch }): Promise<ExportRead>;

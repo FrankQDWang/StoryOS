@@ -3315,7 +3315,7 @@
         "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
-      "admission": "command_without_record",
+      "admission": "command_key",
       "editor": {
         "session": "none"
       },

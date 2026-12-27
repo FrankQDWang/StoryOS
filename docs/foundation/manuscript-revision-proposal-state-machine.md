@@ -500,9 +500,9 @@ command semantics.
 
 One command per completed semantic intent is the conservative correctness
 boundary. Bounded idle coalescing occurs before Admission issuance, when no
-Command ID, Author Command Admission ID, issuance time, or expiry exists and
+Command ID, Author Command Admission ID, or issuance time exists and
 the canonical command digest is not final. It therefore cannot compare a
-prospective Admission identity or lifetime.
+prospective Admission identity.
 
 The coalescing boundary must freeze and compare every pre-issuance input that
 [Author Command Admission section 3](author-command-admission.md#3-exact-admission-bindings)
@@ -1329,8 +1329,8 @@ closed matrix:
 
 | Last proven boundary | Authoritative evidence | Required settlement or action | New Core allocation |
 | --- | --- | --- | --- |
-| pre-admission validation refused | immutable `PreAdmissionRefusalRecord` | display the typed refusal; a changed request gets a new idempotency key | no Admission, command, Receipt, Commit, Author Action, Draft, or condition |
-| admission issuance transaction did not commit | validated absence of the Admission and nonce consumption | the client may begin a fresh admission flow | none |
+| pre-admission validation refused | the Problem response, and no record | display the typed refusal; a changed request gets a new idempotency key | no Admission, command, Receipt, Commit, Author Action, Draft, or condition |
+| admission issuance transaction did not commit | validated absence of the Admission | the client may begin a fresh admission flow | none |
 | Admission is `pending` and authoritative storage cannot be validated | no safe positive or negative Receipt proof | the Admission stays `pending` and the outcome Query reports `outcome_unknown`; write no observation row; perform read-only reconciliation and block invocation | none |
 | exact typed Receipt is found | Receipt, idempotency record, and command digest match the Admission | atomically settle or observe `ReceiptSettled`; replay the immutable acknowledgement | only the allocations already named by that Receipt |
 | validated storage proves no Receipt. An Author Edit has no such Admission: it admits and settles in one transaction (ADR 0163) | exact negative Receipt proof plus the mismatching or unrecoverable fact | terminal `RequiresReconfirmation`; this Admission can never later settle to a Receipt | no Core command effect and no Host Artifact; the browser keeps its local unsent text ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)) |
@@ -1338,7 +1338,7 @@ closed matrix:
 
 Acceptance, rejection, withdrawal, Author Undo, and every other
 explicit command in the reconfirmation row are never automatically invoked
-after restart. A later confirmation creates a new idempotency record, nonce,
+after restart. A later confirmation creates a new idempotency record,
 Command, Admission, and eventual Receipt. A direct edit's new explicit Retry
 does the same and re-enters `ApplyAuthorEdit`; the old Admission remains
 terminal.

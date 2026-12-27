@@ -27,9 +27,9 @@ function creation(title: string, first: { first_chapter?: client.FirstChapterInp
     };
     return { baseUrl: server.baseUrl, fetchImpl, sent };
   };
-  return { input, projectId, send: async (sentInput = input) => {
+  return { input, projectId, send: async (sentInput = input, idempotencyKey = key) => {
     const { sent, ...call } = options();
-    const response = await client.createProject({ ...call, idempotencyKey: key, request: {
+    const response = await client.createProject({ ...call, idempotencyKey, request: {
       command_schema, prospective_project_id: projectId, create_project_input: sentInput } });
     return { response, body: sent.body };
   } };
@@ -98,8 +98,10 @@ test("Create Project refuses a first title that is empty or too long, and makes 
   assert.equal(await projects(), before);
 });
 
-test("Create Project refuses a Project ID that is no UUID v7, and the Project ID of another User", async () => {
+test("Create Project refuses a key or a Project ID that is no UUID v7, and the Project ID of another User", async () => {
   const taken = creation("Taken Novel");
+  const wrongKey = await problemOf(taken.send(undefined, "no-uuid"));
+  assert.deepEqual([wrongKey.status, wrongKey.code], [400, "invalid_request"]);
   await taken.send();
   for (const [projectId, expected] of [
     ["7b0f4c1e-2d6a-4c55-9f0e-3a1b2c3d4e5f", [400, "invalid_request"]],

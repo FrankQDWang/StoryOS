@@ -253,7 +253,7 @@ and Unicode handling. Authoritative prose is never implicitly normalized.
 An Application Wire Record separately retains exact accepted message-content
 bytes. A JCS digest cannot be presented as proof of original property order,
 whitespace, escape spelling, or transport bytes. HTTP headers, cookies,
-authorization, anti-forgery material, Credential values, credential-value
+authorization, Credential values, credential-value
 digests, TLS, compression, and chunk framing are never Application Wire
 Records.
 
@@ -539,7 +539,10 @@ The `committed` acknowledgement of its catalog entry names this response, and
 not the `Committed` member of [section 7.5](#75-command-acknowledgement).
 
 A retry after the delete gets `404`. A retry after a stale revision is a new
-check of the same request, because the first request consumed no nonce.
+check of the same request.
+
+`closeAuthorEditKey` has its own kind, `command_key`: it settles the key of a
+command and creates no Admission and no Receipt.
 
 ### 7.1.2 Planned operations of later Stages
 
@@ -636,15 +639,9 @@ reference, or reconfirmation disposition, and commit time.
   `command_in_progress` without starting a second attempt.
 - A crash before the admission transaction commits leaves no effect or
   acknowledgement. After an author-command admission commits, recovery first
-  resolves an existing Receipt. When validated storage proves that no Receipt
-  exists, only the same unexpired `direct_editor_action` admission with every
-  binding still equal and complete persisted Admission `command_payload`
-  still recoverable may invoke automatically; an expired, changed, or
-  intent-unrecoverable direct action, explicit editor command, or explicit
-  project command settles as
-  `requires_reconfirmation` without Core execution. When settlement cannot yet
-  be proven, the same admission remains `outcome_unknown` and
-  reconciliation-required rather than authorizing another invocation.
+  resolves an existing Receipt. When settlement cannot yet be proven, the same
+  admission remains `outcome_unknown` and reconciliation-required rather than
+  authorizing another invocation.
 - A physical external resend always creates another Attempt and never reuses
   an earlier Destination Attempt merely because the logical command is the
   same.
@@ -762,12 +759,12 @@ the named Canonical Query and Project Activity Stream, never by holding the
 HTTP response open or treating process state as truth.
 
 `RequiresReconfirmation` is the immutable recovery acknowledgement for an
-admitted explicit command that has no Core Receipt, or for an expired,
+admitted explicit command that has no Core Receipt, or for a
 binding-changed, or intent-unrecoverable pending direct edit. Its reason is the
 same closed reason stored by the Author Command Admission settlement. It
 creates no Core effect and carries no `ReceiptRef`. Exact retry returns the same
-acknowledgement; only a newly confirmed command with a new idempotency key,
-nonce, and Author Command Admission may proceed.
+acknowledgement; only a newly confirmed command with a new idempotency key
+and Author Command Admission may proceed.
 
 An operation that can settle entirely in its owning short transaction uses
 `Committed`; it is not arbitrarily downgraded to `Accepted` after a timeout.
@@ -778,11 +775,7 @@ Long work is modeled as an asynchronous operation before admission.
 Malformed JSON, duplicate keys, unsupported schemas, invalid session,
 refused Origin, cross-scope access, and authorization failure occur before
 a domain attempt and create no Author Command Admission or typed Receipt. The
-Server retains only a durable, bounded, sanitized refusal record and safe
-Problem Details: correlation, reached validation boundary, safe typed reason,
-applicable server-derived in-Scope identities, contract/profile identities,
-and audit time, without the rejected body, nonce, session handle, foreign
-identity, or existence-bearing detail.
+Problem Details give no rejected body, session handle, or foreign identity.
 
 Once a schema-valid authorized command enters its first domain attempt, every
 success, refusal, invalidity, conflict, and no-effect settlement creates one
@@ -1020,8 +1013,9 @@ A large upload uses a durable upload admission bound to Client Session,
 Project Scope, command kind, expected byte length, media type, payload schema,
 digest, expiry, and Protocol Limit Profile. Chunks are offset-checked and
 non-authoritative. Finalization is one state-changing Command with the normal
-idempotency, precondition, scan, digest, and Receipt boundaries.
-An abandoned or invalid upload creates no Artifact Revision. Retention owns
+idempotency, precondition, scan, digest, and Receipt boundaries, and the site
+checks of [section 5.2](#52-state-changing-requests) apply to it. An abandoned or
+invalid upload creates no Artifact Revision. Retention owns
 staging cleanup time; the protocol owns the fail-closed finalization contract.
 
 ## 10. Project Activity Events and SSE
@@ -1840,7 +1834,7 @@ ProjectArchiveManifest {
 Export reads one transactionally consistent boundary and includes every
 non-secret canonical record, immutable retained payload, schema/profile ID,
 provenance fact, and required Application Wire Record. It excludes cookies,
-nonces, Credential values, disposable projections, caches, embeddings,
+Credential values, disposable projections, caches, embeddings,
 Provider-held state, logs, and executable runtime state. It preserves exact
 User, Project, object, Revision, and event identities and grants no destination
 or ownership authority.
@@ -2933,7 +2927,7 @@ Proposal/Acceptance, Capability/Approval, Attempt/OutcomeUnknown, or fenced
 recovery.
 
 Current main implements the editor subset. This revision changes its catalog
-bindings and retires an admitted challenge target, but adds no Agent handler,
+bindings, but adds no Agent handler,
 Memory table, or feature schema implementation. The generator still consumes
 the full review catalog and emits only implemented Rust contracts. Catalog
 changes update the current graph/release digest and generated profile evidence;
@@ -2963,11 +2957,10 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |
-| `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger and Rust challenge targets | current profile bindings; no legacy feature schema emitted | breaking removal without alias; old challenge target is refused now | Protocol now; Stage 7 removes legacy semantics |
-| none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger and Rust challenge targets; later Rust payload | current profile bindings; planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
+| `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger | no legacy feature schema emitted | breaking removal without alias | Protocol now; Stage 7 removes legacy semantics |
+| none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
 | none → `storyos.query.conversation-memory.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive Query; security-sensitive scoped inspection and source availability | Stage 7 |
 | none → `storyos.event.conversation-memory-settings-updated.v1` | Ledger; later Rust | planned Wire set | additive Event with closed revision meaning; security-sensitive | Stage 7 |
-| current challenge target list and release/profile component digests | Rust `release1_operation_table.rs`, `release1.rs`, `release1_artifacts.rs`; Ledger | current release profile, profile goldens, OpenAPI metadata | breaking same-release hard cut; challenge/profile schema ids stay; implemented editor DTOs stay | Protocol now |
 
 The storage and retention owners receive the record and Event deltas above;
 the release owner receives the stage boundaries and still fixes defaults.

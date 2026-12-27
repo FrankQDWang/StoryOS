@@ -5,7 +5,6 @@ import { test } from "vitest";
 import {
   activityStream,
   applyAuthorEdit,
-  createEditorSession,
   createVolume,
   getEditorSession,
   getManuscriptTree,
@@ -17,7 +16,7 @@ import type {
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { PROJECT_A, TestProject, TestServer, USER_A, addVolume, createEmpty, eventPayloadDigest,
-  parseSseFrames, postRun, runRequest, startServer } from "../support/http-harness.ts";
+  openEditorSession, parseSseFrames, postRun, runRequest, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
   sessionFetch as browserFetch,
@@ -50,18 +49,7 @@ async function loadCurrentWriter(baseUrl: string): Promise<GetEditorSessionRespo
     });
     return session;
   }
-  const request = {
-    command_schema: "storyos.command.create-editor-session.request.v1",
-    client_contract_revision: "storyos.web-client.release-1.v3",
-    security_policy_revision: SECURITY_POLICY_REVISION,
-    correlation_id: "018f0000-0000-7001-8000-000000000e56",
-  };
-  const session = await createEditorSession({
-    baseUrl, projectId: PROJECT_A, request,
-    idempotencyKey: "018f0000-0000-7001-8000-000000000e57",
-    fetchImpl: browserFetch(baseUrl, "session-a"),
-  });
-  return session;
+  return openEditorSession(baseUrl, "018f0000-0000-7001-8000-000000000e56", "018f0000-0000-7001-8000-000000000e57");
 }
 
 async function postVolume(

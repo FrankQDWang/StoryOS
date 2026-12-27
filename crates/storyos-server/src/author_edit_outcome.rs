@@ -130,7 +130,7 @@ fn contract_outcome(
                 .into(),
             ),
         },
-        // The public contract gives a closed key the name of an earlier use.
+        // The public contract gives a closed key the name of the end of a removed Command Challenge.
         ApplicationOutcome::Closed => contracts::ApplyAuthorEditOutcome::Rejected {
             reason: contracts::ApplyAuthorEditRejectionReason::ChallengeExpiredUnconsumed,
         },

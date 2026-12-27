@@ -1,6 +1,6 @@
 use secrecy::SecretString;
 
-use super::request_checks::{SESSION_BINDING_HMAC_PROFILE, secret_digest};
+use super::editor_session::session_binding_ref;
 use super::*;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderValue, Request};
@@ -78,8 +78,12 @@ async fn the_two_routes_of_the_command_challenge_are_gone() {
         "/api/v1/anti-forgery-challenges".to_owned(),
         format!("/api/v1/projects/{PROJECT_ID}/anti-forgery-challenges"),
     ] {
-        let (status, _) = answer(state_changing_request("POST", &path)).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        // No handler answers, so the body is empty.
+        assert_eq!(
+            answer(state_changing_request("POST", &path)).await,
+            (StatusCode::NOT_FOUND, serde_json::Value::Null),
+            "{path}"
+        );
     }
 }
 
@@ -155,11 +159,7 @@ fn server_config_debug_redacts_the_session_secret() {
 /// Each stored Editor Session has a value of this profile, so the digest must not change.
 #[test]
 fn the_session_binding_uses_hmac_sha256_with_its_first_profile() {
-    let digest = secret_digest(
-        b"0123456789abcdef0123456789abcdef",
-        SESSION_BINDING_HMAC_PROFILE,
-        &[b"session-a".to_vec()],
-    );
+    let digest = session_binding_ref(b"0123456789abcdef0123456789abcdef", "session-a");
 
     assert_eq!(
         digest,

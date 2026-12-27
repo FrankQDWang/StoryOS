@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  activityStream, applyAuthorEdit, createEditorSession,
+  activityStream, applyAuthorEdit,
   getEditorSession,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { PROJECT_A, USER_A, eventPayloadDigest, parseSseFrames, startServer } from "../support/http-harness.ts";
+import { PROJECT_A, USER_A, eventPayloadDigest, openEditorSession, parseSseFrames, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
   sessionFetch as browserFetch,
@@ -44,18 +44,7 @@ async function loadCurrentWriter(baseUrl: string): Promise<GetEditorSessionRespo
     });
     return session;
   }
-  const request = {
-    command_schema: "storyos.command.create-editor-session.request.v1",
-    client_contract_revision: "storyos.web-client.release-1.v3",
-    security_policy_revision: SECURITY_POLICY_REVISION,
-    correlation_id: "018f0000-0000-7001-8000-000000000360",
-  };
-  const session = await createEditorSession({
-    baseUrl, projectId: PROJECT_A, request,
-    idempotencyKey: "018f0000-0000-7001-8000-000000000361",
-    fetchImpl: browserFetch(baseUrl, "session-a"),
-  });
-  return session;
+  return openEditorSession(baseUrl, "018f0000-0000-7001-8000-000000000360", "018f0000-0000-7001-8000-000000000361");
 }
 
 test("activityStream replays a complete applied Event and Last-Event-ID resumes exclusively", async () => {

@@ -682,7 +682,7 @@ export async function listChapterOpenProposals({ projectId, chapterId, ...option
 
 export async function getApplyAuthorEditOutcome({ projectId, idempotencyKey, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getApplyAuthorEditOutcome requires projectId");
-  if (typeof idempotencyKey !== "string") throw new TypeError("getApplyAuthorEditOutcome requires an idempotency key");
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) throw new TypeError("getApplyAuthorEditOutcome requires idempotencyKey");
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}` });
 }
 

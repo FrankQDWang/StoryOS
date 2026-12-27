@@ -91,7 +91,7 @@ pub(super) enum ClientOverride {
     DigestFields(&'static [&'static str]),
     /// `getAgentRun`, `getStatistics`: one optional query parameter.
     OptionalQueryParameter(&'static str),
-    /// `getApplyAuthorEditOutcome`, `activityStream`: header and query bindings that no path gives.
+    /// `activityStream`: header and query bindings that no path gives.
     Source {
         client: fn() -> String,
         declaration: &'static str,
@@ -114,7 +114,7 @@ impl ContractGraphEntry {
 pub(super) enum OperationKind {
     Query,
     Command,
-    /// It settles the idempotency key of a command, and is no command: no Admission and no Receipt.
+    /// It settles the idempotency key of a command, with no Admission and no Receipt of its own.
     CommandKey,
     Stream,
     /// An event stream whose events are the responses of this query operation (ADR 0112).

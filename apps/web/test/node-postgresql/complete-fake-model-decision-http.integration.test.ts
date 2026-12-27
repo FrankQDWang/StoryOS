@@ -85,7 +85,7 @@ async function prepareAssistance(
   idempotencyKey: string,
   request: UpdateProjectAssistanceRequest,
 ) {
-  return { updated: await updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey, request }) };
+  return updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey, request });
 }
 
 test("Worker refuses Tool, MCP, research, embedding, Memory, Subrun, and Eval without dispatch", async () => {
@@ -320,14 +320,14 @@ test("project assistance prepares the host fake binding without a run", async ()
       assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23"),
     );
     const initializedBytes = responses.at(-1);
-    assert.equal(initialized.updated.effect.kind, "initialized");
-    if (initialized.updated.effect.kind !== "initialized") throw new Error("expected initialized");
-    assert.equal(initialized.updated.effect.availability, "available");
-    assert.equal(initialized.updated.effect.revision, "1");
-    assert.equal(initialized.updated.assistance.model_registration_revision, HOST_FAKE_MODEL_REGISTRATION);
-    assert.match(initialized.updated.assistance.processing_destination_identity, UUID_V7);
-    assert.equal(initialized.updated.assistance.processing_destination_identity_evidence_revision, "1");
-    const firstBinding = initialized.updated.assistance;
+    assert.equal(initialized.effect.kind, "initialized");
+    if (initialized.effect.kind !== "initialized") throw new Error("expected initialized");
+    assert.equal(initialized.effect.availability, "available");
+    assert.equal(initialized.effect.revision, "1");
+    assert.equal(initialized.assistance.model_registration_revision, HOST_FAKE_MODEL_REGISTRATION);
+    assert.match(initialized.assistance.processing_destination_identity, UUID_V7);
+    assert.equal(initialized.assistance.processing_destination_identity_evidence_revision, "1");
+    const firstBinding = initialized.assistance;
 
     const replay = await updateProjectAssistance({
       baseUrl: started.baseUrl,
@@ -336,7 +336,7 @@ test("project assistance prepares the host fake binding without a run", async ()
       idempotencyKey: id(`${ns}0a22`),
       request: assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23"),
     });
-    assert.deepEqual(replay, initialized.updated);
+    assert.deepEqual(replay, initialized);
 
     const queried = await getProjectAssistance({
       baseUrl: started.baseUrl,
@@ -353,8 +353,8 @@ test("project assistance prepares the host fake binding without a run", async ()
       assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a25"),
     );
     const unchangedBytes = responses.at(-1);
-    assert.equal(unchanged.updated.effect.kind, "no_effect");
-    assert.deepEqual(unchanged.updated.assistance, firstBinding);
+    assert.equal(unchanged.effect.kind, "no_effect");
+    assert.deepEqual(unchanged.assistance, firstBinding);
 
     const stale = await prepareAssistance(
       started.baseUrl,
@@ -364,8 +364,8 @@ test("project assistance prepares the host fake binding without a run", async ()
       assistanceRequest("unavailable", "0", "018f0000-0000-7001-8000-000000000a27"),
     );
     const staleBytes = responses.at(-1);
-    assert.equal(stale.updated.effect.kind, "conflicted");
-    assert.deepEqual(stale.updated.assistance, firstBinding);
+    assert.equal(stale.effect.kind, "conflicted");
+    assert.deepEqual(stale.assistance, firstBinding);
 
     const toggled = await prepareAssistance(
       started.baseUrl,
@@ -374,13 +374,13 @@ test("project assistance prepares the host fake binding without a run", async ()
       id(`${ns}0a28`),
       assistanceRequest("unavailable", "1", "018f0000-0000-7001-8000-000000000a29"),
     );
-    assert.equal(toggled.updated.effect.kind, "authoritative_applied");
-    if (toggled.updated.effect.kind !== "authoritative_applied") throw new Error("expected applied");
-    assert.equal(toggled.updated.effect.availability, "unavailable");
-    assert.equal(toggled.updated.effect.revision, "2");
-    assert.equal(toggled.updated.assistance.processing_destination_identity, firstBinding.processing_destination_identity);
-    assert.equal(toggled.updated.assistance.project_model_use_binding_revision, firstBinding.project_model_use_binding_revision);
-    assert.equal(toggled.updated.assistance.external_compatibility_decision, firstBinding.external_compatibility_decision);
+    assert.equal(toggled.effect.kind, "authoritative_applied");
+    if (toggled.effect.kind !== "authoritative_applied") throw new Error("expected applied");
+    assert.equal(toggled.effect.availability, "unavailable");
+    assert.equal(toggled.effect.revision, "2");
+    assert.equal(toggled.assistance.processing_destination_identity, firstBinding.processing_destination_identity);
+    assert.equal(toggled.assistance.project_model_use_binding_revision, firstBinding.project_model_use_binding_revision);
+    assert.equal(toggled.assistance.external_compatibility_decision, firstBinding.external_compatibility_decision);
 
     const afterToggle = await getProjectAssistance({
       baseUrl: started.baseUrl,
@@ -388,15 +388,15 @@ test("project assistance prepares the host fake binding without a run", async ()
       fetchImpl: first.fetchImpl,
     });
     assert.equal(afterToggle.assistance?.availability, "unavailable");
-    assert.deepEqual(afterToggle.assistance, toggled.updated.assistance);
+    assert.deepEqual(afterToggle.assistance, toggled.assistance);
 
     await assert.rejects(retryAbsent, (error) => problemCode(error) === "stale_assistance_revision");
     assert.deepEqual(responses.at(-1), absentBytes);
 
     for (const [original, originalBytes, key, request] of [
-      [initialized.updated, initializedBytes, id(`${ns}0a22`), assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23")],
-      [unchanged.updated, unchangedBytes, id(`${ns}0a24`), assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a25")],
-      [stale.updated, staleBytes, id(`${ns}0a26`), assistanceRequest("unavailable", "0", "018f0000-0000-7001-8000-000000000a27")],
+      [initialized, initializedBytes, id(`${ns}0a22`), assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23")],
+      [unchanged, unchangedBytes, id(`${ns}0a24`), assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a25")],
+      [stale, staleBytes, id(`${ns}0a26`), assistanceRequest("unavailable", "0", "018f0000-0000-7001-8000-000000000a27")],
     ] as const) {
       const replay = await updateProjectAssistance({
         baseUrl: started.baseUrl,
@@ -417,7 +417,7 @@ test("project assistance prepares the host fake binding without a run", async ()
       id(`${ns}0a15`),
       assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a14"),
     );
-    assert.equal(boundInit.updated.assistance.availability, "available");
+    assert.equal(boundInit.assistance.availability, "available");
 
     await stopRealServer(started.server);
     started = await startServer({ modelDestination: null });
@@ -433,18 +433,18 @@ test("project assistance prepares the host fake binding without a run", async ()
       idempotencyKey: id(`${ns}0a22`),
       request: assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23"),
     });
-    assert.deepEqual(restartedResponse, initialized.updated);
+    assert.deepEqual(restartedResponse, initialized);
     assert.deepEqual(responses.at(-1), initializedBytes);
     assert.deepEqual((await getProjectAssistance({
       baseUrl: started.baseUrl,
       projectId: first.projectId,
       fetchImpl: restartedFetch,
-    })).assistance, toggled.updated.assistance);
+    })).assistance, toggled.assistance);
     assert.deepEqual((await getProjectAssistance({
       baseUrl: started.baseUrl,
       projectId: bound.projectId,
       fetchImpl: restartedFetch,
-    })).assistance, { ...boundInit.updated.assistance, availability: "unavailable" });
+    })).assistance, { ...boundInit.assistance, availability: "unavailable" });
     const unconfigured = await createEmpty(started.baseUrl, "session-a", id(`${ns}0a19`), "Unconfigured Novel", id("a10"));
     await assert.rejects(
       () => getProjectAssistance({ baseUrl: started.baseUrl, projectId: unconfigured.projectId, fetchImpl: unconfigured.fetchImpl }),
@@ -479,9 +479,9 @@ test("project assistance prepares the host fake binding without a run", async ()
       id(`${ns}0a2b`),
       assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a2c"),
     );
-    assert.equal(otherInit.updated.assistance.model_registration_revision, HOST_FAKE_MODEL_REGISTRATION);
+    assert.equal(otherInit.assistance.model_registration_revision, HOST_FAKE_MODEL_REGISTRATION);
     assert.notEqual(
-      otherInit.updated.assistance.processing_destination_identity,
+      otherInit.assistance.processing_destination_identity,
       firstBinding.processing_destination_identity,
     );
 

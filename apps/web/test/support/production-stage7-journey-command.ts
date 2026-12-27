@@ -175,8 +175,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
-    // 3. A message of Conversation A and a line of Chapter B hold the
-    // capture scripts. Statement 2 makes the two rows due, the Conversation first. Each capture records one fact, and
+    // 3. A message of Conversation A and a line of Chapter B hold the capture scripts. Statement 1 makes the two rows due, the Conversation first. Each capture records one fact, and
     // the pass applies one create operation for each fact.
     await page.goto(workspace);
     await page.locator('[data-assistant-availability="available"]').waitFor();
@@ -232,7 +231,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
 
     // 5. The author goes back to Chapter A, so the Runs work on Chapter A.
     // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows one
-    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 4
+    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 2
     // ends the quiet time of the index work. Run 3 finds the passage of Chapter B with a keyword, reads Chapter B, and finds the
     // passage by meaning, and the panel shows one line for each use.
     const chapterA = page.locator(`button[data-chapter-id="${setup.chapterId}"]`);
@@ -282,8 +281,8 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`), "3");
 
     // 6. The Chapter rate lets the next Chapter capture start 2 minutes
-    // after the last start. Statement 6 moves that start back by the rate interval, and the time stays before its
-    // settlement. The author writes a conflict in Chapter A. Statement 7 makes its row due, and statement 8 makes the
+    // after the last start. Statement 3 moves that start back by the rate interval, and the time stays before its
+    // settlement. The author writes a conflict in Chapter A. Statement 4 makes its row due, and statement 5 makes the
     // pass due before its rate. Chapter A has no script line before it: the fake model calls the script lines of a
     // capture input in order.
     assert.equal(await value(`WITH moved AS (UPDATE storyos.memory_captures SET started_at = started_at - interval '2 minutes'
@@ -336,7 +335,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // 7. The author changes the text of entry 3 in place (ADR 0132). Then the author deletes entry 2 and entry 3, takes
     // back the last delete with 撤销, and closes the card: the close sends the one held delete (ADR 0133). The Server
     // has entry 1, entry 3 with the change of the author, and no entry 2. A later capture asks for entry 2 again,
-    // statement 9 makes the Conversation row due, and statement 10 makes the pass due. The pass refuses the create, and
+    // statement 6 makes the Conversation row due, and statement 7 makes the pass due. The pass refuses the create, and
     // entry 2 stays deleted.
     await choose(3);
     await fire.locator("[data-memory-edit]").click();
@@ -383,7 +382,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
     assert.deepEqual(errors, []);
 
-    // Statement 11 parks each row of the background work of the Project, so that no later file starts its work.
+    // Statement 8 parks each row of the background work of the Project, so that no later file starts its work.
     await value(`UPDATE storyos.memory_work_schedules SET due_at = NULL WHERE project_id = '${project}'::uuid`);
     assert.equal(await value(`SELECT ((SELECT count(*) FROM storyos.memory_work_schedules
         WHERE project_id = '${project}'::uuid AND due_at IS NOT NULL)

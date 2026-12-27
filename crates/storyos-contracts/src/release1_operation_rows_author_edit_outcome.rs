@@ -12,7 +12,7 @@ use crate::release1_author_edit_outcome::{
     CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit, GET_APPLY_AUTHOR_EDIT_OUTCOME,
     GetApplyAuthorEditOutcomeRequest, GetApplyAuthorEditOutcomeResponse,
 };
-use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
+use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_route_catalog::{
     ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
     Owner, Settlement,
@@ -46,18 +46,26 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
             ("identity", "apply_author_edit_idempotency_key"),
             ("cache_control", "no-store"),
         ]),
-    )
-    .client(ClientOverride::Source {
-        client: get_apply_author_edit_outcome_client_source,
-        declaration: "export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string }): Promise<GetApplyAuthorEditOutcomeResponse>;\n",
-    }),
+    ),
     summary: "Read one exact Apply Author Edit outcome",
     headers: Headers::NONE.no_store(),
-    schemas: SchemaSources::get(
-        SchemaSource::typed("apply-author-edit-outcome-response", raw_schema::<GetApplyAuthorEditOutcomeResponse>, "StoryOS Apply Author Edit Outcome Response", GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE),
-    ),
-    typescript: &[GetApplyAuthorEditOutcomeRequest::decl, ApplyAuthorEditRejectionReason::decl, ApplyAuthorEditReconfirmationReason::decl, ApplyAuthorEditUnknownObservation::decl, CommittedApplyAuthorEdit::decl, ApplyAuthorEditOutcome::decl, GetApplyAuthorEditOutcomeResponse::decl],
-    fixture: Fixture::Json(r#"{
+    schemas: SchemaSources::get(SchemaSource::typed(
+        "apply-author-edit-outcome-response",
+        raw_schema::<GetApplyAuthorEditOutcomeResponse>,
+        "StoryOS Apply Author Edit Outcome Response",
+        GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE,
+    )),
+    typescript: &[
+        GetApplyAuthorEditOutcomeRequest::decl,
+        ApplyAuthorEditRejectionReason::decl,
+        ApplyAuthorEditReconfirmationReason::decl,
+        ApplyAuthorEditUnknownObservation::decl,
+        CommittedApplyAuthorEdit::decl,
+        ApplyAuthorEditOutcome::decl,
+        GetApplyAuthorEditOutcomeResponse::decl,
+    ],
+    fixture: Fixture::Json(
+        r#"{
       "correlation_id": "018f0000-0000-7001-8000-000000000081",
       "outcome": {
         "outcome_kind": "committed",
@@ -124,7 +132,8 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
         "project_id": "018f0000-0000-7001-8000-000000000002"
       },
       "schema_id": "storyos.query.apply-author-edit-outcome.response.v2"
-    }"#),
+    }"#,
+    ),
 };
 
 pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
@@ -142,7 +151,7 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
             Owner::Admission,
             Binding {
                 action_class: ActionClass::None,
-                admission: Admission::CommandWithoutRecord,
+                admission: Admission::CommandKey,
                 editor: EditorRule::Unbound,
                 idempotency: Idempotency::PathKey,
                 settlement: Settlement::KeyOutcome,
@@ -193,23 +202,6 @@ const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may 
 
 const GET_APPLY_AUTHOR_EDIT_OUTCOME_VISIBILITY: &str =
     "returns the current durable outcome; this Query writes nothing";
-
-fn get_apply_author_edit_outcome_client_source() -> String {
-    let path = GET_APPLY_AUTHOR_EDIT_OUTCOME
-        .path
-        .replace("{project_id}", "${encodeURIComponent(projectId)}")
-        .replace("{idempotency_key}", "${encodeURIComponent(idempotencyKey)}");
-    format!(
-        concat!(
-            "\nexport async function getApplyAuthorEditOutcome({{ projectId, idempotencyKey, ...options }} = {{}}) {{\n",
-            "  if (typeof projectId !== \"string\" || projectId.length === 0) throw new TypeError(\"getApplyAuthorEditOutcome requires projectId\");\n",
-            "  if (typeof idempotencyKey !== \"string\") throw new TypeError(\"getApplyAuthorEditOutcome requires an idempotency key\");\n",
-            "  return queryJson({{ ...options, path: `{}` }});\n",
-            "}}\n",
-        ),
-        path,
-    )
-}
 
 const GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE: &[Patch] = &[
     Patch(
