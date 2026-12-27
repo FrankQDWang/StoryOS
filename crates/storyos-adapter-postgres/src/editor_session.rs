@@ -196,7 +196,7 @@ async fn open_session(
         project_activity_position,
     )
     .await
-    .map_err(session_database_error)?;
+    .map_err(EditorSessionError::Unavailable)?;
     let session = read_session(
         client,
         &request.project_scope,

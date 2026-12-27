@@ -16,11 +16,11 @@ use crate::command_sequence::{
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
     StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
+use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::structural_authority_settlement::{
     StructureTransitionSequences, TreeObject, rename_object,
 };
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
-use crate::volume_storage_order::persist_volume_storage_order;
 
 impl PostgresProjectReader {
     /// Settles one Update Volume (rename and reorder) as a Manuscript Structure Transition.
@@ -35,8 +35,7 @@ impl PostgresProjectReader {
 
 /// The live Volume order, locked by `read`.
 pub(crate) struct LiveVolumes {
-    ordered_ids: Vec<String>,
-    storage_keys: Vec<i64>,
+    siblings: SiblingOrder,
     current_title: String,
     current_order: u64,
 }
@@ -126,8 +125,10 @@ impl ProjectCommand for UpdateVolumeInput {
                 (
                     applied,
                     LiveVolumes {
-                        ordered_ids,
-                        storage_keys: volumes.iter().map(|volume| volume.get(2)).collect(),
+                        siblings: SiblingOrder {
+                            ids: ordered_ids,
+                            keys: volumes.iter().map(|volume| volume.get(2)).collect(),
+                        },
                         current_title,
                         current_order,
                     },
@@ -146,12 +147,8 @@ impl ProjectCommand for UpdateVolumeInput {
         applied: UpdateVolumeApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let title = applied.title.clone();
-        let new_order = (live.current_order != applied.order).then(|| {
-            let mut ids = live.ordered_ids;
-            let moved = ids.remove((live.current_order - 1) as usize);
-            ids.insert((applied.order - 1) as usize, moved);
-            (ids, live.storage_keys)
-        });
+        let new_order = (live.current_order != applied.order)
+            .then(|| live.siblings.moved(live.current_order, applied.order));
         Ok(CommandWrite::with_rows(
             StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
@@ -176,9 +173,7 @@ impl ProjectCommand for UpdateVolumeInput {
                         rename_object(client, scope, TreeObject::Volume, volume_id, &title),
                         async {
                             match &new_order {
-                                Some((ids, keys)) => {
-                                    persist_volume_storage_order(client, scope, ids, keys).await
-                                }
+                                Some(order) => write_sibling_order(client, scope, order).await,
                                 None => Ok(()),
                             }
                         },

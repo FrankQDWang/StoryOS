@@ -21,9 +21,9 @@ use crate::command_sequence::{
     Structural, StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
 };
 use crate::manuscript_block::{insert_only_member, insert_paragraph};
+use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
-use crate::update_chapter::sibling_order::write_chapter_order;
 
 impl PostgresProjectReader {
     /// Settles one Create Chapter as a Manuscript Structure Transition.
@@ -37,7 +37,11 @@ impl PostgresProjectReader {
 }
 
 /// The live Chapter order of the target Volume, locked by `read`.
-pub(crate) struct LiveChapters(Vec<String>);
+pub(crate) struct LiveChapters {
+    siblings: SiblingOrder,
+    /// The storage key after each Chapter of the Volume, also after a removed one.
+    next_key: i64,
+}
 
 impl ProjectCommand for CreateChapterInput {
     const SPEC: CommandSpec = CommandSpec {
@@ -87,15 +91,16 @@ impl ProjectCommand for CreateChapterInput {
                 &volume,
             ),
             client.query(
-                "SELECT manuscript_object_id::text FROM storyos.manuscript_objects AS chapter
+                "SELECT manuscript_object_id::text, tree_order,
+                        EXISTS (
+                          SELECT 1 FROM storyos.chapter_removal_decisions AS removal
+                           WHERE removal.owner_user_id = chapter.owner_user_id
+                             AND removal.project_id = chapter.project_id
+                             AND removal.chapter_id = chapter.manuscript_object_id
+                        )
+                   FROM storyos.manuscript_objects AS chapter
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND object_kind = 'chapter' AND parent_volume_id = $3::text::uuid
-                    AND NOT EXISTS (
-                      SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                       WHERE removal.owner_user_id = chapter.owner_user_id
-                         AND removal.project_id = chapter.project_id
-                         AND removal.chapter_id = chapter.manuscript_object_id
-                    )
                   ORDER BY tree_order FOR UPDATE",
                 &volume,
             ),
@@ -105,8 +110,19 @@ impl ProjectCommand for CreateChapterInput {
             None => VolumeJoin::Invalid,
         };
         let chapters = chapters.map_err(unavailable)?;
-        let ordered_ids = chapters.iter().map(|chapter| chapter.get(0)).collect();
-        Ok((volume_join, LiveChapters(ordered_ids)))
+        let next_key = chapters.last().map_or(1, |last| last.get::<_, i64>(1) + 1);
+        let (ids, keys) = chapters
+            .iter()
+            .filter(|chapter| !chapter.get::<_, bool>(2))
+            .map(|chapter| (chapter.get::<_, String>(0), chapter.get::<_, i64>(1)))
+            .unzip();
+        Ok((
+            volume_join,
+            LiveChapters {
+                siblings: SiblingOrder { ids, keys },
+                next_key,
+            },
+        ))
     }
 
     async fn classify(
@@ -114,7 +130,7 @@ impl ProjectCommand for CreateChapterInput {
         _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
-        (volume_join, LiveChapters(ordered_chapter_ids)): (VolumeJoin, LiveChapters),
+        (volume_join, chapters): (VolumeJoin, LiveChapters),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let classified = classify_create_chapter(&CoreCreateChapter {
             volume_join,
@@ -126,11 +142,11 @@ impl ProjectCommand for CreateChapterInput {
             },
             title: self.title.clone(),
             placement: self.placement.clone(),
-            ordered_chapter_ids: ordered_chapter_ids.clone(),
+            ordered_chapter_ids: chapters.siblings.ids.clone(),
         });
-        Ok(Classification::project_command(classified.map_applied(
-            |applied| (applied, LiveChapters(ordered_chapter_ids)),
-        )))
+        Ok(Classification::project_command(
+            classified.map_applied(|applied| (applied, chapters)),
+        ))
     }
 
     fn applied_receipt(
@@ -151,14 +167,20 @@ impl ProjectCommand for CreateChapterInput {
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         _sequences: &StructureTransitionSequences,
-        LiveChapters(mut ordered_chapter_ids): LiveChapters,
+        LiveChapters {
+            mut siblings,
+            next_key,
+        }: LiveChapters,
         applied: CreateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let chapter_id = Uuid::now_v7().to_string();
         let revision_id = Uuid::now_v7().to_string();
         let new_order = (self.placement != CreateChapterPlacement::Append).then(|| {
-            ordered_chapter_ids.insert((applied.order - 1) as usize, chapter_id.clone());
-            ordered_chapter_ids
+            siblings
+                .ids
+                .insert((applied.order - 1) as usize, chapter_id.clone());
+            siblings.keys.push(next_key);
+            siblings
         });
         let inserted = (chapter_id.clone(), revision_id.clone());
         let (current_chapter, resulting_current) = match applied.current {
@@ -201,19 +223,17 @@ impl ProjectCommand for CreateChapterInput {
                     let (chapter_id, revision_id) = &inserted;
                     let (inserted, ordered) = tokio::join!(
                         biased;
-                        insert_last_chapter(
+                        insert_chapter(
                             client,
                             scope,
-                            volume_id,
+                            (volume_id, next_key),
                             chapter_id,
                             revision_id,
                             &input.title,
                         ),
                         async {
                             match &new_order {
-                                Some(ids) => {
-                                    write_chapter_order(client, scope, volume_id, ids).await
-                                }
+                                Some(order) => write_sibling_order(client, scope, order).await,
                                 None => Ok(()),
                             }
                         },
@@ -251,11 +271,12 @@ impl ProjectCommand for CreateChapterInput {
     }
 }
 
-/// Inserts a Chapter after the last one of its Volume, with its empty first Revision `revision_id`.
-pub(crate) async fn insert_last_chapter(
+/// Inserts a Chapter with the storage key `tree_order` in its Volume, and its empty first Revision
+/// `revision_id`.
+pub(crate) async fn insert_chapter(
     client: &Client,
     scope: &ProjectScope,
-    volume_id: &str,
+    (volume_id, tree_order): (&str, i64),
     chapter_id: &str,
     revision_id: &str,
     title: &str,
@@ -265,8 +286,14 @@ pub(crate) async fn insert_last_chapter(
     let payload_id = Uuid::now_v7().to_string();
     let block_id = Uuid::now_v7().to_string();
     let empty: &[u8] = &[];
-    let chapter_row: [&(dyn ToSql + Sync); 5] =
-        [&owner, &project_id, &chapter_id, &title, &volume_id];
+    let chapter_row: [&(dyn ToSql + Sync); 6] = [
+        &owner,
+        &project_id,
+        &chapter_id,
+        &title,
+        &tree_order,
+        &volume_id,
+    ];
     let payload_row: [&(dyn ToSql + Sync); 4] = [&owner, &project_id, &payload_id, &empty];
     let revision_row: [&(dyn ToSql + Sync); 5] =
         [&owner, &project_id, &chapter_id, &revision_id, &payload_id];
@@ -277,11 +304,8 @@ pub(crate) async fn insert_last_chapter(
             "INSERT INTO storyos.manuscript_objects
                (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order,
                 parent_volume_id)
-             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, 'chapter', $4,
-                    COALESCE(MAX(tree_order), 0) + 1, $5::text::uuid
-               FROM storyos.manuscript_objects
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND object_kind = 'chapter' AND parent_volume_id = $5::text::uuid",
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, 'chapter', $4, $5,
+                     $6::text::uuid)",
             &chapter_row,
         ),
         client.execute(

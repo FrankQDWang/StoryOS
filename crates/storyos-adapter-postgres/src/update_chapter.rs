@@ -16,13 +16,11 @@ use crate::command_sequence::{
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
     StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
+use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::structural_authority_settlement::{
     StructureTransitionSequences, TreeObject, rename_object,
 };
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
-
-pub(crate) mod sibling_order;
-use sibling_order::write_chapter_order;
 
 impl PostgresProjectReader {
     /// Settles one Update Chapter (rename and reorder) as a Manuscript Structure Transition.
@@ -37,8 +35,7 @@ impl PostgresProjectReader {
 
 /// The live sibling order of the target Chapter, locked by `read`.
 pub(crate) struct LiveSiblings {
-    ordered_ids: Vec<String>,
-    parent_volume_id: String,
+    order: SiblingOrder,
     current_title: String,
     current_order: u64,
 }
@@ -70,7 +67,7 @@ impl ProjectCommand for UpdateChapterInput {
     ) -> Result<Vec<Row>, ProjectCommandError> {
         client
             .query(
-                "SELECT manuscript_object_id::text, title, parent_volume_id::text
+                "SELECT manuscript_object_id::text, title, parent_volume_id::text, tree_order
                    FROM storyos.manuscript_objects AS chapter
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND object_kind = 'chapter'
@@ -104,20 +101,19 @@ impl ProjectCommand for UpdateChapterInput {
         let (chapter_join, siblings) = match target {
             Some(chapter) => {
                 let parent_volume_id = chapter.get::<_, String>(2);
-                let ordered_ids = chapters
+                let (ids, keys): (Vec<String>, Vec<i64>) = chapters
                     .iter()
                     .filter(|row| row.get::<_, String>(2) == parent_volume_id)
-                    .map(|row| row.get::<_, String>(0))
-                    .collect::<Vec<_>>();
-                let current_order = ordered_ids
+                    .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(3)))
+                    .unzip();
+                let current_order = ids
                     .iter()
                     .position(|chapter_id| chapter_id == self.chapter_id.as_ref())
                     .map_or(1, |index| index as u64 + 1);
                 (
                     ChapterJoin::ExactScope,
                     LiveSiblings {
-                        ordered_ids,
-                        parent_volume_id,
+                        order: SiblingOrder { ids, keys },
                         current_title: chapter.get(1),
                         current_order,
                     },
@@ -126,8 +122,10 @@ impl ProjectCommand for UpdateChapterInput {
             None => (
                 ChapterJoin::Invalid,
                 LiveSiblings {
-                    ordered_ids: Vec::new(),
-                    parent_volume_id: String::new(),
+                    order: SiblingOrder {
+                        ids: Vec::new(),
+                        keys: Vec::new(),
+                    },
                     current_title: String::new(),
                     current_order: 1,
                 },
@@ -141,7 +139,7 @@ impl ProjectCommand for UpdateChapterInput {
             current_title: siblings.current_title.clone(),
             order: self.order,
             current_order: siblings.current_order,
-            chapter_count: siblings.ordered_ids.len() as u64,
+            chapter_count: siblings.order.ids.len() as u64,
         });
         Ok(Classification::project_command(
             classified.map_applied(|applied| (applied, siblings)),
@@ -158,12 +156,8 @@ impl ProjectCommand for UpdateChapterInput {
         applied: UpdateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let title = applied.title.clone();
-        let new_order = (siblings.current_order != applied.order).then(|| {
-            let mut ids = siblings.ordered_ids;
-            let moved = ids.remove((siblings.current_order - 1) as usize);
-            ids.insert((applied.order - 1) as usize, moved);
-            (siblings.parent_volume_id, ids)
-        });
+        let new_order = (siblings.current_order != applied.order)
+            .then(|| siblings.order.moved(siblings.current_order, applied.order));
         Ok(CommandWrite::with_rows(
             StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
@@ -188,9 +182,7 @@ impl ProjectCommand for UpdateChapterInput {
                         rename_object(client, scope, TreeObject::Chapter, chapter_id, &title),
                         async {
                             match &new_order {
-                                Some((volume_id, ids)) => {
-                                    write_chapter_order(client, scope, volume_id, ids).await
-                                }
+                                Some(order) => write_sibling_order(client, scope, order).await,
                                 None => Ok(()),
                             }
                         },

@@ -257,13 +257,12 @@ async fn drop_rank_write_failure(admin: &Client) {
 }
 
 /// Installs a test trigger that fails the final rank write of a `sibling` reorder. The failure
-/// message gives the new ranks of that write. The temporary storage-key write of a Volume reorder
-/// raises each key, and that of a Chapter reorder moves each key above 1000000, so the trigger
-/// does not fail them.
+/// message gives the new ranks of that write. The write before it raises each key, so the trigger does
+/// not fail it.
 async fn install_rank_write_failure(admin: &Client, sibling: RankedSibling) {
-    let final_rank = match sibling {
-        RankedSibling::Volume => "n.object_kind = 'volume' AND n.tree_order < o.tree_order",
-        RankedSibling::Chapter => "n.object_kind = 'chapter' AND n.tree_order <= 1000000",
+    let kind = match sibling {
+        RankedSibling::Volume => "volume",
+        RankedSibling::Chapter => "chapter",
     };
     drop_rank_write_failure(admin).await;
     admin
@@ -275,7 +274,7 @@ async fn install_rank_write_failure(admin: &Client, sibling: RankedSibling) {
                SELECT string_agg(n.tree_order::text, ',' ORDER BY n.tree_order) INTO ranks
                  FROM new_rows n JOIN old_rows o
                 USING (owner_user_id, project_id, manuscript_object_id)
-                WHERE n.tree_order IS DISTINCT FROM o.tree_order AND {final_rank};
+                WHERE n.object_kind = '{kind}' AND n.tree_order < o.tree_order;
                IF ranks IS NOT NULL THEN
                  RAISE EXCEPTION 'injected rank write failure: %', ranks;
                END IF;

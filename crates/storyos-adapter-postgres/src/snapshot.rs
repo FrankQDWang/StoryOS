@@ -12,7 +12,7 @@ pub(crate) async fn persist_canonical_snapshot(
     scope: &ProjectScope,
     snapshot_id: &str,
     project_activity_position: u64,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let project: [&(dyn ToSql + Sync); 2] =
         [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
     let snapshots = [snapshot_id];
@@ -47,8 +47,8 @@ pub(crate) async fn insert_canonical_snapshots(
     scope: &ProjectScope,
     snapshot_ids: &[&str],
     project_activity_position: u64,
-) -> Result<(), tokio_postgres::Error> {
-    client
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let inserted = client
         .execute(
             "INSERT INTO storyos.project_snapshots
                (owner_user_id, project_id, snapshot_id, replay_generation,
@@ -68,6 +68,9 @@ pub(crate) async fn insert_canonical_snapshots(
             ],
         )
         .await?;
+    if inserted != snapshot_ids.len() as u64 {
+        return Err("a canonical Snapshot has no row".into());
+    }
     Ok(())
 }
 

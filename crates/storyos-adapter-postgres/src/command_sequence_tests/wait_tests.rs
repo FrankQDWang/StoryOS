@@ -10,13 +10,14 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, acceptable_proposal};
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
-    create_volume_call, set_current_chapter_call,
+    create_chapter_call, create_volume_call, delete_chapter_call, delete_volume_call,
+    set_current_chapter_call, update_chapter_call, update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{
     create_project_command, create_project_issue, issued, seed_project, settlement_rows, stores,
 };
 use crate::shared_tests::failing_write::{
-    FAILED_WRITE, sqlstate, with_failing_write, with_skipped_update,
+    FAILED_WRITE, sqlstate, with_failing_write, with_skipped_update, with_trigger,
 };
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
@@ -87,6 +88,64 @@ async fn a_rejection_with_a_failed_or_skipped_write_gives_its_error_and_writes_n
     );
     assert_eq!(rows, vec![[0; 5]; 3]);
     assert!(settled.is_ok(), "{settled:?}");
+}
+
+/// Settles a tree command while the `event` (`INSERT` or `UPDATE`) of its row in `table` changes no
+/// row, and then settles it again. Gives the first error, the rows after it, and the second result.
+macro_rules! with_a_skipped_write {
+    ($store:ident, $admin:ident, $call:ident($base:literal), $method:ident, $event:literal $table:literal) => {{
+        let call = $call(&$store, $base).await;
+        let event = format!("BEFORE {} ON storyos.{}", $event, $table);
+        let project_id = call.envelope.project_scope.project_id.as_ref();
+        let when = format!("NEW.project_id = '{project_id}'::uuid");
+        let trigger = ["storyos_skip_tree_write", &event, &when, "RETURN NULL;"];
+        let skipped = with_trigger(
+            &$admin,
+            trigger,
+            $store.$method(&call.envelope, &call.input),
+        );
+        let error = match skipped.await.unwrap_err() {
+            ProjectCommandError::Unavailable(source) => source.to_string(),
+            other => other.to_string(),
+        };
+        let rows = settlement_rows(&$admin, &call.envelope.ids.receipt_id).await;
+        let settled = $store.$method(&call.envelope, &call.input).await;
+        (error, rows, settled.is_ok())
+    }};
+}
+
+/// A write of a tree command that changes no row stops the `COMMIT`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_tree_command_with_a_skipped_write_gives_its_fault_and_writes_no_row() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let observed = [
+        with_a_skipped_write!(store, admin, create_volume_call(0x11f0), create_volume,
+            "INSERT" "manuscript_objects"),
+        with_a_skipped_write!(store, admin, create_chapter_call(0x1230), create_chapter,
+            "INSERT" "manuscript_revision_members"),
+        with_a_skipped_write!(store, admin, update_volume_call(0x1250), update_volume,
+            "UPDATE" "manuscript_objects"),
+        with_a_skipped_write!(store, admin, update_chapter_call(0x1280), update_chapter,
+            "INSERT" "project_snapshots"),
+        with_a_skipped_write!(store, admin, delete_volume_call(0x1290), delete_volume,
+            "INSERT" "volume_removal_decisions"),
+        with_a_skipped_write!(store, admin, delete_chapter_call(0x1310), delete_chapter,
+            "INSERT" "chapter_removal_decisions"),
+    ];
+    let faults = [
+        "the new Volume has no row",
+        "the first Revision has no member",
+        "Volume row changed under FOR UPDATE",
+        "a canonical Snapshot has no row",
+        "the removal of the Volume has no row",
+        "the removal of the Chapter has no row",
+    ];
+    assert_eq!(
+        observed,
+        faults.map(|fault| (fault.to_owned(), [0; 5], true))
+    );
 }
 
 /// A pending key of an old page had a Command Challenge and has no effect, so its command applies.

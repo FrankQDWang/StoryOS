@@ -24,10 +24,10 @@ pub(crate) async fn insert_first_chapter(
     let revision_id = Uuid::now_v7().to_string();
     let volume = insert_volume(client, scope, &volume_id, &titles.volume).await;
     one_row(volume, "the first Volume has no row")?;
-    crate::create_chapter::insert_last_chapter(
+    crate::create_chapter::insert_chapter(
         client,
         scope,
-        &volume_id,
+        (&volume_id, /*tree_order*/ 1),
         &chapter_id,
         &revision_id,
         &titles.chapter,

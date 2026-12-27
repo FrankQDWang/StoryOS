@@ -105,8 +105,7 @@ async fn install_chapter_tree_sql_probes(admin: &crate::statement_cache::Client)
                    ON o.owner_user_id = n.owner_user_id AND o.project_id = n.project_id
                   AND o.manuscript_object_id = n.manuscript_object_id
                  WHERE n.object_kind = 'chapter'
-                   AND n.tree_order IS DISTINCT FROM o.tree_order
-                   AND n.tree_order <= 1000000
+                   AND n.tree_order < o.tree_order
                ) THEN
                  UPDATE public.storyos_issue_650_sql_calls
                     SET statement_count = statement_count + 1 WHERE name = 'rank_write';
@@ -116,8 +115,7 @@ async fn install_chapter_tree_sql_probes(admin: &crate::statement_cache::Client)
                         ON o.owner_user_id = n.owner_user_id AND o.project_id = n.project_id
                        AND o.manuscript_object_id = n.manuscript_object_id
                        WHERE n.object_kind = 'chapter'
-                         AND n.tree_order IS DISTINCT FROM o.tree_order
-                         AND n.tree_order <= 1000000
+                         AND n.tree_order < o.tree_order
                     ) WHERE name = 'rank_rows';
                END IF;
                RETURN NULL;
@@ -496,8 +494,8 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         )
         .await,
         serde_json::json!({
-            "live_a": "Chapter 4:1,Chapter 1:2,Chapter 3:3",
-            "removed_a": "1000002",
+            "live_a": "Chapter 4:1,Chapter 1:3,Chapter 3:4",
+            "removed_a": "2",
             "live_b": "Other Volume Chapter:1",
         })
     );
