@@ -486,16 +486,22 @@ export function arrivalServer() {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
       editDigest = await saveDigest(init);
     }
-    if (name === AUTHOR_EDITS && server.saveAnswer !== undefined) return server.saveAnswer();
-    if (name === AUTHOR_EDITS && server.closes.some(({ key }) => key === server.saveKeys.at(-1))) {
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-        message: "The command challenge is invalid or expired." }, 422);
+    // With no network, the Author Edit command and the read of its outcome fail.
+    if (name === AUTHOR_EDITS && server.refuse.has(name)) {
+      editKeys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
+      throw new TypeError("Failed to fetch");
     }
+    if (name === AUTHOR_EDITS && server.saveAnswer !== undefined) return server.saveAnswer();
     // As the Server does, a save whose key has an answer gets that answer again, with no state of the Editor Session.
     const stored = name !== AUTHOR_EDITS ? undefined
       : committed.get(`GET ${P}/manuscript/author-edit-outcomes/${server.saveKeys.at(-1)}`) as object | undefined;
     if (stored !== undefined && server.hidesOutcomes) throw new TypeError("Failed to fetch");
     if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
+    // A close changes no key that has an answer (`close_key` of `idempotency_key.rs`).
+    if (name === AUTHOR_EDITS && server.closes.some(({ key }) => key === server.saveKeys.at(-1))) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
+        message: "The command challenge is invalid or expired." }, 422);
+    }
     // The admission of a new key needs an open Editor Session (`crates/storyos-adapter-postgres/src/author_edit/reads.rs`).
     if (name === AUTHOR_EDITS && server.closedSessions.has((JSON.parse(String(init?.body)) as { editor_session_id: string }).editor_session_id)) {
       return jsonResponse(BINDING_CONFLICT, 409);
@@ -604,11 +610,6 @@ export function arrivalServer() {
         completeness: server.searchCompleteness,
         items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
-    }
-    // With no network, the Author Edit command and the read of its outcome fail.
-    if (name === AUTHOR_EDITS && server.refuse.has(name)) {
-      editKeys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
-      throw new TypeError("Failed to fetch");
     }
     if (!committed.has(name) && [...sentKeys].some((key) => !reconfirmKeys.has(key) && name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       if (server.outcomes === "unreachable" && server.refuse.has(AUTHOR_EDITS)) throw new TypeError("Failed to fetch");
