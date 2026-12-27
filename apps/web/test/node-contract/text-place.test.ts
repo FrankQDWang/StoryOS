@@ -51,6 +51,12 @@ test.each(Object.entries(PUT_ON_CHAPTER))("puts the waiting text of a Chapter on
   expect({ ...change_, ...change_.remove === undefined ? {} : { remove: change_.remove.map(({ sent: _sent, ...text }) => text) } }).toEqual(change);
 });
 
+test("gives one row for the whole text when a paragraph has an open candidate and the rest is above the limit of one save", () => {
+  const [short, long] = ["a1", "雨".repeat(400_000)];
+  const texts = [sent(row(1, saved, withText(saved, { [A]: short }))), row(2, withText(saved, { [A]: short }), withText(saved, { [A]: short, [B]: long }))];
+  expect(onChapter(texts, saved, { place, heads: 0, mintId: () => NEW, ended: new Set([A]) })).toEqual({ remove: texts, list: [unsaved(`${short}\n${long}\nc`)] });
+});
+
 test("puts a text that is above the limit of one save into the list whole", () => {
   const big = [row(1, saved, withText(saved, { [A]: "雨".repeat(400_000) }))];
   expect(onChapter(big, withText(saved, { [C]: "c9" }), { place, heads: 0, mintId: () => NEW }).list).toEqual([unsaved(`${"雨".repeat(400_000)}\nb\nc`)]);
