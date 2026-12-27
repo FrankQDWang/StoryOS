@@ -17,7 +17,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, Admission, AppliedVariant, Classification, CommandResponse,
     CommandSpec, CommandWrite, LockedProject, ProjectActionClass, ProjectCommand, ReceiptHeads,
-    ReplayEffect, ZeroAuthority, ZeroAuthorityRows, ZeroAuthorityWrite, ZeroOutcome, ZeroReceipt,
+    ReplayEffect, ZeroAuthority, ZeroAuthorityWrite, ZeroOutcome, ZeroReceipt,
     settle_project_command, unavailable,
 };
 
@@ -115,6 +115,7 @@ impl ProjectCommand for SteerAgentRunInput {
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
+            zero_rows: None,
         })
     }
 
@@ -140,12 +141,10 @@ impl ProjectCommand for SteerAgentRunInput {
 }
 
 impl ZeroAuthority<Self> for SteerAgentRunInput {
-    fn zero_authority_rows(&self, outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
+    fn writes_activity(&self, outcome: &ZeroOutcome<'_, Self>) -> bool {
         match outcome {
-            ZeroOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained) => {
-                ZeroAuthorityRows::EffectWithActivity
-            }
-            ZeroOutcome::Conflicted(SteerAgentRunConflict::TerminalRun) => ZeroAuthorityRows::None,
+            ZeroOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained) => true,
+            ZeroOutcome::Conflicted(SteerAgentRunConflict::TerminalRun) => false,
             ZeroOutcome::Refused(reason) => match **reason {},
         }
     }

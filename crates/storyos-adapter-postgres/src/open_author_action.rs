@@ -79,12 +79,25 @@ macro_rules! open_author_actions {
 }
 pub(crate) use open_author_actions;
 
-/// The Author Undo Frontier of a Project: its latest open Author Action. A Barrier stops the undo in
-/// each Chapter, so it names none (ADR 0152).
-pub(crate) async fn latest_open_author_action(
+/// The latest open Author Action of a Project.
+pub(crate) struct OpenAuthorAction {
+    pub(crate) sequence: u64,
+    /// The Chapter of its Admission.
+    chapter_id: Option<String>,
+    forward: Option<ForwardCommand>,
+}
+
+impl OpenAuthorAction {
+    pub(crate) fn disposition(&self) -> UndoDisposition {
+        self.forward
+            .map_or(UndoDisposition::Barrier, ForwardCommand::disposition)
+    }
+}
+
+pub(crate) async fn read_open_author_action(
     client: &Client,
     scope: &ProjectScope,
-) -> Result<Option<AuthorUndoFrontierPlace>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<OpenAuthorAction>, Box<dyn std::error::Error + Send + Sync>> {
     let row = client
         .query_opt(
             concat!(
@@ -106,15 +119,30 @@ pub(crate) async fn latest_open_author_action(
         )
         .await?;
     row.map(|row| {
-        let stops = row
-            .get::<_, Option<String>>(/*idx*/ 2)
-            .zip(row.get::<_, Option<String>>(/*idx*/ 3))
-            .and_then(|(kind, result)| ForwardCommand::from_receipt(&kind, &result))
-            .is_none_or(|forward| matches!(forward.disposition(), UndoDisposition::Barrier));
-        Ok(AuthorUndoFrontierPlace {
+        Ok(OpenAuthorAction {
             sequence: row.get::<_, String>(/*idx*/ 0).parse()?,
-            chapter_id: row.get::<_, Option<String>>(/*idx*/ 1).filter(|_| !stops),
+            chapter_id: row.get(/*idx*/ 1),
+            forward: row
+                .get::<_, Option<String>>(/*idx*/ 2)
+                .zip(row.get::<_, Option<String>>(/*idx*/ 3))
+                .and_then(|(kind, result)| ForwardCommand::from_receipt(&kind, &result)),
         })
     })
     .transpose()
+}
+
+/// The Author Undo Frontier of a Project: its latest open Author Action. A Barrier stops the undo in
+/// each Chapter, so it names none (ADR 0152).
+pub(crate) async fn latest_open_author_action(
+    client: &Client,
+    scope: &ProjectScope,
+) -> Result<Option<AuthorUndoFrontierPlace>, Box<dyn std::error::Error + Send + Sync>> {
+    let action = read_open_author_action(client, scope).await?;
+    Ok(action.map(|action| {
+        let stops = matches!(action.disposition(), UndoDisposition::Barrier);
+        AuthorUndoFrontierPlace {
+            sequence: action.sequence,
+            chapter_id: action.chapter_id.filter(|_| !stops),
+        }
+    }))
 }

@@ -5,14 +5,16 @@ use storyos_application::{ProjectCommandError, UndoRecords};
 use storyos_core::{AuthorUndoFrontierKind, UndoCandidateEditLink, undo_candidate_edit_link};
 use uuid::Uuid;
 
-use super::{ProposalEditContext, append_proposal_revision_as};
+use super::revision::EditedOperation;
+use super::{ProposalEditContext, append_proposal_revision};
 use crate::command_replay::ReplayFault;
-use crate::command_sequence::{ActionDisposition, CommitCounters, insert_author_action};
+use crate::command_sequence::{
+    ActionDisposition, CommitCounters, insert_author_action, one_row, unavailable,
+};
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
 };
 use crate::undo_frontier::proposal_head_restores;
-use crate::undo_latest_author_action::undo_database_error;
 
 /// Appends a Proposal Revision that restores the candidate of the edited Operation. When the Operation stays rejected,
 /// the Compensation writes only its Author Action (ADR 0157).
@@ -64,8 +66,6 @@ impl CompensationAdapter for ProposalEditCompensation {
     ) -> Result<UndoRecords, ProjectCommandError> {
         if frontier.no_card {
             sequences.project_activity_position = 0;
-            return settle_proposal_compensation(client, command, sequences, source_sequence, None)
-                .await;
         }
         let context = ProposalEditContext {
             proposal_id: frontier.proposal_id.clone(),
@@ -74,22 +74,35 @@ impl CompensationAdapter for ProposalEditCompensation {
             manuscript_block_id: frontier.manuscript_block_id.clone(),
             base_authoritative_revision_id: frontier.base_authoritative_revision_id.clone(),
         };
-        let proposal_revision_id = append_proposal_revision_as(
-            client,
-            &command.project_scope,
-            &context,
-            &frontier.restored_candidate_text,
-            frontier.compensation_revision_id.clone(),
-        )
-        .await?;
-        settle_proposal_compensation(
-            client,
-            command,
-            sequences,
-            source_sequence,
-            Some(proposal_revision_id),
-        )
-        .await
+        let revision_id = &frontier.compensation_revision_id;
+        let (appended, records) = tokio::join!(
+            biased;
+            async {
+                match frontier.no_card {
+                    true => Ok(()),
+                    false => {
+                        append_proposal_revision(
+                            client,
+                            &command.project_scope,
+                            &context,
+                            frontier.edited.clone(),
+                            &frontier.restored_candidate_text,
+                            revision_id,
+                        )
+                        .await
+                    }
+                }
+            },
+            settle_proposal_compensation(
+                client,
+                command,
+                sequences,
+                source_sequence,
+                (!frontier.no_card).then(|| revision_id.clone()),
+            ),
+        );
+        appended?;
+        records
     }
 
     fn decode(replay: &CompensationReplay) -> Result<UndoRecords, ReplayFault> {
@@ -120,22 +133,37 @@ pub(crate) fn proposal_receipt_payload(
     .collect()
 }
 
-/// Appends `revision_id`, an open copy of the head `head_revision_id` with its Validation Receipt,
-/// so that an Acceptance applies to it as to the head. It changes no candidate, and its base is the
-/// one of `base_of_revision_id`.
+/// The open copy of a head that a Compensation appends. It changes no candidate.
+pub(crate) struct HeadCopy<'a> {
+    pub proposal_id: &'a str,
+    pub head_revision_id: &'a str,
+    /// The earlier form of the Undo of a withdrawal wrote a Revision with none (ADR 0157).
+    pub head_has_receipt: bool,
+    pub revision_id: &'a str,
+    /// The copy has the base of this Revision.
+    pub base_of_revision_id: &'a str,
+}
+
+/// Appends the copy of the head with its Validation Receipt, so that an Acceptance applies to it as
+/// to the head.
 pub(crate) async fn append_head_copy(
     client: &Client,
     command: &UndoRequest,
-    proposal_id: &str,
-    head_revision_id: &str,
-    revision_id: &str,
-    base_of_revision_id: &str,
+    copy: HeadCopy<'_>,
 ) -> Result<(), ProjectCommandError> {
+    let HeadCopy {
+        proposal_id,
+        head_revision_id,
+        head_has_receipt,
+        revision_id,
+        base_of_revision_id,
+    } = copy;
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
-    client
-        .execute(
-            "INSERT INTO storyos.proposal_revisions
+    let revision = async {
+        client
+            .execute(
+                "INSERT INTO storyos.proposal_revisions
                (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
                 closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
                 candidate_blocks)
@@ -149,20 +177,21 @@ pub(crate) async fn append_head_copy(
                 AND base.revision_id = $6::text::uuid
               WHERE head.owner_user_id = $1::text::uuid AND head.project_id = $2::text::uuid
                 AND head.proposal_id = $3::text::uuid AND head.revision_id = $4::text::uuid",
-            &[
-                &owner,
-                &project,
-                &proposal_id,
-                &head_revision_id,
-                &revision_id,
-                &base_of_revision_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    client
-        .execute(
-            "INSERT INTO storyos.validation_receipts
+                &[
+                    &owner,
+                    &project,
+                    &proposal_id,
+                    &head_revision_id,
+                    &revision_id,
+                    &base_of_revision_id,
+                ],
+            )
+            .await
+    };
+    let receipt = async {
+        client
+            .execute(
+                "INSERT INTO storyos.validation_receipts
                (owner_user_id, project_id, validation_receipt_id, proposal_id,
                 proposal_revision_id, result, base_authoritative_revision_id,
                 manuscript_block_id, candidate_text, reservation_state)
@@ -179,33 +208,39 @@ pub(crate) async fn append_head_copy(
               WHERE receipt.owner_user_id = $1::text::uuid AND receipt.project_id = $2::text::uuid
                 AND receipt.proposal_id = $3::text::uuid
                 AND receipt.proposal_revision_id = $4::text::uuid",
-            &[
-                &owner,
-                &project,
-                &proposal_id,
-                &head_revision_id,
-                &revision_id,
-                &Uuid::now_v7().to_string(),
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    let moved = client
-        .execute(
-            "UPDATE storyos.proposal_heads SET current_revision_id = $5::text::uuid
+                &[
+                    &owner,
+                    &project,
+                    &proposal_id,
+                    &head_revision_id,
+                    &revision_id,
+                    &Uuid::now_v7().to_string(),
+                ],
+            )
+            .await
+    };
+    let moved = async {
+        client
+            .execute(
+                "UPDATE storyos.proposal_heads SET current_revision_id = $5::text::uuid
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND proposal_id = $3::text::uuid AND current_revision_id = $4::text::uuid",
-            &[
-                &owner,
-                &project,
-                &proposal_id,
-                &head_revision_id,
-                &revision_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if moved != 1 {
+                &[
+                    &owner,
+                    &project,
+                    &proposal_id,
+                    &head_revision_id,
+                    &revision_id,
+                ],
+            )
+            .await
+    };
+    let (revision, receipt, moved) = tokio::join!(biased; revision, receipt, moved);
+    one_row(revision, "the copy of the Proposal Revision has no row")?;
+    if receipt.map_err(unavailable)? != u64::from(head_has_receipt) {
+        return Err(unavailable("the copy of the Validation Receipt has no row"));
+    }
+    if moved.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }
     Ok(())
@@ -274,6 +309,7 @@ pub(crate) struct ObservedProposalFrontier {
     pub restored_candidate_text: String,
     pub manuscript_block_id: String,
     pub base_authoritative_revision_id: String,
+    edited: EditedOperation,
 }
 
 /// Reads the candidate edit at `sequence`, the latest open Author Action.
@@ -283,16 +319,34 @@ async fn load_proposal_frontier(
     sequence: u64,
 ) -> Result<Option<ObservedProposalFrontier>, ProjectCommandError> {
     let scope = &command.project_scope;
-    let row = client
-        .query_opt(
-            "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
+    let edit = async {
+        client
+            .query_opt(
+                "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
                     head.current_revision_id::text,
                     COALESCE(revision.prior_operation_candidate_text, parent.candidate_text),
                     COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)::text,
                     head_revision.base_authoritative_revision_id::text,
                     revision.edited_operation_id::text,
                     revision.revision_id::text, parent.revision_id::text,
-                    target.resolution = 'rejected'
+                    target.resolution = 'rejected',
+                    EXISTS (
+                      SELECT 1 FROM storyos.manuscript_revision_members AS member
+                       WHERE (member.owner_user_id, member.project_id, member.revision_id,
+                              member.manuscript_block_id) =
+                             (target.owner_user_id, target.project_id,
+                              head_revision.base_authoritative_revision_id,
+                              target.manuscript_block_id)
+                    ),
+                    EXISTS (
+                      SELECT 1 FROM storyos.proposal_operations AS reservation
+                       WHERE (reservation.owner_user_id, reservation.project_id,
+                              reservation.manuscript_block_id) =
+                             (target.owner_user_id, target.project_id, target.manuscript_block_id)
+                         AND reservation.reservation_state = 'unresolved'
+                         AND reservation.proposal_id <> target.proposal_id
+                    ),
+                    target.operation_id::text, target.candidate_text
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -344,30 +398,26 @@ async fn load_proposal_frontier(
                 -- Without the edited Operation, only the primary candidate is exact.
                 AND (revision.edited_operation_id IS NOT NULL
                   OR validation.manuscript_block_id = proposal.manuscript_block_id)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &sequence.to_string(),
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &sequence.to_string(),
+                ],
+            )
+            .await
+    };
+    let (row, head_restores) = tokio::join!(
+        biased;
+        edit,
+        proposal_head_restores(client, command, sequence),
+    );
+    let (row, head_restores) = (row.map_err(unavailable)?, head_restores?);
     let Some(row) = row else {
         return Ok(None);
     };
     let proposal_id: String = row.get(/*idx*/ 1);
     let current_revision_id: String = row.get(/*idx*/ 2);
     let edited_revision_id: String = row.get(/*idx*/ 7);
-    // Only later Proposal Compensations can explain a head that moved after the edit (ADR 0068).
-    let head_restores = current_revision_id == edited_revision_id
-        || proposal_head_restores(
-            client,
-            command,
-            &proposal_id,
-            &current_revision_id,
-            &edited_revision_id,
-        )
-        .await?;
     let (no_card, compensation_revision_id, current_revision_id) =
         match undo_candidate_edit_link(row.get(/*idx*/ 9), head_restores) {
             UndoCandidateEditLink::Restore => {
@@ -387,5 +437,11 @@ async fn load_proposal_frontier(
         manuscript_block_id: row.get(/*idx*/ 4),
         base_authoritative_revision_id: row.get(/*idx*/ 5),
         operation_id: row.get(/*idx*/ 6),
+        edited: EditedOperation {
+            block_in_base: row.get(/*idx*/ 10),
+            reserved: row.get(/*idx*/ 11),
+            pending: (!row.get::<_, bool>(/*idx*/ 9))
+                .then(|| (row.get(/*idx*/ 12), row.get(/*idx*/ 13))),
+        },
     }))
 }

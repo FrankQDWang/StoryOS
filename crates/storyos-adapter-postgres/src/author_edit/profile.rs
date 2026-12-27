@@ -6,7 +6,9 @@ use storyos_application::{
 };
 
 use super::sequence::AuthorEditPlan;
-use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
+use crate::author_edit_proposal::{
+    ProposalEditContext, append_proposal_revision, read_edited_operation,
+};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActionDisposition, ActionOnly, ActionSequence, AppliedVariant, AuthoritativeRevision,
@@ -118,13 +120,21 @@ impl SettlementProfile for AuthorEditProfile {
                 let (applied, appended) = tokio::join!(
                     biased;
                     ActionOnly::write(client, envelope, variant, sequence, disposition, effect),
-                    append_proposal_revision_as(
-                        client,
-                        &envelope.project_scope,
-                        &revision.context,
-                        &revision.candidate_text,
-                        revision.revision_id,
-                    ),
+                    // The box keeps the future of a save small on the stack.
+                    Box::pin(async {
+                        let scope = &envelope.project_scope;
+                        let context = &revision.context;
+                        let edited = read_edited_operation(client, scope, context).await?;
+                        append_proposal_revision(
+                            client,
+                            scope,
+                            context,
+                            edited,
+                            &revision.candidate_text,
+                            &revision.revision_id,
+                        )
+                        .await
+                    }),
                 );
                 let applied = applied?;
                 appended?;

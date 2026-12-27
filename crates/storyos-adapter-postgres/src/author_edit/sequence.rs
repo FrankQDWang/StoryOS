@@ -24,9 +24,9 @@ use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActionDisposition, Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse,
-    CommandSpec, CommandWrite, DirectEditorAdmission, LockedProject, ProfileSequences,
-    ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers,
-    RevisionWrite, ZeroAuthority, ZeroReceipt,
+    CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission, LockedProject,
+    ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
+    RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
 
@@ -274,6 +274,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                 refs: ReceiptRefs::default(),
                 effect,
             },
+            zero_rows: None,
         })
     }
 
@@ -286,6 +287,7 @@ impl ProjectCommand for AuthorEdit<'_> {
         &self,
         applied: &AuthorEditApplied,
         plan: &AuthorEditPlan,
+        _counters: &CommitCounters,
     ) -> AppliedReceipt {
         let variant = match (applied, plan.disposition) {
             (
@@ -348,7 +350,9 @@ impl ProjectCommand for AuthorEdit<'_> {
                     disposition: plan.disposition,
                     editor_session_id: command.editor_session_id.as_ref().to_owned(),
                     session_base: RevisionBase::Required,
-                    capture_due_at: plan.capture_due_at,
+                    capture_due_at: plan
+                        .capture_due_at
+                        .ok_or(ProjectCommandError::BindingConflict)?,
                     reports_session: true,
                 }))
             }

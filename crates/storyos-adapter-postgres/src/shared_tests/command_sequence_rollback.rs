@@ -4,9 +4,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::tests::{Effect, RowsWrite};
 use crate::command_sequence::{
-    ActivitySequences, AppliedReceipt, Classification, CommandSpec, CommandWrite, LockedProject,
-    ProfileSequences, ProjectCommand, ZeroAuthority, ZeroAuthorityRows, ZeroAuthorityWrite,
-    ZeroEffect, ZeroOutcome, settle_project_command, unavailable,
+    ActivitySequences, AppliedReceipt, Classification, CommandSpec, CommandWrite, CommitCounters,
+    LockedProject, ProfileSequences, ProjectCommand, ZeroAuthority, ZeroAuthorityWrite, ZeroEffect,
+    ZeroOutcome, ZeroRowsWrite, settle_project_command, unavailable,
 };
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, settlement_rows};
 use crate::statement_cache::Client;
@@ -55,6 +55,7 @@ impl<C: ProjectCommand> Failing<C> {
                 admission: classified.admission,
                 heads: classified.heads,
                 zero_receipt: classified.zero_receipt,
+                zero_rows: classified.zero_rows.map(failing_rows),
             }),
         }
     }
@@ -96,8 +97,13 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         C::missing_admission()
     }
 
-    fn applied_receipt(&self, applied: &Self::Applied, plan: &Self::Plan) -> AppliedReceipt {
-        self.command.applied_receipt(applied, plan)
+    fn applied_receipt(
+        &self,
+        applied: &Self::Applied,
+        plan: &Self::Plan,
+        counters: &CommitCounters,
+    ) -> AppliedReceipt {
+        self.command.applied_receipt(applied, plan, counters)
     }
 
     async fn apply(
@@ -169,25 +175,10 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
 }
 
 impl<C: ProjectCommand> ZeroAuthority<Self> for Failing<C> {
-    fn zero_authority_rows(&self, outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
+    fn writes_activity(&self, outcome: &ZeroOutcome<'_, Self>) -> bool {
         self.command
             .zero_authority()
-            .map_or(ZeroAuthorityRows::None, |zero| {
-                zero.zero_authority_rows(&inner_outcome(outcome))
-            })
-    }
-
-    async fn write_zero_authority_effect(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        outcome: &ZeroOutcome<'_, Self>,
-    ) -> Result<ZeroEffect<Self>, ProjectCommandError> {
-        if let Some(zero) = self.command.zero_authority() {
-            zero.write_zero_authority_effect(client, envelope, &inner_outcome(outcome))
-                .await?;
-        }
-        Err(unavailable(Injected("zero-authority write")))
+            .is_some_and(|zero| zero.writes_activity(&inner_outcome(outcome)))
     }
 
     async fn write_zero_authority_activity(
@@ -217,6 +208,16 @@ impl<C: ProjectCommand> ZeroAuthority<Self> for Failing<C> {
 /// The rows of the wrapped command.
 fn inner_rows<'c, C: ProjectCommand + 'c>(rows: RowsWrite<'c, C>) -> RowsWrite<'c, Failing<C>> {
     Box::new(move |failing, client, envelope| rows(&failing.command, client, envelope))
+}
+
+/// The zero-authority rows of the wrapped command, and then the injected failure.
+fn failing_rows(rows: ZeroRowsWrite) -> ZeroRowsWrite {
+    Box::new(move |client, envelope| {
+        Box::pin(async move {
+            rows(client, envelope).await?;
+            Err(unavailable(Injected("zero-authority write")))
+        })
+    })
 }
 
 /// Raises a serialization failure in the command transaction, and returns it as a store fault.

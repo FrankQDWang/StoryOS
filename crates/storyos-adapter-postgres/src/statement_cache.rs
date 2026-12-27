@@ -20,11 +20,13 @@ use std::task::Poll;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{Error, IsolationLevel, Row, Statement};
 
-/// The limit of the kept statements of one connection. A text that the code builds from data, for
-/// example a list of a changing length, can only push the statement of the oldest use out. One
-/// kept statement holds about 43 KB in the session of the database (PostgreSQL 17), so a full
-/// cache holds about 5.5 MB.
-pub(crate) const STATEMENT_CAPACITY: usize = 128;
+/// The limit of the kept statements of one connection. The connection closes the statement of the
+/// oldest use first, and its next use needs one more round trip. In a log of ordinary writing the
+/// Server used 239 statements: a limit of 128 cost 1,934 of these trips in 71,420 uses, and 192
+/// cost 176. One kept statement holds about 67 KB in the session of the database with its generic
+/// plan (PostgreSQL 17), so a full cache holds 12.5 MB. The memory of a database with 0.5 GB sets
+/// this limit, not the count of the statements.
+pub(crate) const STATEMENT_CAPACITY: usize = 192;
 
 /// The prepared statements of one connection, by text. The code gives no parameter types, so the
 /// database infers them from the text: one text has one set of parameter types.

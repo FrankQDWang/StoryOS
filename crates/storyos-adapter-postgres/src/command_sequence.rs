@@ -62,10 +62,10 @@ pub(crate) use structural::{
 use surface::Effect;
 pub(crate) use surface::{
     AppliedReceipt, Classification, Classified, CommandSpec, CommandWrite, Conflict, NoEffect,
-    ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect,
+    ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect, ZeroRowsWrite,
 };
 pub(crate) use zero_authority::{
-    NoZeroAuthority, ZeroAuthority, ZeroAuthorityRows, ZeroAuthorityWrite, ZeroOutcome, ZeroReceipt,
+    NoZeroAuthority, ZeroAuthority, ZeroAuthorityWrite, ZeroOutcome, ZeroReceipt,
 };
 
 /// The action class and Editor Session binding that the Author Command Admission records.
@@ -211,7 +211,7 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        // A failed read ends the transaction, and `classify` can send one more read.
+        // A failed read ends the transaction, and the next steps can send one more read.
         let (reads, counters) = (reads?, counters.transpose()?);
         let classified = command.classify(client, envelope, &project, reads).await?;
         let counters = match counters {

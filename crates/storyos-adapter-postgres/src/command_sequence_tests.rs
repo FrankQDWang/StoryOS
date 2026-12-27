@@ -111,3 +111,6 @@ mod kind_wait;
 
 #[path = "command_sequence_tests/undo_wait_tests.rs"]
 mod undo_wait;
+
+#[path = "command_sequence_tests/undo_group_tests.rs"]
+mod undo_group;

@@ -9,9 +9,9 @@ use storyos_application::{ProjectCommandEnvelope, ProjectCommandError, ProjectCo
 use storyos_core::TransitionOutcome;
 
 use super::{
-    Admission, AppliedVariant, CommandError, CommandResponse, LockedProject, NoZeroAuthority,
-    ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords, SettlementProfile,
-    SettlementShape, ZeroAuthority, ZeroReceipt,
+    Admission, AppliedVariant, CommandError, CommandResponse, CommitCounters, LockedProject,
+    NoZeroAuthority, ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords,
+    SettlementProfile, SettlementShape, ZeroAuthority, ZeroReceipt,
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
@@ -52,6 +52,8 @@ pub(crate) struct Classification<C: ProjectCommand + ?Sized> {
     pub(crate) admission: Admission,
     pub(crate) heads: ReceiptHeads,
     pub(crate) zero_receipt: ZeroReceipt<ZeroEffect<C>>,
+    /// The rows that a zero-authority outcome writes after its Receipt, with no Activity record.
+    pub(crate) zero_rows: Option<ZeroRowsWrite>,
 }
 
 impl<C: ProjectCommand + ?Sized> Classification<C> {
@@ -62,6 +64,7 @@ impl<C: ProjectCommand + ?Sized> Classification<C> {
             admission: Admission::Project(ProjectActionClass::ExplicitProjectCommand),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
+            zero_rows: None,
         }
     }
 }
@@ -91,6 +94,11 @@ pub(crate) type RowsWrite<'c, C> = Box<
         + Send
         + 'c,
 >;
+
+/// The writes of the effect rows of a zero-authority outcome. They own their input, because an Author
+/// Edit borrows its command.
+pub(crate) type ZeroRowsWrite =
+    Box<dyn for<'a> FnOnce(&'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a> + Send>;
 
 /// The future of a write of effect rows.
 pub(crate) type AuthorityWrite<'c> =
@@ -195,8 +203,8 @@ pub(crate) trait ProjectCommand: Sync {
         envelope: &ProjectCommandEnvelope,
     ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
 
-    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also locks them
-    /// here. A refusal before Admission rolls back the transaction.
+    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also reads and locks
+    /// facts here. A refusal before Admission rolls back the transaction.
     fn classify(
         &self,
         client: &Client,
@@ -211,8 +219,14 @@ pub(crate) trait ProjectCommand: Sync {
     }
 
     /// The Domain Receipt of an applied outcome. The default gives the first applied variant, the
-    /// constant payload of the `CommandSpec`, and no references.
-    fn applied_receipt(&self, _applied: &Self::Applied, _plan: &Self::Plan) -> AppliedReceipt {
+    /// constant payload of the `CommandSpec`, and no references. `counters` has the last used numbers
+    /// before the command.
+    fn applied_receipt(
+        &self,
+        _applied: &Self::Applied,
+        _plan: &Self::Plan,
+        _counters: &CommitCounters,
+    ) -> AppliedReceipt {
         AppliedReceipt {
             variant: Self::SPEC.applied[0],
             payload: Self::SPEC.receipt_payload.to_owned(),
@@ -241,7 +255,8 @@ pub(crate) trait ProjectCommand: Sync {
     /// Decodes the applied effect from the stored acknowledgement evidence.
     fn decode(&self, replay: &CommandReplay) -> Result<Effect<Self>, ReplayFault>;
 
-    /// The zero-authority rows of the command. The default writes none.
+    /// The zero-authority side of a command that returns an effect or writes an Activity record there.
+    /// The default has none.
     fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
         None::<&NoZeroAuthority>
     }

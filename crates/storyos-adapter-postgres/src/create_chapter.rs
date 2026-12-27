@@ -17,8 +17,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
-    CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect, SessionBase,
-    Structural, StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
+    CommitCounters, CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect,
+    SessionBase, Structural, StructureIdentity, StructureWrite, one_row, settle_project_command,
+    unavailable,
 };
 use crate::manuscript_block::{insert_only_member, insert_paragraph};
 use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
@@ -153,6 +154,7 @@ impl ProjectCommand for CreateChapterInput {
         &self,
         applied: &CreateChapterApplied,
         _plan: &LiveChapters,
+        _counters: &CommitCounters,
     ) -> AppliedReceipt {
         AppliedReceipt {
             variant: Self::SPEC.applied[0],

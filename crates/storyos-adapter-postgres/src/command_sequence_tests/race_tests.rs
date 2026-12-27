@@ -8,8 +8,12 @@ use storyos_application::{
     UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{CreateChapterPlacement, TransitionOutcome};
+use storyos_core::{
+    CreateChapterPlacement, TransitionOutcome, UndoLatestAuthorActionConflict,
+    UndoLatestAuthorActionUnavailable,
+};
 
+use super::rejection_undo::agent_writes_text;
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -18,8 +22,12 @@ use crate::shared_tests::command_sequence_acceptance::{
 };
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
+use crate::shared_tests::command_sequence_proposal_undo_chain::{
+    edit, on, undo_call as latest_undo_call,
+};
 use crate::shared_tests::command_sequence_secondary_operation::{
-    edit_block, one_operation_proposal, proposal_head,
+    SECONDARY_TEXT, edit_block, one_operation_proposal, operation_candidates, proposal_head,
+    two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_structure::{
     CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter_call,
@@ -27,7 +35,9 @@ use crate::shared_tests::command_sequence_structure::{
 use crate::shared_tests::command_sequence_support::{
     CommandCall, applied, issued, settlement_rows, stores, two_chapter_writer,
 };
-use crate::shared_tests::command_sequence_undo::session_chapter_head;
+use crate::shared_tests::command_sequence_undo::{
+    Case, latest_forward, session_chapter_head, undo_call,
+};
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 use crate::shared_tests::failing_write::{with_sequence, with_trigger};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
@@ -36,6 +46,21 @@ use crate::statement_cache::Client;
 
 fn named(name: &str) -> PostgresProjectReader {
     named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name)
+}
+
+const COUNTERS: &str = "storyos.scope_counters";
+
+/// A connection that holds the counters of the Project until its `ROLLBACK`, and its process ID.
+async fn counters_gate(scope: &ProjectScope) -> (Client, i32) {
+    let (_, gate) = stores().await;
+    let project_id = scope.project_id.as_ref();
+    gate.batch_execute(&format!(
+        "BEGIN; SELECT 1 FROM {COUNTERS} WHERE project_id = '{project_id}' FOR UPDATE"
+    ))
+    .await
+    .unwrap();
+    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
+    (gate, pid.unwrap().get(/*idx*/ 0))
 }
 
 /// Runs `first` until the command of `names[0]` waits at its read of the counters, which locks them
@@ -47,18 +72,9 @@ async fn in_turn<A, B>(
     first: impl Future<Output = A>,
     second: impl Future<Output = B>,
 ) -> (A, B) {
-    let (_, gate) = stores().await;
-    let project_id = scope.project_id.as_ref();
-    let counters = "storyos.scope_counters";
-    gate.batch_execute(&format!(
-        "BEGIN; SELECT 1 FROM {counters} WHERE project_id = '{project_id}' FOR UPDATE"
-    ))
-    .await
-    .unwrap();
-    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
-    let pid = pid.unwrap().get(/*idx*/ 0);
+    let (gate, pid) = counters_gate(scope).await;
     let second = async {
-        let first_pid = wait_for_row_lock_of(admin, names[0], pid, counters).await;
+        let first_pid = wait_for_row_lock_of(admin, names[0], pid, COUNTERS).await;
         let open_gate = async {
             wait_for_row_lock_of(admin, names[1], first_pid, "storyos.projects").await;
             gate.batch_execute("ROLLBACK").await.unwrap();
@@ -354,6 +370,86 @@ async fn an_acceptance_that_waited_for_a_save_applies() {
     assert!(
         matches!(accepted, TransitionOutcome::Applied(_)),
         "{accepted:?}"
+    );
+}
+
+/// An Undo that waited for a save runs again, and then reads the action of the save. The author named
+/// another action, so the Undo is a conflict and takes back no text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_that_waited_for_a_save_reads_the_action_of_the_save() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_undo"];
+    let [save_store, undo_store] = names.map(named);
+    let undo = undo_call(&store, &admin, Case::ApplyAuthorEdit, /*base*/ 0x1ab0).await;
+    let scope = &undo.envelope.project_scope;
+    let editor = undo.input.input.editor.as_ref().unwrap();
+    let session = editor.editor_session_id.as_ref();
+    let chapter = current_chapter(&admin, scope).await;
+    let head = session_chapter_head(&admin, session).await;
+    let place = (session, chapter.as_str(), head.as_str());
+    let save = save_call(&store, scope, /*key*/ 0x1abb, place, 2).await;
+    let named_action = undo.input.input.expected_author_undo_frontier_sequence;
+
+    let save = Box::pin(save_store.apply_author_edit(&save));
+    let undone = undo_store.undo_latest_author_action(&undo.envelope, &undo.input.input);
+    let (saved, undone) = in_turn(&admin, scope, names, save, Box::pin(undone)).await;
+
+    assert!(saved.is_ok(), "{saved:?}");
+    let undone = undone.unwrap();
+    assert!(
+        matches!(
+            undone.outcome,
+            TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::FrontierMismatch)
+        ),
+        "{undone:?}"
+    );
+    assert_eq!(latest_forward(&admin, scope).await, named_action + 1);
+}
+
+/// A Run writes a Revision after the snapshot of an Undo of a candidate edit. A Run moves no counter, so
+/// the write of the head stops the first run of the Undo. The second one keeps the text of the Agent.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_of_a_candidate_edit_keeps_a_text_that_the_agent_wrote_after_its_snapshot() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let name = "storyos_one_undo";
+    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x1df0).await;
+    let letter = on(
+        /*operation*/ 0, /*suffix*/ 0x1df9, /*local_intent_sequence*/ 3,
+    );
+    edit(&store, &admin, &proposal, letter).await;
+    let (scope, session) = (&proposal.scope, &proposal.editor_session_id);
+    let head = &proposal.chapter_revision_id;
+    let call = latest_undo_call(&store, &admin, scope, session, head, /*suffix*/ 0x1dfa).await;
+
+    let (gate, pid) = counters_gate(scope).await;
+    let undo_store = named(name);
+    let mut settled = None;
+    let runs = counting(&admin, "storyos.command_idempotency", scope, async {
+        let agent = async {
+            wait_for_row_lock_of(&admin, name, pid, COUNTERS).await;
+            agent_writes_text(&admin, &proposal).await;
+            gate.batch_execute("ROLLBACK").await.unwrap();
+        };
+        let undone = Box::pin(undo_store.undo_latest_author_action(&call.envelope, &call.input));
+        settled = Some(tokio::join!(undone, agent).0.unwrap());
+    })
+    .await;
+
+    let outcome = settled.unwrap().outcome;
+    assert!(
+        matches!(
+            outcome,
+            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        (runs, operation_candidates(&admin, &proposal).await),
+        (2, vec!["Agent text".to_owned(), SECONDARY_TEXT.to_owned()])
     );
 }
 
