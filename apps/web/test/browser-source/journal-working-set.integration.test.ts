@@ -171,7 +171,7 @@ it("retires each saved and collected group before the next input", async () => {
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 }, 360000);
@@ -317,7 +317,7 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
     expect(unexpected).toEqual([]);
   } finally {
     if (workspace.kind === "editor-ready") workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 }, 360000);
@@ -362,7 +362,7 @@ it("retires settled single-input groups and an applied group that the collection
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 }, 360000);
@@ -483,7 +483,7 @@ it("retires a group that revised a Proposal at the next input, with a closed bou
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -509,7 +509,7 @@ it("retires a candidate group whose text the Server has already at the next inpu
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -546,7 +546,7 @@ it("keeps a group that revised a Proposal while a later record targets the Revis
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -609,7 +609,7 @@ it("retires a group with no effect whose chain the next group continues, as a pa
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -684,7 +684,7 @@ it("continues the input after 2,400 candidate records with no Chapter edit, and 
     expect(applied.unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 }, 360000);
@@ -764,7 +764,7 @@ it("reads a closed boundary again after a reload, and refuses a closed boundary 
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -808,7 +808,7 @@ it("keeps a closed group with no effect while a later record that no group cover
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -844,7 +844,7 @@ it("keeps no candidate text of a group that revised the Proposal, and keeps the 
         targets: [REVISIONS[0]], unexpected: [] });
     } finally {
       workspace.database.close();
-      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
       await deleteJournal(scenario.journalName);
     }
   });

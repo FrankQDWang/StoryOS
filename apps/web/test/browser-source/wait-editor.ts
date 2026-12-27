@@ -219,7 +219,7 @@ export async function openWaitEditor(options: {
     async close() {
       writing.close();
       closeTrackedDatabases(openDatabases);
-      sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
       await deleteJournal(scenario.journalName);
     },
   };

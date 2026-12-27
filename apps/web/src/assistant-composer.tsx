@@ -27,6 +27,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
@@ -189,6 +190,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const canWait = context?.waitsForSave === true && !active;
   // A new Run, and a steering input with a Selection Reference, need the saved text. A stop, and a steering input with no
   // reference, do not wait for the save: their requests have no Chapter and no revision.
+  const readOnly = useReadOnlyTab();
   const canSendWith = (references: number) => active
     ? free && context.chapterId !== undefined && waiting === undefined
       && (context.canSubmit || (context.waitsForSave === true && references === 0))
@@ -441,7 +443,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if ([...back, ...texts].some((text) => text.length > 0) || chosenSkills.length > 0) onReveal?.();
   }, [keptTexts, context?.scope.owner_user_id, context?.scope.project_id]);
   useEffect(() => {
-    if (context === undefined || recovered.current || !available) return;
+    if (context === undefined || recovered.current || !available || readOnly) return;
     recovered.current = true;
     setUnloaded(false);
     const stored = readRunControl(context.scope);
@@ -449,14 +451,14 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (stored?.kind === "guidance" && stored.resend === true) setUnsent(true);
     // The request is frozen with its references, so it needs no save.
     else if (stored !== undefined) void submitControl(stored, true);
-  }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
+  }, [context?.scope.owner_user_id, context?.scope.project_id, available, readOnly]);
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
   // of the card has no Skills. Gives true when the send started.
   const submit = ({ text, references, read, card }: SendSource = { text: message,
     references: sentReferences(draftReferences), read: draftReferences.map((entry) => entry.key), card: false },
   ): boolean => {
-    if (!canSendWith(references.references.length) || text.trim().length === 0 || context === undefined) return false;
+    if (readOnly || !canSendWith(references.references.length) || text.trim().length === 0 || context === undefined) return false;
     if (active) {
       if (!startControl(freezeRunControl(context, run, { kind: "guidance", text: text.trim(), ...references, card,
         read: [...read] }))) return false;
@@ -630,17 +632,17 @@ export function AssistantComposer({ context, available, sending, starting = fals
             ? <>{entry.label.chapter}（小标题「<span className="reference-heading">{entry.label.part.text}</span>」
               {entry.label.candidate === true ? "的修改建议" : ""}）</>
             : draftLabels([entry])[0]}</span>
-          <SymbolButton className="" name="移除引用" data-remove-selection-reference=""
+          <SymbolButton className="" name="移除引用" data-remove-selection-reference="" disabled={readOnly}
             onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></SymbolButton>
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
           <SkillSymbol />
           <span className="reference-label">{shownSkillName(skill.name, skills)}</span>
-          <SymbolButton className="" name="移除技能" data-remove-skill=""
+          <SymbolButton className="" name="移除技能" data-remove-skill="" disabled={readOnly}
             onClick={() => picker.remove(skill.name)}><RemoveSymbol /></SymbolButton>
         </li>)}
       </ul>}
-      <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
+      <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000} disabled={readOnly}
         {...picker.field}
         // Enter and Cmd+Enter (Ctrl+Enter) send the message, and Shift+Enter adds a line. An
         // Enter adds no line also when the composer cannot send. The key goes to an open picker or an input method.
@@ -669,10 +671,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
         {/* The place grows and shrinks, so the model button moves. */}
         {/* The arrow and the stop square are two elements, so a press that starts on one never ends on the other. */}
         <div className="composer-actions" data-open={open}>
-          {control === "send" ? <SymbolButton key="send" ref={keepFocus} className="send-button" type="submit"
+          {control === "send" ? <SymbolButton key="send" ref={keepFocus} className="send-button" type="submit" disabled={readOnly}
             name="发送"><SendSymbol /></SymbolButton>
             : control === "stop" && active && context !== undefined ? <SymbolButton key="stop" ref={keepFocus}
-              className="stop-button" name="停止" data-cancel-agent-run="" onClick={() => {
+              className="stop-button" name="停止" disabled={readOnly} data-cancel-agent-run="" onClick={() => {
                 if (free) startControl(freezeRunControl(context, run, { kind: "cancel" }));
               }}><span className="stop-square" aria-hidden="true" /></SymbolButton> : null}
         </div>

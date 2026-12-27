@@ -393,9 +393,9 @@ does not create it.
    Project remains usable. #56 owns the physical restore mechanism and #64
    owns lifecycle visibility; this journey adds no RPO, RTO, retention, or
    cleanup value.
-7. Open a second tab and write in both tabs. Each tab accepts input as soon
-   as it shows the Chapter, and no tab becomes read-only (ADR 0107). A save
-   on an earlier base gets `stale_authoritative_head` and writes no text.
+7. Open a second tab. It is read-only, and 在这里编辑 makes it the tab that
+   edits, with the text that the first tab did not save (ADR 0166). Write in a
+   second browser too. A save on an earlier base gets `stale_authoritative_head` and writes no text.
 8. Search the full manuscript, replace one visible match
    directly, and verify that a selected multi-match or cross-location change
    returns the approved inspectable refusal without direct authority.

@@ -45,7 +45,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   document.body.replaceChildren();
-  sessionStorage.removeItem(ACTIVE_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
   await deleteJournal(scenario.journalName);
 });
 

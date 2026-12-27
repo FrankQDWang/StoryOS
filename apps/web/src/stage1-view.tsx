@@ -1,4 +1,7 @@
-import { endRepeats } from "./closed-tab-work.ts";
+import { endRepeats } from "./journal-partitions.ts";
+import { editsProject, leaveEdit } from "./project-edit-lock.ts";
+import { inOtherTab, type ProjectEditView, useProjectEdit } from "./use-project-edit.ts";
+import { ReadOnlyLine, ReadOnlyTab, useReadOnlyTab } from "./read-only-line.tsx";
 import type { EditLimit } from "./author-edit-limit.ts";
 import { LocalRecoveryPanel, StoredRecoveryPanel } from "./local-recovery-panel.tsx";
 import {
@@ -25,7 +28,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
-import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
+import { acceptedProjectState, hasStoredDecision, leaveEditorSession } from "./editor-session.ts";
 import {
   chapterSwitchRecoveryMessage,
   DECISION_RUNS_SENTENCE,
@@ -53,7 +56,7 @@ import type {
 import type { ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError,
-  createEditorSessionWritingController } from "./editor-session-writing.ts";
+  createEditorSessionWritingController, type EditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { withOneRetry } from "./owned-command.ts";
@@ -120,6 +123,7 @@ interface Stage1ViewProps {
 
 interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   state: ProjectReadyState;
+  projectEdit: ProjectEditView;
   settingsControl: SettingsControl;
   proposalNavigation: ProposalNavigation;
   proposalFocus: ProposalFocus | undefined;
@@ -410,7 +414,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       editor.current?.openCreatedChapter(chapterId);
     };
   };
-  const canChangeCurrentChapter = state.editor.kind === "editor-ready";
+  // A read-only tab only shows the Chapter (ADR 0166).
+  const opensChapters = state.editor.kind === "editor-ready" || inOtherTab(state);
   // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
   // A Chapter that the tree does not have gives the sentence of the address, and a busy contents refuses the open.
   const { sources } = props.settingsControl;
@@ -431,7 +436,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     return () => { if (sources.current.chapter === open) sources.current.chapter = undefined; };
   });
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId, open: selectChapter,
-    canChangeCurrentChapter,
+    opensChapters,
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <WritingWorkspace
@@ -467,7 +472,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               changes={changes}
               selectedChapterId={status.selectedChapterId}
               onSelectChapter={(chapterId) => { void selectChapter(chapterId, true); }}
-              onChapterPointer={canChangeCurrentChapter ? copies.pointer : undefined}
+              onChapterPointer={opensChapters ? copies.pointer : undefined}
               createsChapter={createsChapter}
               onVolumeUpdated={readTree}
               onRemoveChapter={(chapterId) => editor.current?.removeChapter(chapterId)}
@@ -527,8 +532,9 @@ function ProjectEditorView({
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, sentenceStore, decisionSentenceStore, activityStore,
-  requestRecord,
+  requestRecord, projectEdit,
 }: ProjectEditorViewProps) {
+  const readOnlyTab = useReadOnlyTab();
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
   // The steps of a delete run in this part.
@@ -551,7 +557,8 @@ function ProjectEditorView({
   const [writingSaveState, setSaveState] = useState<
     PendingEditProjection["save_state"] | "pending"
   >(
-    state.editor.kind === "editor-ready" ? state.editor.openedProjection.save_state : "needs_attention",
+    state.editor.kind === "editor-ready" ? state.editor.openedProjection.save_state
+      : state.editor.kind === "editor-in-other-tab" ? "saved" : "needs_attention",
   );
   // A failed Activity read stops this editor part, also when the writing controller publishes later (#2043).
   const [activityStopped, setActivityStopped] = useState(false);
@@ -661,6 +668,8 @@ function ProjectEditorView({
   }, []);
   // The Chapter of the click of the current switch, from the click to its end.
   const switchRef = useRef<string>(undefined);
+  // The Chapter that a read-only page reads now.
+  const browsesRef = useRef<string>(undefined);
   // The newest selection in the contents during a switch with no Arrival Input. Only its Chapter gets an editor.
   const newestRef = useRef<string | undefined>(undefined);
   // The Current Chapter of the Server as this tab knows it. Each Set Current Chapter command expects it.
@@ -794,25 +803,22 @@ function ProjectEditorView({
   // One catch-up runs for each editor part. It waits for an open IME composition, ends input, and makes the editor
   // read-only. It lets the captured input enter the Journal and the submission in flight settle, and closes the
   // controller before the reopen. An Author Undo that is not sent ends first, and the next editor part does its press. The
-  // reopen uses `chapter`, or else the read of a front check in flight. When the reopen keeps the Chapter and opens
-  // nothing, or no place takes its input, the editor stays read-only with its text, and the next return to the front reads the Chapter and opens
-  // again (`keptRef`).
-  const catchingUpRef = useRef(false);
+  // reopen uses `chapter`, or else the read of a front check in flight. When no place takes its input, the editor stays
+  // read-only with its text, and the next return to the front reads the Chapter and opens again (`keptRef`).
+  const catchUpRef = useRef<Promise<void>>(undefined);
   const [catchingUp, setCatchingUp] = useState(false);
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
   const keptRef = useRef<ShownText>(undefined);
   const shownPlacedRef = useRef(false);
-  const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined,
-    keepChapter?: true) => {
-    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
-      keepChapter });
+  const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined) => {
+    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read });
     // An open that did not take the text of the page leaves the input that is in no Journal to the recovery list. When
     // the list does not take it either, the page is its only place, so the page stays.
-    const placed = shownPlacedRef.current || next.kind === "chapter-kept" || writing === undefined || await writing.placeInput();
-    if (next.kind === "chapter-kept" || !placed) {
+    const placed = shownPlacedRef.current || writing === undefined || await writing.placeInput();
+    if (!placed) {
       keptRef.current = shown;
-      if (!placed) setSaveState("needs_attention");
-      histories.waiting.end(placed ? undefined : "told");
+      setSaveState("needs_attention");
+      histories.waiting.end("told");
     } else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
       const unselected = unselectedPlaceRef.current;
@@ -824,9 +830,14 @@ function ProjectEditorView({
       flushSync(() => { onReopenedAnew(next); });
     }
   };
-  const catchUp = async (chapter?: GetChapterResponse, keepChapter?: true) => {
-    if (catchingUpRef.current || writing === undefined) return;
-    catchingUpRef.current = true;
+  /** True while a catch-up runs or ran, and in a read-only tab: this part starts no catch-up then. */
+  const opensAgain = () => catchUpRef.current !== undefined || !editsProject(projectId);
+  const catchUp = async (chapter?: GetChapterResponse) => {
+    if (opensAgain() || writing === undefined) return;
+    catchUpRef.current = runCatchUp(writing, chapter);
+    await catchUpRef.current;
+  };
+  const runCatchUp = async (writing: EditorSessionWritingController, chapter: GetChapterResponse | undefined) => {
     const front = frontReadRef.current;
     await writing.whenComposed();
     writing.endInput();
@@ -838,7 +849,30 @@ function ProjectEditorView({
     const shown = { blocks: writing.snapshot().projection.blocks, candidates: writing.candidatesInMemory(),
       onPlaced: () => { shownPlacedRef.current = true; } };
     writing.close();
-    await reopenWith(shown, read, keepChapter);
+    await reopenWith(shown, read);
+  };
+  // The lock of the Project changed (`useProjectEdit`), and the Project opens again at the Chapter on the page. After a
+  // loss, the input of this tab enters the Journal, which the other tab reads, and nothing goes to the Server after that.
+  // A late answer finds the Journal closed.
+  const endForLock = async () => {
+    waitingStore.current ??= { contents: true,
+      chapterId: newestRef.current ?? switchRef.current ?? browsesRef.current ?? selectedChapterIdRef.current };
+    // A switch and a Proposal navigation in progress end before their command.
+    switchGenerationRef.current += 1;
+    proposalNavigation.sequence += 1;
+    if (writing === undefined || editorState.kind !== "editor-ready") return true;
+    writing.endInput();
+    await writing.whenComposed();
+    flushSync(() => { setCatchingUp(true); });
+    await catchUpRef.current;
+    if (!await writing.placeInput()) {
+      setSaveState("needs_attention");
+      return false;
+    }
+    writing.close();
+    editorState.database.close();
+    leaveEditorSession();
+    return true;
   };
   /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
   const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
@@ -880,7 +914,7 @@ function ProjectEditorView({
       }
       if (document.visibilityState !== "visible" || structureRuns() || handOverRef.current !== undefined
         || selectedChapterIdRef.current !== currentChapterId || frontReadRef.current !== undefined
-        || catchingUpRef.current) return;
+        || opensAgain()) return;
       // Input during the quiet step refuses it, so the check waits for the end of that input and its save, and runs
       // again, with no limit: each wait is for the editor, not a timer. An editor that stopped, needs the author, or
       // closed gives another refusal, and that ends the check (#2591). A tab that went to the background ends the
@@ -902,7 +936,7 @@ function ProjectEditorView({
             return editor !== installed || quiet.result.chapter.current_revision.revision_id === editor
               ? undefined : quiet.result;
           }
-          if (quiet.reason !== "incomplete_semantic_intent" || catchingUpRef.current) return undefined;
+          if (quiet.reason !== "incomplete_semantic_intent" || opensAgain()) return undefined;
           await writing.whenIdle();
         }
       };
@@ -921,6 +955,7 @@ function ProjectEditorView({
     };
   }, [writing]);
 
+  const readOnlyPart = editorState.kind === "editor-in-other-tab";
   // A read-only editor has no writing controller and no input to wait for.
   const runWhenQuiet = <Result,>(condition: "journaled" | "settled",
     command: (projection: PendingEditProjection | null) => Promise<Result>) => writing === undefined
@@ -931,6 +966,7 @@ function ProjectEditorView({
   const browseChapter = (chapterId: string) => {
     const generation = switchGenerationRef.current + 1;
     switchGenerationRef.current = generation;
+    browsesRef.current = chapterId;
     void (async () => {
       const quiet = await runWhenQuiet("journaled", async () => undefined);
       if (generation !== switchGenerationRef.current) return;
@@ -964,10 +1000,19 @@ function ProjectEditorView({
       selectedChapterIdRef.current = opened.chapter.chapter.chapter_id;
       setSelectedChapter(opened.chapter);
       setPending(surface.pending);
-      setSaveState(surface.save_state);
+      setSaveState(readOnlyPart ? "saved" : surface.save_state);
       setReadOnly(!surface.editable);
-    })();
+    })().finally(() => { if (generation === switchGenerationRef.current) browsesRef.current = undefined; });
   };
+  useLayoutEffect(() => {
+    projectEdit.ends = endForLock;
+    projectEdit.readAgain = () => {
+      browseChapter(browsesRef.current ?? selectedChapterIdRef.current);
+      onUndoTree();
+      setProposalRefresh((value) => value + 1);
+    };
+    return () => { projectEdit.ends = projectEdit.readAgain = undefined; };
+  });
 
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter. `place` is the match of
@@ -983,8 +1028,10 @@ function ProjectEditorView({
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
-    // A selection waits until the reopen after an Author Undo ended.
-    if (undoOpensRef.current !== undefined) return waitFor({ chapterId, contents, place, leaves }, undefined);
+    // A selection waits until the reopen after an Author Undo, or after a change of the lock, ended.
+    if (undoOpensRef.current !== undefined || readOnlyPart === editsProject(projectId)) {
+      return waitFor({ chapterId, contents, place, leaves }, undefined);
+    }
     if (structureRuns()) {
       // With no Arrival Input, a selection during a switch in the contents replaces the Arriving Chapter at once. The
       // switch then goes on to the newest selection (ADR 0105).
@@ -1227,6 +1274,7 @@ function ProjectEditorView({
             }
             const next = learned ?? await reopen(reopenAt);
             learned = undefined;
+            if (generation !== switchGenerationRef.current) return;
             // No editor mounts for a Chapter that a later selection replaced.
             if (chapter !== goal()) continue;
             // The failure screen has no way back to the workspace, so a waiting selection runs from this editor part.
@@ -1538,7 +1586,7 @@ function ProjectEditorView({
   // The Arriving Chapter accepts input only when its copy has the fact "no open suggestion" and no notice is open
   // (ADR 0105).
   const accepting = input !== undefined && arriving?.noOpenSuggestion === true
-    && unsavedNotice.current === undefined && !input.stopped() && !resultUnknown;
+    && unsavedNotice.current === undefined && !input.stopped() && !resultUnknown && !readOnlyTab;
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
@@ -1573,7 +1621,7 @@ function ProjectEditorView({
   stopShowsRef.current = stopShows;
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !inputStopped && !resultUnknown && arrival === undefined
-    && handOver === undefined;
+    && handOver === undefined && !readOnlyTab;
   // A message has the text and the decisions of after each press of ⌘Z.
   const undoRuns = undoing || histories.waiting.undoWaits;
   const canSubmit = sendable && saveState === "saved" && !undoRuns;
@@ -1596,6 +1644,7 @@ function ProjectEditorView({
         {alert === undefined ? null : (
             <p role="alert">{alert}</p>
           )}
+        {readOnlyTab || readOnlyPart ? <ReadOnlyLine projectId={projectId} /> : null}
       </div>
       <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
@@ -1638,7 +1687,7 @@ function ProjectEditorView({
           onDecisionEnd={() => {
             copies.proposalsChanged();
             // The author stays in this Chapter, and the text that is not saved goes to the later Revision (ADR 0107).
-            void decisionSettled().then((settled) => { if (settled) catchUp(undefined, true); }, () => {});
+            void decisionSettled().then((settled) => { if (settled) catchUp(); }, () => {});
           }}
           shownWork={shownWork}
           decisionCall={decisionCall}
@@ -1798,7 +1847,7 @@ function ProjectEditorView({
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });
           onReopenedAnew(next);
         }}
-      /> : <StoredRecoveryPanel scope={state.project.project_scope} cryptoImpl={cryptoImpl} />}
+      /> : readOnlyPart ? null : <StoredRecoveryPanel scope={state.project.project_scope} cryptoImpl={cryptoImpl} />}
     </>
   );
 }
@@ -1878,6 +1927,7 @@ function EmptyProjectReadyView({
   unsavedNotice: ArrivalNotice;
 }) {
   useTabTitle(workspaceTabTitle(name.title, undefined));
+  const readOnly = useReadOnlyTab();
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
@@ -1902,7 +1952,7 @@ function EmptyProjectReadyView({
   const { tree } = changes;
   const failure = undo.sentence ?? addressNotice;
   // A Project with no Chapter has no Chapter to open from the address.
-  const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
+  const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, opensChapters: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <WritingWorkspace
@@ -1941,8 +1991,9 @@ function EmptyProjectReadyView({
       )}
       editor={<>
         <ManuscriptMore controls={undo.controls} />
+        {readOnly ? <div className="manuscript-notice"><ReadOnlyLine projectId={project.project.project_id} /></div> : null}
         <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>
-        <StoredRecoveryPanel scope={project.project_scope} cryptoImpl={cryptoImpl} />
+        {readOnly ? null : <StoredRecoveryPanel scope={project.project_scope} cryptoImpl={cryptoImpl} />}
       </>}
     />
   );
@@ -2020,8 +2071,7 @@ function ProtectedReadyView({
   onCreated: (state: ControlledProjectState) => void;
 }) {
   const [library, setLibrary] = useState<ProjectListItem[] | null>(null);
-  // The home page opens or creates one Project at a time. An open that is left behind could release the Web Lock of the
-  // Editor Session that the page shows, and each open adds one history entry (#1992).
+  // The home page opens or creates one Project at a time, because each open adds one history entry (#1992).
   const waiting = useRef(false);
   // The sentence of the open or the create shows from the click until its end (ADR 0123).
   const [opening, setOpening] = useState<HomeSentence>();
@@ -2187,10 +2237,19 @@ function Stage1View({
   const take = (next: ControlledProjectState) => {
     // A Project with a Chapter and one with none have two views, each with its composer.
     if (next.kind !== current.kind && openScope !== undefined) composerPortOf(openScope)?.leaves();
+    // A page that shows no Project lets another tab edit it.
+    if (!("project" in next) && openScope !== undefined) leaveEdit(openScope.project_id);
     setTakenBase(baseOf(next));
     fields.take(next);
     setCurrent(next);
   };
+  const takeAnew = (next: ControlledProjectState) => { take(next); setEditorGeneration((value) => value + 1); };
+  const [heldPresses] = useState(() => new HeldPresses(() => {
+    const now = fields.now();
+    return now === undefined || editsProject(now.projectId);
+  }));
+  const { edits, view: projectEdit } = useProjectEdit({ current, presses: heldPresses, show: takeAnew,
+    open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
   // The rename and the change of the default first line of the open Project wait for each other, and stay through each
   // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict, and the read
   // that the queue asks for after a conflict or an unknown result.
@@ -2223,7 +2282,6 @@ function Stage1View({
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
-  const [heldPresses] = useState(() => new HeldPresses());
   const [authorQueue] = useState(() => createAuthorQueue({
     started: lastTreeRead,
     read: (projectId) => startTreeRead({ baseUrl, projectId,
@@ -2292,7 +2350,7 @@ function Stage1View({
     // key stays put. A deletion of the Chapter of the base moves the base, and the new base snapshot starts the editor
     // part again.
     // The settings card is the first child in each workspace view, so it stays when a first Chapter opens.
-    return <>
+    return <ReadOnlyTab value={!edits}>
       {settings.card}
       <ProjectReadyView
         key={current.project.project.project_id}
@@ -2315,7 +2373,8 @@ function Stage1View({
         searchTimers={searchTimers}
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
-        onReopenedAnew={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
+        onReopenedAnew={takeAnew}
+        projectEdit={projectEdit}
         name={name!}
         paragraphFirstLine={firstLine.shown}
         onProjectActivity={fields.activity}
@@ -2325,10 +2384,10 @@ function Stage1View({
         heldPresses={heldPresses}
         authorQueue={authorQueue}
       />
-    </>;
+    </ReadOnlyTab>;
   }
   if (current.kind === "empty-project-ready") {
-    return <>
+    return <ReadOnlyTab value={!edits}>
       {settings.card}
       <EmptyProjectReadyView
         key={current.project.project.project_id}
@@ -2359,7 +2418,7 @@ function Stage1View({
         heldPresses={heldPresses}
         authorQueue={authorQueue}
       />
-    </>;
+    </ReadOnlyTab>;
   }
   if (current.kind === "protected-ready") {
     return (

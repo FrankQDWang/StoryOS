@@ -186,7 +186,7 @@ it.each([3, 4] as const)("shows the Server text read-only for a version %i Journ
     } finally {
       closeTrackedDatabases(openDatabases);
       document.body.replaceChildren();
-      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
       await deleteJournal(scenario.journalName);
     }
   });
@@ -255,7 +255,7 @@ it("enters local recovery while a page of version 5 keeps the Journal open, and 
       expect(server.unserved).toEqual([]);
     } finally {
       closeTrackedDatabases(openDatabases);
-      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
       await deleteJournal(scenario.journalName);
     }
   });

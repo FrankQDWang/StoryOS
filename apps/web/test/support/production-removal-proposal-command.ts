@@ -27,7 +27,7 @@ function shownBlocks(page: Page): Promise<string[]> {
 /**
  * A removal Operation through the production host (ADR 0116): its Block shows struck with a card, an Acceptance
  * removes the Block, Author Undo brings the Block and the card back, the first key after an Acceptance sends only its
- * own Author Edit at the caret of a Block Join, and a second page gets the Chapter without the Block at its next save
+ * own Author Edit at the caret of a Block Join, and a second browser gets the Chapter without the Block at its next save
  * of another Block (ADR 0107).
  */
 export async function verifyProductionRemovalProposal(context: BrowserContext, origin: string) {
@@ -91,8 +91,9 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   assert.ok(run.decision.locations?.length === 1 && location !== undefined && location.outcome.kind !== "refused");
   assert.equal(location.candidate_text, "");
 
-  // A second page of the same author, open on the Chapter before the Acceptances.
-  const second = await context.newPage();
+  // A second browser of the same author, open on the Chapter before the Acceptances.
+  const other = await context.browser()!.newContext();
+  const second = await other.newPage();
   second.setDefaultTimeout(10_000);
   await second.goto(`${origin}/projects/${projectId}`);
   await second.locator(EDITABLE).waitFor();
@@ -163,7 +164,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
         `GET ${project}/manuscript/statistics`, `GET ${project}/manuscript/tree`, `GET ${project}/proposals/{id}`],
       key: [`POST ${project}/manuscript/author-edits`] });
 
-  // The second page saves another Block on its earlier base and catches up with the Chapter without the removed Block,
+  // The second browser saves another Block on its earlier base and catches up with the Chapter without the removed Block,
   // with no sentence. A save of the Block that page 1 changed would set that Block (ADR 0107).
   await second.bringToFront();
   await second.locator(EDITABLE).focus();
@@ -183,6 +184,6 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   await expect(second.locator('.editor-panel [role="alert"]')).toHaveCount(0);
   await expect(second.locator(".block-proposal")).toHaveCount(0);
   await expect.poll(chapterBlocks).toEqual([`Now. ${OPENING}`, `${FIRST} More.`]);
-  await second.close();
+  await other.close();
   await page.close();
 }

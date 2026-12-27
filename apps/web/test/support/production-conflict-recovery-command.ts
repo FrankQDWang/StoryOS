@@ -72,8 +72,9 @@ export async function verifyConflictedProposalRecovery(input: {
   observer.setDefaultTimeout(10_000);
   try {
     assert.equal((await observer.goto(`${origin}/projects/${projectId}`))?.status(), 200);
-    // A second page of the Project writes with no click (ADR 0107). It has no locator of its own, and it gets the
-    // Proposal from the open Proposal list.
+    // The second page takes the edit (ADR 0166). It has no locator of its own, and it gets the Proposal from the open
+    // Proposal list.
+    await observer.locator("[data-edit-here]").click();
     await observer.locator("[data-manuscript-editor][contenteditable='true']").waitFor();
     const restored = observer.locator(`[data-proposal-id="${proposalId}"][data-proposal-session="eligible"]`);
     await restored.locator("button[data-proposal-accept]").waitFor();

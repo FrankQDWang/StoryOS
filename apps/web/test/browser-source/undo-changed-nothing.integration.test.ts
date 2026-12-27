@@ -6,7 +6,7 @@ import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { createRetryPauses } from "../../src/retry-pauses.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, journalFaults, openWorkspace,
+import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -362,18 +362,6 @@ it("sends nothing for a click that waited when the reopen after the Undo of a ne
   await expect.poll(() => server.answered.filter((name) => name === SWITCH).length).toBe(1);
   await new Promise((resolve) => { setTimeout(resolve, 200); });
   expect(server.requests.slice(requests)).toEqual([]);
-});
-
-it("opens the earlier Chapter also when the page cannot read its Journal at the answer", async () => {
-  const workspace = await afterSwitch();
-  const { server } = workspace;
-  const answer = server.undoAnswer as () => object;
-  server.undoAnswer = () => { journalFaults.snapshotRead = true; return answer(); };
-  await press();
-  await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
-  journalFaults.snapshotRead = false;
-  server.release(`GET ${P}`);
-  await expect.poll(() => chapter(workspace)).toEqual({ title: "Chapter A", body: "Base", editable: true });
 });
 
 // Another tab sets Chapter A current before the Undo of a rename and Chapter B after it, so the reopen gives the base

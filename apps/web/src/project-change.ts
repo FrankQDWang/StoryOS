@@ -5,6 +5,7 @@ import { StoryOSProtocolError, type FirstLine }
 
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable, renameOwnedProject }
   from "./rename-project.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { focusIsFree } from "./tree-change.ts";
 
@@ -279,7 +280,7 @@ export function useProjectChanges(options: {
       order: failed.current });
   };
   const send = (asked: Asked, target: ProjectTarget) => {
-    if (target.revision === undefined) return;
+    if (target.revision === undefined || !editsProject(target.projectId)) return;
     const list = actions.current.get(target.projectId) ?? [];
     // A later choice of the default first line takes the place of a choice that waits and did not go yet.
     const kept = list.filter((each, index) => index === 0

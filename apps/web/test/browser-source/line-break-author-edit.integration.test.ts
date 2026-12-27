@@ -110,7 +110,7 @@ it.each([
     writing.close();
     host.remove();
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct });
   }

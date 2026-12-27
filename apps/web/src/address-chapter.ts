@@ -10,14 +10,13 @@ export const ADDRESS_CHAPTER_NOT_FOUND_SENTENCE = "找不到这个章节。";
  * The address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094). When the manuscript tree is read, the
  * workspace opens the Chapter one time with `open`, the steps of a click in the tree. The Current Chapter sends no
  * command. A Chapter that the tree of this Project does not have (also a value that is not a Chapter identity or a
- * Chapter of another Project), or a workspace that cannot change the Current Chapter, opens nothing and calls
- * `onNotFound`. The result is true while the Conversation of the address must wait: the workspace opens the
+ * Chapter of another Project), or a workspace that opens no Chapter, opens nothing and calls `onNotFound`. The result is true while the Conversation of the address must wait: the workspace opens the
  * Conversation after `open` ends, also when the workspace opened again at the Chapter.
  */
 export function useAddressChapter(options: {
   tree: GetManuscriptTreeResponse | undefined;
   currentChapterId: string | undefined;
-  canChangeCurrentChapter: boolean;
+  opensChapters: boolean;
   open: (chapterId: string) => Promise<boolean>;
   onNotFound: () => void;
 }): boolean {
@@ -35,7 +34,7 @@ export function useAddressChapter(options: {
       return;
     }
     const known = tree.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === chapterId));
-    if (!known || !options.canChangeCurrentChapter) {
+    if (!known || !options.opensChapters) {
       options.onNotFound();
       release();
       return;

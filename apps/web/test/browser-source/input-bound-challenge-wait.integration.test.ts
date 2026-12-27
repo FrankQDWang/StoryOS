@@ -169,7 +169,7 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
   const cleanup = async () => {
     unmount();
     document.body.replaceChildren();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   };
   /** Types 260 letters "x", which is more than one save has, or fewer when the editor stops input. */

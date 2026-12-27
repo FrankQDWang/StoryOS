@@ -12,7 +12,7 @@ import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-
 import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// A decision that a failed test held keeps its Web Lock, so the next test cannot decide.
+// A decision that a failed test held ends before the next test.
 let releaseAll = () => {};
 /** The hooks of a test file of these decisions. The file calls it one time at its top. */
 export function useDecisionPage() {

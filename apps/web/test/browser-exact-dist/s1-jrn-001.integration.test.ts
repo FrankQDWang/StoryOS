@@ -283,7 +283,7 @@ afterEach(async () => {
   await closeApplicationFrame();
   await updateClientSessionCookie({ action: "clear" });
   await updateClipboardPermission({ action: "clear" });
-  sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  localStorage.removeItem(ACTIVE_SESSION_KEY);
   await deleteJournalDatabase();
   document.body.replaceChildren();
 });

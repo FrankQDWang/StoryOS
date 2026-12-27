@@ -132,7 +132,7 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
     inOrder.database.close();
   } finally {
     closeTrackedDatabases(openDatabases);
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

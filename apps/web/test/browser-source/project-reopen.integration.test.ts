@@ -705,7 +705,7 @@ it("opens a Project with its stored Editor Session with the independent reads in
   const server = fakeServer({ reads: [PROTOCOL, LIST, PROJECT_READ, chapterRead(CHAPTER), SESSION_READ,
     ...PROJECT_READS] });
   await deleteJournal(server.scenario.journalName);
-  sessionStorage.setItem(`active_session:${OWNER}:${PROJECT}`, SESSION);
+  localStorage.setItem(`active_session:${OWNER}:${PROJECT}`, SESSION);
   server.hold([PROTOCOL, PROJECT_READ, LIST]);
   const opening = openControlledProject({ baseUrl: location.origin, projectId: PROJECT,
     fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
@@ -855,7 +855,7 @@ it("opens the Current Chapter of the Project read after another tab switched the
     const expected = { open: [LIST, PROJECT_READ].sort(), chapters: [chapterRead(CHAPTER), chapterRead(CHAPTER_B)],
       creations: 1 };
     await settledRequests(server, requests, expected);
-    expect({ ...requests(), stored: sessionStorage.getItem(`active_session:${OWNER}:${PROJECT}`),
+    expect({ ...requests(), stored: localStorage.getItem(`active_session:${OWNER}:${PROJECT}`),
       unexpected: server.log.unexpected }).toEqual({ ...expected, stored: LATER_SESSION, unexpected: [] });
   });
 
@@ -2387,30 +2387,6 @@ it.each(ORDERS)("opens a new tab with the reads of the Project in the step of th
   expect(screenState(tab.root())).toMatchObject({ title: "Chapter A", save: "saved", revision: REVISION });
 });
 
-it.each(ORDERS)("opens a second tab of a Project that another tab writes in with the steps of a new tab and no"
-  + " takeover (answers in %s order)", async (order) => {
-    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE], proposals: true,
-      sessions: [SESSION, LATER_SESSION] });
-    await openWorkspace(server);
-    // The first Activity read of the first tab can come after its page shows (issue 2313).
-    await expect.poll(() => server.log.started.includes(ACTIVITY_READ)).toBe(true);
-    // The second tab has its own session storage, so it has no Editor Session (ADR 0107).
-    sessionStorage.clear();
-    await expect.poll(server.inFlight).toEqual([]);
-    const from = server.log.started.length;
-    const tab = loadHeld(server);
-
-    await expectSteps(server, from, NEW_TAB_STEPS, () => screenState(tab.root()).cards.length === 1, order,
-      async (step) => { if (step === OPEN_ENDS) await tab.mount(); });
-
-    // Each tab has its own Editor Session and its own Journal partition.
-    const partitions = (await journalRows(server)).partitions as [string, { editor_session_id: string }][];
-    expect({ screen: screenState(tab.root()), stored: sessionStorage.getItem(`active_session:${OWNER}:${PROJECT}`),
-      partitions: partitions.map(([, partition]) => partition.editor_session_id).sort() }).toMatchObject({
-      screen: { title: "Chapter A", save: "saved", revision: REVISION }, stored: LATER_SESSION,
-      partitions: [SESSION, LATER_SESSION].sort() });
-  });
-
 it.each([
   { decision: "acceptance", command: ACCEPTANCE, button: "accept",
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ],
@@ -2443,7 +2419,7 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 10, transactions: 28,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 10, transactions: 27,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}接受拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,

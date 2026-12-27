@@ -2,6 +2,7 @@ import type { FirstLine } from "../../../generated/typescript/storyos-public-rel
 import { useEffect, useRef } from "react";
 
 import type { SettingsSectionProps } from "./project-settings.tsx";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The default first line of the open Project, as the section 正文 and the manuscript show it (ADR 0126). */
 export interface FirstLineSetting {
@@ -26,6 +27,7 @@ const CHOICES: readonly { value: FirstLine; label: string }[] = [
  */
 export function BodyTextSection({ firstLine, onCommand }: SettingsSectionProps) {
   // The card keeps itself through a close while the change waits, and opens again at 正文 after a failure.
+  const readOnly = useReadOnlyTab();
   const waits = firstLine?.waits ?? false;
   const failure = firstLine?.failure;
   const told = useRef({ waits: false, failure: undefined as string | undefined });
@@ -45,7 +47,7 @@ export function BodyTextSection({ firstLine, onCommand }: SettingsSectionProps) 
         </div>
         <div className="settings-choice" role="group" aria-labelledby="paragraph-first-line-heading">
           {CHOICES.map(({ value, label }) => (
-            <button key={value} type="button" aria-pressed={firstLine?.shown === value}
+            <button key={value} type="button" disabled={readOnly} aria-pressed={firstLine?.shown === value}
               data-first-line-choice={value} onClick={() => { firstLine?.choose(value); }}>{label}</button>
           ))}
         </div>

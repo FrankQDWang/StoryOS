@@ -78,7 +78,7 @@ it.each(["changed_head", "legacy_editor_contract"] as const)("preserves the comp
   };
   let database: IDBDatabase | undefined;
   await deleteJournal(scenario.journalName);
-  sessionStorage.setItem(activeSessionKey, SESSION);
+  localStorage.setItem(activeSessionKey, SESSION);
   try {
     const input = { baseUrl: location.origin, project: scenario.project,
       chapter: scenario.chapter, profile: scenario.profile, fetchImpl };
@@ -109,15 +109,20 @@ it.each(["changed_head", "legacy_editor_contract"] as const)("preserves the comp
           current_revision: chapterRevision(FIRST_REVISION, "Changed") } } });
     if (reopened.kind === "editor-ready") reopened.database.close();
     expect(reopened).toMatchObject({ kind: "editor-read-only-recovery", code: "local_journal_unavailable" });
-    expect(await readCompleteJournal()).toEqual(before);
-    expect(sessionStorage.getItem(activeSessionKey)).toBe(SESSION);
-    // At a changed head, the catch-up creates a new Editor Session (ADR 0107). This Server refuses it,
-    // and the stored Session stays.
-    expect(requests).toEqual([`GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`,
-      ...boundary === "changed_head" ? [`POST /api/v1/projects/${PROJECT}/editor-sessions`] : []]);
+    // The open creates a new Editor Session (ADR 0107, ADR 0166), and this Server refuses it. The text of the stored
+    // Session goes into the recovery list, and no row changes.
+    const after = await readCompleteJournal();
+    const metadata = stores.indexOf("metadata");
+    const added = (after[metadata] as { key: string }[]).filter(({ key }) => !(before[metadata] as { key: string }[])
+      .some((row) => row.key === key)).map(({ key }) => key.split(":")[0]);
+    const others = (rows: object[]) => rows.filter((_, index) => index !== metadata);
+    expect({ rows: others(after), kept: (after[metadata] as object[]).length - added.length, added })
+      .toEqual({ rows: others(before), kept: before[metadata]!.length,
+        added: ["local_retained_recovery", "partition_closed"] });
+    expect(requests.at(-1)).toBe(`POST /api/v1/projects/${PROJECT}/editor-sessions`);
   } finally {
     database?.close();
-    sessionStorage.removeItem(activeSessionKey);
+    localStorage.removeItem(activeSessionKey);
     await deleteJournal(scenario.journalName);
   }
 });
@@ -536,6 +541,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
   async function deleteWorkspace(workspace: EditorReadyState): Promise<void> {
     workspace.database.close();
     await deleteJournal(scenario.journalName);
+    localStorage.setItem(`active_session:${OWNER}:${PROJECT}`, SESSION);
   }
 
   async function replaceGroups(
@@ -1266,7 +1272,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     openDatabase = undefined;
   } finally {
     openDatabase?.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

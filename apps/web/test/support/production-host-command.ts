@@ -12,7 +12,7 @@ const MANUSCRIPT_EDITOR = "[data-manuscript-editor]";
 const MANUSCRIPT_EDITABLE = "[data-manuscript-editor][contenteditable='true']";
 
 async function sessionId(page: Page, projectId: string): Promise<string> {
-  const value = await page.evaluate((key) => sessionStorage.getItem(key),
+  const value = await page.evaluate((key) => localStorage.getItem(key),
     `active_session:${USER}:${projectId}`);
   assert.ok(value !== null && UUID.test(value), "the production Editor Session must exist");
   return value;
@@ -91,28 +91,11 @@ async function typeAndSave(page: Page, place: "start" | "end", text: string): Pr
   await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
 }
 
-/**
- * Types `text` at the start or the end of the text of a page that can have an earlier base, and waits until the page
- * shows `body` and saved it. A save on an earlier base gets `stale_authoritative_head`, and the page catches up with
- * no sentence (ADR 0107).
- */
-async function typeOnEarlierBase(page: Page, place: "start" | "end", text: string, body: string): Promise<void> {
-  const editor = page.locator(MANUSCRIPT_EDITABLE);
-  await editor.focus();
-  await editor.evaluate((element, atStart) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    range.collapse(atStart);
-    window.getSelection()?.removeAllRanges();
-    window.getSelection()?.addRange(range);
-  }, place === "start");
-  await page.keyboard.insertText(text);
-  await page.waitForFunction((expected) => {
-    const status = document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]');
-    const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]
-      .map((block) => block.textContent ?? "").join("\n");
-    return status !== null && status.getAttribute("data-editor-failure") === "" && shown === expected;
-  }, body);
+/** Clicks 在这里编辑 in a read-only page, and waits until the page edits (ADR 0166). */
+async function editHere(page: Page): Promise<void> {
+  await page.locator("[data-edit-here]").click();
+  await page.locator(MANUSCRIPT_EDITABLE).waitFor();
+  assert.equal(await page.locator("[data-read-only-line]").count(), 0);
 }
 
 export async function verifyProductionHostJourney(sharedContext: BrowserContext): Promise<void> {
@@ -195,40 +178,77 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     assert.equal(await manuscriptBody(writer),
       "Saved after replay generation two.\nThe second block of page one.");
 
-    // ADR 0107: page 2 opens the same Project and types at once, with no click on a button.
+    // ADR 0166: page 2 opens the same Project and only shows it, until the author clicks 在这里编辑.
     assert.equal((await observer.goto(projectUrl))?.status(), 200);
-    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
-    assert.notEqual(await sessionId(observer, projectId), writerId);
+    await observer.locator("[data-read-only-line]").waitFor();
+    assert.equal(await observer.locator(MANUSCRIPT_EDITABLE).count(), 0);
+    assert.equal(await manuscriptBody(observer), await manuscriptBody(writer));
+    await editHere(observer);
+    assert.equal(await sessionId(observer, projectId), writerId);
+    await writer.locator("[data-read-only-line]").waitFor();
+    assert.equal(await writer.locator(MANUSCRIPT_EDITABLE).count(), 0);
     await typeAndSave(observer, "start", "Page two: ");
     const afterPageTwo = "Page two: Saved after replay generation two.\nThe second block of page one.";
+    // A reload of the page that edits keeps the edit, also while page 1 waits for it, and it never shows the line.
+    await observer.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.querySelector("[data-read-only-line]") !== null) document.documentElement.dataset.sawLine = "";
+      }).observe(document, { childList: true, subtree: true });
+    });
     await observer.reload();
     await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    assert.equal(await observer.locator("html[data-saw-line]").count(), 0);
     assert.equal(await manuscriptBody(observer), afterPageTwo);
 
-    // Page 1 did not read again, so its base is earlier. It types on the second block, which page 2 did not change, and
-    // both edits stay (ADR 0107).
-    const afterPageOne = `${afterPageTwo} Page one again.`;
-    await typeOnEarlierBase(writer, "end", " Page one again.", afterPageOne);
-    await writer.reload();
-    await writer.locator(MANUSCRIPT_EDITABLE).waitFor();
-    assert.equal(await manuscriptBody(writer), afterPageOne);
-
-    // Both pages type on the first block. Page 2 types later on its earlier base, so its text of that block wins, and
-    // the second block keeps the text of page 1.
-    await typeOnEarlierBase(writer, "start", "One: ", `One: ${afterPageOne}`);
-    const afterSameBlock = `Two: ${afterPageOne}`;
-    await typeOnEarlierBase(observer, "start", "Two: ", afterSameBlock);
-    await observer.reload();
-    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
-    assert.equal(await manuscriptBody(observer), afterSameBlock);
-    // The editor can send a typed line feed and the text after it in one or two Author Edits, so the count of that
-    // kind comes from the store. Each applied Author Edit, the Volume, and the Chapter is one author action. Each save
-    // on an earlier base also has a conflicted Receipt, which is no author action.
+    // Page 1 takes the edit back while a save of page 2 did not arrive. It reads that text from the Journal and saves it.
     const count = async (result: string) => Number(await queryPostgres(`SELECT count(*)::text
       FROM storyos.domain_receipts WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'
       AND result_kind ${result}`));
+    const before = await count("= 'authoritative_applied'");
+    const held = new Promise<() => Promise<void>>((resolve) => {
+      void observer.route("**/manuscript/author-edits", (route) => { resolve(() => route.continue()); }, { times: 1 });
+    });
+    await observer.locator(MANUSCRIPT_EDITABLE).focus();
+    await observer.keyboard.insertText("New. ");
+    const land = await held;
+    const typed = await manuscriptBody(observer);
+    assert.ok(typed.includes("New. ") && typed.replace("New. ", "") === afterPageTwo);
+    await editHere(writer);
+    await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
+    assert.equal(await manuscriptBody(writer), typed);
+    await observer.locator("[data-read-only-line]").waitFor();
+    // The request of page 2 arrives late, and the Server does not save the text again.
+    const landed = observer.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits"));
+    await land();
+    assert.equal((await landed).status(), 200);
+    assert.equal(await count("= 'authoritative_applied'"), before + 1);
+    await typeAndSave(writer, "end", " Page one again.");
+
+    // Page 1 closes, and page 2 edits with no act of the author.
+    await writer.close();
+    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    assert.equal(await manuscriptBody(observer), `${typed} Page one again.`);
+    await typeAndSave(observer, "start", "Two: ");
+    await observer.reload();
+    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    assert.equal(await manuscriptBody(observer), `Two: ${typed} Page one again.`);
+
+    // Page 2 goes back to the list, and page 3 edits. The click of page 2 on the Project does not take the edit.
+    const listed = observer.locator(`button[data-open][data-project-id="${projectId}"]`);
+    await observer.goto(`${origin}/`);
+    await listed.click();
+    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    await Promise.all([observer.waitForEvent("load"), observer.goBack()]);
+    const third = await context.newPage();
+    assert.equal((await third.goto(projectUrl))?.status(), 200);
+    await third.locator(MANUSCRIPT_EDITABLE).waitFor();
+    await listed.click();
+    await observer.locator("[data-read-only-line]").waitFor();
+    assert.equal(await third.locator("[data-read-only-line]").count(), 0);
+    // The editor can send a typed line feed and the text after it in one or two Author Edits, so the count of that
+    // kind comes from the store. Each applied Author Edit, the Volume, and the Chapter is one author action.
     const [applied, conflicted] = [await count("= 'authoritative_applied'"), await count("= 'conflicted'")];
-    assert.ok(applied >= 5 && conflicted === 2);
+    assert.ok(applied >= 6 && conflicted === 0);
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
       createChapter: 1, applyAuthorEdit: applied + conflicted }, authorActions: applied + 2 });
     assert.deepEqual(errors, []);
@@ -241,25 +261,16 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
 }
 
 /**
- * #1953: page 1 has unsent text on Chapter A, and page 2 writes on A and then selects Chapter B. A new load of page 1
- * sets A current again, puts its text on the later Revision of A, and sends it. The journey has its own Project, so its
- * Command Challenges stay in the budget of one Project.
- *
- * With `held` "save" (#1964), page 1 sends its save, the save does not reach the Server, and page 1 leaves its document.
- * Then page 2 only selects Chapter B. The Server has no row of the save, so the new load of page 1 opens Chapter A with the
- * text and sends the same save again, with no other command (ADR 0160).
+ * Two browsers of one author (ADR 0166). Page 1 has unsent text on Chapter A, and page 2 writes on A and then selects
+ * Chapter B. A new load of page 1 opens B, shows its text in 本地恢复内容, and does not
+ * set Chapter A current.
  *
  * With `held` "response" (#1972), the Server applies the Author Edit of page 1, page 1 gets no response, and page 1
- * leaves its document, so the group has an unknown result. Then page 2 only selects Chapter B. The new load of page 1
- * asks the outcome first, settles the group, and opens Chapter B. Page 1 then selects Chapter A, which has the text, and
- * types on it.
- *
- * With `held` "outcome_unavailable" (#1972), the same lost response comes first, and the outcome Query of the new load
- * fails. The load sends no command and opens Chapter A with the text of the group, not saved. When the Query answers,
- * the group settles, and a reload shows the text on the Server.
+ * leaves its document, so the group has an unknown result. The new load of page 1 asks the outcome first, settles the
+ * group, and opens Chapter B with no row. Page 1 then selects Chapter A, which has the text, and types on it.
  */
 export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserContext,
-  held: "clock" | "save" | "response" | "outcome_unavailable" = "clock"): Promise<void> {
+  held: "clock" | "response" = "clock"): Promise<void> {
   const configured = process.env.STORYOS_DEV_SERVER;
   assert.ok(configured, "run the production journey through the Project Scope verification entry");
   const origin = new URL(configured).origin;
@@ -301,12 +312,10 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     assert.equal(await manuscriptBody(writer), "The first block.\nThe second block.");
     // The pause moves the clock of page 1 only a little, so page 1 sees no time of the Server as late.
     if (held === "clock") await late.clock.pauseAt(Date.now() + 100);
-    // With "save", the Author Edit of page 1 does not reach the Server.
     // With "response", the Author Edit goes to the Server and its response does not come back to page 1.
     let resolveHeld = () => {};
     const requestHeld = new Promise<void>((resolve) => { resolveHeld = resolve; });
-    if (held === "save") await writer.route("**/manuscript/author-edits", () => { resolveHeld(); });
-    else if (held === "response" || held === "outcome_unavailable") {
+    if (held === "response") {
       await writer.route("**/manuscript/author-edits", async (route) => {
         assert.equal((await route.fetch()).status(), 200);
         resolveHeld();
@@ -320,14 +329,12 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
     });
-    // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause), so both edits
-    // stay (ADR 0107).
+    // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause).
     await writer.keyboard.insertText(" Unsent on page one.");
     await writer.locator('[data-save-state="saving"][data-unsettled-intent-count="1"]').waitFor();
-    if (held !== "clock") {
+    if (held === "response") {
       await requestHeld;
-      // Page 1 leaves its document while its request has no response. The tab keeps its sessionStorage, so its next
-      // load has its stored Editor Session.
+      // Page 1 leaves its document while its request has no response.
       await writer.unrouteAll({ behavior: "ignoreErrors" });
       await writer.goto("about:blank");
     }
@@ -344,31 +351,19 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     writer.on("request", (request) => {
       if (request.method() !== "GET") commands.push(`${request.method()} ${new URL(request.url()).pathname}`);
     });
-    if (held === "outcome_unavailable") {
-      await writer.route("**/manuscript/author-edit-outcomes/**", (route) => route.abort());
-    }
     if (held === "clock") await writer.reload();
     else assert.equal((await writer.goto(`${origin}/projects/${projectId}`))?.status(), 200);
     if (held === "clock") await late.clock.resume();
-    const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block. Unsent on page one.`;
-    if (held === "outcome_unavailable") {
-      // The result is not known, so the load sends no command and opens Chapter A with the text of the group.
-      await writer.waitForFunction((expected) => {
-        const status = document.querySelector('[data-save-state="saving"][data-unsettled-intent-count="1"]');
-        const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]
-          .map((block) => block.textContent ?? "").join("\n");
-        return status !== null && shown === expected;
-      }, afterLoad);
-      assert.equal(await writer.locator('[data-save-state="saved"]').count(), 0);
-      assert.deepEqual(commands, []);
-      await writer.unrouteAll({ behavior: "ignoreErrors" });
-    }
-    if (held === "response") {
-      // The text of the group is on the Server, so the load opens the Chapter that page 2 set current.
-      await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
-      assert.equal(await manuscriptBody(writer), "");
-      await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
-    }
+    // The load opens the Chapter that page 2 set current.
+    await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
+    assert.equal(await manuscriptBody(writer), "");
+    assert.deepEqual(await writer.locator("[data-local-recovery-text]").allTextContents(),
+      held === "clock" ? ["The first block.\nThe second block. Unsent on page one."] : []);
+    // The new Editor Session of the Current Chapter is the one command: no page sets a Chapter current at a load.
+    assert.deepEqual(commands, [`POST /api/v1/projects/${projectId}/editor-sessions`]);
+    const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block.${
+      held === "clock" ? "" : " Unsent on page one."}`;
+    await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
     // The Arriving Chapter shows the same text before its switch ends, and the end of the switch can move the caret. So the
     // input waits for the end of the switch (ADR 0105).
     await writer.waitForFunction((expected) => {
@@ -378,26 +373,16 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       return status !== null && status.getAttribute("data-editor-failure") === ""
         && status.getAttribute("data-arrival-no-open-suggestion") === "" && shown === expected;
     }, afterLoad);
-    if (held === "save") assert.deepEqual(commands, [`POST /api/v1/projects/${projectId}/manuscript/author-edits`]);
-    if (held === "outcome_unavailable" || held === "save") {
-      // The Project keeps Chapter B current, so the reload opens B. Chapter A has the text on the Server.
-      await writer.reload();
-      await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
-      await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
-      await writer.waitForFunction((expected) => [...document.querySelectorAll("[data-manuscript-editor] > p")]
-        .map((block) => block.textContent ?? "").join("\n") === expected, afterLoad);
-    } else {
-      await typeAndSave(writer, "end", " Typed after the load.");
-      await writer.reload();
-      await writer.locator(MANUSCRIPT_EDITABLE).waitFor();
-      assert.equal(await manuscriptBody(writer), `${afterLoad} Typed after the load.`);
-    }
+    await typeAndSave(writer, "end", " Typed after the load.");
+    await writer.reload();
+    await writer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    assert.equal(await manuscriptBody(writer), `${afterLoad} Typed after the load.`);
     // Each applied Author Edit, the Volume, each Chapter, and each Set Current Chapter is one author action.
     const count = async (result: string) => Number(await queryPostgres(`SELECT count(*)::text
       FROM storyos.domain_receipts WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'
       AND result_kind ${result}`));
     const [applied, conflicted] = [await count("= 'authoritative_applied'"), await count("<> 'authoritative_applied'")];
-    assert.ok(applied >= (held === "clock" ? 4 : held === "response" ? 3 : 2));
+    assert.ok(applied >= 3);
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
       createChapter: 2, setCurrentChapter: 2, applyAuthorEdit: applied + conflicted }, authorActions: applied + 5 });
     assert.deepEqual(errors, []);

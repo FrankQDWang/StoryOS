@@ -98,7 +98,7 @@ it("settles a stored edge insertion of an earlier client next to an inline Propo
       expect(sent).toEqual({ authorEdits: 1, outcomes: 2 });
     } finally {
       closeTrackedDatabases(databases);
-      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
       await deleteJournal(scenario.journalName);
     }
   });

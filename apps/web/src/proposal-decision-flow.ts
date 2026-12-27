@@ -16,15 +16,10 @@ import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from ".
 import type { EditorReadyState } from "./editor-types.ts";
 import { commandRefusalCode } from "./refused-command.ts";
 
-/** The lock of the decisions of one Proposal in one Journal partition. Accept, Reject, and Withdraw share it. */
-export function decisionLockName(workspace: EditorReadyState, proposalId: string): string {
-  return `storyos-decision:${workspace.partition.journal_partition_id}:${proposalId}`;
-}
-
 /**
  * One decision call of the page, also after the end of the display that started it (#2562). A Chapter switch is refused
  * while it `waits`. A Withdrawal is `released` when its record is stored. An Acceptance or a Rejection is `answered` when
- * its locked call ended, and the page can then open again before the call is `ended`.
+ * its Journal and its request ended, and the page can then open again before the call is `ended`.
  */
 export type PageDecisionCall = { readonly proposalId: string;
   readonly phase: "waits" | "released" | "answered" | "ended"; readonly end: () => void };
@@ -151,28 +146,9 @@ export function retryPendingDisplayedRejection(options: DecisionTarget): Promise
   return retry(REJECTION, options) as Promise<RejectProposalOperationsResponse>;
 }
 
-/** An `async` function, so that each call gives a promise also when the browser has no lock manager. */
-async function locked<T>(kind: DecisionKind, target: DecisionTarget, action: () => Promise<T>): Promise<T> {
-  if (globalThis.navigator?.locks === undefined) {
-    throw new Error(`Protected ${kind.word} transport lock is unavailable`);
-  }
+/** Sends again the one stored decision of this kind of the Proposal. A retry never makes a new flight. */
+async function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResponse> {
   try {
-    return await navigator.locks.request(decisionLockName(target.workspace, target.proposalId), action);
-  } finally {
-    target.marks?.released?.();
-  }
-}
-
-function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValues): Promise<DecisionResponse> {
-  return locked(kind, target, () => decideLocked(kind, target, values));
-}
-
-/**
- * Sends again the one stored decision of this kind of the Proposal. The read of the flight is inside the lock. The check
- * of the page can settle the flight with no lock, so a retry never makes a new flight.
- */
-function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResponse> {
-  return locked(kind, target, async () => {
     const prefix = `${decisionPrefix(kind.command)}:${target.workspace.partition.journal_partition_id}:${target.proposalId}:`;
     const request = target.workspace.database.transaction("metadata", "readonly")
       .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
@@ -185,10 +161,12 @@ function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResp
       throw new Error(`${kind.word} recovery is not available`);
     }
     const input = decisionInput(flight);
-    return decideLocked(kind, target, { proposalRevisionId: input.proposal_revision_id,
+    return await sendDecision(kind, target, { proposalRevisionId: input.proposal_revision_id,
       operationIds: decisionMembers(flight.author_visible_decision_ref),
       validationReceiptId: input.validation_receipt_id, targetRevisionIds: input.target_revisions }, flight);
-  });
+  } finally {
+    target.marks?.released?.();
+  }
 }
 
 /**
@@ -214,9 +192,17 @@ class UnknownDelivery extends Error {
   }
 }
 
+async function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValues): Promise<DecisionResponse> {
+  try {
+    return await sendDecision(kind, target, values);
+  } finally {
+    target.marks?.released?.();
+  }
+}
+
 /** `given` is the flight of a retry. With no `given`, a decision with no flight makes one. */
-async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: DecisionValues, given?: DecisionFlight):
-  Promise<DecisionResponse> {
+async function sendDecision(kind: DecisionKind, target: DecisionTarget, values: DecisionValues,
+  given?: DecisionFlight): Promise<DecisionResponse> {
   const { workspace } = target;
   // The author pressed the retry of a `given` flight.
   const limit = given === undefined ? DECISION_SEND_LIMIT_MS : DECISION_RETRY_LIMIT_MS;

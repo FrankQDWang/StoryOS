@@ -56,6 +56,7 @@ import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
 } from "./selection-reference-draft.ts";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The range of a search match in the text of its Block (#2092). */
 export interface ManuscriptPlace {
@@ -207,6 +208,7 @@ export function ManuscriptEditor({
   acceptedCaret,
   onEditLimit,
 }: ManuscriptEditorProps) {
+  const readOnlyTab = useReadOnlyTab();
   const onEditLimitRef = useRef(onEditLimit);
   onEditLimitRef.current = onEditLimit;
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
@@ -920,7 +922,7 @@ export function ManuscriptEditor({
     const renderedKey = rendered?.map(blockForm).join(" ");
     // Author input after this render is newer than these blocks. The render for that input does this check again.
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
-      && !paragraphsEqual(rendered, blocks) && (textTakenRef.current !== textGiven
+      && !paragraphsEqual(rendered, blocks) && (readOnlyTab || textTakenRef.current !== textGiven
         || written?.projection.save_state === "saved" && written.projection.unsettled_intent_count === 0)))) {
       hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
         written?.undoing === true || written?.undone !== undefined);
@@ -1110,7 +1112,7 @@ export function ManuscriptEditor({
     <p className="editor-announcement" aria-live="polite" aria-atomic="true">
       {`${announcements.reason}${announcements.count > 0 && announcements.count % 2 === 0 ? "\u00A0" : ""}`}
     </p>
-    {referenceSource === undefined ? null
+    {referenceSource === undefined || readOnlyTab ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
         onShown={setCardShown} />}
     <ParagraphHandle editor={editor} editable={editable && arrival === undefined} cardShown={cardShown}

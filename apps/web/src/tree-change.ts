@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ActEnd, type AuthorQueue, type QueueView, shownWith } from "./author-queue.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, isCreate, type NewTreeItem, type Tree } from "./tree-acts.ts";
 
@@ -26,8 +27,9 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** True until the last command and the steps of the view around it ended. */
   waits: () => boolean;
   /**
-   * True while the view takes no change of the tree, also none that waits: the Undo of a Project with no Chapter can
-   * end the view (ADR 0155). No create form opens then, and an open form keeps its text.
+   * True while the view takes no change of the tree, also none that waits: in a read-only tab (ADR 0166), and during the
+   * Undo of a Project with no Chapter, which can end the view (ADR 0155). No create form opens then, and an open form
+   * keeps its text.
    */
   refuses: () => boolean;
   /**
@@ -103,15 +105,16 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   useLayoutEffect(() => queue.around({ steps: work.steps, ended }));
   // The acts of an earlier view are work of this one too.
   useLayoutEffect(startWorks, []);
+  const refuses = () => tree !== undefined && !editsProject(tree.project_scope.project_id);
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
     newRows: useMemo(() => entries.map(({ act }) => act).filter(isCreate), [entries]),
     waits: () => queue.snapshot().runs,
-    refuses: () => false,
+    refuses,
     onCreated,
     add: (act, pressEnded, lost) => {
-      if (!queue.add(act, pressEnded, lost)) return false;
+      if (refuses() || !queue.add(act, pressEnded, lost)) return false;
       if (work.shown !== undefined) work.begins();
       startWorks();
       return true;
