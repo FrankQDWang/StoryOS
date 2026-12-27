@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { earlierJournalKey, unsavedText } from "../../src/local-recovery-record.ts";
+import { earlierJournalKey, recoveryPrefix, unsavedText } from "../../src/local-recovery-record.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
@@ -73,6 +73,9 @@ it("shows the rows after the first page of the list", async () => {
     metadata().put({ key: earlierJournalKey(value), value });
     return earlierJournalKey(value);
   });
+  // A row with no text takes no place in the page of the list.
+  const { text: _none, ...closes } = unsavedText(partition, "");
+  metadata().put({ key: `${recoveryPrefix}0-a-removed-chapter`, value: { ...closes, disposition: "retained_from_removed_chapter" } });
   const list = document.querySelector.bind(document);
   const press = (name: string) => userEvent.click([...list("[data-local-recovery]")!.querySelectorAll("button")].find((item) => item.textContent === name)!);
   await workspace.reload();
