@@ -241,7 +241,7 @@ function fakeServer(applies?: Revision | Revision[]) {
       return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scope,
         outcome: receipts.has(closed) ? { outcome_kind: "committed", response: receipts.get(closed) }
-          : { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" } });
+          : { outcome_kind: "rejected", reason: "key_closed" } });
     }
     if (route === `POST ${project}/queries/manuscript-search`) {
       // The match `渡口` of the second Block.

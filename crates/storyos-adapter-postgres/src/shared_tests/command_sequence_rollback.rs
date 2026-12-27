@@ -274,7 +274,7 @@ pub(crate) async fn failed_then_settled<C: ProjectCommand<Error: SequenceError> 
             Err(
                 ProjectCommandError::BindingConflict
                 | ProjectCommandError::HistoricalAcknowledgementUnavailable
-                | ProjectCommandError::InvalidChallenge
+                | ProjectCommandError::NotApplied
                 | ProjectCommandError::MissingProject,
             )
             | Ok(_) => None,

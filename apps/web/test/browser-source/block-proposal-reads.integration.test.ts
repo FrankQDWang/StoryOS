@@ -355,7 +355,7 @@ it.each(["a complete list has them", "a complete list does not have them", "the 
     server.store([problem, refused, conflicted], moment === "a complete list has them");
     server.store([unsettled, known], false);
     if (moment === "the list failed and locators name them") server.completeness = "failed";
-    await decide(workspace, 0, problem.proposal_id, "problem");
+    await decide(workspace, 0, problem.proposal_id, "problem of an earlier release");
     await decide(workspace, 1, refused.proposal_id, "refused", true);
     await decide(workspace, 2, unsettled.proposal_id, "unsettled");
     await decide(workspace, 3, known.proposal_id, "known problem");
@@ -373,7 +373,8 @@ it.each(["a complete list has them", "a complete list does not have them", "the 
   // The stored form `known_problem` of b277a50e shows as an Acceptance that is not settled (#2186 rule 4).
   const unsettledShown = [[unsettled!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"],
     [known!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"]];
-  // The settled problem `challenge_invalid` of an Acceptance shows the sentence of #2183 rule 4.
+  // A Journal keeps the code `challenge_invalid` of an earlier release, and it shows the sentence of #2183 rule 4 as
+  // `command_not_applied` does.
   const shown = [...moment === "a complete list has them" ? [[problem!.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。"],
     [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"],
   [conflicted!.proposal_id, "正文已变化，候选文字尚未接受。"]] : [],

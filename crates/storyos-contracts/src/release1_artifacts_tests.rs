@@ -42,59 +42,16 @@ fn the_first_line_edit_has_a_value_or_no_field() {
 }
 
 #[test]
-fn apply_author_edit_unknown_observation_cannot_disable_reconciliation() {
-    let admitted = serde_json::json!({
-        "observation_kind": "admission_committed",
-        "command_id": "018f0000-0000-7001-8000-000000000031",
-        "author_command_admission_id": "018f0000-0000-7001-8000-000000000032",
-        "reconciliation_required": true
-    });
-    assert_eq!(
-        serde_json::from_value::<crate::release1_author_edit_outcome::ApplyAuthorEditUnknownObservation>(admitted.clone())
-            .expect("the required observation must deserialize"),
-        crate::release1_author_edit_outcome::ApplyAuthorEditUnknownObservation::AdmissionCommitted {
-            command_id: "018f0000-0000-7001-8000-000000000031".to_owned(),
-            author_command_admission_id: "018f0000-0000-7001-8000-000000000032".to_owned(),
-            reconciliation_required: crate::release1_author_edit_outcome::ReconciliationRequired,
-        }
-    );
+fn a_closed_key_gives_the_reason_key_closed() {
     assert_eq!(
         serde_json::to_value(
-            crate::release1_author_edit_outcome::ApplyAuthorEditUnknownObservation::AdmissionCommitted {
-                command_id: "018f0000-0000-7001-8000-000000000031".to_owned(),
-                author_command_admission_id: "018f0000-0000-7001-8000-000000000032".to_owned(),
-                reconciliation_required: crate::release1_author_edit_outcome::ReconciliationRequired,
+            crate::release1_author_edit_outcome::ApplyAuthorEditOutcome::Rejected {
+                reason:
+                    crate::release1_author_edit_outcome::ApplyAuthorEditRejectionReason::KeyClosed,
             }
         )
-        .expect("required reconciliation observation must serialize"),
-        admitted
-    );
-    let mut disabled = admitted.clone();
-    disabled["reconciliation_required"] = serde_json::json!(false);
-    assert!(
-        serde_json::from_value::<
-            crate::release1_author_edit_outcome::ApplyAuthorEditUnknownObservation,
-        >(disabled)
-        .is_err()
-    );
-    let mut surplus = admitted;
-    surplus["receipt_id"] = serde_json::json!("018f0000-0000-7001-8000-000000000033");
-    assert!(
-        serde_json::from_value::<
-            crate::release1_author_edit_outcome::ApplyAuthorEditUnknownObservation,
-        >(surplus)
-        .is_err()
-    );
-
-    assert_eq!(
-        serde_json::to_value(crate::release1_author_edit_outcome::ApplyAuthorEditOutcome::Rejected {
-            reason: crate::release1_author_edit_outcome::ApplyAuthorEditRejectionReason::ChallengeExpiredUnconsumed,
-        })
         .expect("rejected outcome serializes"),
-        serde_json::json!({
-            "outcome_kind": "rejected",
-            "reason": "challenge_expired_unconsumed"
-        })
+        serde_json::json!({"outcome_kind": "rejected", "reason": "key_closed"})
     );
 }
 
@@ -625,43 +582,16 @@ fn assert_outcome_documents(generated: &GeneratedFiles) {
     let committed = golden_wire(generated, "getApplyAuthorEditOutcome");
     assert!(response.is_valid(&committed));
     assert_each_present_field_is_required(&response, &committed, "");
-    let admitted = serde_json::json!({
-        "outcome_kind": "still_unknown",
-        "observation": {
-            "observation_kind": "admission_committed",
-            "command_id": "018f0000-0000-7001-8000-000000000031",
-            "author_command_admission_id": "018f0000-0000-7001-8000-000000000032",
-            "reconciliation_required": true
-        }
-    });
-    for outcome in [
-        serde_json::json!({"outcome_kind": "rejected", "reason": "challenge_expired_unconsumed"}),
-        serde_json::json!({
-            "outcome_kind": "requires_reconfirmation",
-            "command_id": "018f0000-0000-7001-8000-000000000031",
-            "author_command_admission_id": "018f0000-0000-7001-8000-000000000032",
-            "reconfirmation_reason": "direct_edit_intent_unrecoverable"
-        }),
-        serde_json::json!({
-            "outcome_kind": "still_unknown",
-            "observation": {
-                "observation_kind": "challenge_issued",
-                "expires_at": "2026-08-15T08:05:00.000Z"
-            }
-        }),
-        admitted.clone(),
-    ] {
-        let document = with_value(&committed, "/outcome", outcome);
-        assert!(response.is_valid(&document), "{document}");
-        assert_each_present_field_is_required(&response, &document, "/outcome");
-    }
+    let closed = with_value(
+        &committed,
+        "/outcome",
+        serde_json::json!({"outcome_kind": "rejected", "reason": "key_closed"}),
+    );
+    assert!(response.is_valid(&closed), "{closed}");
+    assert_each_present_field_is_required(&response, &closed, "/outcome");
     for outcome in [
         serde_json::json!({"outcome_kind": "rejected", "reason": "unknown_reason"}),
-        with_value(
-            &admitted,
-            "/observation/reconciliation_required",
-            serde_json::json!(false),
-        ),
+        serde_json::json!({"outcome_kind": "still_unknown"}),
         with_value(
             &committed["outcome"],
             "/outcome_kind",

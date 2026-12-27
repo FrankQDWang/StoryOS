@@ -22,7 +22,9 @@ pub struct ProjectCommandEnvelope {
 pub enum ProjectCommandError {
     BindingConflict,
     HistoricalAcknowledgementUnavailable,
-    InvalidChallenge,
+    /// The command did not apply and cannot apply later: its idempotency key is closed, or its Editor
+    /// Session is of another Client Session.
+    NotApplied,
     MissingProject,
     Unavailable(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -34,7 +36,7 @@ impl std::fmt::Display for ProjectCommandError {
             Self::HistoricalAcknowledgementUnavailable => {
                 formatter.write_str("The original command acknowledgement cannot be recovered")
             }
-            Self::InvalidChallenge => formatter.write_str("The command challenge is invalid"),
+            Self::NotApplied => formatter.write_str("The command did not apply"),
             Self::MissingProject => formatter.write_str("The Project is not in exact Scope"),
             Self::Unavailable(_) => formatter.write_str("The Project store is unavailable"),
         }
@@ -47,7 +49,7 @@ impl std::error::Error for ProjectCommandError {
             Self::Unavailable(source) => Some(source.as_ref()),
             Self::BindingConflict
             | Self::HistoricalAcknowledgementUnavailable
-            | Self::InvalidChallenge
+            | Self::NotApplied
             | Self::MissingProject => None,
         }
     }

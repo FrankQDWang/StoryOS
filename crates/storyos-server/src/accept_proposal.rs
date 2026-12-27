@@ -171,16 +171,7 @@ fn contract_target_resolution(
 
 fn accept_problem(error: RefusableCommandError<AcceptanceRefusalReason>) -> ApiError {
     match error {
-        RefusableCommandError::RefusedBeforeAdmission(
-            AcceptanceRefusalReason::InvalidChallenge,
-        ) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The Acceptance challenge is invalid.",
-        ),
-        RefusableCommandError::RefusedBeforeAdmission(
-            AcceptanceRefusalReason::StaleWriter | AcceptanceRefusalReason::SessionChanged,
-        ) => problem(
+        RefusableCommandError::RefusedBeforeAdmission(_) => problem(
             StatusCode::CONFLICT,
             "acceptance_session_ineligible",
             "This Acceptance session is no longer eligible. Inspect the Proposal and open the Project again before a new attempt.",

@@ -169,8 +169,7 @@ export async function closeKey(text: SentText, options: SendOptions): Promise<Sa
       request: { canonical_command_digest: await digestApplyAuthorEdit(text.sent, cryptoImpl) },
       fetchImpl: limitedFetch(fetchImpl, DECISION_RETRY_LIMIT_MS, () => {}) });
     if (outcome.outcome_kind === "committed") return await endOf(text, outcome.response, options);
-    // The contract names a closed key as the end of an unused Command Challenge (ADR 0160).
-    if (outcome.outcome_kind === "rejected" && outcome.reason === "challenge_expired_unconsumed" && same(answered, scope)) return { kind: "closed" };
+    if (outcome.outcome_kind === "rejected" && outcome.reason === "key_closed" && same(answered, scope)) return { kind: "closed" };
     throw new Error("The answer of a close is not a result of the key");
   } catch (error) {
     return refusedByStoryOS(error) ? { kind: "not_closed", error } : noAnswer(error);

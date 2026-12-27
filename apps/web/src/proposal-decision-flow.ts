@@ -363,7 +363,7 @@ async function sendDecision(kind: DecisionKind, target: DecisionTarget, values: 
  */
 function decisionNotApplied(command: DecisionFlight["command_kind"], error: unknown): NotApplied | undefined {
   const code = commandRefusalCode(error);
-  if (code === "challenge_invalid") return "refused";
+  if (code === "command_not_applied") return "refused";
   if (command !== "acceptProposal") return undefined;
   return code === "acceptance_session_ineligible" ? "session_refused"
     : code === "idempotency_binding_conflict" ? "later_revision" : undefined;

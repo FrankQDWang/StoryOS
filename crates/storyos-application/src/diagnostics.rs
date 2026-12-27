@@ -340,7 +340,7 @@ impl DiagnosticField for crate::ProjectCommandError {
         match self {
             Self::BindingConflict => "binding_conflict",
             Self::HistoricalAcknowledgementUnavailable => "historical_acknowledgement_unavailable",
-            Self::InvalidChallenge => "invalid_challenge",
+            Self::NotApplied => "not_applied",
             Self::MissingProject => "missing_project",
             Self::Unavailable(_) => "unavailable",
         }

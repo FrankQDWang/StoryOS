@@ -88,7 +88,7 @@ The persistence catalog records one named outcome relation for
 `operational-receipts-actions`, `operational-admission-editor`, and
 `operational-project-activity`. A `Committed` projection uses the existing
 Receipt-first exact replay and validates applied-only Activity. The closed
-public result is `Committed | Rejected | RequiresReconfirmation | StillUnknown`.
+public result is `Committed | Rejected`.
 
 This relation writes nothing ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). The public Query remains the protocol owner's
 settlement observation. Storage adds no public route, DTO, Problem, Event, or

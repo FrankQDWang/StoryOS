@@ -85,7 +85,7 @@ test("acceptProposal applies, replays, and refuses", async () => {
     const refused = await problemOf(story.send("acceptProposal", { ...command, path: { proposalId } }));
     return [refused.status, refused.code];
   };
-  assert.deepEqual(await elsewhere(revised.proposal_id), [422, "challenge_invalid"]);
+  assert.deepEqual(await elsewhere(revised.proposal_id), [422, "command_not_applied"]);
   assert.deepEqual(await elsewhere(story.key()), [404, "resource_unavailable"]);
   const again = await story.send("acceptProposal", acceptance(story, revised,
     { expectedRevisionId: after.current_revision.revision_id, editorSessionId }));

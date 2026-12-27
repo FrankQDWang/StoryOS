@@ -27,7 +27,6 @@ pub(super) const APPLY_AUTHOR_EDIT: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Author edit refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.applyAuthorEdit.positive.v1",

@@ -80,7 +80,7 @@ export function createTextServer(projectId = PROJECT) {
   const requests: { key: string; request: ApplyAuthorEditRequest }[] = [];
   const save = async (key: string, request: ApplyAuthorEditRequest): Promise<Response> => {
     const known = results.get(key);
-    if (known === "closed") return problem("challenge_invalid", 422)();
+    if (known === "closed") return problem("command_not_applied", 422)();
     if (known !== undefined) return jsonResponse(known);
     if (sessions.get(request.editor_session_id)?.base_snapshot.chapter_id !== request.chapter_id) return problem("resource_unavailable", 409)();
     const effect = server.gives ?? effectOf(request);
@@ -139,7 +139,7 @@ export function createTextServer(projectId = PROJECT) {
           const known = results.get(key) ?? "closed";
           results.set(key, known);
           return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1", correlation_id: key, project_scope: scope,
-            outcome: known === "closed" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
+            outcome: known === "closed" ? { outcome_kind: "rejected", reason: "key_closed" }
               : { outcome_kind: "committed", response: known } });
         });
       }

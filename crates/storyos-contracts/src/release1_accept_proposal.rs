@@ -29,7 +29,6 @@ pub(super) const ACCEPT_PROPOSAL: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Acceptance refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.acceptProposal.positive.v1",

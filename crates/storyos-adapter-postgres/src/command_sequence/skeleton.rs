@@ -103,7 +103,7 @@ async fn use_key_once<F: FirstUse>(
             transaction.rollback().await.map_err(unavailable)?;
             return Ok(KeyUse::InProgress);
         }
-        KeyState::Closed => Err(ProjectCommandError::InvalidChallenge.into()),
+        KeyState::Closed => Err(ProjectCommandError::NotApplied.into()),
     };
     match used {
         Ok(output) => transaction

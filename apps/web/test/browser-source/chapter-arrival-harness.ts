@@ -496,8 +496,8 @@ export function arrivalServer() {
     if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
     // A close changes no key that has an answer (`close_key` of `idempotency_key.rs`).
     if (name === AUTHOR_EDITS && server.closes.some(({ key }) => key === server.saveKeys.at(-1))) {
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-        message: "The command challenge is invalid or expired." }, 422);
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied",
+        message: "The command did not apply." }, 422);
     }
     // The admission of a new key needs an open Editor Session (`crates/storyos-adapter-postgres/src/author_edit/reads.rs`).
     if (name === AUTHOR_EDITS && server.closedSessions.has((JSON.parse(String(init?.body)) as { editor_session_id: string }).editor_session_id)) {
@@ -509,7 +509,7 @@ export function arrivalServer() {
         server.closes.push({ key: closing, digest: (JSON.parse(String(init?.body)) as Record<string, unknown>).canonical_command_digest });
         const outcome = committed.has(`GET ${P}/manuscript/author-edit-outcomes/${closing}`)
           ? { outcome_kind: "committed", response: committed.get(`GET ${P}/manuscript/author-edit-outcomes/${closing}`) }
-          : { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
+          : { outcome_kind: "rejected", reason: "key_closed" };
         return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
           correlation_id: "018f0000-0000-7001-8000-000000199405", project_scope: scope, outcome });
       };

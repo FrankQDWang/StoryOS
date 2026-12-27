@@ -112,7 +112,7 @@ impl ProjectCommand for AcceptProposal {
         match reads.session_is_bound {
             Some(true) => {}
             Some(false) => return refused(AcceptanceRefusalReason::SessionChanged),
-            None => return refused(AcceptanceRefusalReason::InvalidChallenge),
+            None => return Err(ProjectCommandError::NotApplied.into()),
         }
         let selection = classify_proposal_selection(
             &input.selected_operation_ids,

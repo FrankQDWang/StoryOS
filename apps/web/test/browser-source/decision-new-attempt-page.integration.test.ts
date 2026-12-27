@@ -14,7 +14,7 @@ const DECISIONS = [
   ["Rejection", "拒绝", "此次拒绝未生效，请检查当前候选文字。", { kind: "resolved" }, "rejected", rejected],
 ] as const;
 
-it.each(DECISIONS)("%s: keeps the decision controls after a first click that gets `422 challenge_invalid`, and sends "
+it.each(DECISIONS)("%s: keeps the decision controls after a first click that gets `422 command_not_applied`, and sends "
   + "a new attempt at the second click", async (_, label, sentence, effect, resolution, planned) => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
@@ -47,7 +47,7 @@ it.each(DECISIONS)("%s: keeps the decision controls after a first click that get
 });
 
 it("shows the Server state after a new attempt of an Acceptance that the Server admitted in fact: two sends with no "
-  + "answer, a retry with `422 challenge_invalid`, then a click refused with `operation_not_pending`", async () => {
+  + "answer, a retry with `422 command_not_applied`, then a click refused with `operation_not_pending`", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal,

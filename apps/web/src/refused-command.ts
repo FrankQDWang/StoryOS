@@ -8,7 +8,7 @@ import type { UpdateMemoryEntryRefusalCode } from "../../../generated/typescript
  * the status 422.
  */
 export function refusedWith(error: unknown,
-  code: "instruction_over_item_limit" | "challenge_invalid" | "assistance_unavailable" | "export_selection_changed"
+  code: "instruction_over_item_limit" | "command_not_applied" | "assistance_unavailable" | "export_selection_changed"
     | UpdateMemoryEntryRefusalCode,
 ): boolean {
   return error instanceof StoryOSProtocolError && error.status === 422 && problemCode(error.responseBody) === code;
@@ -43,7 +43,7 @@ function problemCode(body: string | undefined): string | undefined {
 }
 
 /** Whether the Server says that a command which expects a valid Editor Session or an open key applied nothing. */
-export const nothingApplied = (error: unknown): boolean => refusedWith(error, "challenge_invalid");
+export const nothingApplied = (error: unknown): boolean => refusedWith(error, "command_not_applied");
 
 /** Removes `flight` from `flights`. A newer flight of the same intent stays. */
 export function forgetFlight<Flight>(flights: Map<string, Flight>, identity: string, flight: Flight): void {

@@ -107,7 +107,6 @@ pub(super) enum Settlement {
     KeyOutcome,
     Stream,
     Committed,
-    CommittedOrReconfirmation,
     /// Accepted; the settlement is observed through the named GET query.
     Accepted {
         query: &'static QueryOperation,
@@ -122,7 +121,6 @@ impl Settlement {
             Self::KeyOutcome => ("sync", &[]),
             Self::Stream => ("stream", &[]),
             Self::Committed => ("sync", &["committed"]),
-            Self::CommittedOrReconfirmation => ("sync", &["committed", "requires_reconfirmation"]),
             Self::Accepted { .. } => ("async", &["accepted"]),
         };
         let mut settlement = json!({
@@ -190,7 +188,7 @@ impl Binding {
         admission: Admission::AuthorCommand,
         editor: EditorRule::Unbound,
         idempotency: Idempotency::HeaderAndAdmissionRecord,
-        settlement: Settlement::CommittedOrReconfirmation,
+        settlement: Settlement::Committed,
         error_profile: ErrorProfile::CommandSync,
     };
     /// The delete of a whole Project (ADR 0120). It removes the admission and Receipt rows of the Project, so it
@@ -208,7 +206,7 @@ impl Binding {
         admission: Admission::AuthorCommand,
         editor: EditorRule::Required,
         idempotency: Idempotency::HeaderAndAdmissionRecord,
-        settlement: Settlement::CommittedOrReconfirmation,
+        settlement: Settlement::Committed,
         error_profile: ErrorProfile::EditorCommand,
     };
     pub(super) const AGENT_RUN_CONTROL: Self = Self {

@@ -260,7 +260,7 @@ boundary:
 | action and request contract | one closed author action class plus API major, method, route template, command schema, and command kind |
 | command meaning | Server-recomputed canonical command digest and Digest Profile covering exact targets, expected Heads or Revisions, and every typed command field |
 | replay protection | exact pre-domain idempotency-record identity and key |
-| settlement | one append-only Admission lifecycle with read-only reconciliation and exactly one `ReceiptSettled` or `RequiresReconfirmation` terminal settlement |
+| settlement | one Admission with exactly one `ReceiptSettled` terminal settlement, in the transaction of the command |
 
 Release 1 therefore claims only: the exact Protected Web Client submitted this
 digest-covered command for this Server-derived User and Project Scope, and the
@@ -957,11 +957,9 @@ durable transition and outbox record commit atomically; the Attempt exists
 before egress, and an Author Command Admission has one append-only lifecycle
 and one terminal settlement. Same key plus different digest conflicts.
 
-A missing acknowledgement after possible author-command invocation enters
-read-only reconciliation. Recovery may invoke only the same unexpired,
-fully-matching direct edit when the authoritative check proves no Receipt;
-explicit commands, expired Admissions, changed bindings or digest, or
-unrecoverable intent require visible reconfirmation and a new Admission.
+After a missing acknowledgement of an author command, the page sends the same
+request with the same key, or the author acts again. A key with a Receipt gives
+its stored answer, and another digest for the key conflicts.
 A missing observation after possible external egress becomes OutcomeUnknown
 and requires destination-specific reconciliation or author-visible resolution,
 never blind retry or invented success. Late results can settle only their exact
@@ -1257,15 +1255,14 @@ Session, client-contract, security-policy, Editor Session,
 scope, action class, digest, target/Heads, and idempotency identity.
 Reload and reconnect use authoritative snapshots and typed Receipts;
 local cache, journal, projection, missing HTTP response, and SSE ordering cannot
-settle or retry a command. Recovery follows AP-14: only the exact eligible
-direct-edit branch may reuse its still-live Admission after read-only proof;
-otherwise the text remains available to the author, and the author visibly
-reconfirms a new command.
+settle or retry a command. Recovery follows AP-14: only the same request with the
+same key repeats; otherwise the text remains available to the author, and the
+author makes a new command.
 
 **Verifiable evidence.** Two-tab and multi-device fixtures pause at every
 journal, submission, commit, acknowledgement, Event, reload, and
 reconciliation edge. A stale base cannot overwrite a later Revision;
-duplicates converge to one Receipt; changed or expired commands require reconfirmation; corrupt or missing
+duplicates converge to one Receipt; a changed command with the same key conflicts; corrupt or missing
 local state cannot delete canonical prose; and all refused or unrecoverable
 content remains inspectable and copyable. Preserved browser-local records,
 in-memory text, clipboard text, and Pending Edit Projections are not Artifacts.
@@ -1470,7 +1467,7 @@ Wayfinder owner:
 | Downstream owner | Security obligations received from this model | Attack paths |
 |---|---|---|
 | [Specify Author Command Admission](https://github.com/FrankQDWang/StoryOS/issues/68) | exact protected-client, User, existing/prospective Project Scope, editor, action, digest, and idempotency binding; bounded claim ceiling; one append-only lifecycle and terminal settlement; direct-versus-explicit recovery | AP-01, AP-03, AP-14, AP-20 |
-| [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70) | Local Edit Journal validation; non-authoritative pending projection; stale-tab Revision compare; acknowledgement/Event convergence; resync; browser-local text preservation; explicit-command reconfirmation | AP-01, AP-03, AP-04, AP-14, AP-17, AP-18, AP-20 |
+| [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70) | Local Edit Journal validation; non-authoritative pending projection; stale-tab Revision compare; acknowledgement/Event convergence; resync; browser-local text preservation | AP-01, AP-03, AP-04, AP-14, AP-17, AP-18, AP-20 |
 | [Specify the Versioned Command, Query, Artifact, and Event Protocol](https://github.com/FrankQDWang/StoryOS/issues/58) | exact protected-client/requester/scope envelopes; non-oracular errors; CSRF and Origin/Host inputs; build, client-contract, security-policy and session identities; scoped SSE cursors and Snapshot handoff; idempotency/Attempt/OutcomeUnknown/fence states; Capability, bridge, Tool/MCP and credential-reference contracts; import/export schema; controlled/external destination manifests; explicit hard budgets; continuation bindings, the Tool Approval target and report/unknown evidence; Memory settings/publication | AP-01, AP-03–AP-10, AP-13–AP-22 |
 | [Run Event, Mailbox, Snapshot, Retention, and Archival Semantics](run-event-mailbox-snapshot-retention-and-archival-semantics.md) | replay floors and Snapshot semantics; Admission/Attempt/outbox/Mailbox/late-result evidence; immutable-history compaction, redaction, tombstones and known source references; logs/support/telemetry classification and expiry; disclosure, export, backup/WAL and restore-proof retention; known Memory inputs, document revisions and actual copy restrictions | AP-04, AP-09–AP-12, AP-14–AP-18, AP-20–AP-22 |
 | [Define Deterministic Verification and Failure-Recovery Gates](https://github.com/FrankQDWang/StoryOS/issues/60) | cross-scope and role/RLS tests; hostile-origin, XSS/DOM, asset/dependency, third-party-script, extension, stale-build/tab, controlled-cloud, bridge/Tool/MCP/prompt/SSRF/provider/archive corpora; claim-ceiling checks; secret and log leak scanning; adapter-wire comparison; fault, retry, fence, replay, rebuild, tamper, restore and resource-bound proofs | AP-01–AP-22 |

@@ -363,11 +363,10 @@ pub(super) fn author_edit_error(error: ProjectCommandError) -> ApiError {
                 "The Author Edit binding conflicts.",
             );
         }
-        // The idempotency key is closed. The code is the one of a refused key.
-        ProjectCommandError::InvalidChallenge => {
+        ProjectCommandError::NotApplied => {
             return problem(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "challenge_invalid",
+                "command_not_applied",
                 "The Author Edit cannot apply, because its idempotency key is closed.",
             );
         }

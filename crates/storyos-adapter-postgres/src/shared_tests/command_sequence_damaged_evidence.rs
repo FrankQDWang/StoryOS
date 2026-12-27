@@ -15,7 +15,7 @@ use storyos_core::ReceiptResult;
 pub(crate) enum ReplayError {
     BindingConflict,
     HistoricalAcknowledgementUnavailable,
-    InvalidChallenge,
+    NotApplied,
     MissingProject,
     Unavailable,
 }
@@ -60,7 +60,7 @@ impl From<ProjectCommandError> for ReplayError {
             ProjectCommandError::HistoricalAcknowledgementUnavailable => {
                 Self::HistoricalAcknowledgementUnavailable
             }
-            ProjectCommandError::InvalidChallenge => Self::InvalidChallenge,
+            ProjectCommandError::NotApplied => Self::NotApplied,
             ProjectCommandError::MissingProject => Self::MissingProject,
             ProjectCommandError::Unavailable(_) => Self::Unavailable,
         }

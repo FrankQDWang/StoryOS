@@ -63,7 +63,6 @@
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "rate_limited",
       "outcome_unknown",
       "upgrade_required",
       "limit_exceeded"
@@ -79,7 +78,6 @@
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "rate_limited",
       "upgrade_required"
     ],
     "command_sync": [
@@ -96,7 +94,6 @@
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "rate_limited",
       "outcome_unknown",
       "upgrade_required",
       "historical_acknowledgement_unavailable",
@@ -116,7 +113,6 @@
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "rate_limited",
       "outcome_unknown",
       "snapshot_not_ready",
       "projection_not_ready",
@@ -137,7 +133,6 @@
       "payload_too_large",
       "unsupported_media_type",
       "unprocessable_content",
-      "rate_limited",
       "upgrade_required",
       "limit_exceeded"
     ],
@@ -148,8 +143,7 @@
       "resource_not_found",
       "method_not_allowed",
       "snapshot_not_ready",
-      "projection_not_ready",
-      "rate_limited"
+      "projection_not_ready"
     ],
     "query_current_chapter": [
       "invalid_request",
@@ -159,8 +153,7 @@
       "method_not_allowed",
       "snapshot_expired",
       "snapshot_not_ready",
-      "projection_not_ready",
-      "rate_limited"
+      "projection_not_ready"
     ],
     "query_projection": [
       "invalid_request",
@@ -175,14 +168,12 @@
       "payload_too_large",
       "unsupported_media_type",
       "unprocessable_content",
-      "rate_limited",
       "upgrade_required",
       "limit_exceeded"
     ],
     "query_protocol": [
       "invalid_request",
       "method_not_allowed",
-      "rate_limited",
       "upgrade_required"
     ],
     "session_control": [
@@ -196,7 +187,6 @@
       "precondition_failed",
       "unprocessable_content",
       "precondition_required",
-      "rate_limited",
       "outcome_unknown",
       "upgrade_required",
       "historical_acknowledgement_unavailable"
@@ -211,7 +201,6 @@
       "cursor_scope_mismatch",
       "snapshot_expired",
       "snapshot_not_ready",
-      "rate_limited",
       "upgrade_required"
     ]
   },
@@ -520,8 +509,7 @@
           200,
           400,
           405,
-          409,
-          429
+          409
         ],
         "mode": "read",
         "operation_ref": null,
@@ -572,8 +560,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -588,7 +575,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -643,7 +629,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -695,7 +680,6 @@
           403,
           404,
           405,
-          429,
           503
         ],
         "mode": "read",
@@ -743,8 +727,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -759,7 +742,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -820,7 +802,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -876,7 +857,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -924,8 +904,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -940,7 +919,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -996,7 +974,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -1044,8 +1021,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1060,7 +1036,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1116,7 +1091,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -1165,8 +1139,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1181,7 +1154,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1230,8 +1202,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1246,7 +1217,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1310,7 +1280,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1367,7 +1336,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -1416,8 +1384,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1433,7 +1400,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1485,8 +1451,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1501,7 +1466,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1550,8 +1514,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1566,7 +1529,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1616,8 +1578,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1633,7 +1594,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1685,8 +1645,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1701,7 +1660,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1749,8 +1707,7 @@
       "semantic_owner": "release",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1765,7 +1722,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1815,8 +1771,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1831,7 +1786,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1883,8 +1837,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1899,7 +1852,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -1951,8 +1903,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -1967,7 +1918,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2017,8 +1967,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -2033,7 +1982,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2080,8 +2028,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -2096,7 +2043,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2145,8 +2091,7 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,
@@ -2161,7 +2106,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2225,7 +2169,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "async",
@@ -2286,7 +2229,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2343,7 +2285,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2399,7 +2340,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2455,7 +2395,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2512,7 +2451,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2577,7 +2515,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2641,7 +2578,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2705,7 +2641,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -2761,7 +2696,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2817,7 +2751,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -2880,7 +2813,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "async",
@@ -2948,7 +2880,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "async",
@@ -3009,7 +2940,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3063,7 +2993,6 @@
           404,
           405,
           409,
-          429,
           503
         ],
         "mode": "read",
@@ -3119,7 +3048,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3176,7 +3104,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3233,7 +3160,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3262,7 +3188,7 @@
       "idempotency": "none",
       "kind": "query",
       "method": "GET",
-      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.",
+      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The route is not applyAuthorEdit.settlement_query and writes nothing.",
       "operation_id": "getApplyAuthorEditOutcome",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
       "preconditions": [
@@ -3297,7 +3223,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3358,7 +3283,6 @@
           415,
           422,
           428,
-          429,
           503
         ],
         "mode": "sync",
@@ -3416,7 +3340,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3474,7 +3397,6 @@
           404,
           405,
           409,
-          429,
           503
         ],
         "mode": "stream",
@@ -3533,7 +3455,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3590,7 +3511,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",
@@ -3650,7 +3570,6 @@
           413,
           415,
           422,
-          429,
           503
         ],
         "mode": "read",

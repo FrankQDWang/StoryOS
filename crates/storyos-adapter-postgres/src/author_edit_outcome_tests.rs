@@ -299,10 +299,7 @@ async fn a_save_after_the_close_of_its_key_is_refused() {
         let closed = tab.save.close(&tab.store).await.unwrap().unwrap();
         assert_eq!(closed, ApplyAuthorEditOutcome::Closed);
         let refused = tab.save.again().send(&tab.store).await.unwrap();
-        assert!(matches!(
-            refused,
-            Err(ProjectCommandError::InvalidChallenge)
-        ));
+        assert!(matches!(refused, Err(ProjectCommandError::NotApplied)));
     }
     assert_eq!(
         tab.save.outcome(&tab.store).await,
@@ -366,7 +363,7 @@ async fn a_save_whose_key_closes_after_its_snapshot_is_refused() {
 
     assert_eq!(closed.unwrap().unwrap(), ApplyAuthorEditOutcome::Closed);
     assert!(
-        matches!(saved, Err(ProjectCommandError::InvalidChallenge)),
+        matches!(saved, Err(ProjectCommandError::NotApplied)),
         "{saved:?}"
     );
     assert_eq!(claims, 3);

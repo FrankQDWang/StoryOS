@@ -28,7 +28,6 @@ pub(super) const CREATE_PROJECT: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Create Project refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.createProject.positive.v1",

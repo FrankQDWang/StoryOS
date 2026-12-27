@@ -81,18 +81,11 @@ One `AuthorCommandAdmission` binds all of these fields:
 An Admission has no nonce and no expiry
 ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
 
-For an `ApplyAuthorEdit`
-([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)),
-the Admission, the Core Transition, and the Receipt are one transaction, so its
-Admission is never `pending` after a commit. A stop before that commit leaves no
-Admission, and the same request again has one effect. The rules below for a
-`pending` admission and for its recovery do not apply to it.
-
-The admission transaction atomically claims that exact idempotency record,
-assigns the Command and Admission identities, and
-appends the issuance record. A crash before this transaction commits leaves no
-admission, idempotency record, Command, Core effect, or acknowledgement. All
-issuance fields are immutable after commit.
+The claim of that exact idempotency record, the Admission, the Core Transition,
+and the Receipt are one transaction. A stop before its commit leaves no
+admission, idempotency record, Command, Core effect, or acknowledgement, and the
+same request again has one effect. All issuance fields are immutable after
+commit.
 
 `CreateProject` is the only command admitted before its Project row exists.
 The request names a prospective `ProjectId`, and the Server binds the authenticated
@@ -122,38 +115,7 @@ owns this exception.
 
 ## 4. Lifecycle and terminal settlement
 
-An admission has one append-only lifecycle:
-
-```text
-pending -> ReceiptSettled
-pending -> RequiresReconfirmation
-pending -> outcome_unknown
-outcome_unknown -> outcome_unknown
-outcome_unknown -> ReceiptSettled
-outcome_unknown -> RequiresReconfirmation
-```
-
-`pending` means issuance committed and no terminal settlement exists. The
-`outcome_unknown` transitions are reported conditions; storage appends only
-the terminal settlement.
-`outcome_unknown` is a durable, author-visible, nonterminal recovery condition
-used only when StoryOS cannot yet prove whether the admitted Core transition
-committed. The settlement Query reports it for a `pending` admission that it
-cannot yet settle. No separate row records it:
-the durable admission row without terminal settlement holds the condition. The
-Query reports the last provable boundary and the `reconciliation_required`
-disposition. It is never
-success, refusal, or permission to invoke, and it may remain visible until
-authoritative storage can be validated.
-
-Reconciliation reads the evidence of the same admission. It first reads the
-exact idempotency record and typed Receipt under the bound Project Scope; it
-never uses browser, process, network, timestamp, missing-response, or cache
-state as an oracle. Reconciliation can report the same observation many times
-and writes no observation. It appends only the terminal settlement. It cannot
-create another admission or Author Action.
-
-Exactly one terminal settlement may be appended:
+Each Admission has exactly one terminal settlement, `ReceiptSettled`:
 
 ```text
 AuthorCommandAdmissionSettlement =
@@ -164,15 +126,11 @@ AuthorCommandAdmissionSettlement =
       | ReceiptOnly,
     settled_at
   }
-  | RequiresReconfirmation {
-      reconfirmation_reason:
-        explicit_command_recovery
-        | admission_expired
-        | binding_changed
-        | direct_edit_intent_unrecoverable,
-      settled_at
-    }
 ```
+
+An Admission of an earlier release can have a stored row with a reconfirmation
+reason in place of a Receipt. The archive exports that row, and no command writes
+a new one.
 
 `ReceiptSettled` is linked atomically with the Core Transition that creates the
 typed Receipt. The Receipt owns the exhaustive domain result, including
@@ -192,11 +150,6 @@ The current `ApplyAuthorEdit` mapping is closed:
 | `ProposalRevised` | `ReceiptOnly`; one typed Receipt, one Proposal Revision, one Forward Author Action, no Authoritative Commit, and zero Project Activity |
 | `NoEffect`, `Conflicted`, or `Refused` | `ReceiptOnly`; one typed Receipt and zero Project Activity |
 
-`RequiresReconfirmation` proves that this admission will create no Core effect.
-It carries no Receipt, cannot later become `ReceiptSettled`, and cannot be
-reopened. A later visible author confirmation creates a new idempotency record,
-Command, Admission, and eventual Receipt.
-
 ## 5. First invocation and recovery rules
 
 Before a first Core invocation, the Server revalidates exact equality of every
@@ -206,21 +159,13 @@ revisions, applicable Editor Session, action class,
 request contract, canonical digest/profile and every digest-covered field,
 targets, expected Heads or Revisions, and idempotency record and key.
 
-No recovery invokes an admitted command by itself. The author, or the page with the
-same idempotency key, sends the request again (ADR 0163).
+No recovery invokes a command by itself. The author, or the page with the
+same idempotency key, sends the request again (ADR 0163). A key with a Receipt
+gives its stored answer, and a key with no effect lets the command run.
 
-After validated storage proves that no Receipt exists, recovery must append
-`RequiresReconfirmation` instead of invoking Core when:
-
-- the action class is `explicit_editor_command` or
-  `explicit_project_command`; or
-- any binding is changed, stale, missing, or unverifiable.
-
-Visible reconfirmation keeps the complete unsent direct-edit text only in the
-browser Local Edit Journal, and the local recovery panel shows it. The old Admission stays terminal. A later
-author-confirmed edit is a new command with a new Admission. The Web Editor
-Session owner defines journal, projection, local recovery presentation,
-and local garbage collection; it cannot weaken these invocation
+The browser keeps the text that it did not send, and the local recovery panel
+shows it. The Web Editor Session owner defines projection, local recovery
+presentation, and local garbage collection; it cannot weaken these invocation
 rules.
 
 ## 6. Admission flow
@@ -234,14 +179,13 @@ rules.
    Scope, validates client and security policy identities, recomputes the
    canonical digest, and validates the idempotency record, target,
    expected Heads, and action class.
-4. The Server commits one `AuthorCommandAdmission`, revalidates the invocation
-   boundary, and invokes the owning Core command with its identity.
+4. The Server writes one `AuthorCommandAdmission`, revalidates the invocation
+   boundary, and invokes the owning Core command with its identity, in one
+   transaction with step 5.
 5. Core appends one typed Receipt and atomically links it through
-   `ReceiptSettled`, or recovery appends `RequiresReconfirmation` without Core
-   execution.
-6. Exact duplicates and retries resolve the same pending state or terminal
-   settlement. A distinct or reconfirmed command receives a distinct
-   idempotency key, Command, Admission, and Receipt.
+   `ReceiptSettled`.
+6. Exact duplicates and retries resolve the same terminal settlement. A distinct
+   command receives a distinct idempotency key, Command, Admission, and Receipt.
 
 Admission permits Core evaluation of one command. Core still determines
 authority ownership, Proposal routing, conflict, refusal, no-effect, and
@@ -256,28 +200,16 @@ committed domain outcome.
   invalidity, conflict, and no effect are positive typed Receipt results and
   settle the admission as `ReceiptSettled`.
 - **Duplicate.** The same scoped command kind, idempotency key, and digest
-  resolves one pre-domain idempotency record and at most one admission. A
-  concurrent duplicate observes `command_in_progress`; an exact retry observes
-  the same lifecycle or terminal settlement. A changed digest conflicts
+  resolves one pre-domain idempotency record and at most one admission. An exact
+  retry observes the same terminal settlement. A changed digest conflicts
   without another admission or effect.
-- **Crash and acknowledgement loss.** Before admission commit there is no
-  admission effect. After admission commit and before terminal settlement,
-  recovery observes the same pending admission and follows section 5. After
-  `ReceiptSettled`, exact retry or the settlement Query returns the same
-  acknowledgement and Receipt without another Core invocation.
-- **OutcomeUnknown.** A timeout, inaccessible authoritative store, process
-  death, or missing acknowledgement cannot prove failure or effect absence.
-  StoryOS reports `outcome_unknown`, blocks blind invocation, and reconciles
-  only from ordinary authoritative evidence.
-- **Reconciliation.** Receipt found settles `ReceiptSettled`; validated storage
-  plus no Receipt follows the rules in section 5.
-  Unverifiable evidence remains `outcome_unknown` or terminally requires
-  reconfirmation when non-execution is proven. Reconciliation never silently
-  repeats an Author Action.
+- **Crash and acknowledgement loss.** Before the commit there is no admission
+  effect. After it, exact retry or the outcome Query returns the same
+  acknowledgement and Receipt without another Core invocation. A timeout, an
+  inaccessible store, process death, or a missing acknowledgement cannot prove
+  failure or effect absence.
 - **Browser continuity.** A pending edit remains author-visible through the Web
-  Editor Session contract until settlement and projection convergence. After
-  `RequiresReconfirmation`, its text stays only in the browser Local Edit
-  Journal and its local recovery panel.
+  Editor Session contract until settlement and projection convergence.
 
 ## 8. Verification
 
@@ -292,13 +224,9 @@ Deterministic verification covers:
 - direct and explicit action classes;
 - duplicate, reordered, stale-session, stale-policy, stale-contract,
   and stale-Head requests;
-- crash cuts before and after admission, before first Core invocation, during
-  Core, after terminal settlement, and before acknowledgement, including the
-  changed-binding branch;
+- crash cuts before the commit, and after it before the acknowledgement;
 - sanitized non-oracular pre-admission refusal evidence and zero unauthorized
   effect;
-- durable `outcome_unknown`, read-only reconciliation evidence, and no blind
-  invocation;
 - exactly one terminal settlement per admission; and
 - for each Core-settled command, one-to-one linkage among Admission, Command, and typed Receipt;
 - one-to-one linkage between each `ActivityBacked` typed Receipt and its Project Activity; and

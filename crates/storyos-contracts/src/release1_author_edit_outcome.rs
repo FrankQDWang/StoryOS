@@ -1,5 +1,5 @@
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::release1::{DigestValue, HttpMethod, ProjectScope, QueryOperation};
@@ -28,7 +28,6 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME: QueryOperation = QueryOperation 
         (413, "Request too large"),
         (415, "Unsupported content type"),
         (422, "Request refused"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.getApplyAuthorEditOutcome.positive.v1",
@@ -59,7 +58,6 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Request refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.closeAuthorEditKey.positive.v1",
@@ -94,66 +92,7 @@ pub struct GetApplyAuthorEditOutcomeRequest {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplyAuthorEditRejectionReason {
-    ChallengeExpiredUnconsumed,
-}
-
-/// The required reconciliation wire literal. A false value is not representable.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ReconciliationRequired;
-
-impl Serialize for ReconciliationRequired {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_bool(true)
-    }
-}
-
-impl<'de> Deserialize<'de> for ReconciliationRequired {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        if bool::deserialize(deserializer)? {
-            Ok(Self)
-        } else {
-            Err(serde::de::Error::custom(
-                "reconciliation_required must be true",
-            ))
-        }
-    }
-}
-
-fn reconciliation_required_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({"type": "boolean", "const": true})
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(
-    tag = "observation_kind",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum ApplyAuthorEditUnknownObservation {
-    ChallengeIssued {
-        expires_at: String,
-    },
-    AdmissionCommitted {
-        command_id: String,
-        author_command_admission_id: String,
-        #[schemars(schema_with = "reconciliation_required_schema")]
-        #[ts(type = "true")]
-        reconciliation_required: ReconciliationRequired,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ApplyAuthorEditReconfirmationReason {
-    AdmissionExpired,
-    BindingChanged,
-    DirectEditIntentUnrecoverable,
+    KeyClosed,
 }
 
 /// The acknowledgement of a committed Author Edit: the response of the command with no Editor
@@ -208,14 +147,6 @@ pub enum ApplyAuthorEditOutcome {
     },
     Rejected {
         reason: ApplyAuthorEditRejectionReason,
-    },
-    RequiresReconfirmation {
-        command_id: String,
-        author_command_admission_id: String,
-        reconfirmation_reason: ApplyAuthorEditReconfirmationReason,
-    },
-    StillUnknown {
-        observation: ApplyAuthorEditUnknownObservation,
     },
 }
 

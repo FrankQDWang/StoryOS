@@ -28,7 +28,6 @@ pub(super) const UPDATE_VOLUME: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Update Volume refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.updateVolume.positive.v1",

@@ -129,12 +129,11 @@ pub use release1_author_edit::{
     SelectionSnapshot,
 };
 pub use release1_author_edit_outcome::{
-    ApplyAuthorEditOutcome, ApplyAuthorEditReconfirmationReason, ApplyAuthorEditRejectionReason,
-    ApplyAuthorEditUnknownObservation, CLOSE_AUTHOR_EDIT_KEY_METHOD, CLOSE_AUTHOR_EDIT_KEY_PATH,
-    CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID, CloseAuthorEditKeyRequest,
-    CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit, GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD,
-    GET_APPLY_AUTHOR_EDIT_OUTCOME_PATH, GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID,
-    GetApplyAuthorEditOutcomeResponse, ReconciliationRequired,
+    ApplyAuthorEditOutcome, ApplyAuthorEditRejectionReason, CLOSE_AUTHOR_EDIT_KEY_METHOD,
+    CLOSE_AUTHOR_EDIT_KEY_PATH, CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID,
+    CloseAuthorEditKeyRequest, CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit,
+    GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD, GET_APPLY_AUTHOR_EDIT_OUTCOME_PATH,
+    GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID, GetApplyAuthorEditOutcomeResponse,
 };
 pub use release1_create_chapter::{
     CREATE_CHAPTER_DIGEST_PROFILE, CREATE_CHAPTER_METHOD, CREATE_CHAPTER_PATH,

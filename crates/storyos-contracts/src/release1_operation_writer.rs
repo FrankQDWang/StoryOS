@@ -20,7 +20,6 @@ use crate::release1_wire::json_bytes;
 
 const SCHEMA_DIRECTORY: &str = "generated/json-schema/storyos-public-release-1/";
 const FIXTURE_DIRECTORY: &str = "generated/golden-wire/storyos-public-release-1/";
-const RETRY_AFTER: &str = "          headers:\n            Retry-After:\n              required: true\n              schema:\n                type: integer\n                minimum: 1\n                maximum: 60\n";
 const NO_STORE: &str = "          headers:\n            Cache-Control:\n              required: true\n              schema:\n                type: string\n                const: no-store\n";
 const PROJECT_ARCHIVE_MEDIA: &str = "            application/vnd.storyos.project-archive+zip:\n              schema:\n                type: string\n                format: binary\n";
 
@@ -163,9 +162,6 @@ fn openapi_method((row, paths): (&OperationRow, &RowPaths)) -> OpenApiMethod {
         ));
         if row.headers.no_store {
             yaml.push_str(NO_STORE);
-        }
-        if *status == 429 && row.headers.retry_after {
-            yaml.push_str(RETRY_AFTER);
         }
         if (200..300).contains(status) {
             yaml.push_str(&format!(

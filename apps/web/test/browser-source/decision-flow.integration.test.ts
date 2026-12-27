@@ -44,7 +44,7 @@ type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused
   | keyof typeof SERVER_ANSWERS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
-  "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
+  "409": [409, "acceptance_session_ineligible"], "422": [422, "command_not_applied"], "403": [403, "forbidden"],
   "409 other": [409, "proposal_conflict"], "429": [429, "rate_limited"], "429 wait": [429, "rate_limited"],
   "503": [503, "project_store_unavailable"],
 } as const;
@@ -59,7 +59,7 @@ const SERVER_MESSAGES: Record<string, (word: string) => string> = {
   request_site_refused: () => "The request site is not allowed.",
   acceptance_session_ineligible: () => "This Acceptance session is no longer eligible. Inspect the Proposal and open the "
     + "Project again before a new attempt.",
-  challenge_invalid: (word) => `The ${word} challenge is invalid.`,
+  command_not_applied: (word) => `The ${word} did not apply.`,
   project_store_unavailable: () => "The Project store is unavailable.",
 };
 const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ schema_id: "storyos.problem.v1", code,
@@ -341,9 +341,9 @@ const EARLIER: [string, Step[], Both[], Name?][] = [
   ["pre_admission_problem", [{ command: ["401"] }], [PROBLEM("401 authentication_required")]],
   ["pre_admission_problem", [{ command: ["403 site"] }], [PROBLEM("403 request_site_refused")]],
   ["pre_admission_problem", [{ command: ["409"] }], [PROBLEM("409 acceptance_session_ineligible")], "Acceptance"],
-  ["pre_admission_problem", [{ command: ["422"] }], [PROBLEM("422 challenge_invalid")]],
-  ["two records", [{ command: ["422"] }, { command: ["ok refused"] }], [PROBLEM("422 challenge_invalid"), SETTLED]],
-  ["two records", [{ command: ["ok refused"] }, { command: ["422"] }], [SETTLED, PROBLEM("422 challenge_invalid")]],
+  ["pre_admission_problem", [{ command: ["422"] }], [PROBLEM("422 command_not_applied")]],
+  ["two records", [{ command: ["422"] }, { command: ["ok refused"] }], [PROBLEM("422 command_not_applied"), SETTLED]],
+  ["two records", [{ command: ["ok refused"] }, { command: ["422"] }], [SETTLED, PROBLEM("422 command_not_applied")]],
 ];
 
 const CELLS: Cell[] = [
@@ -352,7 +352,7 @@ const CELLS: Cell[] = [
   typed("401", 401, "authentication_required", SENT),
   typed("403 site", 403, "request_site_refused", SENT),
   { ...typed("409", 409, "acceptance_session_ineligible", SENT), only: "Acceptance" },
-  typed("422", 422, "challenge_invalid", SENT),
+  typed("422", 422, "command_not_applied", SENT),
   unproven("403", 403, SENT), unproven("409 other", 409, SENT), unproven("429", 429, SENT),
   unproven("503", 503, SENT), unproven("400", 400, SENT), unproven("502 proxy", 502, SENT),
   { ...unproven("409 binding", 409, SENT), only: "Rejection" },
@@ -368,7 +368,7 @@ const CELLS: Cell[] = [
   { state: "none", only: "Acceptance", command: ["lost", "409"], sent: `${SENT}, command`, result: HTTP(409),
     stored: [PROBLEM("409 acceptance_session_ineligible", "connection_lost, response_observed")] },
   { state: "none", command: ["lost", "422"], sent: `${SENT}, command`,
-    result: HTTP(422), stored: [PROBLEM("422 challenge_invalid", "connection_lost, response_observed")] },
+    result: HTTP(422), stored: [PROBLEM("422 command_not_applied", "connection_lost, response_observed")] },
   { state: "none", command: ["lost", "ok"], sent: `${SENT}, command`, result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
   { state: "none", command: ["lost", "lost"], sent: `${SENT}, command`, result: "throws Connection lost",
@@ -405,13 +405,13 @@ const CELLS: Cell[] = [
   { state: "frozen", setup: [{ command: ["mismatch"] }], call: "retry", command: ["ok"],
     sent: "command", result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts response_unreadable, response_observed"] },
-  // #2183 rule 2: 422 `challenge_invalid` settles the attempt on each attempt.
+  // #2183 rule 2: 422 `command_not_applied` settles the attempt on each attempt.
   { state: "frozen", setup: [{ command: ["mismatch"] }], call: "retry", command: ["422"],
     sent: SENT, result: HTTP(422),
-    stored: [PROBLEM("422 challenge_invalid", "response_unreadable, response_observed")] },
+    stored: [PROBLEM("422 command_not_applied", "response_unreadable, response_observed")] },
   { state: "delivery_unknown", setup: [{ command: ["lost", "lost"] }], call: "retry", command: ["422"],
     sent: SENT, result: HTTP(422),
-    stored: [PROBLEM("422 challenge_invalid", "connection_lost, connection_lost, response_observed",
+    stored: [PROBLEM("422 command_not_applied", "connection_lost, connection_lost, response_observed",
       "delivery_unknown")] },
   { state: "delivery_unknown", setup: [{ command: ["lost", "lost"] }], call: "retry", command: ["ok"],
     sent: "command", result: "returns", stored: ["own | settled | delivery delivery_unknown | no flight | attempts "
@@ -438,7 +438,7 @@ const CELLS: Cell[] = [
     result: "throws Connection lost", stored: [UNPROVEN("response_observed, connection_lost, connection_lost")] },
   { ...NO_PROOF, call: "retry", command: ["422"], resend: true,
     sent: SENT, result: HTTP(422),
-    stored: [PROBLEM("422 challenge_invalid", "response_observed, response_observed", "delivery_unknown")] },
+    stored: [PROBLEM("422 command_not_applied", "response_observed, response_observed", "delivery_unknown")] },
   { ...NO_PROOF, call: "retry", command: ["403"], resend: true, sent: "command", result: HTTP(403),
     stored: [UNPROVEN("response_observed, response_observed")] },
   { state: "other decision unsettled", setup: [{ kind: "other", command: ["mismatch"] }], change: 2,

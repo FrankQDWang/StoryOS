@@ -147,112 +147,14 @@
             "reason"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "author_command_admission_id": {
-              "type": "string"
-            },
-            "command_id": {
-              "type": "string"
-            },
-            "outcome_kind": {
-              "const": "requires_reconfirmation",
-              "type": "string"
-            },
-            "reconfirmation_reason": {
-              "$ref": "#/$defs/ApplyAuthorEditReconfirmationReason"
-            }
-          },
-          "required": [
-            "outcome_kind",
-            "command_id",
-            "author_command_admission_id",
-            "reconfirmation_reason"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "observation": {
-              "$ref": "#/$defs/ApplyAuthorEditUnknownObservation"
-            },
-            "outcome_kind": {
-              "const": "still_unknown",
-              "type": "string"
-            }
-          },
-          "required": [
-            "outcome_kind",
-            "observation"
-          ],
-          "type": "object"
         }
       ]
-    },
-    "ApplyAuthorEditReconfirmationReason": {
-      "enum": [
-        "admission_expired",
-        "binding_changed",
-        "direct_edit_intent_unrecoverable"
-      ],
-      "type": "string"
     },
     "ApplyAuthorEditRejectionReason": {
       "enum": [
-        "challenge_expired_unconsumed"
+        "key_closed"
       ],
       "type": "string"
-    },
-    "ApplyAuthorEditUnknownObservation": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "expires_at": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "observation_kind": {
-              "const": "challenge_issued",
-              "type": "string"
-            }
-          },
-          "required": [
-            "observation_kind",
-            "expires_at"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "author_command_admission_id": {
-              "type": "string"
-            },
-            "command_id": {
-              "type": "string"
-            },
-            "observation_kind": {
-              "const": "admission_committed",
-              "type": "string"
-            },
-            "reconciliation_required": {
-              "const": true,
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "observation_kind",
-            "command_id",
-            "author_command_admission_id",
-            "reconciliation_required"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "AuthorEditConflictReason": {
       "enum": [
