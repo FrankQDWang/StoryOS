@@ -8,12 +8,13 @@ use super::agent_run_database_error;
 
 /// The identities of the new Run: the Project Agent and the Memory settings revision of its
 /// Conversation. For a new Conversation, the Project Agent row is inserted, or the row of the
-/// Project is read in the same statement.
+/// Project is read in the same statement. The flag says whether the Conversation uses Memory. An
+/// existing Conversation that is not in the Project gives `None`.
 pub(super) async fn run_identities(
     client: &crate::statement_cache::Client,
     envelope: &ProjectCommandEnvelope,
     command: &CreateAgentRunInput,
-) -> Result<CreateAgentRunApplied, CreateAgentRunError> {
+) -> Result<Option<(CreateAgentRunApplied, bool)>, CreateAgentRunError> {
     let scope = &envelope.project_scope;
     match &command.conversation {
         ConversationSelection::New => {
@@ -41,19 +42,21 @@ pub(super) async fn run_identities(
                 )
                 .await
                 .map_err(agent_run_database_error)?;
-            Ok(CreateAgentRunApplied {
+            let applied = CreateAgentRunApplied {
                 project_agent_id: row.get(/*idx*/ 0),
                 conversation_id: command.conversation_id.clone(),
                 memory_settings_revision: uuid::Uuid::now_v7().to_string(),
                 run_id: command.run_id.clone(),
                 closed_proposal_ids: Vec::new(),
-            })
+            };
+            Ok(Some((applied, true)))
         }
         ConversationSelection::Existing { conversation_id } => {
             let row = client
-                .query_one(
+                .query_opt(
                     "SELECT conversation.project_agent_id::text,
-                            settings.memory_settings_revision::text
+                            settings.memory_settings_revision::text,
+                            COALESCE(settings.use_enabled, FALSE)
                        FROM storyos.project_conversations AS conversation
                        JOIN storyos.conversation_memory_settings AS settings
                          ON (settings.owner_user_id, settings.project_id,
@@ -72,13 +75,16 @@ pub(super) async fn run_identities(
                 )
                 .await
                 .map_err(agent_run_database_error)?;
-            Ok(CreateAgentRunApplied {
-                project_agent_id: row.get(/*idx*/ 0),
-                conversation_id: conversation_id.clone(),
-                memory_settings_revision: row.get(/*idx*/ 1),
-                run_id: command.run_id.clone(),
-                closed_proposal_ids: Vec::new(),
-            })
+            Ok(row.map(|row| {
+                let applied = CreateAgentRunApplied {
+                    project_agent_id: row.get(/*idx*/ 0),
+                    conversation_id: conversation_id.clone(),
+                    memory_settings_revision: row.get(/*idx*/ 1),
+                    run_id: command.run_id.clone(),
+                    closed_proposal_ids: Vec::new(),
+                };
+                (applied, row.get(/*idx*/ 2))
+            }))
         }
     }
 }

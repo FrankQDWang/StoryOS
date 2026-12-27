@@ -2,6 +2,7 @@
 //! the selection of the Worker, at the dispatch seam with the fake destination (ADR 0103).
 //! Test prefix lead `76`.
 
+use crate::create_agent_run::earlier_turns::{self, TurnsBefore};
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
@@ -449,7 +450,7 @@ async fn no_worker_claim_no_run_read_and_no_earlier_turn_gives_a_subrun() {
     }
     .admit(&store, &scope, &chapter_id, "754")
     .await;
-    let turns = crate::create_agent_run::earlier_turns::load(&admin, &scope, &next)
+    let turns = earlier_turns::read(&admin, &scope, TurnsBefore::Run(&next))
         .await
         .unwrap();
 

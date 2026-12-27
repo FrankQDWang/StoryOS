@@ -2,26 +2,21 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AgentRunReadStore, AgentRunRecord, CommandTransactionError, ConversationSelection,
-    CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput,
-    CreateAgentRunSettlement, ProjectAssistanceRecord, ProjectCommandEnvelope, ProjectCommandError,
-    ProjectScope, RefusableCommandError, SubrunRecord,
+    AgentRunReadStore, AgentRunRecord, CommandTransactionError, CreateAgentRunApplied,
+    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement,
+    ProjectCommandEnvelope, ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
-    AssistanceAvailability, ChapterAdmission, ConversationAdmission,
-    CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
+    ChapterAdmission, CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
 };
 
+use super::*;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, Admission, AppliedVariant, Classification,
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectActionClass, ProjectCommand,
     ReceiptHeads, ReplayEffect, ZeroReceipt, settle_project_command, unavailable,
 };
-use crate::project_research_binding::{ResearchPlan, insert_research_binding, research_plan};
-use crate::update_project_assistance::read_assistance_record;
-
-use super::*;
 
 #[path = "agent_trace.rs"]
 mod agent_trace;
@@ -53,6 +48,9 @@ pub(crate) mod earlier_turns;
 pub(crate) mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_start.rs"]
+mod start;
+use start::{StartPlan, StartReads};
 #[path = "create_agent_run_supersession.rs"]
 pub(crate) mod supersession;
 #[cfg(test)]
@@ -184,17 +182,18 @@ impl ProjectCommand for CreateAgentRunInput {
     type Error = CreateAgentRunCommandError;
     type Profile = ActivityOnly;
     type Applied = ();
-    type Plan = (
-        AssistancePlan,
-        ResearchPlan,
-        Option<&'static storyos_core::EmbeddingRegistration>,
-        Vec<storyos_core::SkillRequirement>,
-    );
+    type Plan = StartPlan;
     type Settlement = CreateAgentRunSettlement;
-    type Reads = ();
+    type Reads = StartReads;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<StartReads, CreateAgentRunCommandError> {
+        // A boxed read keeps the future of the sequence small on the stack.
+        Ok(Box::pin(start::read(client, envelope, self)).await?)
     }
 
     async fn classify(
@@ -202,126 +201,85 @@ impl ProjectCommand for CreateAgentRunInput {
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
-        (): (),
+        mut reads: StartReads,
     ) -> Result<Classification<Self>, CreateAgentRunCommandError> {
         let scope = &envelope.project_scope;
-        let existing = match &self.conversation {
-            ConversationSelection::New => None,
-            ConversationSelection::Existing { conversation_id } => Some(conversation_id.as_str()),
-        };
-        // The reads do not depend on each other, so they go with no wait between them. Each `?`
-        // comes in the order of the statements, so an error is the error of the statement that
-        // failed, not the 25P02 of a later statement. The refusals come before the errors of the
-        // reads that they do not use, as when those reads came after the refusals.
-        let (assistance, conversation, earlier, offered, research, embedding) = tokio::join!(
-            biased;
-            async {
-                read_assistance_record(client, scope)
-                    .await
-                    .map_err(unavailable)
-            },
-            async {
-                // A new Conversation after no named Run has no Run before it to read.
-                match (existing, &self.place) {
-                    (None, storyos_application::RunPlace::AfterNewest) => {
-                        Ok(ConversationAdmission::default())
-                    }
-                    _ => {
-                        place::place_admission(client, scope, existing, &self.run_id, &self.place)
-                            .await
-                    }
-                }
-            },
-            async {
-                match (existing, &self.place) {
-                    (None, storyos_application::RunPlace::AfterNewest) => Ok(Vec::new()),
-                    _ => {
-                        read::earlier_skill_requirements(client, scope, existing, &self.place).await
-                    }
-                }
-            },
-            async {
-                match &self.destination {
-                    None => Ok(false),
-                    Some(destination) => {
-                        crate::project_destination_binding::current_binding_offers(
-                            client,
-                            scope,
-                            destination,
-                        )
-                        .await
-                        .map_err(unavailable)
-                    }
-                }
-            },
-            research_plan(client, scope, self.research),
-            crate::project_embedding_binding::embedding_plan(client, scope, self.embedding),
-        );
-        let (assistance, conversation) = (assistance?, conversation?);
+        let refused = RefusableCommandError::RefusedBeforeAdmission;
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            assistance: place::assistance_admission(assistance.as_ref(), self.destination.as_ref()),
-            conversation,
+            assistance: place::assistance_admission(
+                reads.assistance.as_ref().map(|(record, _)| record),
+                self.destination.as_ref(),
+            ),
+            conversation: std::mem::take(&mut reads.conversation),
             chapter: if project.current_chapter_id.as_deref() == Some(self.chapter_id.as_str()) {
                 ChapterAdmission::Current
             } else {
                 ChapterAdmission::Invalid
             },
         })
-        .map_err(RefusableCommandError::RefusedBeforeAdmission)?;
+        .map_err(refused)?;
         let mut skill_requirements =
             storyos_core::admit_skill_selections(&self.skills, &self.skill_selections).map_err(
                 |storyos_core::SkillSelectionUnavailable| {
-                    RefusableCommandError::RefusedBeforeAdmission(
-                        CreateAgentRunRefusal::SkillSelectionUnavailable,
-                    )
+                    refused(CreateAgentRunRefusal::SkillSelectionUnavailable)
                 },
             )?;
-        let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
+        let applied = (reads.applied.take())
+            .ok_or_else(|| unavailable("the Conversation has no Memory settings"))?;
+        let upgraded = reads.facts.working.upgrade(client, scope).await;
+        upgraded.map_err(sequence_error)?;
         // The Host refuses a Run whose Working Target has no text at the admission before a model
         // request, so a version of such a turn is refused before Admission (ADR 0138). A message
-        // keeps the answer of the Host. The check sends statements, so it comes after the errors
-        // of the joined reads: an error is then the error of the read that failed, not a 25P02 of
-        // the check, and `contended()` sees a 40001 of that read.
+        // keeps the answer of the Host.
+        let working = &reads.facts.working;
         if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
             && place::working_target_unavailable(
                 client,
                 scope,
+                working,
                 self.selection_references.as_deref(),
                 self.passage_targets.as_deref(),
             )
             .await
             .map_err(sequence_error)?
         {
-            return Err(RefusableCommandError::RefusedBeforeAdmission(
-                CreateAgentRunRefusal::WorkingTargetUnavailable,
-            ));
+            return Err(refused(CreateAgentRunRefusal::WorkingTargetUnavailable));
         }
-        // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
-        // the path that ends at its branch point (ADR 0137).
+        // `earlier_skills` is empty when no Run comes before the new Run. A branch carries the
+        // Skills of the path that ends at its branch point (ADR 0137).
+        let earlier = (reads.earlier_skills.iter())
+            .map(|stored| serde_json::from_str(stored).map_err(unavailable))
+            .collect::<Result<Vec<_>, _>>()?;
         skill_requirements.extend(storyos_core::conversation_skill_requirements(
             &earlier,
             &skill_requirements,
         ));
-        let destination =
-            self.destination
-                .clone()
-                .ok_or(RefusableCommandError::RefusedBeforeAdmission(
-                    CreateAgentRunRefusal::AssistanceUnavailable,
-                ))?;
-        let assistance = match assistance {
-            Some(record) if offered => AssistancePlan::Current(record),
-            Some(record) => AssistancePlan::Bind {
-                revision: record.revision + 1,
-                destination,
-            },
-            None => AssistancePlan::Bind {
-                revision: 1,
-                destination,
-            },
+        let context = context::PassageContextInput {
+            project_scope: scope,
+            run_id: &self.run_id,
+            chapter_id: &self.chapter_id,
+            author_message: &self.author_message,
+            receipt_id: &envelope.ids.receipt_id,
+            decision_position: "0",
+            passage_targets: self.passage_targets.as_deref(),
+            candidate_target: None,
+            selection_references: self.selection_references.as_deref(),
+            skill_requirements: &skill_requirements,
+            memory_revision: reads.memory_revision,
+            tool_results: None,
+            run_facts: context::RunFacts::Start(&reads.facts),
+        };
+        // `StartPlan::write` sets the destination, because its identity can be new.
+        let record = Box::pin(context::assemble(client, &context, ""))
+            .await
+            .map_err(sequence_error)?;
+        let plan = StartPlan {
+            reads,
+            applied,
+            record,
         };
         Ok(Classification {
-            outcome: outcome
-                .map_applied(|()| ((), (assistance, research, embedding, skill_requirements))),
+            outcome: outcome.map_applied(|()| ((), plan)),
             admission: Admission::Project(ProjectActionClass::AgentRunStart),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
@@ -331,114 +289,15 @@ impl ProjectCommand for CreateAgentRunInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
-        (assistance, research, embedding, skill_requirements): (
-            AssistancePlan,
-            ResearchPlan,
-            Option<&'static storyos_core::EmbeddingRegistration>,
-            Vec<storyos_core::SkillRequirement>,
-        ),
+        plan: StartPlan,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        if let ResearchPlan::Bind(offer) = research {
-            insert_research_binding(client, envelope, offer)
-                .await
-                .map_err(unavailable)?;
-        }
-        if let Some(registration) = embedding {
-            crate::project_embedding_binding::insert_embedding_binding(
-                client,
-                &envelope.project_scope,
-                registration,
-            )
-            .await
-            .map_err(unavailable)?;
-        }
-        let assistance = match assistance {
-            AssistancePlan::Current(record) => record,
-            AssistancePlan::Bind {
-                revision,
-                destination,
-            } => {
-                let record =
-                    bind_deployment_destination(client, envelope, &destination, revision).await?;
-                // A background start refused the old route and wrote no Run, so the rows that it
-                // left with no due time become due on the new route (ADR 0097).
-                crate::memory_work_due::mark_due_after_rebind(client, &envelope.project_scope)
-                    .await
-                    .map_err(unavailable)?;
-                record
-            }
-        };
-        // Each `join!` sends its statements with no wait between them, and each `?` comes in
-        // their order.
-        let (instruction, applied) = tokio::join!(
-            biased;
-            project_instruction_binding(client, envelope),
-            write::run_identities(client, envelope, self),
-        );
-        let (instruction, applied) = (instruction?, applied.map_err(sequence_error)?);
-        write::persist_conversation_and_run(
-            client,
-            envelope,
-            self,
-            &applied,
-            &assistance.grant_id,
-            &assistance.project_model_use_binding_revision,
-            instruction
-                .as_ref()
-                .map(|revision| revision.revision_id.as_str()),
-        )
-        .await
-        .map_err(sequence_error)?;
-        // The closure comes before the context, so each freed Block is a target (ADR 0139).
-        let applied =
-            supersession::close_at_place(client, &envelope.project_scope, &self.place, applied)
-                .await
-                .map_err(sequence_error)?;
-        let catalog = crate::skill_package_snapshot::pin_skill_catalog(
-            client,
-            envelope,
-            &applied.run_id,
-            &self.skills,
-        )
-        .await?;
-        let memory_revision = crate::memory_entries::memory_revision_pin(
-            client,
-            &envelope.project_scope,
-            &applied.run_id,
-        )
-        .await
-        .map_err(|error| sequence_error(CreateAgentRunError::Unavailable(error)))?;
-        context::persist_current_passage_assembly(
-            client,
-            &context::PassageContextInput {
-                project_scope: &envelope.project_scope,
-                run_id: &self.run_id,
-                chapter_id: &self.chapter_id,
-                author_message: &self.author_message,
-                receipt_id: &envelope.ids.receipt_id,
-                decision_position: "0",
-                passage_targets: self.passage_targets.as_deref(),
-                candidate_target: None,
-                selection_references: self.selection_references.as_deref(),
-                skill_requirements: &skill_requirements,
-                memory_revision,
-                tool_results: None,
-                run_facts: context::RunFacts::Start {
-                    instruction: instruction.as_ref(),
-                    catalog: &catalog,
-                    place: (&self.conversation, &self.place),
-                },
-            },
-            &assistance.processing_destination_identity,
-        )
-        .await
-        .map_err(sequence_error)?;
-        Ok(CommandWrite::new(ActivityWrite {
+        let applied = plan.applied.clone();
+        let write = ActivityWrite {
             activity: serde_json::json!({
                 "project_agent_id": applied.project_agent_id,
                 "conversation_id": applied.conversation_id,
@@ -446,7 +305,11 @@ impl ProjectCommand for CreateAgentRunInput {
                 "run_id": applied.run_id,
             }),
             effect: applied,
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            move |input: &Self, client, envelope| Box::pin(plan.write(client, envelope, input)),
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CreateAgentRunApplied, ReplayFault> {
@@ -464,62 +327,6 @@ impl ProjectCommand for CreateAgentRunInput {
         }
         Ok(applied)
     }
-}
-
-/// The assistance record whose grant and Model Use Binding revision the Run captures.
-pub(crate) enum AssistancePlan {
-    Current(ProjectAssistanceRecord),
-    /// The Project has no binding, or its binding records differ from the deployment destination.
-    Bind {
-        revision: u64,
-        destination: storyos_core::DeploymentDestination,
-    },
-}
-
-/// Makes the deployment destination current with an available policy revision (ADR 0048).
-async fn bind_deployment_destination(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-    destination: &storyos_core::DeploymentDestination,
-    revision: u64,
-) -> Result<ProjectAssistanceRecord, ProjectCommandError> {
-    let decision = crate::project_destination_binding::insert_destination_binding(
-        client,
-        envelope,
-        destination,
-    )
-    .await
-    .map_err(unavailable)?;
-    crate::update_project_assistance::insert_policy_revision(
-        client,
-        envelope,
-        AssistanceAvailability::Available,
-        revision,
-        Some(&decision),
-    )
-    .await?;
-    read_assistance_record(client, &envelope.project_scope)
-        .await
-        .map_err(unavailable)?
-        .ok_or_else(|| unavailable(std::io::Error::other("the new binding is not current")))
-}
-
-/// The Project Instruction Revision that the new Run binds: the current Revision of the
-/// Project, or `None` for "none configured" (ADR 0094).
-async fn project_instruction_binding(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-) -> Result<Option<storyos_core::BoundInstruction>, ProjectCommandError> {
-    let current =
-        crate::update_project_instruction::read_current_revision(client, &envelope.project_scope)
-            .await
-            .map_err(unavailable)?;
-    Ok(current
-        .map(|revision| storyos_core::BoundInstruction {
-            revision_id: revision.instruction_revision_id,
-            text: revision.text,
-        })
-        .filter(|revision| storyos_core::project_instruction_binding(Some(revision)).is_some()))
 }
 
 fn sequence_error(error: CreateAgentRunError) -> ProjectCommandError {

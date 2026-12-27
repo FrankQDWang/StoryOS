@@ -1,6 +1,7 @@
 //! The path of a Run on a tree with a version and a branch (ADR 0137). The tests give the place
 //! of the Run to the store writer.
 
+use crate::create_agent_run::earlier_turns::{self, TurnsBefore};
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
@@ -294,7 +295,7 @@ async fn each_reader_of_the_model_input_reads_only_the_path_of_its_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let Tree { scope, a, b, .. } = tree(&store, &admin, 0x915).await;
-    let version_turns = crate::create_agent_run::earlier_turns::load(&admin, &scope, &a[3])
+    let version_turns = earlier_turns::read(&admin, &scope, TurnsBefore::Run(&a[3]))
         .await
         .unwrap();
     let version_turns: Vec<&str> = version_turns

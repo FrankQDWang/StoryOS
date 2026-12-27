@@ -79,7 +79,7 @@ pub(crate) enum LiveChapterReadExtent<'a> {
     CurrentChapter { chapter_id: &'a ChapterId },
 }
 
-const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_object_id::text,
+pub(crate) const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_object_id::text,
                     chapter.manuscript_object_id::text,
                     convert_from(payload.canonical_bytes, 'UTF8'),
                     COALESCE(
@@ -98,7 +98,9 @@ const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_ob
                     ),
                     volume.title,
                     chapter.title,
-                    revision.revision_id::text
+                    revision.revision_id::text,
+                    volume.tree_order,
+                    chapter.tree_order
                FROM storyos.manuscript_objects AS chapter
                JOIN storyos.manuscript_objects AS volume
                  ON (volume.owner_user_id, volume.project_id, volume.manuscript_object_id) =

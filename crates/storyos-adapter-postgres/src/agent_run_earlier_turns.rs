@@ -1,35 +1,60 @@
 //! The earlier turns of the Project Conversation of a Run of the author, from the Host records
 //! (ADR 0102).
 
-use storyos_application::{CreateAgentRunError, ProjectScope};
+use storyos_application::{CreateAgentRunError, ProjectScope, RunPlace};
 use storyos_core::{EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource};
 
 use super::agent_run_database_error;
 
-/// The messages of each earlier completed Run on the path that ends at `run_id` (ADR 0137),
+/// The place before which the earlier turns are.
+pub(crate) enum TurnsBefore<'a> {
+    Run(&'a str),
+    /// A new Run of the author in the Conversation, or in a new one with `None`.
+    Place(Option<&'a str>, &'a RunPlace),
+}
+
+/// The messages of each earlier completed Run on the path that ends at `before` (ADR 0137),
 /// oldest first: the author message, each steering input that a RunStep read, and the final
 /// answer text. A Run that is refused, cancelled, or in progress gives no turn. After a compaction
 /// of the Run is installed, the summary is in the place of the earlier turns, so there is none.
-pub(crate) async fn load(
+pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
-    run_id: &str,
+    before: TurnsBefore<'_>,
 ) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
+    let (run_id, conversation_id, (kind, named)) = match before {
+        TurnsBefore::Run(run_id) => (Some(run_id), None, ("", None)),
+        TurnsBefore::Place(None, RunPlace::AfterNewest) => return Ok(Vec::new()),
+        TurnsBefore::Place(conversation_id, place) => (
+            None,
+            conversation_id,
+            crate::agent_run_path::place_params(place),
+        ),
+    };
     let rows = client
         .query(
             concat!(
                 "SELECT earlier.run_id::text, message.message_id, message.author, message.text
-               FROM storyos.agent_runs AS run
-               JOIN ",
+               FROM ",
                 crate::agent_run_path::run_path_rows!(
                     "$1::text::uuid",
                     "$2::text::uuid",
-                    "$3::text::uuid"
+                    concat!(
+                        "COALESCE($3::text::uuid, ",
+                        crate::agent_run_path::placed_run_before!(
+                            "$1::text::uuid",
+                            "$2::text::uuid",
+                            "$4::text::uuid",
+                            "$5::text",
+                            "$6::text::uuid"
+                        ),
+                        ")"
+                    )
                 ),
-                " AS path ON path.depth > 0
+                " AS path
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
-                    (run.owner_user_id, run.project_id, path.run_id)
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
                 AND earlier.status = 'completed'
               CROSS JOIN LATERAL (
                 SELECT earlier.run_id::text AS message_id, true AS author,
@@ -52,12 +77,11 @@ pub(crate) async fn load(
                   WHERE COALESCE(answer.text, '') <> ''
                   LIMIT 1)
               ) AS message
-              WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+              WHERE ($3::text IS NULL OR path.depth > 0)
                 AND NOT EXISTS (
                   SELECT 1 FROM storyos.active_context_compactions AS compaction
                    WHERE (compaction.owner_user_id, compaction.project_id, compaction.run_id) =
-                         (run.owner_user_id, run.project_id, run.run_id)
+                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
                      AND compaction.install_state = 'installed')
               ORDER BY path.depth DESC, message.position, message.message_id"
             ),
@@ -65,6 +89,9 @@ pub(crate) async fn load(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &run_id,
+                &conversation_id,
+                &kind,
+                &named,
             ],
         )
         .await

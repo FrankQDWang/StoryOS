@@ -4,6 +4,7 @@
 
 use storyos_application::{ProjectConversationReader, ProjectId, ProjectScope, UserId};
 
+use crate::create_agent_run::earlier_turns::{self, TurnsBefore};
 use crate::recovery_visibility_proof_tests::open_isolated_proof;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::run_without_foreign_keys;
@@ -137,7 +138,7 @@ async fn migration_0016_keeps_the_line_of_today_for_each_path_reader() {
     assert_eq!(path(&admin, &other_runs[0]).await, other_runs);
 
     // The earlier turns of the newest Run are the two Runs before it, the oldest first.
-    let turns = crate::create_agent_run::earlier_turns::load(&admin, &scope, &first[2])
+    let turns = earlier_turns::read(&admin, &scope, TurnsBefore::Run(&first[2]))
         .await
         .unwrap();
     let turns: Vec<(&str, &str)> = turns

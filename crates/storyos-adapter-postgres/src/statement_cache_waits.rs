@@ -14,7 +14,7 @@ struct Count {
     unanswered: Cell<usize>,
     /// The task read an answer of the present wait.
     answered: Cell<bool>,
-    /// The requests that the task sent after such an answer, with another request unanswered.
+    /// The times that the task sent requests after such an answer, with another one unanswered.
     late: Cell<usize>,
 }
 
@@ -51,6 +51,17 @@ pub(crate) async fn counted_groups<T>(future: impl Future<Output = T>) -> (T, us
         .await
 }
 
+/// As [`counted`], with the waits inside a group: the round trips of the client at most.
+pub(crate) async fn counted_round_trips<T>(future: impl Future<Output = T>) -> (T, usize) {
+    COUNT
+        .scope(Count::default(), async {
+            let result = future.await;
+            let trips = COUNT.with(|count| count.waits.get() + count.late.get());
+            (result, trips)
+        })
+        .await
+}
+
 /// Counts one request that the task sends. The request has its answer when the result drops.
 pub(crate) fn sent() -> Answer {
     let counted = COUNT
@@ -58,7 +69,7 @@ pub(crate) fn sent() -> Answer {
             if count.unanswered.get() == 0 {
                 count.waits.set(count.waits.get() + 1);
                 count.answered.set(false);
-            } else if count.answered.get() {
+            } else if count.answered.replace(false) {
                 count.late.set(count.late.get() + 1);
             }
             count.unanswered.set(count.unanswered.get() + 1);
