@@ -22,7 +22,7 @@ use crate::shared_tests::command_sequence_undo::{
 use crate::shared_tests::set_current_chapter_authority::open_session;
 use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
-use crate::statement_cache::waits::counted;
+use crate::statement_cache::waits::counted_groups;
 
 /// The result of one Undo, and its waits. The Undo of an Acceptance gives the outcome of its Receipt
 /// and the Proposal that it opens.
@@ -107,7 +107,7 @@ async fn undo_of_the_fixture(
     let call =
         command_sequence_proposal_undo_chain::undo_call(store, admin, scope, session, head, suffix)
             .await;
-    let (settled, waits) = counted(undo(store, &call)).await;
+    let (settled, waits) = counted_groups(undo(store, &call)).await;
     (settled.unwrap(), waits)
 }
 
@@ -145,7 +145,7 @@ macro_rules! undo_of {
         $store.$method(&call.envelope, &call.input).await.unwrap();
         let scope = &call.envelope.project_scope;
         let call = undo_of_the_tree_command(&$store, &$admin, scope, $base).await;
-        let (settled, waits) = counted(undo(&$store, &call)).await;
+        let (settled, waits) = counted_groups(undo(&$store, &call)).await;
         observed(&$admin, $name, (settled.unwrap(), waits)).await
     }};
 }
@@ -185,7 +185,7 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
         second_of!(bases, |base| {
             let call = undo_call(&store, &admin, case, base).await;
             let undone = store.undo_latest_author_action(&call.envelope, &call.input.input);
-            let (settled, count) = counted(undone).await;
+            let (settled, count) = counted_groups(undone).await;
             let name = format!("{case:?}");
             observed(&admin, &name, (settled.unwrap(), count)).await
         });
