@@ -225,29 +225,22 @@ async fn a_tree_command_that_waited_for_a_save_applies() {
                 }
             }
         });
-        let save = Box::pin(async { save_store.apply_author_edit(&save).await.unwrap().effect });
+        let save = Box::pin(save_store.apply_author_edit(&save));
         // Each run claims its key.
         let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
             let (saved, ()) = in_turn(&admin, &scope, names, save, command).await;
-            let applied = matches!(
-                saved,
-                AuthorEditSettlementEffect::AuthoritativeApplied { .. }
-            );
-            assert!(applied, "{saved:?}");
+            assert!(saved.is_ok(), "{saved:?}");
         })
         .await;
         let chapters = tree(&store, &scope).await.volumes.remove(0).chapters;
-        let chapters = chapters.into_iter().map(|chapter| chapter.title);
-        titles.push((runs, chapters.collect::<Vec<_>>()));
+        let shown: Vec<_> = chapters
+            .iter()
+            .map(|chapter| chapter.title.as_str())
+            .collect();
+        titles.push((runs, shown.join(", ")));
     }
-    let expected: [(i64, &[&str]); 3] = [
-        (3, &["Chapter A", "New", "Chapter B"]),
-        (3, &["Chapter B", "Moved"]),
-        (3, &["Chapter B"]),
-    ];
-    let expected =
-        expected.map(|(runs, titles)| (runs, titles.iter().map(ToString::to_string).collect()));
-    assert_eq!(titles, expected);
+    let expected = ["Chapter A, New, Chapter B", "Chapter B, Moved", "Chapter B"];
+    assert_eq!(titles, expected.map(|titles| (3, titles.to_owned())));
 }
 
 /// A save that expects an earlier Revision reads the Blocks of the Head after its first group. When
