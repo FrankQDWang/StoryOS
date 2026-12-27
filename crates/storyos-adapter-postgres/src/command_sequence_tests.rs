@@ -105,3 +105,6 @@ mod race;
 
 #[path = "command_sequence_tests/wait_tests.rs"]
 mod wait;
+
+#[path = "command_sequence_tests/kind_wait_tests.rs"]
+mod kind_wait;

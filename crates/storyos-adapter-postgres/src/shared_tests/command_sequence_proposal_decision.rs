@@ -125,6 +125,30 @@ pub(crate) async fn reject_proposal_operations_call(
     issued(store, &scope, base + 9, &REJECT_PROPOSAL_OPERATIONS, input).await
 }
 
+/// Adds one more pending Operation to the Proposal of the call, and selects it first.
+pub(crate) async fn select_a_later_operation_first(
+    admin: &Client,
+    call: &mut CommandCall<RejectProposalOperationsInput>,
+) {
+    let first_operation = &call.input.selected_pending_operation_ids[0];
+    let later_operation = Uuid::now_v7().to_string();
+    run_without_foreign_keys(
+        admin,
+        &format!(
+            "INSERT INTO storyos.proposal_operations
+               (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
+                resolution, reservation_state, candidate_text)
+             SELECT owner_user_id, project_id, proposal_id, '{later_operation}',
+                    gen_random_uuid(), resolution, reservation_state, candidate_text
+               FROM storyos.proposal_operations WHERE operation_id = '{first_operation}'"
+        ),
+    )
+    .await;
+    call.input
+        .selected_pending_operation_ids
+        .insert(/*index*/ 0, later_operation);
+}
+
 pub(crate) async fn withdraw_proposal(
     store: &PostgresProjectReader,
     call: &CommandCall<WithdrawProposalInput>,
