@@ -31,7 +31,7 @@ TLS_OWNER = "postgres_tls.rs"
 CONNECT_WITH_ARGUMENT = re.compile(r"\.connect\s*(?:::\s*<[^>]*>\s*)?\(\s*[^)\s]")
 # The one connect call with an argument that the TLS owner may have.
 TLS_HANDSHAKE = "self.connector.connect(self.name, stream)"
-POOLED_SOURCES = re.compile(r"\.(connect|connect_challenge|checkout)\s*\(")
+POOLED_SOURCES = re.compile(r"\.(connect|connect_for_command|checkout)\s*\(")
 # `ROLLBACK TO` keeps the transaction open.
 TRANSACTION_CONTROL = re.compile(
     r"^\s*(BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK(?!\s+TO\b)|ABORT)\b", re.IGNORECASE
@@ -99,7 +99,7 @@ def receiver_kind(text: str, call_start: int, receiver: str) -> str:
         return f"receiver `{receiver}` has no local binding or parameter"
     if POOLED_SOURCES.search(bindings[-1].group(0)):
         return "pooled"
-    return f"local `{root}` is not bound from `connect()`, `connect_challenge()`, or `checkout()`"
+    return f"local `{root}` is not bound from `connect()`, `connect_for_command()`, or `checkout()`"
 
 
 def check(source_dir: Path) -> tuple[list[str], int]:
@@ -333,7 +333,7 @@ def self_test() -> None:
         "use `statement_cache::Transaction`",
         "fail_generic.rs:3: `ROLLBACK` on parameter `client: &C` is not a `PooledClient`",
         "fail_local.rs:4: `BEGIN` on local `client` is not bound from `connect()`, "
-        "`connect_challenge()`, or `checkout()`",
+        "`connect_for_command()`, or `checkout()`",
         "fail_method.rs:3: `BEGIN` runs through `execute`; use `batch_execute` so the pool records it",
         "fail_opaque.rs:3: `batch_execute` argument is not a string literal; the check cannot read it",
         "fail_open.rs:3: `connection_pool::open` outside the startup gate; use `connect()`",

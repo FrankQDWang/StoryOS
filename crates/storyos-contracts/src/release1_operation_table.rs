@@ -68,8 +68,6 @@ pub(super) type Declaration = fn(&Config) -> String;
 pub(super) struct Headers {
     pub(super) origin: bool,
     pub(super) idempotency_key: bool,
-    /// The optional header of the Command Challenge. No Web Client sends it (ADR 0165).
-    pub(super) optional_anti_forgery: bool,
     /// The 429 response declares the Retry-After header.
     pub(super) retry_after: bool,
     /// Each response declares `Cache-Control: no-store`.
@@ -80,17 +78,12 @@ impl Headers {
     pub(super) const NONE: Self = Self {
         origin: false,
         idempotency_key: false,
-        optional_anti_forgery: false,
         retry_after: false,
         no_store: false,
     };
 
-    /// The three command header parameters and the Retry-After header of the 429 response.
-    pub(super) const COMMAND: Self = Self::NONE
-        .origin()
-        .idempotency_key()
-        .optional_anti_forgery()
-        .retry_after();
+    /// The two command header parameters and the Retry-After header of the 429 response.
+    pub(super) const COMMAND: Self = Self::NONE.origin().idempotency_key().retry_after();
 
     pub(super) const fn origin(self) -> Self {
         Self {
@@ -102,13 +95,6 @@ impl Headers {
     pub(super) const fn idempotency_key(self) -> Self {
         Self {
             idempotency_key: true,
-            ..self
-        }
-    }
-
-    pub(super) const fn optional_anti_forgery(self) -> Self {
-        Self {
-            optional_anti_forgery: true,
             ..self
         }
     }
@@ -337,9 +323,7 @@ pub(super) enum Fixture {
 /// The declared order of the public operations; every generated artifact follows it.
 pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &project_rows::GET_PROTOCOL_PROFILE_ROW,
-    &project_rows::CREATE_PROJECT_CHALLENGE_ROW,
     &project_rows::CREATE_PROJECT_ROW,
-    &project_rows::CREATE_PROJECT_COMMAND_CHALLENGE_ROW,
     &project_rows::LIST_PROJECTS_ROW,
     &project_rows::GET_PROJECT_ROW,
     &project_settings_rows::UPDATE_PROJECT_ROW,

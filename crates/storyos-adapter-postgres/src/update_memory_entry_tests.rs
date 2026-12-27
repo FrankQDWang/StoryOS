@@ -46,7 +46,7 @@ type Outcome = Result<
     UpdateMemoryEntryRefusal,
 >;
 
-/// Changes `memory_entry_id` in the Project of `scope` with the Command Challenge `suffix`.
+/// Changes `memory_entry_id` in the Project of `scope` with the command `suffix`.
 async fn update(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

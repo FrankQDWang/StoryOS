@@ -65,8 +65,7 @@ async function sent(runId: string, sourceClass: string): Promise<string[]> {
  * ADR 0094, ADR 0095, and the author journey S7-JRN-001: one Project does each step in order, in the production
  * client, with the fake destination. The journey writes no product row directly. Each SQL statement of the test
  * administrator connection makes a row of the background work due, ends the quiet time of the index work, moves the
- * start time of the last Chapter capture back by the rate interval, resets the Command Challenge rate windows of the
- * Project, or parks the rows of the Project at the end. The store tests of S7-D5 prove the Chapter rate, so the
+ * start time of the last Chapter capture back by the rate interval, or parks the rows of the Project at the end. The store tests of S7-D5 prove the Chapter rate, so the
  * journey has no wait for a time of the product.
  */
 export async function verifyProductionStage7Journey(context: BrowserContext): Promise<void> {
@@ -132,11 +131,6 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     { timeout: 10_000 }).toContain(marker);
     const settled = (table: string, where: string) => value(`SELECT count(*)::text FROM storyos.${table}
       WHERE project_id = '${project}'::uuid AND outcome IS NOT NULL AND ${where}`);
-    // The `shared` Challenge Rate Class permits 10 Challenges a minute for one client session, and the client does
-    // not wait when the limit refuses a send or a Chapter switch (#1679). The journey asks for about 17 in less than
-    // one minute, so it resets the windows of the Project before steps 3, 5, and 6. Each part then asks for at most 5.
-    const resetChallenges = () => value(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-      WHERE project_id = '${project}'::uuid`);
     // The journey examines the section "记忆", so it selects that item of the navigation (ADR 0101).
     const openSettings = async () => {
       await page.goto(`${workspace}/settings`);
@@ -181,8 +175,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
-    await resetChallenges();
-    // 3. Statement 1 resets the Challenge rate windows. A message of Conversation A and a line of Chapter B hold the
+    // 3. A message of Conversation A and a line of Chapter B hold the
     // capture scripts. Statement 2 makes the two rows due, the Conversation first. Each capture records one fact, and
     // the pass applies one create operation for each fact.
     await page.goto(workspace);
@@ -237,8 +230,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator(`[data-assistant-conversation-entry="${first.conversationId}"]`).click();
     await turn(talk.runId).waitFor();
 
-    await resetChallenges();
-    // 5. Statement 3 resets the Challenge rate windows. The author goes back to Chapter A, so the Runs work on Chapter A.
+    // 5. The author goes back to Chapter A, so the Runs work on Chapter A.
     // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows one
     // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 4
     // ends the quiet time of the index work. Run 3 finds the passage of Chapter B with a keyword, reads Chapter B, and finds the
@@ -289,12 +281,11 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await value(`SELECT count(*) FILTER (WHERE result_text LIKE '%阿禾在渡口卖鱼%')::text
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`), "3");
 
-    // 6. Statement 5 resets the Challenge rate windows. The Chapter rate lets the next Chapter capture start 2 minutes
+    // 6. The Chapter rate lets the next Chapter capture start 2 minutes
     // after the last start. Statement 6 moves that start back by the rate interval, and the time stays before its
     // settlement. The author writes a conflict in Chapter A. Statement 7 makes its row due, and statement 8 makes the
     // pass due before its rate. Chapter A has no script line before it: the fake model calls the script lines of a
     // capture input in order.
-    await resetChallenges();
     assert.equal(await value(`WITH moved AS (UPDATE storyos.memory_captures SET started_at = started_at - interval '2 minutes'
       WHERE capture_id = (SELECT capture_id FROM storyos.memory_captures WHERE project_id = '${project}'::uuid
                             AND source_kind = 'chapter' ORDER BY started_at DESC LIMIT 1)

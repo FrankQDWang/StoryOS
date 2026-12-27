@@ -145,7 +145,7 @@ impl CommandResponse {
                     &scope.project_id.as_ref(),
                     &COMMAND_RESPONSE_PROJECT_FORMAT,
                     &command_kind,
-                    &envelope.challenge_binding.idempotency_key,
+                    &envelope.command_binding.idempotency_key,
                 ],
             )
             .await
@@ -218,7 +218,7 @@ async fn settle_fence_without_response(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &envelope.ids.receipt_id,
-                &envelope.challenge_binding.idempotency_key,
+                &envelope.command_binding.idempotency_key,
                 &command_kind,
             ],
         )
@@ -294,7 +294,7 @@ async fn settle_fence(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &envelope.ids.receipt_id,
-                &envelope.challenge_binding.idempotency_key,
+                &envelope.command_binding.idempotency_key,
                 &format,
                 &command_kind,
                 &assistance,

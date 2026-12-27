@@ -4,11 +4,11 @@ use axum::body::to_bytes;
 use sha2::{Digest, Sha256};
 use storyos_application::{
     EditorSession, EditorSessionError, EditorSessionId, EditorSessionLookup, OpenEditorSession,
-    ProjectCommandChallengeBinding,
+    ProjectCommandBinding,
 };
 
 use super::command_admission::client_binding;
-use super::project_command_challenge::{
+use super::request_checks::{
     SESSION_BINDING_HMAC_PROFILE, secret_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
@@ -76,7 +76,7 @@ pub(super) async fn create_editor_session(
             write!(value, "{byte:02x}").expect("writing to String cannot fail");
             value
         });
-    let challenge_binding = ProjectCommandChallengeBinding {
+    let command_binding = ProjectCommandBinding {
         project_scope: scope.clone(),
         client_session_binding_digest: client_binding.binding_ref.clone(),
         client_session_generation: client_binding.session_generation,
@@ -100,7 +100,7 @@ pub(super) async fn create_editor_session(
             editor_session_id: EditorSessionId::new(Uuid::now_v7().to_string()),
             snapshot_id: Uuid::now_v7().to_string(),
             client_binding,
-            challenge_binding,
+            command_binding,
         },
     )
     .await

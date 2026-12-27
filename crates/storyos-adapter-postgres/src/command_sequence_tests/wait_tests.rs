@@ -54,7 +54,7 @@ async fn a_rejection_with_a_failed_or_skipped_write_gives_its_error_and_writes_n
     let call = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2040).await;
     let receipt_id = &call.envelope.ids.receipt_id;
     let proposal = format!("NEW.proposal_id = '{}'::uuid", call.input.proposal_id);
-    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = &call.envelope.command_binding.idempotency_key;
     let key = format!("NEW.idempotency_key = '{key}'::uuid");
     let reject = || store.reject_proposal_operations(&call.envelope, &call.input);
 
@@ -237,14 +237,14 @@ async fn an_acceptance_with_a_skipped_write_gives_its_fault_and_writes_no_row() 
     }
 }
 
-/// A pending key of an old page had a Command Challenge and has no effect, so its command applies.
+/// A pending key of an earlier release has no effect, so its command applies.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_command_applies_with_the_pending_key_of_an_old_challenge() {
+async fn a_command_applies_with_the_pending_key_of_an_earlier_release() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let call = set_current_chapter_call(&store, /*base*/ 0x7e80).await;
-    let binding = &call.envelope.challenge_binding;
+    let binding = &call.envelope.command_binding;
     admin
         .execute(
             "INSERT INTO storyos.command_idempotency
@@ -297,7 +297,7 @@ async fn a_failed_first_write_of_a_group_of_the_command_record_gives_its_own_sql
         let call = set_current_chapter_call(&store, base).await;
         let ids = &call.envelope.ids;
         let value = match column {
-            "idempotency_key" => &call.envelope.challenge_binding.idempotency_key,
+            "idempotency_key" => &call.envelope.command_binding.idempotency_key,
             "author_command_admission_id" => &ids.author_command_admission_id,
             _ => &ids.receipt_id,
         };
@@ -338,7 +338,7 @@ async fn a_failed_claim_of_a_project_or_of_an_editor_session_writes_no_row() {
         create_project(&store, &project),
     )
     .await;
-    let key = &session.challenge_binding.idempotency_key;
+    let key = &session.command_binding.idempotency_key;
     let refused_session = with_failing_write(
         &admin,
         "storyos.command_idempotency",
@@ -434,7 +434,7 @@ async fn the_fence_keeps_the_command_response_project_of_the_rust_encoding() {
     assert!(
         fence_keeps(
             &admin,
-            &selection.envelope.challenge_binding.idempotency_key,
+            &selection.envelope.command_binding.idempotency_key,
             &expected[0]
         )
         .await
@@ -442,7 +442,7 @@ async fn the_fence_keeps_the_command_response_project_of_the_rust_encoding() {
     assert!(
         fence_keeps(
             &admin,
-            &volume.envelope.challenge_binding.idempotency_key,
+            &volume.envelope.command_binding.idempotency_key,
             &expected[1]
         )
         .await

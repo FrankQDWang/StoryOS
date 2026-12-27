@@ -27,17 +27,9 @@ export type FirstChapterInput = { volume_title: string, chapter_title: string, }
 
 export type CreateProjectInput = { title: string, first_chapter?: FirstChapterInput, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
-export type CreateProjectChallengeRequest = { command_schema: string, create_project_input: CreateProjectInput, idempotency_key: string, };
-
-export type CreateProjectChallengeResponse = { prospective_project_id: string, canonical_command_digest: DigestValue, nonce: string, expires_at: string, limit_profile_revision: string, };
-
 export type CreateProjectRequest = { command_schema: string, prospective_project_id: string, create_project_input: CreateProjectInput, };
 
 export type CreateProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, };
-
-export type CreateProjectCommandChallengeRequest = { method: string, route_template: string, command_schema: string, canonical_command_digest: DigestValue, idempotency_key: string, };
-
-export type CreateProjectCommandChallengeResponse = { nonce: string, expires_at: string, limit_profile_revision: string, };
 
 export type ProjectListItem = { project_scope: ProjectScope, title: string, revision: string, open: ProjectOpenState, archived: boolean, };
 
@@ -708,9 +700,7 @@ export type GetHumanReadableManuscriptExportResponse = { "status": "in_progress"
 export declare const GENERATED_CLIENT_REVISION: string;
 export declare const RELEASE_1_OPERATIONS: {
   readonly getProtocolProfile: { readonly method: "GET"; readonly routeTemplate: "/api/v1/protocol"; readonly requestSchema: "storyos.query.protocol-profile.request.v1" };
-  readonly createProjectChallenge: { readonly method: "POST"; readonly routeTemplate: "/api/v1/anti-forgery-challenges"; readonly requestSchema: "storyos.challenge.create-project-anti-forgery-challenge.request.v1" };
   readonly createProject: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects"; readonly requestSchema: "storyos.command.create-project.request.v1" };
-  readonly createProjectCommandChallenge: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/anti-forgery-challenges"; readonly requestSchema: "storyos.challenge.project-command-anti-forgery-challenge.request.v1" };
   readonly listProjects: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects"; readonly requestSchema: "storyos.query.project-list.request.v1" };
   readonly getProject: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}"; readonly requestSchema: "storyos.query.project.request.v1" };
   readonly updateProject: { readonly method: "PATCH"; readonly routeTemplate: "/api/v1/projects/{project_id}"; readonly requestSchema: "storyos.command.update-project.request.v1" };
@@ -774,78 +764,76 @@ export interface StoryOSQueryOptions {
   signal?: AbortSignal;
 }
 export declare function getProtocolProfile(options: StoryOSQueryOptions): Promise<Release1ProtocolProfile>;
-export declare function createProjectChallenge(options: StoryOSQueryOptions & { request: CreateProjectChallengeRequest }): Promise<CreateProjectChallengeResponse>;
-export declare function createProject(options: StoryOSQueryOptions & { request: CreateProjectRequest; idempotencyKey: string; antiForgery?: string }): Promise<CreateProjectResponse>;
-export declare function createProjectCommandChallenge(options: StoryOSQueryOptions & { projectId: string; request: CreateProjectCommandChallengeRequest }): Promise<CreateProjectCommandChallengeResponse>;
+export declare function createProject(options: StoryOSQueryOptions & { request: CreateProjectRequest; idempotencyKey: string }): Promise<CreateProjectResponse>;
 export declare function listProjects(options: StoryOSQueryOptions): Promise<ListProjectsResponse>;
 export declare function getProject(options: StoryOSQueryOptions & { projectId: string }): Promise<GetProjectResponse>;
 export declare function digestUpdateProject(request: UpdateProjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateProject(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateProjectResponse>;
+export declare function updateProject(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectRequest; idempotencyKey: string }): Promise<UpdateProjectResponse>;
 export declare function digestDeleteProject(request: DeleteProjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function deleteProject(options: StoryOSQueryOptions & { projectId: string; request: DeleteProjectRequest; idempotencyKey: string; antiForgery?: string }): Promise<DeleteProjectResponse>;
+export declare function deleteProject(options: StoryOSQueryOptions & { projectId: string; request: DeleteProjectRequest; idempotencyKey: string }): Promise<DeleteProjectResponse>;
 export declare function getProjectAssistance(options: StoryOSQueryOptions & { projectId: string }): Promise<GetProjectAssistanceResponse>;
 export declare function digestUpdateProjectAssistance(request: UpdateProjectAssistanceRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateProjectAssistance(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectAssistanceRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateProjectAssistanceResponse>;
+export declare function updateProjectAssistance(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectAssistanceRequest; idempotencyKey: string }): Promise<UpdateProjectAssistanceResponse>;
 export declare function getProjectInstruction(options: StoryOSQueryOptions & { projectId: string }): Promise<GetProjectInstructionResponse>;
 export declare function digestUpdateProjectInstruction(request: UpdateProjectInstructionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateProjectInstruction(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectInstructionRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateProjectInstructionResponse>;
+export declare function updateProjectInstruction(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectInstructionRequest; idempotencyKey: string }): Promise<UpdateProjectInstructionResponse>;
 export declare function listMemoryEntries(options: StoryOSQueryOptions & { projectId: string }): Promise<ListMemoryEntriesResponse>;
 export declare function digestDeleteMemoryEntry(request: DeleteMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function deleteMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: DeleteMemoryEntryRequest; idempotencyKey: string; antiForgery?: string }): Promise<DeleteMemoryEntryResponse>;
+export declare function deleteMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: DeleteMemoryEntryRequest; idempotencyKey: string }): Promise<DeleteMemoryEntryResponse>;
 export declare function digestUpdateMemoryEntry(request: UpdateMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: UpdateMemoryEntryRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateMemoryEntryResponse>;
+export declare function updateMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: UpdateMemoryEntryRequest; idempotencyKey: string }): Promise<UpdateMemoryEntryResponse>;
 export declare function digestCreateEditorSession(request: CreateEditorSessionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function createEditorSession(options: StoryOSQueryOptions & { projectId: string; request: CreateEditorSessionRequest; idempotencyKey: string; antiForgery?: string }): Promise<CreateEditorSessionResponse>;
+export declare function createEditorSession(options: StoryOSQueryOptions & { projectId: string; request: CreateEditorSessionRequest; idempotencyKey: string }): Promise<CreateEditorSessionResponse>;
 export declare function getEditorSession(options: StoryOSQueryOptions & { projectId: string; editorSessionId: string }): Promise<GetEditorSessionResponse>;
 export declare function digestCreateVolume(request: CreateVolumeRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function createVolume(options: StoryOSQueryOptions & { projectId: string; request: CreateVolumeRequest; idempotencyKey: string; antiForgery?: string }): Promise<CreateVolumeResponse>;
+export declare function createVolume(options: StoryOSQueryOptions & { projectId: string; request: CreateVolumeRequest; idempotencyKey: string }): Promise<CreateVolumeResponse>;
 export declare function digestUpdateVolume(request: UpdateVolumeRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateVolume(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: UpdateVolumeRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateVolumeResponse>;
+export declare function updateVolume(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: UpdateVolumeRequest; idempotencyKey: string }): Promise<UpdateVolumeResponse>;
 export declare function digestDeleteVolume(request: DeleteVolumeRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function deleteVolume(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: DeleteVolumeRequest; idempotencyKey: string; antiForgery?: string }): Promise<DeleteVolumeResponse>;
+export declare function deleteVolume(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: DeleteVolumeRequest; idempotencyKey: string }): Promise<DeleteVolumeResponse>;
 export declare function digestCreateChapter(request: CreateChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function createChapter(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: CreateChapterRequest; idempotencyKey: string; antiForgery?: string }): Promise<CreateChapterResponse>;
+export declare function createChapter(options: StoryOSQueryOptions & { projectId: string; volumeId: string; request: CreateChapterRequest; idempotencyKey: string }): Promise<CreateChapterResponse>;
 export declare function digestUpdateChapter(request: UpdateChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function updateChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: UpdateChapterRequest; idempotencyKey: string; antiForgery?: string }): Promise<UpdateChapterResponse>;
+export declare function updateChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: UpdateChapterRequest; idempotencyKey: string }): Promise<UpdateChapterResponse>;
 export declare function digestDeleteChapter(request: DeleteChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function deleteChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: DeleteChapterRequest; idempotencyKey: string; antiForgery?: string }): Promise<DeleteChapterResponse>;
+export declare function deleteChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: DeleteChapterRequest; idempotencyKey: string }): Promise<DeleteChapterResponse>;
 export declare function digestSetCurrentChapter(request: SetCurrentChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function setCurrentChapter(options: StoryOSQueryOptions & { projectId: string; request: SetCurrentChapterRequest; idempotencyKey: string; antiForgery?: string }): Promise<SetCurrentChapterResponse>;
+export declare function setCurrentChapter(options: StoryOSQueryOptions & { projectId: string; request: SetCurrentChapterRequest; idempotencyKey: string }): Promise<SetCurrentChapterResponse>;
 export declare function digestApplyAuthorEdit(request: ApplyAuthorEditRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function applyAuthorEdit(options: StoryOSQueryOptions & { projectId: string; request: ApplyAuthorEditRequest; idempotencyKey: string; antiForgery?: string }): Promise<ApplyAuthorEditResponse>;
+export declare function applyAuthorEdit(options: StoryOSQueryOptions & { projectId: string; request: ApplyAuthorEditRequest; idempotencyKey: string }): Promise<ApplyAuthorEditResponse>;
 export declare function digestAcceptProposal(request: AcceptProposalRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function acceptProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: AcceptProposalRequest; idempotencyKey: string; antiForgery?: string }): Promise<AcceptProposalResponse>;
+export declare function acceptProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: AcceptProposalRequest; idempotencyKey: string }): Promise<AcceptProposalResponse>;
 export declare function digestRejectProposalOperations(request: RejectProposalOperationsRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function rejectProposalOperations(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: RejectProposalOperationsRequest; idempotencyKey: string; antiForgery?: string }): Promise<RejectProposalOperationsResponse>;
+export declare function rejectProposalOperations(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: RejectProposalOperationsRequest; idempotencyKey: string }): Promise<RejectProposalOperationsResponse>;
 export declare function digestWithdrawProposal(request: WithdrawProposalRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function withdrawProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: WithdrawProposalRequest; idempotencyKey: string; antiForgery?: string }): Promise<WithdrawProposalResponse>;
+export declare function withdrawProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: WithdrawProposalRequest; idempotencyKey: string }): Promise<WithdrawProposalResponse>;
 export declare function digestUndoLatestAuthorAction(request: UndoLatestAuthorActionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function undoLatestAuthorAction(options: StoryOSQueryOptions & { projectId: string; request: UndoLatestAuthorActionRequest; idempotencyKey: string; antiForgery?: string }): Promise<UndoLatestAuthorActionResponse>;
+export declare function undoLatestAuthorAction(options: StoryOSQueryOptions & { projectId: string; request: UndoLatestAuthorActionRequest; idempotencyKey: string }): Promise<UndoLatestAuthorActionResponse>;
 export declare function digestCreateAgentRun(request: CreateAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function createAgentRun(options: StoryOSQueryOptions & { projectId: string; request: CreateAgentRunRequest; idempotencyKey: string; antiForgery?: string }): Promise<CreateAgentRunResponse>;
+export declare function createAgentRun(options: StoryOSQueryOptions & { projectId: string; request: CreateAgentRunRequest; idempotencyKey: string }): Promise<CreateAgentRunResponse>;
 export declare function getAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; modelAttemptId?: string | null }): Promise<GetAgentRunResponse>;
 export declare function watchAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; onAnswer: (answer: GetAgentRunResponse) => void }): Promise<void>;
 export declare function getSubrun(options: StoryOSQueryOptions & { projectId: string; subrunId: string }): Promise<GetSubrunResponse>;
 export declare function listProjectConversations(options: StoryOSQueryOptions & { projectId: string }): Promise<ListProjectConversationsResponse>;
 export declare function getProjectConversation(options: StoryOSQueryOptions & { projectId: string; conversationId: string; throughRunId?: string | null }): Promise<GetProjectConversationResponse>;
 export declare function digestSteerAgentRun(request: SteerAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function steerAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: SteerAgentRunRequest; idempotencyKey: string; antiForgery?: string }): Promise<SteerAgentRunResponse>;
+export declare function steerAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: SteerAgentRunRequest; idempotencyKey: string }): Promise<SteerAgentRunResponse>;
 export declare function digestPauseAgentRun(request: PauseAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function pauseAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: PauseAgentRunRequest; idempotencyKey: string; antiForgery?: string }): Promise<PauseAgentRunResponse>;
+export declare function pauseAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: PauseAgentRunRequest; idempotencyKey: string }): Promise<PauseAgentRunResponse>;
 export declare function digestCancelAgentRun(request: CancelAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function cancelAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: CancelAgentRunRequest; idempotencyKey: string; antiForgery?: string }): Promise<CancelAgentRunResponse>;
+export declare function cancelAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: CancelAgentRunRequest; idempotencyKey: string }): Promise<CancelAgentRunResponse>;
 export declare function listSkills(options: StoryOSQueryOptions & { projectId: string }): Promise<ListSkillsResponse>;
 export declare function getResearchArtifact(options: StoryOSQueryOptions & { projectId: string; researchArtifactId: string }): Promise<GetResearchArtifactResponse>;
 export declare function digestExportProjectArchive(request: ExportProjectArchiveRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function exportProjectArchive(options: StoryOSQueryOptions & { projectId: string; request: ExportProjectArchiveRequest; idempotencyKey: string; antiForgery?: string }): Promise<ExportProjectArchiveResponse>;
+export declare function exportProjectArchive(options: StoryOSQueryOptions & { projectId: string; request: ExportProjectArchiveRequest; idempotencyKey: string }): Promise<ExportProjectArchiveResponse>;
 export declare function digestExportHumanReadableManuscript(request: ExportHumanReadableManuscriptRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function exportHumanReadableManuscript(options: StoryOSQueryOptions & { projectId: string; request: ExportHumanReadableManuscriptRequest; idempotencyKey: string; antiForgery?: string }): Promise<ExportHumanReadableManuscriptResponse>;
+export declare function exportHumanReadableManuscript(options: StoryOSQueryOptions & { projectId: string; request: ExportHumanReadableManuscriptRequest; idempotencyKey: string }): Promise<ExportHumanReadableManuscriptResponse>;
 export declare function getManuscriptTree(options: StoryOSQueryOptions & { projectId: string }): Promise<GetManuscriptTreeResponse>;
 export declare function getChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<GetChapterResponse>;
 export declare function getStatistics(options: StoryOSQueryOptions & { projectId: string; requiredWatermark?: string | null }): Promise<GetStatisticsResponse>;
 export declare function getProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string }): Promise<GetProposalResponse>;
 export declare function listChapterOpenProposals(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<ListChapterOpenProposalsResponse>;
-export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; antiForgery?: string }): Promise<GetApplyAuthorEditOutcomeResponse>;
+export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string }): Promise<GetApplyAuthorEditOutcomeResponse>;
 export declare function closeAuthorEditKey(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; request: CloseAuthorEditKeyRequest }): Promise<CloseAuthorEditKeyResponse>;
 export declare function getSnapshot(options: StoryOSQueryOptions & { projectId: string; snapshotId: string }): Promise<GetSnapshotResponse>;
 export declare function activityStream(options: StoryOSQueryOptions & { projectId: string; snapshotId: string; protocolRelease: string; lastEventId?: string }): Promise<string>;

@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import { BINDING, admitRun, id, prepare, runWorker, settleRun } from "../apps/web/test/support/acceptance.ts";
-import { UNUSED_NONCE, queryStoryOSPostgres as sql } from "../apps/web/test/support/node-integration.ts";
+import { queryStoryOSPostgres as sql } from "../apps/web/test/support/node-integration.ts";
 import { updateProject } from "../generated/typescript/storyos-public-release-1/client.mjs";
 
 export const embedding = { STORYOS_EMBEDDING_DESTINATION: "host_fake" };
@@ -59,8 +59,7 @@ async function holdCommand(baseUrl, { projectId, fetchImpl }) {
     lock.stdin.write(`BEGIN; SELECT 1 FROM storyos.projects
       WHERE project_id = '${projectId}' FOR KEY SHARE;\n`);
     assert.equal((await locked)[0].toString().trim(), "1");
-    const rename = () => updateProject({ baseUrl, projectId, fetchImpl, idempotencyKey: key,
-      antiForgery: UNUSED_NONCE, request });
+    const rename = () => updateProject({ baseUrl, projectId, fetchImpl, idempotencyKey: key, request });
     const blocked = rename();
     void blocked.catch(() => {});
     await until(async () => await sql(`SELECT count(*) FROM pg_stat_activity WHERE usename = 'storyos_runtime'

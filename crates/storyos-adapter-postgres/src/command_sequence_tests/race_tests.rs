@@ -585,11 +585,11 @@ async fn two_requests_with_one_key_open_one_editor_session() {
         [first, open_session_request(&store, &scope, "19eb").await].map(|mut request| {
             // The largest generation keeps its value in the store.
             request.client_binding.session_generation = u64::MAX;
-            request.challenge_binding.client_session_generation = u64::MAX;
+            request.command_binding.client_session_generation = u64::MAX;
             request
         })
     };
-    repeat.challenge_binding = request.challenge_binding.clone();
+    repeat.command_binding = request.command_binding.clone();
     let name = "storyos_two_sessions";
     let waiting = named(name);
     let (keys, opened, repeated) = tokio::join!(

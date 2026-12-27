@@ -107,7 +107,7 @@ impl Fixture {
         self.admin.execute(moved, &[&project_id]).await.unwrap();
     }
 
-    /// One Author Edit with the local intent `sequence` and the challenge `suffix` that writes
+    /// One Author Edit with the local intent `sequence` and the command `suffix` that writes
     /// `sentences` at the start of the first Block of `chapter_id`, one Block each.
     pub(crate) async fn edit(
         &self,
@@ -152,7 +152,7 @@ impl Fixture {
 }
 
 /// A Project of `lead` whose Chapter A has the Blocks `sentences`, with a second empty Chapter
-/// `Fog` and an open Editor Session. `suffix` to `suffix + 2` are its challenges.
+/// `Fog` and an open Editor Session. `suffix` to `suffix + 2` are its commands.
 pub(crate) async fn fixture(
     lead: &str,
     suffix: u16,

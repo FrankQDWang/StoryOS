@@ -4,13 +4,13 @@ import { test } from "vitest";
 
 import {
   activityStream, applyAuthorEdit, createEditorSession,
-  digestApplyAuthorEdit, digestCreateEditorSession, getEditorSession,
+  getEditorSession,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { PROJECT_A, USER_A, challenged, eventPayloadDigest, parseSseFrames, startServer } from "../support/http-harness.ts";
+import { PROJECT_A, USER_A, eventPayloadDigest, parseSseFrames, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
   sessionFetch as browserFetch,
@@ -50,14 +50,11 @@ async function loadCurrentWriter(baseUrl: string): Promise<GetEditorSessionRespo
     security_policy_revision: SECURITY_POLICY_REVISION,
     correlation_id: "018f0000-0000-7001-8000-000000000360",
   };
-  const digest = await digestCreateEditorSession(request);
-  const session = await challenged(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", request.command_schema, digest,
-    "018f0000-0000-7001-8000-000000000361", (antiForgery) => createEditorSession({
-      baseUrl, projectId: PROJECT_A, request,
-      idempotencyKey: "018f0000-0000-7001-8000-000000000361",
-      antiForgery, fetchImpl: browserFetch(baseUrl, "session-a"),
-    }));
+  const session = await createEditorSession({
+    baseUrl, projectId: PROJECT_A, request,
+    idempotencyKey: "018f0000-0000-7001-8000-000000000361",
+    fetchImpl: browserFetch(baseUrl, "session-a"),
+  });
   return session;
 }
 
@@ -91,13 +88,10 @@ test("activityStream replays a complete applied Event and Last-Event-ID resumes 
       }],
     };
     const authorEditKey = "018f0000-0000-7001-8000-000000000365";
-    const authorEditDigest = await digestApplyAuthorEdit(authorEditRequest);
-    const applied = await challenged(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits", authorEditRequest.command_schema, authorEditDigest,
-      authorEditKey, (antiForgery) => applyAuthorEdit({
-        baseUrl, projectId: PROJECT_A, request: authorEditRequest, idempotencyKey: authorEditKey,
-        antiForgery, fetchImpl: browserFetch(baseUrl, "session-a"),
-      }));
+    const applied = await applyAuthorEdit({
+      baseUrl, projectId: PROJECT_A, request: authorEditRequest, idempotencyKey: authorEditKey,
+      fetchImpl: browserFetch(baseUrl, "session-a"),
+    });
     if (applied.effect.kind !== "authoritative_applied") {
       throw new Error("the fixture Author Edit was not authoritative");
     }

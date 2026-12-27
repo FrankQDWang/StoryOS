@@ -10,16 +10,16 @@ import { afterAll, beforeAll } from "vitest";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateEditorSessionResponse, DigestValue, GetProposalResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, postRun,
+import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWork, id, inspectRun, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
   timelineToolUses } from "./acceptance.ts";
 import { zipStoreFiles } from "./archive.ts";
 import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
 import { createEmptyProject, queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch, startStoryOSServer,
-  stopStoryOSServer, UNUSED_NONCE } from "./node-integration.ts";
+  stopStoryOSServer } from "./node-integration.ts";
 import type { StoryOSServer } from "./node-integration.ts";
 
-export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, postRun,
+export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWork, id, inspectRun, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
   timelineToolUses };
 
@@ -125,7 +125,7 @@ export function serverForFile(extraEnv: Readonly<Record<string, string>> = {}): 
 // Project commands
 
 type Client = typeof client;
-type CommandOptions = { baseUrl: string; projectId: string; idempotencyKey: string; antiForgery?: string; request: unknown };
+type CommandOptions = { baseUrl: string; projectId: string; idempotencyKey: string; request: unknown };
 export type ProjectCommandId = {
   [K in keyof Client]: `digest${Capitalize<K & string>}` extends keyof Client
     ? Client[K] extends (options: infer Options) => Promise<unknown>
@@ -148,13 +148,13 @@ interface Delivered<Op extends ProjectCommandId> {
 }
 
 /** One project command. Each `send` uses the same idempotency key. */
-interface Challenged<Op extends ProjectCommandId> {
+interface PreparedCommand<Op extends ProjectCommandId> {
   readonly key: string;
   send(options?: { request?: CommandRequest<Op>; session?: string; fetchImpl?: typeof fetch }): Promise<Delivered<Op>>;
 }
 
 interface Sent<Op extends ProjectCommandId> extends Delivered<Op> {
-  readonly command: Challenged<Op>;
+  readonly command: PreparedCommand<Op>;
 }
 
 function clientFunction<Call>(name: string): Call {
@@ -211,8 +211,8 @@ export class TestProject {
     return new TestProject(this.server, this.projectId, session);
   }
 
-  /** One command with its idempotency key. It asks for no Command Challenge (ADR 0165). */
-  async challenge<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>): Promise<Challenged<Op>> {
+  /** One command with its idempotency key. */
+  prepare<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>): PreparedCommand<Op> {
     const { request } = input;
     const key = input.key ?? this.key();
     const send = clientFunction<(options: object) => Promise<CommandResponse<Op>>>(operation);
@@ -232,7 +232,6 @@ export class TestProject {
           projectId: this.projectId,
           fetchImpl: capturing,
           idempotencyKey: key,
-          antiForgery: UNUSED_NONCE,
           request: options.request ?? request,
         });
         return { response, body };
@@ -242,7 +241,7 @@ export class TestProject {
 
   /** Sends the command once. */
   async send<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>): Promise<Sent<Op>> {
-    const command = await this.challenge(operation, input);
+    const command = this.prepare(operation, input);
     return { ...await command.send(), command };
   }
 
@@ -604,13 +603,10 @@ export async function openEditorSession(baseUrl: string, correlationId: string,
     security_policy_revision: SECURITY_POLICY_REVISION,
     correlation_id: correlationId,
   };
-  const digest = await client.digestCreateEditorSession(request);
-  return challenged(baseUrl, sessionFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", request.command_schema, digest, idempotencyKey,
-    (antiForgery) => client.createEditorSession({
-      baseUrl, projectId: PROJECT_A, request, idempotencyKey,
-      antiForgery, fetchImpl: sessionFetch(baseUrl, "session-a"),
-    }));
+  return client.createEditorSession({
+    baseUrl, projectId: PROJECT_A, request, idempotencyKey,
+    fetchImpl: sessionFetch(baseUrl, "session-a"),
+  });
 }
 
 // Activity streams

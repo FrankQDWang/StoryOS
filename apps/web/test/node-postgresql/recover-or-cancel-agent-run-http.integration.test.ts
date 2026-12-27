@@ -8,8 +8,6 @@ import { test } from "vitest";
 
 import {
   cancelAgentRun,
-  digestPauseAgentRun,
-  digestUpdateProjectAssistance,
   activityStream,
   getManuscriptTree,
   getProposal,
@@ -23,13 +21,12 @@ import type {
   UpdateProjectAssistanceRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  UNUSED_NONCE,
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, UUID_V7, challenged, drainLeftoverWork, id, inspectFirstRunStep, inspectRun,
+import { BINDING, USER_A, UUID_V7, drainLeftoverWork, id, inspectFirstRunStep, inspectRun,
   postRun, prepare, problemCode, runRequest, settleHeld, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 function pauseRequest(correlationId: string): PauseAgentRunRequest {
@@ -69,12 +66,9 @@ async function postPause(
   correlationId: string,
 ) {
   const request = pauseRequest(correlationId);
-  let nonce = "";
-  const response = await challenged(baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", request.command_schema, await digestPauseAgentRun(request),
-    key, (antiForgery) => pauseAgentRun({ baseUrl, projectId, runId, fetchImpl, idempotencyKey: key,
-      antiForgery: (nonce = antiForgery), request }));
-  return { nonce, response };
+  const response = await pauseAgentRun({ baseUrl, projectId, runId, fetchImpl, idempotencyKey: key,
+    request });
+  return { response };
 }
 
 async function postCancel(
@@ -92,7 +86,6 @@ async function postCancel(
     runId,
     fetchImpl,
     idempotencyKey: key,
-    antiForgery: UNUSED_NONCE,
     request,
   });
   return { response };
@@ -127,7 +120,6 @@ test("pauseAgentRun and cancelAgentRun stay distinct and keep a terminal Run imm
       runId: created.effect.run_id,
       fetchImpl: prepared.fetchImpl,
       idempotencyKey: id("c141"),
-      antiForgery: paused.nonce,
       request: pauseRequest(id("c142")),
     });
     assert.equal(pauseReplay.command_id, paused.response.command_id);
@@ -193,7 +185,6 @@ test("pauseAgentRun and cancelAgentRun stay distinct and keep a terminal Run imm
       runId: created.effect.run_id,
       fetchImpl: prepared.fetchImpl,
       idempotencyKey: id("c171"),
-      antiForgery: UNUSED_NONCE,
       request: cancelRequest(id("c172")),
     });
     assert.equal(cancelReplay.command_id, cancelled.response.command_id);
@@ -317,7 +308,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
         correlation_id: id("c252"),
       },
     };
-    await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "PUT", "/api/v1/projects/{project_id}/assistance", unavailable.command_schema, await digestUpdateProjectAssistance(unavailable), id("c253"), (antiForgery) => updateProjectAssistance({ baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("c253"), antiForgery, request: unavailable }));
+    await updateProjectAssistance({ baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("c253"), request: unavailable });
     await settleOnce();
     const blockedInspect = await inspectRun(started.baseUrl, prepared, blocked.effect.run_id);
     assert.equal(blockedInspect.status, "refused");
@@ -332,7 +323,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
         correlation_id: id("c254"),
       },
     };
-    await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "PUT", "/api/v1/projects/{project_id}/assistance", restore.command_schema, await digestUpdateProjectAssistance(restore), id("c255"), (antiForgery) => updateProjectAssistance({ baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("c255"), antiForgery, request: restore }));
+    await updateProjectAssistance({ baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("c255"), request: restore });
 
     const proposalRun = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c261"),
       "Revise this passage: keep the voice. SCRIPT:propose_alone");

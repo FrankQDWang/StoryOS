@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptProposal, applyAuthorEdit, createAgentRun, createChapter, createEditorSession, createProject,
-  createVolume, digestAcceptProposal, digestApplyAuthorEdit,
-  digestCreateAgentRun, digestCreateChapter, digestCreateEditorSession, digestCreateVolume,
-  digestUpdateProjectAssistance, getAgentRun, getChapter, getEditorSession, getProposal, updateProjectAssistance,
+  createVolume,
+  getAgentRun, getChapter, getEditorSession, getProposal, updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive, CreateAgentRunRequest,
   CreateEditorSessionRequest, GetAgentRunResponse, SelectionReference,
@@ -12,7 +11,7 @@ import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 import { queryStoryOSPostgres as queryPostgres, runStoryOSWorkerStderr,
-  sessionFetch as browserFetch, UNUSED_NONCE } from "./node-integration.ts";
+  sessionFetch as browserFetch } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const bin = (name: string) => join(repositoryRoot, "target", "release-package", process.platform === "win32" ? `${name}.exe` : name);
@@ -91,22 +90,6 @@ export async function drainDueMemoryWork(extraEnv?: Readonly<Record<string, stri
   throw new Error("leftover background Memory work did not drain");
 }
 
-/** Sends the command of `send` with the unused value of the header, and asks for no Command Challenge. The other
- * arguments have no use now; the work that removes the header also removes this function. */
-export async function challenged<T>(
-  _baseUrl: string,
-  _fetchImpl: typeof fetch,
-  _projectId: string,
-  _method: string,
-  _route: string,
-  _schema: string,
-  _digest: Awaited<ReturnType<typeof digestCreateAgentRun>>,
-  _key: string,
-  send: (antiForgery: string) => Promise<T>,
-): Promise<T> {
-  return send(UNUSED_NONCE);
-}
-
 export async function prepare(baseUrl: string, createKey: string, title: string, ns: string) {
   const fetchImpl = browserFetch(baseUrl, "session-a");
   const projectId = uuidV7();
@@ -114,7 +97,6 @@ export async function prepare(baseUrl: string, createKey: string, title: string,
     baseUrl,
     fetchImpl,
     idempotencyKey: createKey,
-    antiForgery: UNUSED_NONCE,
     request: {
       command_schema: "storyos.command.create-project.request.v1",
       prospective_project_id: projectId,
@@ -130,29 +112,27 @@ export async function prepare(baseUrl: string, createKey: string, title: string,
       correlation_id: id(`${ns}1`),
     },
   };
-  await challenged(baseUrl, fetchImpl, projectId, "PUT", "/api/v1/projects/{project_id}/assistance", assistance.command_schema, await digestUpdateProjectAssistance(assistance), id(`${ns}2`), (antiForgery) => updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}2`), antiForgery, request: assistance }));
+  await updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}2`), request: assistance });
   const volume = {
     command_schema: "storyos.command.create-volume.request.v1" as const,
     create_volume_input: { title: "Volume A", expected_tree_revision: "1", ...BINDING, correlation_id: id(`${ns}3`) },
   };
-  const createdVolume = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", volume.command_schema, await digestCreateVolume(volume), id(`${ns}4`), (antiForgery) => createVolume({ baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), antiForgery, request: volume }));
+  const createdVolume = await createVolume({ baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), request: volume });
   if (createdVolume.effect.kind !== "authoritative_applied") throw new Error("Create Volume must apply");
   const volumeId = createdVolume.effect.volume_id;
   const chapter = {
     command_schema: "storyos.command.create-chapter.request.v1" as const,
     create_chapter_input: { title: "Chapter A", expected_tree_revision: "2", ...BINDING, correlation_id: id(`${ns}5`) },
   };
-  const createdChapter = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", chapter.command_schema, await digestCreateChapter(chapter), id(`${ns}6`), (antiForgery) => createChapter({ baseUrl, projectId, volumeId, fetchImpl, idempotencyKey: id(`${ns}6`), antiForgery, request: chapter }));
+  const createdChapter = await createChapter({ baseUrl, projectId, volumeId, fetchImpl, idempotencyKey: id(`${ns}6`), request: chapter });
   if (createdChapter.effect.kind !== "authoritative_applied") throw new Error("Create Chapter must apply");
   return { fetchImpl, projectId, volumeId, chapterId: createdChapter.effect.chapter_id };
 }
 
-/** Sends one createAgentRun command through its Command Challenge. */
+/** Sends one createAgentRun command with its idempotency key. */
 export async function postRun(baseUrl: string, fetchImpl: typeof fetch, projectId: string, key: string,
   request: CreateAgentRunRequest) {
-  return challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/agent-runs",
-    request.command_schema, await digestCreateAgentRun(request), key,
-    (antiForgery) => createAgentRun({ baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery, request }));
+  return createAgentRun({ baseUrl, projectId, fetchImpl, idempotencyKey: key, request });
 }
 
 /** Admits one AgentRun with this author message on the Current Chapter of a prepared Project. */
@@ -257,24 +237,13 @@ export async function reviseCandidate(
     ...BINDING,
     correlation_id: id(`${ns}1`),
   };
-  const session = currentSession ?? await challenged(
+  const session = currentSession ?? await createEditorSession({
     baseUrl,
-    fetchImpl,
     projectId,
-    "POST",
-    "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema,
-    await digestCreateEditorSession(sessionRequest),
-    id(`${ns}2`),
-    (antiForgery) => createEditorSession({
-      baseUrl,
-      projectId,
-      fetchImpl,
-      idempotencyKey: id(`${ns}2`),
-      antiForgery,
-      request: sessionRequest,
-    }),
-  );
+    fetchImpl,
+    idempotencyKey: id(`${ns}2`),
+    request: sessionRequest,
+  });
   const editRequest: ApplyAuthorEditRequest = {
     command_schema: "storyos.command.apply-author-edit.request.v2",
     ...BINDING,
@@ -302,24 +271,13 @@ export async function reviseCandidate(
       },
     }],
   };
-  await challenged(
+  await applyAuthorEdit({
     baseUrl,
-    fetchImpl,
     projectId,
-    "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits",
-    editRequest.command_schema,
-    await digestApplyAuthorEdit(editRequest),
-    id(`${ns}6`),
-    (antiForgery) => applyAuthorEdit({
-      baseUrl,
-      projectId,
-      fetchImpl,
-      idempotencyKey: id(`${ns}6`),
-      antiForgery,
-      request: editRequest,
-    }),
-  );
+    fetchImpl,
+    idempotencyKey: id(`${ns}6`),
+    request: editRequest,
+  });
   const revised = await getProposal({ baseUrl, projectId, proposalId: opened.proposal.proposal_id, fetchImpl });
   return { session, revised };
 }
@@ -377,11 +335,9 @@ export async function seedAcceptanceCondition(baseUrl: string, fetchImpl: typeof
       editor_session_id: editorSessionId, ...BINDING, correlation_id: id(`${ns}02`),
     },
   };
-  const invalid = await challenged(baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", request.command_schema,
-    await digestAcceptProposal(request), id(`${ns}03`), (antiForgery) => acceptProposal({
-      baseUrl, projectId, proposalId: proposal.proposal_id, fetchImpl, idempotencyKey: id(`${ns}03`),
-      antiForgery, request }));
+  const invalid = await acceptProposal({
+    baseUrl, projectId, proposalId: proposal.proposal_id, fetchImpl, idempotencyKey: id(`${ns}03`),
+    request });
   if (invalid.effect.kind !== "invalid") throw new Error("expected the condition Acceptance to be invalid");
   const conflictRef = id(`${ns}04`);
   const receipt = `project_id = '${projectId}'::uuid AND acceptance_receipt_id = '${invalid.receipt.receipt_id}'::uuid`;
@@ -495,7 +451,6 @@ export async function sendAuthorEdit(started: Started, context: AuthorEditContex
   primitive: AuthorEditPrimitive, ownership: EditOwnership, sequence: string, ns: string) {
   const { projectId, fetchImpl } = context.prepared;
   const request = await authorEditRequest(started, context, primitive, ownership, sequence, ns);
-  return challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits",
-    request.command_schema, await digestApplyAuthorEdit(request), id(`${ns}4`), (antiForgery) => applyAuthorEdit({
-      baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), antiForgery, request }));
+  return applyAuthorEdit({
+    baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), request });
 }

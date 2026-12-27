@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { BrowserContext } from "playwright";
 
 import {
-  createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun,
+  getAgentRun,
   getChapter, getProjectAssistance, getProposal, StoryOSProtocolError, updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -79,18 +79,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       },
     };
     const idempotencyKey = uuidV7();
-    const challenge = await createProjectCommandChallenge({
-      ...options,
-      request: {
-        method: "PUT",
-        route_template: "/api/v1/projects/{project_id}/assistance",
-        command_schema: request.command_schema,
-        canonical_command_digest: await digestUpdateProjectAssistance(request),
-        idempotency_key: idempotencyKey,
-      },
-    });
     const enabled = await updateProjectAssistance({
-      ...options, request, idempotencyKey, antiForgery: challenge.nonce,
+      ...options, request, idempotencyKey,
     });
     assert.equal(enabled.assistance.availability, "available");
     await page.locator('[name="assistant-message"]').waitFor();
@@ -242,10 +232,6 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       assert.deepEqual(errors, []);
       return;
     }
-    await queryStoryOSPostgres(`
-      UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-      WHERE owner_user_id = '${USER}'::uuid AND project_id = '${projectId}'::uuid
-    `);
     delivery = "refused";
     await page.locator('[name="assistant-message"]').fill(CORRECTION);
     await page.locator(".composer button.send-button").click();
@@ -425,11 +411,6 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal((await getProposal({ ...options, proposalId: secondProposalId })).proposal
       .revision_id, secondProposal.revision_id);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, before.chapter);
-    // Earlier commands consume the fixture challenge budget before Undo.
-    await queryStoryOSPostgres(`
-      UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-      WHERE owner_user_id = '${USER}'::uuid AND project_id = '${projectId}'::uuid
-    `);
     await candidateText.click();
     assert.equal(await editor.evaluate((element) => document.activeElement === element), true);
     // The input during the request is its own undo group, so the first Undo removes only that input.

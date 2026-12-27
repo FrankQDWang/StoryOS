@@ -14,7 +14,7 @@ pub(crate) async fn in_progress_retry<C: ProjectCommand<Error: SequenceError>>(
     admin: &Client,
     call: &CommandCall<C>,
 ) -> (bool, [i64; 5]) {
-    let binding = &call.envelope.challenge_binding;
+    let binding = &call.envelope.command_binding;
     admin
         .batch_execute(&format!(
             "INSERT INTO storyos.command_idempotency

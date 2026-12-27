@@ -7,7 +7,6 @@ import {
   parseClientSessionCookieRequest,
   parseClipboardPermissionRequest,
   parseReducedMotionRequest,
-  parseCommandChallengeRateWindowsRequest,
   parseFrameRequestsRequest,
   parseImeCompositionRequest,
   parseProjectReceiptsRequest,
@@ -18,7 +17,6 @@ import {
   storyOSBrowserCommandNames,
 } from "./browser-command-contract";
 import { settleOnce } from "./acceptance";
-import { queryStoryOSPostgres } from "./node-integration";
 import { recordTestProgress } from "./running-reporter";
 import { verifyProductionRunEvidence } from "./production-run-evidence-command";
 import { verifyProductionChapterSwitchLoad, verifyProductionHostJourney } from "./production-host-command";
@@ -198,15 +196,6 @@ export const storyOSBrowserCommands = {
       parseSettleWorkerOnceRequest(value);
       await settleOnce();
       return { kind: "worker_settled" } as const;
-    },
-  ),
-  [storyOSBrowserCommandNames.commandChallengeRateWindows]: defineBrowserCommand<[request: unknown]>(
-    async (_context, value) => {
-      parseCommandChallengeRateWindowsRequest(value);
-      await queryStoryOSPostgres(
-        "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0",
-      );
-      return { kind: "command_challenge_rate_windows_reset" } as const;
     },
   ),
   [storyOSBrowserCommandNames.projectReceipts]: defineBrowserCommand<[request: unknown]>(

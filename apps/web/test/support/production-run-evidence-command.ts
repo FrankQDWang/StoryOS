@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import type { BrowserContext } from "playwright";
 import { expect } from "playwright/test";
 
-import { cancelAgentRun, digestCancelAgentRun, getAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { cancelAgentRun, getAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CancelAgentRunRequest, CreateAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, challenged, drainLeftoverWork, id, prepare, settleOnce, USER_A } from "./acceptance";
+import { BINDING, drainLeftoverWork, id, prepare, settleOnce, USER_A } from "./acceptance";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration";
 import { assertProjectReceipts } from "./project-receipts.ts";
 
@@ -182,11 +182,9 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     const cancel = async (runId: string, suffix: string) => {
       const request: CancelAgentRunRequest = { command_schema: "storyos.command.cancel-agent-run.request.v1",
         cancel_agent_run_input: { ...BINDING, correlation_id: id(`f877${suffix}b0`) } };
-      return challenged(server.baseUrl, setup.fetchImpl, setup.projectId, "POST",
-        "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel", request.command_schema,
-        await digestCancelAgentRun(request), id(`f877${suffix}b1`), (antiForgery) => cancelAgentRun({
-          baseUrl: server.baseUrl, projectId: setup.projectId, runId, fetchImpl: setup.fetchImpl,
-          idempotencyKey: id(`f877${suffix}b1`), antiForgery, request }));
+      return cancelAgentRun({
+        baseUrl: server.baseUrl, projectId: setup.projectId, runId, fetchImpl: setup.fetchImpl,
+        idempotencyKey: id(`f877${suffix}b1`), request });
     };
     await openCase("9");
     const cancelledLookupId = await submit("SCRIPT:retrieve-complete");

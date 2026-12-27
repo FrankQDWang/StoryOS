@@ -5,10 +5,6 @@ import { test } from "vitest";
 import {
   applyAuthorEdit,
   createEditorSession,
-  digestApplyAuthorEdit,
-  digestCreateEditorSession,
-  digestExportHumanReadableManuscript,
-  digestExportProjectArchive,
   exportHumanReadableManuscript,
   exportProjectArchive,
   getExportOperation,
@@ -21,12 +17,12 @@ import {
   stopStoryOSServer,
 } from "../support/node-integration.ts";
 import { zipStoreFiles } from "../support/archive.ts";
-import { BINDING, TestProject, TestServer, addVolume, challenged, settleOnce, startServer } from "../support/http-harness.ts";
+import { BINDING, TestProject, TestServer, addVolume, settleOnce, startServer } from "../support/http-harness.ts";
 
 const prose = "The recovered chapter keeps its own words.";
 
 async function addProse(command: { baseUrl: string; projectId: string; fetchImpl: typeof fetch }, suffix: string) {
-  const { baseUrl, projectId, fetchImpl } = command;
+  const { baseUrl, projectId } = command;
   await addVolume(new TestProject(TestServer.at(baseUrl), projectId, "session-a"), ["Recovery Chapter"]);
 
   const sessionRequest = {
@@ -35,11 +31,7 @@ async function addProse(command: { baseUrl: string; projectId: string; fetchImpl
     correlation_id: `018f0000-0000-7001-8000-00000000${suffix}13`,
   };
   const sessionKey = `018f0000-0000-7001-8000-00000000${suffix}03`;
-  const session = await challenged(baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", sessionRequest.command_schema,
-    await digestCreateEditorSession(sessionRequest), sessionKey,
-    (antiForgery) => createEditorSession({ ...command, request: sessionRequest, idempotencyKey: sessionKey,
-      antiForgery }));
+  const session = await createEditorSession({ ...command, request: sessionRequest, idempotencyKey: sessionKey });
   const from = session.base_snapshot.materialized_revision.body.length;
   const editRequest: ApplyAuthorEditRequest = {
     command_schema: "storyos.command.apply-author-edit.request.v2",
@@ -60,10 +52,7 @@ async function addProse(command: { baseUrl: string; projectId: string; fetchImpl
       selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from } }],
   };
   const editKey = `018f0000-0000-7001-8000-00000000${suffix}04`;
-  const edited = await challenged(baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits", editRequest.command_schema,
-    await digestApplyAuthorEdit(editRequest), editKey,
-    (antiForgery) => applyAuthorEdit({ ...command, request: editRequest, idempotencyKey: editKey, antiForgery }));
+  const edited = await applyAuthorEdit({ ...command, request: editRequest, idempotencyKey: editKey });
   assert.equal(edited.effect.kind, "authoritative_applied");
 }
 
@@ -92,12 +81,9 @@ test("public completed exports remain retained for physical recovery", async () 
           command_schema: "storyos.command.export-human-readable-manuscript.request.v1" as const,
           export_human_readable_manuscript_input: { ...BINDING, correlation_id: correlationId },
         };
-        const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST",
-          "/api/v1/projects/{project_id}/manuscript/exports", request.command_schema,
-          await digestExportHumanReadableManuscript(request), exportKey,
-          (antiForgery) => exportHumanReadableManuscript({
-            ...command, request, idempotencyKey: exportKey, antiForgery,
-          }));
+        const admitted = await exportHumanReadableManuscript({
+          ...command, request, idempotencyKey: exportKey,
+        });
         assert.equal(admitted.effect.kind, "admitted");
         if (admitted.effect.kind !== "admitted") throw new Error("readable export was not admitted");
         exportId = admitted.effect.export_id;
@@ -111,12 +97,9 @@ test("public completed exports remain retained for physical recovery", async () 
             archive_path_profile: "storyos.archive-path.utf8-nfc-unicode-16.0.0.v1",
           },
         };
-        const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST",
-          "/api/v1/projects/{project_id}/exports", request.command_schema,
-          await digestExportProjectArchive(request), exportKey,
-          (antiForgery) => exportProjectArchive({
-            ...command, request, idempotencyKey: exportKey, antiForgery,
-          }));
+        const admitted = await exportProjectArchive({
+          ...command, request, idempotencyKey: exportKey,
+        });
         assert.equal(admitted.effect.kind, "admitted");
         if (admitted.effect.kind !== "admitted") throw new Error("Project Export Archive was not admitted");
         exportId = admitted.effect.export_id;

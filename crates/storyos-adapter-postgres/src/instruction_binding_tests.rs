@@ -24,7 +24,7 @@ use crate::shared_tests::project_research_binding::park_queued_runs;
 
 const FAKE: DeploymentDestination = DeploymentDestination::HostFakeToolLoop;
 
-/// Saves `text` as Revision `expected + 1` with the challenge `suffix`, and gives its identity.
+/// Saves `text` as Revision `expected + 1` with the command `suffix`, and gives its identity.
 async fn saved(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

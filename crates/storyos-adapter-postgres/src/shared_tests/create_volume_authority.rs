@@ -81,7 +81,7 @@ pub(crate) async fn adjusted_edit_command(
     };
     let mut command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
-        challenge_binding: author_edit_binding(
+        command_binding: author_edit_binding(
             scope,
             &client_binding,
             String::new(),
@@ -126,7 +126,7 @@ pub(crate) async fn adjusted_edit_command(
     };
     adjust(&mut command);
     let payload = serde_json::json!({
-        "command_schema": command.challenge_binding.command_schema,
+        "command_schema": command.command_binding.command_schema,
         "client_contract_revision": command.client_binding.client_contract_revision,
         "security_policy_revision": command.client_binding.security_policy_revision,
         "correlation_id": command.correlation_id,
@@ -155,7 +155,7 @@ pub(crate) async fn adjusted_edit_command(
         payload["compensated_source_sequence"] = sequence.to_string().into();
     }
     command.canonical_command_bytes = serde_json::to_vec(&payload).unwrap();
-    command.challenge_binding.canonical_command_digest = format!(
+    command.command_binding.canonical_command_digest = format!(
         "sha256:storyos.command.applyAuthorEdit.jcs.v1:{}",
         crate::author_edit::sha256_hex(&command.canonical_command_bytes)
     );

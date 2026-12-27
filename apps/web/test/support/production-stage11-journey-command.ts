@@ -62,11 +62,10 @@ async function assertNoIntent(page: Page) {
 /**
  * ADR 0101 and the author journey S11-JRN-001 (S11-EVD-003): one Project does each step in order, in the production
  * client of the packaged Server, with the fake destination. The journey adds no product row and changes no text of a
- * row. Each SQL statement of the test administrator connection changes only a time or a count: it makes a row of the
+ * row. Each SQL statement of the test administrator connection changes only a time: it makes a row of the
  * background work due (`memory_work_schedules.due_at`), moves the start of the last intent pass and the due time of its
- * row back by the rate interval as the store tests of the pass do (`intent_passes.started_at` and `due_at`), resets the
- * Command Challenge rate windows of the Project (`issued_count`), or parks the rows of the Project at the end
- * (`due_at`). So the journey has no wait for a time of the product.
+ * row back by the rate interval as the store tests of the pass do (`intent_passes.started_at` and `due_at`), or parks
+ * the rows of the Project at the end (`due_at`). So the journey has no wait for a time of the product.
  */
 export async function verifyProductionStage11Journey(context: BrowserContext): Promise<void> {
   const started: (() => Promise<unknown>)[] = [];
@@ -132,11 +131,6 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
        WHERE head.project_id = '${project}'::uuid AND head.manuscript_object_id = '${chapterId}'::uuid`);
     const outcomes = (table: string) => value(`SELECT coalesce(string_agg(outcome, ', ' ORDER BY started_at), '')
       FROM storyos.${table} WHERE project_id = '${project}'::uuid`);
-    // The `shared` Challenge Rate Class permits 10 Challenges a minute for one client session, and the client does
-    // not wait when the limit refuses a send or a Chapter switch (#1679). So the journey resets the windows before
-    // steps 4 and 5.
-    const resetChallenges = () => value(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-      WHERE project_id = '${project}'::uuid`);
     const openSection = async (item: "memory" | "characters") => {
       await page.goto(`${workspace()}/settings`);
       await page.locator(`[data-settings-item="${item}"]`).click();
@@ -215,12 +209,11 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await expect(page.locator("[data-memory-empty]")).toHaveText("这里还没有人物以外的记忆。");
     await expect(page.locator("[data-memory-section]")).not.toContainText(NAME);
 
-    // 4. Statement 2 resets the Challenge rate windows. The author tells the assistant to remember a fact of the
+    // 4. The author tells the assistant to remember a fact of the
     // character. The file shows the part of the author first and then the part of the background work, and no block
-    // of the intent. Statement 3 moves the start of the pass of step 1 and the due time of the intent pass row back by
+    // of the intent. Statement 2 moves the start of the pass of step 1 and the due time of the intent pass row back by
     // the rate interval, so the new pass starts at the next claim and records the intent of the script line of the
     // part of the author.
-    await resetChallenges();
     await page.goto(workspace());
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const secondRun = await message(`记住林舟的这件事。\nSCRIPT:write_memory create ${JSON.stringify({ type: "character",
@@ -251,9 +244,8 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await expect(earlier(firstRun.runId)).toHaveText([ADVICE]);
     await assertNoIntent(page);
 
-    // 5. Statement 4 resets the Challenge rate windows. The deployment restarts with no model destination on the same
+    // 5. The deployment restarts with no model destination on the same
     // database. The editor saves a line in Chapter A, and the settings card shows the file that exists.
-    await resetChallenges();
     await stopFirst();
     started.splice(started.indexOf(stopFirst), 1);
     server = await startStoryOSServer({ repositoryRoot, sessions: { "session-a": USER_A }, serverBinary: SERVER,

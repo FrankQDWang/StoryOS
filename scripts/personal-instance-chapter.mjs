@@ -7,10 +7,8 @@
 // resume <baseUrl> <session> <projectId> <chapterId> <oldText> <addition>: saves and prints the export ID.
 // verify <baseUrl> <session> <projectId> <exportId> <expected>: checks the text of the export.
 import {
-  applyAuthorEdit, createChapter, createEditorSession, createProject, createProjectChallenge,
-  createProjectCommandChallenge, createVolume, digestApplyAuthorEdit, digestCreateChapter, digestCreateEditorSession,
-  digestCreateVolume, digestExportHumanReadableManuscript, exportHumanReadableManuscript, getChapter,
-  getHumanReadableManuscriptExport, getProject,
+  applyAuthorEdit, createChapter, createEditorSession, createProject, createVolume, exportHumanReadableManuscript,
+  getChapter, getHumanReadableManuscriptExport, getProject,
 } from "../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../generated/typescript/storyos-public-release-1/release-profile.mjs";
 
@@ -29,16 +27,9 @@ function sessionFetch(baseUrl, sessionHandle) {
   };
 }
 
-/** Solves the Command Challenge of one Project command and sends the command one time. */
-async function challenged(command, method, route, request, digest, idempotencyKey, send, expected = "authoritative_applied") {
-  const challenge = await createProjectCommandChallenge({
-    baseUrl: command.baseUrl, projectId: command.projectId, fetchImpl: command.fetchImpl,
-    request: {
-      method, route_template: route, command_schema: request.command_schema,
-      canonical_command_digest: await digest(request), idempotency_key: idempotencyKey,
-    },
-  });
-  const response = await send({ ...command, idempotencyKey, antiForgery: challenge.nonce, request });
+/** Sends one Project command one time. */
+async function settle(command, request, idempotencyKey, send, expected = "authoritative_applied") {
+  const response = await send({ ...command, idempotencyKey, request });
   if (response.effect && response.effect.kind !== expected) {
     throw new Error(`${request.command_schema} did not apply: ${response.effect.kind}`);
   }
@@ -46,37 +37,31 @@ async function challenged(command, method, route, request, digest, idempotencyKe
 }
 
 async function write(baseUrl, fetchImpl, text) {
-  const createRequest = {
-    command_schema: "storyos.command.create-project.request.v1",
-    create_project_input: { title: "Restore drill", ...BINDING, correlation_id: key("0001") },
-    idempotency_key: key("0002"),
-  };
-  const projectChallenge = await createProjectChallenge({ baseUrl, request: createRequest, fetchImpl });
   const created = await createProject({
-    baseUrl, fetchImpl, idempotencyKey: createRequest.idempotency_key, antiForgery: projectChallenge.nonce,
+    baseUrl, fetchImpl, idempotencyKey: key("0002"),
     request: {
-      command_schema: createRequest.command_schema,
-      prospective_project_id: projectChallenge.prospective_project_id,
-      create_project_input: createRequest.create_project_input,
+      command_schema: "storyos.command.create-project.request.v1",
+      prospective_project_id: key("0000"),
+      create_project_input: { title: "Restore drill", ...BINDING, correlation_id: key("0001") },
     },
   });
   const command = { baseUrl, fetchImpl, projectId: created.project.project_id };
-  const volume = await challenged(command, "POST", "/api/v1/projects/{project_id}/volumes", {
+  const volume = await settle(command, {
     command_schema: "storyos.command.create-volume.request.v1",
     create_volume_input: { title: "Volume", expected_tree_revision: "1", ...BINDING, correlation_id: key("0003") },
-  }, digestCreateVolume, key("0004"), createVolume);
-  const chapter = await challenged(command, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", {
+  }, key("0004"), createVolume);
+  const chapter = await settle(command, {
     command_schema: "storyos.command.create-chapter.request.v1",
     create_chapter_input: { title: "Chapter", expected_tree_revision: "2", ...BINDING, correlation_id: key("0005") },
-  }, digestCreateChapter, key("0006"), (options) => createChapter({ ...options, volumeId: volume.effect.volume_id }));
+  }, key("0006"), (options) => createChapter({ ...options, volumeId: volume.effect.volume_id }));
   await append(command, chapter.effect.chapter_id, text, "000");
   return `${command.projectId}\n${chapter.effect.chapter_id}\n`;
 }
 
 async function append(command, chapterId, text, prefix) {
-  const session = await challenged(command, "POST", "/api/v1/projects/{project_id}/editor-sessions", {
+  const session = await settle(command, {
     command_schema: "storyos.command.create-editor-session.request.v1", ...BINDING, correlation_id: key(prefix + "7"),
-  }, digestCreateEditorSession, key(prefix + "8"), createEditorSession);
+  }, key(prefix + "8"), createEditorSession);
   const snapshot = session.base_snapshot;
   if (snapshot.chapter_id !== chapterId) {
     throw new Error("the Editor Session did not open the current Chapter");
@@ -87,7 +72,7 @@ async function append(command, chapterId, text, prefix) {
     throw new Error("the current Chapter has no Block");
   }
   const from = block.text.length;
-  await challenged(command, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits", {
+  await settle(command, {
     command_schema: "storyos.command.apply-author-edit.request.v2", ...BINDING, correlation_id: key(prefix + "9"),
     editor_session_id: session.editor_session.editor_session_id,
     chapter_id: snapshot.chapter_id,
@@ -104,7 +89,7 @@ async function append(command, chapterId, text, prefix) {
         to: from, text }],
       selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from },
     }],
-  }, digestApplyAuthorEdit, key(prefix + "c"), applyAuthorEdit);
+  }, key(prefix + "c"), applyAuthorEdit);
 }
 
 async function resume(command, chapterId, oldText, addition) {
@@ -117,10 +102,10 @@ async function resume(command, chapterId, oldText, addition) {
   if (read.chapter.current_revision.body !== oldText + addition) {
     throw new Error("the saved Chapter did not keep both edits");
   }
-  const result = await challenged(command, "POST", "/api/v1/projects/{project_id}/manuscript/exports", {
+  const result = await settle(command, {
     command_schema: "storyos.command.export-human-readable-manuscript.request.v1",
     export_human_readable_manuscript_input: { ...BINDING, correlation_id: key("001d") },
-  }, digestExportHumanReadableManuscript, key("001e"), exportHumanReadableManuscript, "admitted");
+  }, key("001e"), exportHumanReadableManuscript, "admitted");
   return result.effect.export_id;
 }
 

@@ -140,8 +140,7 @@ first titles creates no Volume, Chapter, or manuscript payload. A request with
 them also inserts one Volume and one Chapter with its empty first Revision, and
 selects the Chapter ([ADR 0156](../adr/0156-make-the-first-chapter-of-a-new-project-with-the-project.md)).
 The current-chapter foreign key uses
-`MATCH SIMPLE` and stays DEFERRABLE. The User-level
-`create_project_challenges` row is the Admission proof. After insert, every
+`MATCH SIMPLE` and stays DEFERRABLE. After insert, every
 project-bearing read and write uses exact Project Scope. Recovery Visibility
 Proof does not count this SQL NULL current Chapter as a Chapter gap.
 
@@ -330,7 +329,7 @@ no one family crosses an authority or durability boundary:
 | `project-canonical` | Authoritative State | Project policy, manuscript objects, immutable Revisions/Payloads, Heads, Commits, and scoped counters | Core and Release 1 manuscript/project routes |
 | `artifact-proposal-draft` | Artifacts | Artifact, Proposal, Draft, provenance, memory, research, and source Revision histories | Proposal/Artifact routes; never a Canonical Head |
 | `operational-receipts-actions` | Operational Records | All typed Receipt kinds, Author Actions, idempotency, and domain evidence | Settlement queries and Receipt-backed Activity |
-| `operational-admission-editor` | Operational Records | Admission, nonce/challenge, and Editor Session records | Admission and editor-session routes |
+| `operational-admission-editor` | Operational Records | Admission and Editor Session records | Admission and editor-session routes |
 | `operational-run-mailbox` | Operational Records | Run, Subrun, Step, Mailbox, Transcript, Approval, budget, lease, fence, and outbox evidence | Agent/run routes and downstream retention owner |
 | `operational-context-disclosure` | Operational Records | Processing Destination Identity, requirement/selection, Manifest, binding, Decision, Attempt, wire projection, and disclosure evidence | Context, model, Tool, and MCP boundaries |
 | `operational-wire-history` | Historical Operational Records | Immutable Application Wire Records and first materialized public Event representations | Public commands/Events are represented; query-response bytes and transport framing are not |
@@ -448,9 +447,6 @@ At minimum, constraints enforce:
 - one command outcome per `(scope, command_kind, idempotency_key)`;
 - one Author Command Admission per author-owned idempotency record and one
   terminal settlement per admission;
-- one-use anti-forgery nonce binding per Client Session generation, exact
-  existing or prospective Scope, route, command kind, digest, and idempotency
-  record;
 - one immutable attempt sequence per Run lane, ToolCall, Model Invocation, and
   Destination operation as required by their owning semantics;
 - one active lease generation per fenced resource;
@@ -536,7 +532,7 @@ The physical mapping is closed as follows:
 | Artifact, Proposal, Draft, provenance, lifecycle source, and source Snapshot | `artifact-proposal-draft` | Immutable Artifact/Proposal/Draft revisions and typed lifecycle/provenance edges; no shared Head or payload identity with Canonical State |
 | Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt | `operational-receipts-actions` | One independent typed immutable Receipt identity per first attempt; the typed payload contains no nullable or sentinel authority representation, and exact retry returns the same row |
 | Author Action and Author Undo Frontier evidence | `operational-receipts-actions` | One independent scoped Author Action sequence; successful author Proposal edits receive a Forward action, while Admission/refusal/conflict/no-effect evidence does not |
-| Author Command Admission, terminal settlement, anti-forgery challenge, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, nonce, lifetime, and one terminal settlement; `outcome_unknown` is nonterminal |
+| Author Command Admission, terminal settlement, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, lifetime, and one terminal settlement; `outcome_unknown` is nonterminal |
 | Editor Session | `operational-admission-editor` | Scope-bound operational evidence; no browser Local Edit Journal row becomes PostgreSQL authority |
 | Application Wire Record | `operational-wire-history` | Store exact accepted schema-valid message-content bytes once with route, method, release, schema, content type, digest profile, idempotency/Command reference, and resulting identity; never store cookies, headers, nonces, secrets, malformed bodies, or query-response archives |
 | Public Event wire representation | `operational-wire-history` | Store the first compact JSON representation with Event identity, Activity profile, schema, redaction profile, and representation digest; duplicate delivery is not another Wire Record |
@@ -706,7 +702,7 @@ If no Receipt exists, only an unexpired `direct_editor_action` may resume the
 exact admitted command automatically. An expired admission,
 `explicit_editor_command`, or
 `explicit_project_command` receives a terminal `requires_reconfirmation`
-settlement; a later author confirmation uses a new idempotency record, nonce,
+settlement; a later author confirmation uses a new idempotency record
 and admission.
 
 A command claims the row of its idempotency key in the first group of its one

@@ -129,7 +129,7 @@ pub(super) async fn reject_proposal_operations(
                 profile: contracts::REJECT_PROPOSAL_OPERATIONS_DIGEST_PROFILE.to_owned(),
                 value_hex_lowercase: admitted.digest_hex.clone(),
             },
-            idempotency_key: envelope.challenge_binding.idempotency_key.clone(),
+            idempotency_key: envelope.command_binding.idempotency_key.clone(),
             author_command_admission_id: settlement.ids.author_command_admission_id,
             proposal_id: input.proposal_id.clone(),
             proposal_revision_id: input.proposal_revision_id.clone(),

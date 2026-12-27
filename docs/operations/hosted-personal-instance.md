@@ -14,7 +14,7 @@ The repository is public. Do not write the address of the VPS, the Host, the ref
 | `/etc/storyos/instance.env` | The parameters of the instance: the Host, the user name of the proxy, the database host, port, and name, the two user names of the pooler, and TLS. No value is a secret. |
 | `/etc/storyos/secrets/` | One file for each secret. |
 | `/etc/storyos/proxy-auth.caddy` | The user name of the proxy and the hash of its password, which the Caddyfile imports. It belongs to `caddy`. |
-| `/etc/storyos/server.env` | The settings of the Server that systemd reads: the runtime URL, the session, and the challenge secret. |
+| `/etc/storyos/server.env` | The settings of the Server that systemd reads: the runtime URL, the session, and the session secret (`STORYOS_CHALLENGE_SECRET`). |
 | `/etc/storyos/worker.env` | The env file of the Worker (`STORYOS_ENV_FILE`, ADR 0050): the runtime URL, the model key, and the web search key. It belongs to the user `storyos-worker` of the Worker. The Server runs as the user `storyos`, which cannot read it. |
 | `/etc/storyos/user-id` | The ID of the one User. |
 | `/var/backups/storyos/` | The daily dumps of the last 14 days. |
@@ -62,7 +62,7 @@ The steps that have **(author)** need a secret of the author or an account of th
 
 5. **(author)** On the VPS, run `install.sh` with the command that `push.sh` prints. The first run writes `/etc/storyos/instance.env` from `instance.env.example` and stops. Set each value in that file with `sudo editor /etc/storyos/instance.env`.
 6. **(author)** Run `install.sh` again. It installs Caddy and the PostgreSQL 17 client from their package sources, makes the service user and the directories, extracts the package, and writes the units. It stops because the secrets are absent.
-7. **(author)** Run `sudo sh storyos-deploy/secrets.sh` in a terminal. It asks for the password of the database admin login, the password of the proxy, the model key, and the web search key, with no echo. It makes the challenge secret, the session token, and the password of the runtime role with `openssl rand`.
+7. **(author)** Run `sudo sh storyos-deploy/secrets.sh` in a terminal. It asks for the password of the database admin login, the password of the proxy, the model key, and the web search key, with no echo. It makes the session secret (`challenge-secret`), the session token, and the password of the runtime role with `openssl rand`.
 8. **(author)** Run `install.sh` a third time. It writes `server.env`, `worker.env`, and the Caddyfile, and Caddy gets the certificate of the Host. When `/etc/caddy/Caddyfile` has an earlier site, the script keeps a copy as `/etc/caddy/Caddyfile.before-storyos`. The scripts do not remove an earlier deployment.
 9. **(author)** Run `sudo sh storyos-deploy/activate.sh`. It runs `storyos-storage` of the package with the admin URL until the Storage Activation is `Active`, sets the password of the runtime role, makes the one User row with the admin connection, and starts the two services. The first Create Project needs only the User row.
 10. **(author)** Open `https://<Host>` in Google Chrome, and give the user name and the password of the proxy. The page sets the session cookie.

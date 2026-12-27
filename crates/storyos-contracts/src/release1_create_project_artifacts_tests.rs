@@ -64,126 +64,61 @@ fn assert_each_present_field_is_required(
 }
 
 #[test]
-fn prospective_create_project_challenge_schemas_reject_malformed_wire_values() {
+fn create_project_schemas_reject_malformed_wire_values() {
     let generated = super::tests::all_generated_files();
     let request_schema: serde_json::Value = serde_json::from_slice(
-        &generated["generated/json-schema/storyos-public-release-1/create-project-challenge-request.schema.json"],
+        &generated["generated/json-schema/storyos-public-release-1/create-project-request.schema.json"],
     )
-    .expect("prospective Project challenge request schema must be JSON");
-    let response_schema: serde_json::Value = serde_json::from_slice(
-        &generated["generated/json-schema/storyos-public-release-1/create-project-challenge-response.schema.json"],
-    )
-    .expect("prospective Project challenge response schema must be JSON");
+    .expect("the Create Project request schema must be JSON");
     let request_validator = jsonschema::options()
         .should_validate_formats(true)
         .with_keyword("x-storyos-max-utf8-bytes", max_utf8_bytes_validator)
         .build(&request_schema)
-        .expect("prospective Project challenge request schema must compile");
-    let valid_request = serde_json::json!({
+        .expect("the Create Project request schema must compile");
+    let valid = serde_json::json!({
         "command_schema": crate::release1_create_project::CREATE_PROJECT_REQUEST_SCHEMA_ID,
+        "prospective_project_id": "018f0000-0000-7001-8000-000000000201",
         "create_project_input": {
             "title": format!("{}a", "界".repeat(341)),
             "client_contract_revision": "storyos.web-client.release-1.v3",
             "security_policy_revision": "storyos.web-security-policy.release-1.v1",
             "correlation_id": "018f0000-0000-7001-8000-000000000202"
-        },
-        "idempotency_key": "018f0000-0000-7001-8000-000000000206"
+        }
     });
-    assert!(request_validator.is_valid(&valid_request));
-    assert_each_present_field_is_required(&request_validator, &valid_request, "");
-    assert_each_present_field_is_required(
-        &request_validator,
-        &valid_request,
-        "/create_project_input",
-    );
-    let mut invalid_requests = Vec::new();
-    let mut invalid = valid_request.clone();
-    invalid["command_schema"] = serde_json::json!("storyos.command.update-project.request.v1");
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["create_project_input"]["title"] = serde_json::json!("");
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["create_project_input"]["title"] = serde_json::json!(format!("{}aa", "界".repeat(341)));
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["create_project_input"]["correlation_id"] = serde_json::json!("not-a-uuid");
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["idempotency_key"] = serde_json::json!("not-a-uuid");
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["unexpected"] = serde_json::json!(true);
-    invalid_requests.push(invalid);
-    let mut invalid = valid_request.clone();
-    invalid["create_project_input"]["unexpected"] = serde_json::json!(true);
-    invalid_requests.push(invalid);
-    assert!(
-        invalid_requests
-            .iter()
-            .all(|request| !request_validator.is_valid(request))
-    );
-
-    let response_validator = jsonschema::options()
-        .should_validate_formats(true)
-        .build(&response_schema)
-        .expect("prospective Project challenge response schema must compile");
-    let positive: serde_json::Value = serde_json::from_slice(
-        &generated["generated/golden-wire/storyos-public-release-1/create-project-challenge.json"],
-    )
-    .expect("positive challenge fixture must be JSON");
-    assert!(response_validator.is_valid(&positive));
-    serde_json::from_value::<crate::release1_create_project::CreateProjectChallengeResponse>(
-        positive.clone(),
-    )
-    .expect("positive challenge fixture must match the Rust response contract");
-    assert_each_present_field_is_required(&response_validator, &positive, "");
-    assert_each_present_field_is_required(
-        &response_validator,
-        &positive,
-        "/canonical_command_digest",
-    );
-    let mut boundary = positive.clone();
-    boundary["expires_at"] = serde_json::json!("1970-01-01T00:00:00.000Z");
-    assert!(response_validator.is_valid(&boundary));
-    let mut invalid = positive.clone();
-    invalid
-        .as_object_mut()
-        .expect("challenge fixture is an object")
-        .remove("prospective_project_id");
-    let mut invalid_responses = vec![invalid];
-    for (pointer, value) in [
-        ("/prospective_project_id", serde_json::json!("not-a-uuid")),
+    assert!(request_validator.is_valid(&valid));
+    assert_each_present_field_is_required(&request_validator, &valid, "");
+    assert_each_present_field_is_required(&request_validator, &valid, "/create_project_input");
+    for (object, field, value) in [
         (
-            "/canonical_command_digest/profile",
-            serde_json::json!("storyos.command.other.jcs.v1"),
+            "",
+            "command_schema",
+            serde_json::json!("storyos.command.update-project.request.v1"),
         ),
         (
-            "/canonical_command_digest/value_hex_lowercase",
-            serde_json::json!("D".repeat(64)),
+            "",
+            "prospective_project_id",
+            serde_json::json!("not-a-uuid"),
         ),
-        ("/nonce", serde_json::json!("e".repeat(63))),
-        ("/expires_at", serde_json::json!("not-a-date-time")),
+        ("", "unexpected", serde_json::json!(true)),
+        ("/create_project_input", "title", serde_json::json!("")),
         (
-            "/limit_profile_revision",
-            serde_json::json!("storyos.foundation.other.v1"),
+            "/create_project_input",
+            "title",
+            serde_json::json!(format!("{}aa", "界".repeat(341))),
+        ),
+        (
+            "/create_project_input",
+            "correlation_id",
+            serde_json::json!("not-a-uuid"),
+        ),
+        (
+            "/create_project_input",
+            "unexpected",
+            serde_json::json!(true),
         ),
     ] {
-        let mut invalid = positive.clone();
-        *invalid
-            .pointer_mut(pointer)
-            .expect("invalid response target must exist") = value;
-        invalid_responses.push(invalid);
+        let mut invalid = valid.clone();
+        invalid.pointer_mut(object).expect("the object exists")[field] = value;
+        assert!(!request_validator.is_valid(&invalid), "{object}/{field}");
     }
-    let mut invalid = positive.clone();
-    invalid["unexpected"] = serde_json::json!(true);
-    invalid_responses.push(invalid);
-    let mut invalid = positive.clone();
-    invalid["canonical_command_digest"]["unexpected"] = serde_json::json!(true);
-    invalid_responses.push(invalid);
-    assert!(
-        invalid_responses
-            .iter()
-            .all(|response| !response_validator.is_valid(response))
-    );
 }

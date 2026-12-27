@@ -230,7 +230,7 @@ fn undo_response(
                 profile: contracts::UNDO_LATEST_AUTHOR_ACTION_DIGEST_PROFILE.to_owned(),
                 value_hex_lowercase: admitted.digest_hex.clone(),
             },
-            idempotency_key: envelope.challenge_binding.idempotency_key.clone(),
+            idempotency_key: envelope.command_binding.idempotency_key.clone(),
             producer_cause: contracts::DomainReceiptProducerCause::AuthorCommandAdmission,
             author_command_admission_id: settlement.ids.author_command_admission_id,
             expected_heads: expected_heads.clone(),

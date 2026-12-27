@@ -4,7 +4,7 @@ use storyos_application::ApplyAuthorEditOutcome as ApplicationOutcome;
 
 use super::author_edit::{AuthorEditResponseIdentity, author_edit_error, author_edit_response};
 use super::command_admission::client_binding;
-use super::project_command_challenge::{
+use super::request_checks::{
     canonical_digest, valid_command_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
@@ -130,7 +130,7 @@ fn contract_outcome(
                 .into(),
             ),
         },
-        // The public contract names a closed key as it named the end of an unused Command Challenge.
+        // The public contract gives a closed key the name of an earlier use.
         ApplicationOutcome::Closed => contracts::ApplyAuthorEditOutcome::Rejected {
             reason: contracts::ApplyAuthorEditRejectionReason::ChallengeExpiredUnconsumed,
         },

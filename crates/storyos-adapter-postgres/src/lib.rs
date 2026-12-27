@@ -277,9 +277,8 @@ use std::time::Duration;
 pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
-    Chapter, ChapterId, OpenedProject, Project, ProjectCommandChallengeBinding,
-    ProjectCommandChallengeError, ProjectId, ProjectReadError, ProjectReader, ProjectScope,
-    RevisionId,
+    Chapter, ChapterId, CommandTransactionError, OpenedProject, Project, ProjectCommandBinding,
+    ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
 };
 
 pub use create_agent_run::{
@@ -321,25 +320,25 @@ pub struct PostgresProjectCommandTransaction {
 }
 
 impl PostgresProjectCommandTransaction {
-    pub async fn commit(self) -> Result<(), ProjectCommandChallengeError> {
+    pub async fn commit(self) -> Result<(), CommandTransactionError> {
         self.client
             .batch_execute("COMMIT")
             .await
-            .map_err(challenge_error)
+            .map_err(transaction_error)
     }
 
-    pub async fn rollback(self) -> Result<(), ProjectCommandChallengeError> {
+    pub async fn rollback(self) -> Result<(), CommandTransactionError> {
         self.client
             .batch_execute("ROLLBACK")
             .await
-            .map_err(challenge_error)
+            .map_err(transaction_error)
     }
 }
 
-use project_command_transaction::set_challenge_scope_on_client;
+use project_command_transaction::set_project_scope;
 
-fn challenge_error(source: tokio_postgres::Error) -> ProjectCommandChallengeError {
-    ProjectCommandChallengeError::Unavailable(Box::new(source))
+fn transaction_error(source: tokio_postgres::Error) -> CommandTransactionError {
+    CommandTransactionError::Unavailable(Box::new(source))
 }
 
 impl PostgresProjectReader {
@@ -367,7 +366,7 @@ impl PostgresProjectReader {
     async fn set_embedding_registration(
         &self,
         client: &PooledClient,
-    ) -> Result<(), ProjectCommandChallengeError> {
+    ) -> Result<(), CommandTransactionError> {
         let Some(registration) = self.embedding_registration else {
             return Ok(());
         };
@@ -378,7 +377,7 @@ impl PostgresProjectReader {
             )
             .await
             .map(|_| ())
-            .map_err(challenge_error)
+            .map_err(transaction_error)
     }
 
     /// Gives the pool of the store `maximum` connections in place of the default (ADR 0114).

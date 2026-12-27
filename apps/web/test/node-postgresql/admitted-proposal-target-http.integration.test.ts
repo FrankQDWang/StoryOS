@@ -7,9 +7,6 @@ import {
   applyAuthorEdit,
   createEditorSession,
   deleteChapter,
-  digestApplyAuthorEdit,
-  digestCreateEditorSession,
-  digestDeleteChapter,
   getAgentRun,
   getChapter,
   getProposal,
@@ -19,7 +16,7 @@ import type {
   CreateEditorSessionRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
-import { BINDING, admitRun, challenged, drainLeftoverWork, id, inspectFirstRunStep, prepare, runWorker, serverForFile,
+import { BINDING, admitRun, drainLeftoverWork, id, inspectFirstRunStep, prepare, runWorker, serverForFile,
   settleOnce } from "../support/http-harness.ts";
 
 const started = serverForFile();
@@ -57,15 +54,10 @@ test.each([
         command_schema: "storyos.command.create-editor-session.request.v1",
         ...BINDING, correlation_id: id(`${ns}${suffix}1`),
       };
-      editorSession ??= await challenged(
-        baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-        sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest),
-        id(`${ns}${suffix}2`),
-        (antiForgery) => createEditorSession({
-          baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}${suffix}2`),
-          antiForgery, request: sessionRequest,
-        }),
-      );
+      editorSession ??= await createEditorSession({
+        baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}${suffix}2`),
+        request: sessionRequest,
+      });
       const session = editorSession;
       const request: ApplyAuthorEditRequest = {
         command_schema: "storyos.command.apply-author-edit.request.v2",
@@ -86,13 +78,9 @@ test.each([
           selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: position, to: position },
         }],
       };
-      const result = await challenged(
-        baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits",
-        request.command_schema, await digestApplyAuthorEdit(request), id(`${ns}${suffix}6`),
-        (antiForgery) => applyAuthorEdit({
-          baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}${suffix}6`), antiForgery, request,
-        }),
-      );
+      const result = await applyAuthorEdit({
+        baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}${suffix}6`), request,
+      });
       assert.equal(result.effect.kind, "authoritative_applied");
       if (result.effect.kind === "authoritative_applied") latestRevisionId = result.effect.authoritative_revision.revision_id;
     }
@@ -128,15 +116,10 @@ test("a removed admitted Chapter cannot open a Proposal from retained historical
       command_schema: "storyos.command.delete-chapter.request.v1" as const,
       delete_chapter_input: { expected_tree_revision: "3", ...BINDING, correlation_id: id(`${ns}21`) },
     };
-    const deleted = await challenged(
-      baseUrl, fetchImpl, projectId, "DELETE",
-      "/api/v1/projects/{project_id}/chapters/{chapter_id}",
-      removal.command_schema, await digestDeleteChapter(removal), id(`${ns}22`),
-      (antiForgery) => deleteChapter({
-        baseUrl: baseUrl, projectId, chapterId, fetchImpl,
-        idempotencyKey: id(`${ns}22`), antiForgery, request: removal,
-      }),
-    );
+    const deleted = await deleteChapter({
+      baseUrl: baseUrl, projectId, chapterId, fetchImpl,
+      idempotencyKey: id(`${ns}22`), request: removal,
+    });
     assert.equal(deleted.effect.kind, "authoritative_applied");
     await settleOnce();
     const run = await getAgentRun({ baseUrl, projectId, runId, fetchImpl });

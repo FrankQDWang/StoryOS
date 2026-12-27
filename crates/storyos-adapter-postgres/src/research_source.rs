@@ -145,14 +145,14 @@ impl PostgresProjectReader {
         body: impl AsyncFnOnce(&crate::statement_cache::Client) -> Result<T, CreateAgentRunError>,
     ) -> Result<T, CreateAgentRunError> {
         let client = self
-            .connect_challenge()
+            .connect_for_command()
             .await
             .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
         client
             .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await
             .map_err(agent_run_database_error)?;
-        crate::set_challenge_scope_on_client(&client, scope)
+        crate::set_project_scope(&client, scope)
             .await
             .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
         let result = body(&client).await;

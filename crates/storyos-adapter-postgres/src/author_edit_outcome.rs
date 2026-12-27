@@ -99,7 +99,7 @@ impl PostgresProjectReader {
 
 async fn outcome_of(
     client: &Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     key: KeyState,
 ) -> Result<Option<ApplyAuthorEditOutcome>, ReplayFault> {
     Ok(match key {

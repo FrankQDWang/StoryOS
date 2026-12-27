@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import type { BrowserContext, Page } from "playwright";
 import { expect } from "playwright/test";
 
-import { digestExportProjectArchive, exportProjectArchive, getChapter, getExportOperation }
+import { exportProjectArchive, getChapter, getExportOperation }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, ListSkillsResponse }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, USER_A, challenged, drainLeftoverWork, id, inspectRun, prepare, settleOnce, settleRun }
+import { BINDING, USER_A, drainLeftoverWork, id, inspectRun, prepare, settleOnce, settleRun }
   from "./acceptance.ts";
 import { zipStoreFiles } from "./archive.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
@@ -70,9 +70,7 @@ async function exportedTables(baseUrl: string, setup: Awaited<ReturnType<typeof 
       archive_path_profile: "storyos.archive-path.utf8-nfc-unicode-16.0.0.v1" as const } };
   const key = id("6e0a18");
   const { projectId, fetchImpl } = setup;
-  const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/exports",
-    request.command_schema, await digestExportProjectArchive(request), key,
-    (antiForgery) => exportProjectArchive({ baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery, request }));
+  const admitted = await exportProjectArchive({ baseUrl, projectId, fetchImpl, idempotencyKey: key, request });
   assert.ok(admitted.effect.kind === "admitted");
   const exportId = admitted.effect.export_id;
   await settleOnce();

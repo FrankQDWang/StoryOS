@@ -405,7 +405,7 @@ and
 [section 7.3](versioned-command-query-artifact-event-protocol.md#73-idempotency),
 the canonical digest covers the exact semantic command inputs under that
 contract's digest profile, while `idempotency_key` remains the separate
-idempotency-arbitration and anti-forgery fence input. The key is compared with
+idempotency-arbitration input. The key is compared with
 the digest but is not redefined here as a member of its own digest.
 
 Core computes the command digest; a caller-provided digest is never trusted.
@@ -513,7 +513,7 @@ an explicit not-applicable value; the
 `direct_editor_action` class; exact API major, method, route template, command
 schema, and command kind; digest profile; every target and expected Head or
 Revision; the pre-domain idempotency record and key resolved from the submitted
-input; and the one-use anti-forgery nonce record resolved from its challenge.
+input.
 It must also compare the #46 semantic fields. These are the chapter, the
 ordered completed intents and selections, the target refs, and the observed
 ownership. They are also the authoritative and Proposal Heads, the
@@ -548,7 +548,7 @@ exactly one `ReplaceSelection` in each `AuthorEditUnit`. That replacement-only
 rule remains valid only for that historical Stage 1 scope. It is not the
 current Admission or Core acceptance rule. Web proves that its complete Local
 Edit Journal coverage is contiguous, ordered, non-overlapping, policy-matched,
-and one-to-one with the frozen units before challenge creation. Missing,
+and one-to-one with the frozen units before the send. Missing,
 duplicate, skipped, reordered, overlapping, or policy-mismatched local records
 fail at that Web boundary and cannot receive an Admission or Domain Receipt.
 
@@ -562,15 +562,12 @@ domain attempt without committing a valid prefix.
 
 Only after the final ordered request is frozen does the Server validate the
 mapped policy identity and prospective unit, primitive, and body ceilings. An
-overflow is refused before Admission, nonce consumption, or Core and produces
+overflow is refused before Admission or Core and produces
 no Domain Receipt. The Server then computes its canonical digest, resolves
-every Admission section 3 binding, claims the idempotency record, consumes the
-nonce record, and issues one Admission with
-`issued_at` and `expires_at`. The digest covers the exact ordered unit list and
-all existing request fields. One challenge, nonce, idempotency record, and
-Admission bind the complete list. Any unit, order, selection, text, binding, or
-policy change creates a different command and cannot reuse the consumed
-challenge or immutable settlement. No post-Admission merge may change the body
+every Admission section 3 binding, claims the idempotency record, and issues one Admission. The digest covers the exact ordered unit list and
+all existing request fields. One idempotency record and one Admission bind the complete list. Any unit, order, selection, text, binding, or
+policy change creates a different command and cannot reuse the
+immutable settlement. No post-Admission merge may change the body
 or digest. Browser history grouping is independent and never changes this
 commit boundary.
 
@@ -610,8 +607,8 @@ implementation may consume this batch policy only for Direct Author Action
 `ReplaceSelection` units from its accepted typing, deletion, selection,
 clipboard, and supported IME surface. It may implement the hard-flush rules,
 immutable group coverage, same-session second edit, and complete durable base
-roll-forward through the existing `getEditorSession`,
-`createProjectCommandChallenge`, and `applyAuthorEdit` operations. This policy
+roll-forward through the existing `getEditorSession`
+and `applyAuthorEdit` operations. This policy
 does not authorize Proposal or mixed-ownership settlement,
 `RequiresReconfirmation`, acknowledgement-loss handling, reload, restart,
 recovery, replay-generation change, Snapshot resync, late-result
@@ -826,7 +823,7 @@ Every command has the common command fields `command_schema_version`,
 `idempotency_key` arbitration field. The command schema, resolved Scope, and
 semantic payload participate in the canonical digest exactly as owned by the
 protocol digest profile; the idempotency key participates in its independent
-arbitration and anti-forgery fence. Its Core invocation carries the producer
+arbitration. Its Core invocation carries the producer
 cause defined in section 7.1. Payload schemas are closed: every field in the
 selected row below is required, and every field named only by another row is
 prohibited. Selected Operation sets are nonempty and duplicate-free; expected
@@ -1332,7 +1329,7 @@ closed matrix:
 
 | Last proven boundary | Authoritative evidence | Required settlement or action | New Core allocation |
 | --- | --- | --- | --- |
-| pre-admission validation refused | immutable `PreAdmissionRefusalRecord` | display the typed refusal; a changed request starts a fresh challenge | no Admission, command, Receipt, Commit, Author Action, Draft, or condition |
+| pre-admission validation refused | immutable `PreAdmissionRefusalRecord` | display the typed refusal; a changed request gets a new idempotency key | no Admission, command, Receipt, Commit, Author Action, Draft, or condition |
 | admission issuance transaction did not commit | validated absence of the Admission and nonce consumption | the client may begin a fresh admission flow | none |
 | Admission is `pending` and authoritative storage cannot be validated | no safe positive or negative Receipt proof | the Admission stays `pending` and the outcome Query reports `outcome_unknown`; write no observation row; perform read-only reconciliation and block invocation | none |
 | exact typed Receipt is found | Receipt, idempotency record, and command digest match the Admission | atomically settle or observe `ReceiptSettled`; replay the immutable acknowledgement | only the allocations already named by that Receipt |

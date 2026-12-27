@@ -55,7 +55,7 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
                 client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
-            challenge_binding: session_binding,
+            command_binding: session_binding,
         },
     )
     .await
@@ -73,7 +73,7 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
         .author_edit_outcome(
             &scope,
             &command.client_binding,
-            &command.challenge_binding.idempotency_key,
+            &command.command_binding.idempotency_key,
         )
         .await
         .unwrap()
@@ -83,8 +83,8 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
         committed_outcome,
         ApplyAuthorEditOutcome::Committed(Box::new(CommittedApplyAuthorEdit {
             correlation_id: command.correlation_id.clone(),
-            canonical_command_digest: command.challenge_binding.canonical_command_digest.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
+            canonical_command_digest: command.command_binding.canonical_command_digest.clone(),
+            idempotency_key: command.command_binding.idempotency_key.clone(),
             expected_authoritative_revision_id: command.expected_authoritative_revision_id.clone(),
             settlement: replay.clone(),
         }))

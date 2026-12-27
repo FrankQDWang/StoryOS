@@ -46,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 /*env_file*/ None,
             )
         })?;
-    let challenge_secret = settings.required_challenge_secret()?;
+    let session_secret = settings.required_session_secret()?;
     let database_url = settings.database_url.clone().ok_or_else(|| {
         "STORYOS_DATABASE_URL is required for Release 1 Storage Activation".to_owned()
     })?;
@@ -119,7 +119,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         accepted_security_policy_revision: Some(security_policy_revision),
         allowed_host: Some(allowed_host),
         allowed_origin: Some(allowed_origin),
-        project_command_challenge_secret: Some(challenge_secret),
+        session_secret: Some(session_secret),
         trusted_local_session_bootstrap,
         session_cookie_secure: match transport {
             storyos_server::PackagedTransportPlan::LocalHttp => {

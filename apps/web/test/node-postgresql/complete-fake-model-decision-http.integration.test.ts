@@ -7,26 +7,22 @@ import { test } from "vitest";
 
 import {
   createAgentRun,
-  digestCreateAgentRun,
-  digestUpdateProjectAssistance,
   getProject,
   getProjectAssistance,
   updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  CreateAgentRunRequest,
   GetAgentRunResponse,
   UpdateProjectAssistanceRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  UNUSED_NONCE,
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, PROSE, USER_A, UUID_V7, admitRun, challenged, createEmpty, drainLeftoverWork, freshNamespace, id,
-  inspectRun, prepare, problemCode, runRequest, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+import { BINDING, PROSE, USER_A, UUID_V7, admitRun, createEmpty, drainLeftoverWork, freshNamespace, id,
+  inspectRun, postRun, prepare, problemCode, runRequest, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 // The test Server offers the tool loop profile of the fake destination (ADR 0091).
 const HOST_FAKE_MODEL_REGISTRATION = "018f0000-0000-7001-8000-00000000fa32";
@@ -89,26 +85,7 @@ async function prepareAssistance(
   idempotencyKey: string,
   request: UpdateProjectAssistanceRequest,
 ) {
-  let nonce = "";
-  const updated = await challenged(baseUrl, fetchImpl, projectId, "PUT", "/api/v1/projects/{project_id}/assistance",
-    request.command_schema, await digestUpdateProjectAssistance(request), idempotencyKey, (antiForgery) =>
-      updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey, antiForgery: (nonce = antiForgery), request }));
-  return { nonce, updated };
-}
-
-/** Sends one createAgentRun command and returns its Command Challenge nonce with the response. */
-async function postRunWithChallenge(
-  baseUrl: string,
-  fetchImpl: typeof fetch,
-  projectId: string,
-  key: string,
-  request: CreateAgentRunRequest,
-) {
-  let nonce = "";
-  const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/agent-runs",
-    request.command_schema, await digestCreateAgentRun(request), key, (antiForgery) =>
-      createAgentRun({ baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery: (nonce = antiForgery), request }));
-  return { nonce, admitted };
+  return { updated: await updateProjectAssistance({ baseUrl, projectId, fetchImpl, idempotencyKey, request }) };
 }
 
 test("Worker refuses Tool, MCP, research, embedding, Memory, Subrun, and Eval without dispatch", async () => {
@@ -324,7 +301,6 @@ test("project assistance prepares the host fake binding without a run", async ()
       projectId: first.projectId,
       fetchImpl: captureFetch,
       idempotencyKey: absentKey,
-      antiForgery: UNUSED_NONCE,
       request: absentRequest,
     });
     await assert.rejects(
@@ -358,7 +334,6 @@ test("project assistance prepares the host fake binding without a run", async ()
       projectId: first.projectId,
       fetchImpl: first.fetchImpl,
       idempotencyKey: id(`${ns}0a22`),
-      antiForgery: initialized.nonce,
       request: assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23"),
     });
     assert.deepEqual(replay, initialized.updated);
@@ -418,17 +393,16 @@ test("project assistance prepares the host fake binding without a run", async ()
     await assert.rejects(retryAbsent, (error) => problemCode(error) === "stale_assistance_revision");
     assert.deepEqual(responses.at(-1), absentBytes);
 
-    for (const [original, originalBytes, nonce, key, request] of [
-      [initialized.updated, initializedBytes, initialized.nonce, id(`${ns}0a22`), assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23")],
-      [unchanged.updated, unchangedBytes, unchanged.nonce, id(`${ns}0a24`), assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a25")],
-      [stale.updated, staleBytes, stale.nonce, id(`${ns}0a26`), assistanceRequest("unavailable", "0", "018f0000-0000-7001-8000-000000000a27")],
+    for (const [original, originalBytes, key, request] of [
+      [initialized.updated, initializedBytes, id(`${ns}0a22`), assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23")],
+      [unchanged.updated, unchangedBytes, id(`${ns}0a24`), assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a25")],
+      [stale.updated, staleBytes, id(`${ns}0a26`), assistanceRequest("unavailable", "0", "018f0000-0000-7001-8000-000000000a27")],
     ] as const) {
       const replay = await updateProjectAssistance({
         baseUrl: started.baseUrl,
         projectId: first.projectId,
         fetchImpl: captureFetch,
         idempotencyKey: key,
-        antiForgery: nonce,
         request,
       });
       assert.deepEqual(replay, original);
@@ -457,7 +431,6 @@ test("project assistance prepares the host fake binding without a run", async ()
         return response;
       },
       idempotencyKey: id(`${ns}0a22`),
-      antiForgery: initialized.nonce,
       request: assistanceRequest("available", "0", "018f0000-0000-7001-8000-000000000a23"),
     });
     assert.deepEqual(restartedResponse, initialized.updated);
@@ -551,7 +524,7 @@ test("createAgentRun exact retry replays in a deployment that offers no model de
     const first = await prepare(started.baseUrl, id(`${ns}e1a0`), "No Destination Novel", `${ns}e1b`);
     const { chapterId } = first;
     const request = runRequest(chapterId, id(`${ns}e1a2`), "Help with this passage.");
-    const created = await postRunWithChallenge(started.baseUrl, first.fetchImpl, first.projectId, id(`${ns}e1a3`), request);
+    const created = await postRun(started.baseUrl, first.fetchImpl, first.projectId, id(`${ns}e1a3`), request);
 
     await stopRealServer(started.server);
     started = await startServer({ modelDestination: null });
@@ -561,12 +534,11 @@ test("createAgentRun exact retry replays in a deployment that offers no model de
       projectId: first.projectId,
       fetchImpl: restartedFetch,
       idempotencyKey: id(`${ns}e1a3`),
-      antiForgery: created.nonce,
       request,
     });
-    assert.deepEqual(replay, created.admitted);
+    assert.deepEqual(replay, created);
     await assert.rejects(
-      () => postRunWithChallenge(
+      () => postRun(
         started.baseUrl,
         restartedFetch,
         first.projectId,

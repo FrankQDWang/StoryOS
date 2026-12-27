@@ -2,7 +2,6 @@
 
 mod command_kind;
 mod digest;
-mod project_command_targets;
 mod release1;
 mod release1_accept_proposal;
 mod release1_agent_run;
@@ -66,16 +65,14 @@ pub use release1::{
     APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID, APPLY_AUTHOR_EDIT_RESPONSE_SCHEMA_ID,
     AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
     AuthoritativeChapterRevision, CREATE_EDITOR_SESSION_METHOD, CREATE_EDITOR_SESSION_PATH,
-    CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID, CREATE_PROJECT_COMMAND_CHALLENGE_METHOD,
-    CREATE_PROJECT_COMMAND_CHALLENGE_PATH, ControlledProject, CreateEditorSessionRequest,
-    CreateEditorSessionResponse, CreateProjectCommandChallengeRequest,
-    CreateProjectCommandChallengeResponse, CurrentChapter, DigestAlgorithm, DigestValue,
+    CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID, ControlledProject, CreateEditorSessionRequest,
+    CreateEditorSessionResponse, CurrentChapter, DigestAlgorithm, DigestValue,
     EDITOR_CONTRACT_REVISION, EditorBaseSnapshot, EditorSessionBinding, EditorSessionState,
     FirstLine, GET_CHAPTER_METHOD, GET_CHAPTER_PATH, GET_EDITOR_SESSION_METHOD,
     GET_EDITOR_SESSION_PATH, GET_PROJECT_METHOD, GET_PROJECT_PATH, GET_PROTOCOL_PROFILE_METHOD,
     GET_PROTOCOL_PROFILE_PATH, GetChapterResponse, GetEditorSessionResponse, GetProjectResponse,
     LIMIT_PROFILE_REVISION, ManuscriptBlock, ManuscriptBlockKind, PUBLIC_PROTOCOL_RELEASE,
-    ProjectOpenState, ProjectScope, Release1ProtocolProfile, StoryOSProblem, project_command_kind,
+    ProjectOpenState, ProjectScope, Release1ProtocolProfile, StoryOSProblem,
 };
 pub use release1_accept_proposal::{
     ACCEPT_PROPOSAL_DIGEST_PROFILE, ACCEPT_PROPOSAL_METHOD, ACCEPT_PROPOSAL_PATH,
@@ -146,11 +143,9 @@ pub use release1_create_chapter::{
     CreateChapterRefusalReason, CreateChapterRequest, CreateChapterResponse,
 };
 pub use release1_create_project::{
-    CREATE_PROJECT_CHALLENGE_METHOD, CREATE_PROJECT_CHALLENGE_PATH, CREATE_PROJECT_DIGEST_PROFILE,
-    CREATE_PROJECT_METHOD, CREATE_PROJECT_PATH, CREATE_PROJECT_REQUEST_SCHEMA_ID,
-    CREATE_PROJECT_RESPONSE_SCHEMA_ID, CreateProjectChallengeRequest,
-    CreateProjectChallengeResponse, CreateProjectInput, CreateProjectRequest,
-    CreateProjectResponse, FirstChapterInput,
+    CREATE_PROJECT_DIGEST_PROFILE, CREATE_PROJECT_METHOD, CREATE_PROJECT_PATH,
+    CREATE_PROJECT_REQUEST_SCHEMA_ID, CREATE_PROJECT_RESPONSE_SCHEMA_ID, CreateProjectInput,
+    CreateProjectRequest, CreateProjectResponse, FirstChapterInput,
 };
 pub use release1_create_volume::{
     CREATE_VOLUME_DIGEST_PROFILE, CREATE_VOLUME_METHOD, CREATE_VOLUME_PATH,

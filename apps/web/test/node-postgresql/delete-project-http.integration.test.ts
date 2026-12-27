@@ -7,8 +7,8 @@ import { USER_A, createProject, createStory, problemOf, serverForFile } from "..
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
 
 // #2225: deleteProject removes the Project for good (ADR 0120). The delete writes no Receipt, so a retry after a
-// lost response gets the status 404. The store reads the Project before the Challenge, so another User also gets 404,
-// with the Challenge of the owner.
+// lost response gets the status 404. The store reads the Project first, so another User also gets 404, with the key
+// of the owner.
 const server = serverForFile();
 
 function remove(project: TestProject, expectedProjectRevision: string): CommandInput<"deleteProject"> {
@@ -29,7 +29,7 @@ test("deleteProject conflicts on a stale revision, deletes, and answers a retry 
   const stale = await story.send("deleteProject", remove(story, "2"));
   const listedBefore = await listed(story);
 
-  const lost = await story.challenge("deleteProject", remove(story, "1"));
+  const lost = story.prepare("deleteProject", remove(story, "1"));
   await assert.rejects(lost.send({ fetchImpl: async (input, init) => {
     await (await story.fetchImpl(input, init)).arrayBuffer();
     throw new Error("simulated acknowledgement delivery loss");

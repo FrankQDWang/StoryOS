@@ -239,11 +239,10 @@ rules.
    or project state.
 2. It submits through its browser-held session handle and supplies the Editor
    Session when applicable, action class, Project target,
-   expected Heads, idempotency key, anti-forgery challenge, and exact typed
-   command.
+   expected Heads, idempotency key, and exact typed command.
 3. The Server resolves the Client Session Binding, derives User and Project
    Scope, validates client and security policy identities, recomputes the
-   canonical digest, and validates the nonce, idempotency record, target,
+   canonical digest, and validates the idempotency record, target,
    expected Heads, and action class.
 4. The Server commits one `AuthorCommandAdmission`, revalidates the invocation
    boundary, and invokes the owning Core command with its identity.

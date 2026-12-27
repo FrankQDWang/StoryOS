@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { uuidV7 } from "../../src/client-identity.ts";
-import { UNUSED_NONCE } from "../support/node-integration.ts";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TestProject, UUID_V7, archivedTables, authorEditInput, authorUndoInput, createChapterInput, deleteChapterInput, problemOf, serverForFile,
   settleOnce, updateChapterInput, type CommandInput, type TestServer, type TestStory } from "../support/http-harness.ts";
@@ -30,7 +29,7 @@ function creation(title: string, first: { first_chapter?: client.FirstChapterInp
   };
   return { input, projectId, send: async (sentInput = input) => {
     const { sent, ...call } = options();
-    const response = await client.createProject({ ...call, idempotencyKey: key, antiForgery: UNUSED_NONCE, request: {
+    const response = await client.createProject({ ...call, idempotencyKey: key, request: {
       command_schema, prospective_project_id: projectId, create_project_input: sentInput } });
     return { response, body: sent.body };
   } };

@@ -307,7 +307,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
                 client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
-            challenge_binding: session_binding,
+            command_binding: session_binding,
         },
     )
     .await
@@ -520,7 +520,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
                 &owner_user_id,
                 &project_id,
                 &limit_command.ids.author_command_admission_id,
-                &limit_command.challenge_binding.idempotency_key,
+                &limit_command.command_binding.idempotency_key,
             ],
         )
         .await

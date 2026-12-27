@@ -39,7 +39,7 @@ Supply these environment values through the trusted deployment setup, without pr
 | `STORYOS_STORAGE_ADMIN_URL` | Distinct admin connection for `storyos-storage`. Do not reuse `STORYOS_DATABASE_URL`. |
 | `STORYOS_DATABASE_URL` | Runtime-role PostgreSQL connection after Activation. |
 | `STORYOS_BOOTSTRAP_SESSIONS` | JSON object that maps opaque session handles to existing User UUIDs. |
-| `STORYOS_CHALLENGE_SECRET` | Secret for the existing command-challenge boundary; at least 32 bytes. |
+| `STORYOS_CHALLENGE_SECRET` | The session secret: the HMAC key of the Client Session binding and of the Activity cursor; at least 32 bytes. The name comes from the removed Command Challenge ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). |
 | `STORYOS_PUBLIC_ORIGIN` | Optional Foundation Validation Public Origin. Leave this unset for the local HTTP profile. Set one `https` Origin for the public HTTPS profile. |
 
 The packaged Server issues the matching `storyos_session` cookie on the printed-origin HTML GET. The cookie uses `HttpOnly`, `SameSite=Strict`, and `Path=/`. It is host-only and omits `Domain`. Serving a page does not grant Project access. There is no login product and no operator cookie injection. Existing Host, Origin/Referer, session, generation, lifetime, Project Scope, and nonce checks still apply. The current executable binds local sessions for eight hours. Use the printed origin exactly; `localhost` and `127.0.0.1` are not interchangeable bindings.

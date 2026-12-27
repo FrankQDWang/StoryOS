@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import type { DigestValue } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { USER_A, challenged, id, runWorker } from "./acceptance.ts";
+import { USER_A, id, runWorker } from "./acceptance.ts";
 import { createEmpty, restartServer, startServer } from "./http-harness.ts";
 import { queryStoryOSPostgres, sessionFetch, stopStoryOSServer } from "./node-integration.ts";
 
@@ -21,7 +21,7 @@ export interface ExportFamily<Request extends { command_schema: string }> {
   request(correlationId: string): Request;
   digest(request: Request): Promise<DigestValue>;
   send(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch; idempotencyKey: string;
-    antiForgery: string; request: Request }): Promise<{ acknowledgement: string; effect: ExportEffect }>;
+    request: Request }): Promise<{ acknowledgement: string; effect: ExportEffect }>;
   read(options: { baseUrl: string; projectId: string; exportId: string; fetchImpl: typeof fetch }): Promise<ExportRead>;
   /** Proves the ready output through the Server at this URL. */
   assertReady(ready: ExportRead, baseUrl: string, projectId: string, exportId: string): Promise<void>;
@@ -40,9 +40,7 @@ async function admit<Request extends { command_schema: string }>(family: ExportF
     family.title, id(`${family.prefix}${ids.projectCorrelation}`));
   const request = family.request(id(`${family.prefix}${ids.exportCorrelation}`));
   const key = id(`${family.prefix}${ids.export}`);
-  const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST", family.route, request.command_schema,
-    await family.digest(request), key,
-    (antiForgery) => family.send({ baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery, request }));
+  const admitted = await family.send({ baseUrl, projectId, fetchImpl, idempotencyKey: key, request });
   if (!("export_id" in admitted.effect)) throw new Error(`${family.commandKind} must admit`);
   return { admitted, projectId, exportId: admitted.effect.export_id };
 }

@@ -55,7 +55,7 @@ pub(crate) fn author_edit_envelope(command: &ApplyAuthorEditCommand) -> ProjectC
     ProjectCommandEnvelope {
         project_scope: command.project_scope.clone(),
         client_binding: command.client_binding.clone(),
-        challenge_binding: command.challenge_binding.clone(),
+        command_binding: command.command_binding.clone(),
         canonical_command_bytes: command.canonical_command_bytes.clone(),
         correlation_id: command.correlation_id.clone(),
         ids: command.ids.clone(),

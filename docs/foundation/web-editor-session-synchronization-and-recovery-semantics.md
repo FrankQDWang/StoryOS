@@ -384,7 +384,7 @@ ExplicitEditorCommandRecord {
 `CompletedIntentRecord` mirrors the Core `AuthorEditUnit` exactly: its
 `selection_snapshot` is nested inside that unit and there is no parallel
 selection list. It contains no action class, request contract, idempotency key,
-challenge, Command, or Admission. The journal cannot choose authoritative
+Command, or Admission. The journal cannot choose authoritative
 versus Proposal routing.
 
 IndexedDB version 5 adds only the optional `follows_submission_group` binding.
@@ -393,8 +393,8 @@ it follows the unsettled group G. Its base fields then record the projection bas
 at append time, and they are not its submission binding. Its submission binds the
 installed base Snapshot and the authoritative heads of G when G applies.
 
-The editor writes such a record for input during the request of a group, a
-Challenge wait, or an unknown outcome (ADR 0065, section 5.3). The binding names
+The editor writes such a record for input during the request of a group
+or an unknown outcome (ADR 0065, section 5.3). The binding names
 the latest group.
 
 Take the group that covers the
@@ -770,10 +770,8 @@ ProtectedExactTransportRetryCapsule {
   digest_profile
   exact_client_controlled_headers {
     "Idempotency-Key": idempotency_key
-    "X-StoryOS-Anti-Forgery": anti_forgery_nonce, not for ApplyAuthorEdit
     "Content-Type": content_type
   }
-  challenge_expires_at, not for ApplyAuthorEdit
   committed_before_send_at
   disposition:
     Available
@@ -787,21 +785,18 @@ ProtectedExactTransportRetryCapsule {
 
 The capsule contains only the exact request and client-controlled header
 material required by #58 to replay the same Scope, method, route, kind, key,
-body, and digest, including the returned nonce. It is never exposed to the
+body, and digest. It is never exposed to the
 editor DOM, diagnostics, logs, export, clipboard, extension, Tool, or MCP
 surface and is never authority. The protected Client Session credential
 remains owned by its normal binding; the capsule cannot replace or renew it.
-`challenge_expires_at` is the challenge response's public expiry, not an
-Admission issuance time or lifetime. An `ApplyAuthorEdit` is one request with no
-Command Challenge request before it, so its capsule has no nonce (ADR 0160). The
-client does not read the nonce of an `ApplyAuthorEdit` capsule of an earlier page.
+The client does not read the nonce of a capsule of an earlier page.
 Exact replay revalidates the same protected Host, Origin, and Client Session
 binding at send time. If any is invalid or expired, the original delivery
 remains unknown and the client never sends blindly.
 
 For an `ApplyAuthorEdit` initial attempt whose acknowledgement is wholly absent,
 `getApplyAuthorEditOutcome` is the first reconciliation action. The browser uses
-the original `idempotency_key` in the route and sends no nonce. It does not perform
+the original `idempotency_key` in the route. It does not perform
 `ExactTransportReplay` before this read. The one exception is an answer to the first
 attempt that is a problem of
 StoryOS with a code of rule 8 of ADR 0160, which the Server gives only for a

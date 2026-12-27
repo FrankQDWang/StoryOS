@@ -203,7 +203,7 @@ impl<'a> From<&'a crate::ProjectCommandEnvelope> for CommandCorrelation<'a> {
     fn from(envelope: &'a crate::ProjectCommandEnvelope) -> Self {
         Self {
             id: &envelope.correlation_id,
-            idempotency_key: &envelope.challenge_binding.idempotency_key,
+            idempotency_key: &envelope.command_binding.idempotency_key,
         }
     }
 }

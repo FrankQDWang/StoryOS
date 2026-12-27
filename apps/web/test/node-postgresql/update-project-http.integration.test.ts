@@ -60,7 +60,7 @@ test("updateProject applies, replays, refuses, and conflicts", async () => {
   await assertForeignRefused(project, "updateProject", rename(project, "Stolen Title", "2"));
   assert.equal((await openProject(project)).title, "Renamed Novel");
 
-  const lost = await project.challenge("updateProject", rename(project, "Ack Lost Novel", "2"));
+  const lost = project.prepare("updateProject", rename(project, "Ack Lost Novel", "2"));
   await assert.rejects(lost.send({ fetchImpl: async (input, init) => {
     await (await project.fetchImpl(input, init)).arrayBuffer();
     throw new Error("simulated acknowledgement delivery loss");
@@ -178,7 +178,7 @@ test("updateProject first acknowledgement excludes a later committed rename", as
   });
   try {
     const project = await createProject(held, { title: "Empty Novel" });
-    const first = await project.challenge("updateProject", { ...rename(project, "Held Novel", "1"), key: heldKey });
+    const first = project.prepare("updateProject", { ...rename(project, "Held Novel", "1"), key: heldKey });
     const firstAck = first.send();
     await waitForSettledKey(project, heldKey);
     const later = await project.send("updateProject", rename(project, "Later Held", "2"));

@@ -2,7 +2,6 @@ export const storyOSBrowserCommandNames = {
   authorEditSubmissionHold: "storyosAuthorEditSubmissionHold",
   clipboardPermission: "storyosClipboardPermission",
   clientSessionCookie: "storyosClientSessionCookie",
-  commandChallengeRateWindows: "storyosCommandChallengeRateWindows",
   frameRequests: "storyosFrameRequests",
   imeComposition: "storyosImeComposition",
   projectReceipts: "storyosProjectReceipts",
@@ -83,10 +82,6 @@ export type ProjectReceiptsRequest = Readonly<{
   authorActions?: number;
   /** The result kind and the resulting heads of the last Receipts of the one listed command kind, in their order. */
   lastResults?: readonly Readonly<{ result: string; heads: readonly string[] }>[];
-}>;
-type CommandChallengeRateWindowsRequest = Readonly<{ action: "reset" }>;
-export type CommandChallengeRateWindowsResult = Readonly<{
-  kind: "command_challenge_rate_windows_reset";
 }>;
 
 function exactObject(value: unknown, keys: readonly string[], label: string): object {
@@ -342,26 +337,6 @@ export function parseFrameRequestsResult(value: unknown): FrameRequestsResult {
     throw new TypeError("Frame request record result is invalid");
   }
   return { kind: "frame_requests_recorded", requests: requests as string[] };
-}
-
-export function parseCommandChallengeRateWindowsRequest(
-  value: unknown,
-): CommandChallengeRateWindowsRequest {
-  const request = exactObject(value, ["action"], "Command Challenge rate-window request");
-  if (property(request, "action") !== "reset") {
-    throw new TypeError("Command Challenge rate-window action is unsupported");
-  }
-  return { action: "reset" };
-}
-
-export function parseCommandChallengeRateWindowsResult(
-  value: unknown,
-): CommandChallengeRateWindowsResult {
-  return parseResult(
-    value,
-    "command_challenge_rate_windows_reset",
-    "Command Challenge rate windows",
-  );
 }
 
 export function parseSettleWorkerOnceRequest(value: unknown): void {

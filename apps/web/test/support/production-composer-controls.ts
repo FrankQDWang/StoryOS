@@ -7,7 +7,7 @@ import type { BrowserContext } from "playwright";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
-import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, getProposal, pauseAgentRun, digestPauseAgentRun,
+import { getAgentRun, getChapter, getProposal, pauseAgentRun,
   updateProjectAssistance } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { runStoryOSWorker, queryStoryOSPostgres, sessionFetch } from "./node-integration.ts";
@@ -38,20 +38,14 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
         pause_agent_run_input: { client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
           security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
       const key = id();
-      const challenge = await createProjectCommandChallenge({ ...through, request: { method: "POST",
-        route_template: "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", command_schema: request.command_schema,
-        canonical_command_digest: await digestPauseAgentRun(request), idempotency_key: key } });
-      return (await pauseAgentRun({ ...through, runId, request, idempotencyKey: key, antiForgery: challenge.nonce })).effect;
+      return (await pauseAgentRun({ ...through, runId, request, idempotencyKey: key })).effect;
     };
     const request: import("../../../../generated/typescript/storyos-public-release-1/client.mjs").UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
       update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
         client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
         security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
     const key = id();
-    const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
-      route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
-      canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
-    await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+    await updateProjectAssistance({ ...options, request, idempotencyKey: key });
     await page.locator('[data-add-chapter]').click();
     await page.locator('[data-create-volume-action]').click();
     await page.locator('input[name="volume-title"]').fill("Composer Volume");
@@ -138,7 +132,6 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     unlinkSync(hold);
     await held;
     held = undefined;
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0 WHERE project_id = '${projectId}'::uuid`);
     const guidance = "Keep the voice and the ending open.";
     const inputs: Array<{ body: unknown; key: string | undefined; response: unknown }> = [];
     await page.route((url) => url.pathname.endsWith("/steering-inputs"), async (route) => {
@@ -176,7 +169,6 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     assert.deepEqual((await getProposal({ ...options, proposalId })).proposal, proposal);
     await expect(page.locator('[data-assistant-run-status]')).toHaveCount(0);
     await expect(page.locator('.assistant-author-message').filter({ hasText: guidance })).toHaveCount(1);
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0 WHERE project_id = '${projectId}'::uuid`);
     await composer.fill("Help with this passage again.");
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect.poll(() => admitted?.effect.kind === "admitted" ? admitted.effect.run_id : undefined).not.toBe(runId);

@@ -7,7 +7,7 @@ use storyos_application::{
 
 use super::command_admission::client_binding;
 use super::editor_session::exact_header;
-use super::project_command_challenge::{valid_uuid_v7, validate_json_content_type};
+use super::request_checks::{valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 pub(super) struct AuthorEditResponseIdentity {
@@ -79,8 +79,8 @@ pub(super) async fn apply_author_edit(
         &scope,
         AuthorEditResponseIdentity {
             correlation_id: command.correlation_id.clone(),
-            canonical_command_digest: command.challenge_binding.canonical_command_digest.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
+            canonical_command_digest: command.command_binding.canonical_command_digest.clone(),
+            idempotency_key: command.command_binding.idempotency_key.clone(),
             expected_authoritative_revision_id: command.expected_authoritative_revision_id.clone(),
         },
         settlement,

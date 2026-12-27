@@ -8,8 +8,6 @@ import { alignLatestSessionBase } from "./acceptance.ts";
 import { queryStoryOSPostgres, sessionFetch } from "./node-integration";
 import { uuidV7 } from "../../src/client-identity.ts";
 
-const USER = "018f0000-0000-7001-8000-000000000001";
-
 function watchAcceptances(page: Page): { key: string; correlation: string }[] {
   const sent: { key: string; correlation: string }[] = [];
   page.on("request", (request) => {
@@ -33,8 +31,6 @@ export async function verifyConflictedProposalRecovery(input: {
     .map((block) => block.text).join("\n");
   const originalProse = await prose();
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
-  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows
-    SET issued_count = 0 WHERE owner_user_id = '${USER}'::uuid AND project_id = '${projectId}'::uuid`);
   await candidate.locator("button[data-proposal-accept]").waitFor();
   assert.equal(await candidate.getAttribute("data-proposal-validity"), "valid");
   assert.equal(await candidate.getAttribute("data-proposal-condition"), "absent");

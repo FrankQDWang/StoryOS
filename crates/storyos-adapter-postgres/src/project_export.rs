@@ -105,7 +105,7 @@ impl AdmitCommand for ExportProjectArchiveInput {
                     &self.export_id,
                     &envelope.ids.author_command_admission_id,
                     &envelope.ids.command_id,
-                    &envelope.challenge_binding.idempotency_key,
+                    &envelope.command_binding.idempotency_key,
                     &facts.snapshot.snapshot_id,
                     &facts.snapshot.project_activity_position.to_string(),
                     &PROJECT_EXPORT_ARCHIVE_PROFILE,

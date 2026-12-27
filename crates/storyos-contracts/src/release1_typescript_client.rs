@@ -77,7 +77,7 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
         parameters.push("request");
     }
     if shape.kind == OperationKind::Command {
-        parameters.extend(["idempotencyKey", "antiForgery"]);
+        parameters.push("idempotencyKey");
     }
     if let Some((name, _)) = &shape.query_parameter {
         parameters.push(name);
@@ -116,7 +116,6 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
             concat!(
                 "  if (typeof idempotencyKey !== \"string\") throw new TypeError(\"{id} requires an idempotency key\");\n",
                 "  const commandHeaders = {{ \"idempotency-key\": idempotencyKey }};\n",
-                "  if (typeof antiForgery === \"string\") commandHeaders[\"x-storyos-anti-forgery\"] = antiForgery;\n",
             ),
             id = id,
         ));
@@ -133,7 +132,7 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
             format!("queryPostJson({{ ...options, path: {path}, body: request }})")
         }
         OperationKind::Query => format!("queryJson({{ ...options, path: {path} }})"),
-        OperationKind::Command | OperationKind::Challenge => format!(
+        OperationKind::Command | OperationKind::CommandKey => format!(
             "commandJson({{ ...options, method: \"{}\", path: {path}, body: request{headers} }})",
             shape.method
         ),
@@ -167,7 +166,6 @@ pub(super) fn declaration_source(registered: &RegisteredOperation) -> String {
     }
     if shape.kind == OperationKind::Command {
         fields.push("idempotencyKey: string".to_owned());
-        fields.push("antiForgery?: string".to_owned());
     }
     if let Some((name, _)) = &shape.query_parameter {
         fields.push(format!("{name}?: string | null"));
@@ -203,7 +201,7 @@ struct Shape {
     type_prefix: String,
     response_type: String,
     path_parameters: Vec<String>,
-    /// Each command and challenge, and a query that posts, sends the request as the body.
+    /// Each command, the settlement of a key, and a query that posts, sends the request as the body.
     has_body: bool,
     /// The canonical JavaScript value of the request digest of a command.
     digest: Option<String>,
@@ -223,7 +221,7 @@ impl Shape {
             OperationKind::Watch(query) => format!("{}Response", pascal_case(query.operation_id)),
             OperationKind::Query
             | OperationKind::Command
-            | OperationKind::Challenge
+            | OperationKind::CommandKey
             | OperationKind::Stream => format!("{type_prefix}Response"),
         };
         let mut shape = Self {
@@ -240,7 +238,7 @@ impl Shape {
                 .map(camel_case)
                 .collect(),
             has_body: match kind {
-                OperationKind::Command | OperationKind::Challenge => true,
+                OperationKind::Command | OperationKind::CommandKey => true,
                 OperationKind::Query => operation.method == HttpMethod::Post,
                 OperationKind::Stream | OperationKind::Watch(_) => false,
             },

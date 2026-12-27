@@ -6,7 +6,7 @@ use storyos_application::{
     CanonicalSnapshot, ProjectActivityEvent, SnapshotLookup, SnapshotReadError, SnapshotStore,
 };
 
-use super::project_command_challenge::{hex_bytes, secret_digest};
+use super::request_checks::{hex_bytes, secret_digest};
 use super::*;
 
 const ACTIVITY_CURSOR_HMAC_PROFILE: &str = "storyos.activity-stream.cursor.hmac-sha256.v1";
@@ -64,9 +64,9 @@ pub(super) async fn activity_stream(
         authorized_snapshot_lookup(&state, &headers, &project_id, &query.snapshot_id).await?;
     let secret = state
         .config
-        .challenge_secret()
+        .session_secret()
         .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
+        .ok_or_else(session_secret_unavailable)?;
     let snapshot = storyos_application::activity_stream_resume(&store, &lookup)
         .await
         .map_err(snapshot_read_error)?;

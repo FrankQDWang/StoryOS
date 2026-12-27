@@ -3,9 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import {
   activityStream,
   createAgentRun,
-  createProjectCommandChallenge,
-  digestCreateAgentRun,
-  digestUpdateProjectAssistance,
   getChapter,
   getManuscriptTree,
   updateProjectAssistance,
@@ -87,19 +84,9 @@ it("consumes real assistance and Run Activity before the author continues writin
       correlation_id: key("01"),
     },
   };
-  const assistanceChallenge = await createProjectCommandChallenge({
-    baseUrl, projectId, fetchImpl,
-    request: {
-      method: "PUT",
-      route_template: "/api/v1/projects/{project_id}/assistance",
-      command_schema: assistance.command_schema,
-      canonical_command_digest: await digestUpdateProjectAssistance(assistance),
-      idempotency_key: key("02"),
-    },
-  });
   await updateProjectAssistance({
     baseUrl, projectId, fetchImpl, idempotencyKey: key("02"),
-    antiForgery: assistanceChallenge.nonce, request: assistance,
+    request: assistance,
   });
   const run = {
     command_schema: "storyos.command.create-agent-run.request.v2" as const,
@@ -113,19 +100,9 @@ it("consumes real assistance and Run Activity before the author continues writin
       correlation_id: key("03"),
     },
   };
-  const runChallenge = await createProjectCommandChallenge({
-    baseUrl, projectId, fetchImpl,
-    request: {
-      method: "POST",
-      route_template: "/api/v1/projects/{project_id}/agent-runs",
-      command_schema: run.command_schema,
-      canonical_command_digest: await digestCreateAgentRun(run),
-      idempotency_key: key("04"),
-    },
-  });
   const admitted = await createAgentRun({
     baseUrl, projectId, fetchImpl, idempotencyKey: key("04"),
-    antiForgery: runChallenge.nonce, request: run,
+    request: run,
   });
   expect(admitted.effect.kind).toBe("admitted");
   const root = appRoot(frame);

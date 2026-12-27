@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "playwright/test";
 import type { BrowserContext } from "playwright";
-import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance }
+import { getAgentRun, getChapter, updateProjectAssistance }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditResponse, CreateAgentRunResponse, UpdateProjectAssistanceRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
 import { openEmptyProjectPage } from "./empty-project.ts";
-import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
+import { runStoryOSWorker, sessionFetch } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
@@ -35,10 +35,7 @@ async function openRemovalCandidate(context: BrowserContext, origin: string, tit
       client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
   const key = id();
-  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
-    route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
-    canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
-  await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+  await updateProjectAssistance({ ...options, request, idempotencyKey: key });
   await page.locator("[data-add-chapter]").click();
   await page.locator("[data-create-volume-action]").click();
   await page.locator('input[name="volume-title"]').fill("Volume");
@@ -96,8 +93,6 @@ async function openRemovalCandidate(context: BrowserContext, origin: string, tit
   }
   assert.equal((await getAgentRun({ ...options, runId })).status, "completed");
   await expect(page.locator(".block-proposal")).toHaveCount(unread ? 0 : 1);
-  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
-    WHERE project_id='${projectId}'::uuid`);
   return { page, projectId, edits, chapterBlocks, blocks: page.locator("[data-manuscript-editor] > p"), answerReads };
 }
 
@@ -146,7 +141,7 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
  * 拒绝 a letter in that paragraph is stored.
  */
 export async function verifyProductionCandidateInput(context: BrowserContext, origin: string) {
-  const { page, projectId, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
+  const { page, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
   const card = page.locator(".block-proposal-removal");
   // The save of a letter in another paragraph waits while the author types in the paragraph of the candidate (#2358).
   // The card stays (#2561).
@@ -184,8 +179,6 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
     await expect(page.locator(EDITABLE)).toBeVisible();
   };
   await reject();
-  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
-    WHERE project_id='${projectId}'::uuid`);
   // ⌘Z gives the card back, and 拒绝 works on its new Revision (#2563).
   const undone = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().endsWith("/author-actions/undo"));
@@ -269,7 +262,7 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
  */
 export async function verifyProductionCandidateConflict(context: BrowserContext, origin: string) {
   for (const script of ["remove_block", "propose_block"] as const) {
-    const { page, projectId, edits, chapterBlocks, blocks, answerReads } = await openRemovalCandidate(context, origin,
+    const { page, edits, chapterBlocks, blocks, answerReads } = await openRemovalCandidate(context, origin,
       "Candidate conflict", { script, unread: true });
     const card = page.locator(".block-proposal");
     const kept = page.locator("[data-local-recovery] article");
@@ -310,8 +303,6 @@ export async function verifyProductionCandidateConflict(context: BrowserContext,
     await card.locator("button[data-proposal-reject]").click();
     assert.equal((await rejected).status(), 200);
     await expect(card).toHaveCount(0);
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
-      WHERE project_id='${projectId}'::uuid`);
     edits.length = 0;
     await blocks.nth(2).click();
     await page.keyboard.press("End");

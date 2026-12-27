@@ -3,8 +3,8 @@
 use crate::PostgresProjectReader;
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorClientBinding, ExportHumanReadableManuscriptInput,
-    ExportProjectArchiveInput, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
-    ProjectScope, ReadableExportExtent,
+    ExportProjectArchiveInput, ProjectCommandBinding, ProjectCommandEnvelope, ProjectScope,
+    ReadableExportExtent,
 };
 use storyos_contracts::CommandKind;
 
@@ -70,7 +70,7 @@ fn archive_export_command(
     let envelope = ProjectCommandEnvelope {
         project_scope: scope.clone(),
         client_binding: client_binding.clone(),
-        challenge_binding: ProjectCommandChallengeBinding {
+        command_binding: ProjectCommandBinding {
             project_scope: scope.clone(),
             client_session_binding_digest: client_binding.binding_ref.clone(),
             client_session_generation: 1,
@@ -118,7 +118,7 @@ pub(crate) fn readable_export_command(
     let envelope = ProjectCommandEnvelope {
         project_scope: scope.clone(),
         client_binding: client_binding.clone(),
-        challenge_binding: ProjectCommandChallengeBinding {
+        command_binding: ProjectCommandBinding {
             project_scope: scope.clone(),
             client_session_binding_digest: client_binding.binding_ref.clone(),
             client_session_generation: 1,

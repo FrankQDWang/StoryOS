@@ -32,7 +32,7 @@ pub(crate) async fn admitted(
     .await
 }
 
-/// The rename of the fixture Chapter to `title`, with a fresh challenge `suffix`.
+/// The rename of the fixture Chapter to `title`, with a fresh command `suffix`.
 pub(crate) async fn rename(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -69,7 +69,7 @@ pub(crate) async fn head(admin: &Client, chapter_id: &str) -> (String, String) {
 
 /// The Author Edit of the Editor Session `editor_session_id` that replaces the first `length`
 /// characters of the head of `chapter_id` with `text`. `sequence` is its local intent sequence,
-/// and `suffix` is its fresh challenge suffix.
+/// and `suffix` is its fresh command suffix.
 pub(crate) async fn replace_text(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -107,7 +107,7 @@ pub(crate) async fn replace_text(
 }
 
 /// The selection of `chapter_id` as the Current Chapter of the Project in place of `from`, by
-/// the Editor Session `editor_session_id`, with a fresh challenge `suffix`. An Author Edit
+/// the Editor Session `editor_session_id`, with a fresh command `suffix`. An Author Edit
 /// changes only the Current Chapter of the Project.
 pub(crate) async fn select(
     store: &PostgresProjectReader,

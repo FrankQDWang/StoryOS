@@ -23,7 +23,7 @@ pub(crate) type Outcome = Result<
     DeleteMemoryEntryRefusal,
 >;
 
-/// Deletes `memory_entry_id` in the Project of `scope` with the Command Challenge `suffix`.
+/// Deletes `memory_entry_id` in the Project of `scope` with the command `suffix`.
 pub(crate) async fn delete(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

@@ -24,8 +24,8 @@ use crate::shared_tests::test_leads::block_suffix;
 
 const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 
-/// Settles each input in order in the Project of `scope`. The Command Challenge of input `n` has
-/// the suffix `block_suffix(first_suffix, n)`.
+/// Settles each input in order in the Project of `scope`. The command of input `n` has the
+/// suffix `block_suffix(first_suffix, n)`.
 async fn settle_each<I, S>(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

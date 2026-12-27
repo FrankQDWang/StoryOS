@@ -127,8 +127,8 @@ pub use create_agent_run::{
     wire_agent_run_status,
 };
 pub use create_project::{
-    CreateProjectChallengeBinding, CreateProjectCommand, CreateProjectError,
-    CreateProjectSettlement, CreateProjectStore, FirstChapterTitles, create_project,
+    CreateProjectBinding, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
+    CreateProjectStore, FirstChapterTitles, create_project,
 };
 pub use delete_memory_entry::{
     DeleteMemoryEntryError, DeleteMemoryEntryInput, DeleteMemoryEntrySettlement, MemoryEntryDeleted,
@@ -358,7 +358,7 @@ pub struct ProjectScope {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ProjectCommandChallengeBinding {
+pub struct ProjectCommandBinding {
     pub project_scope: ProjectScope,
     pub client_session_binding_digest: String,
     pub client_session_generation: u64,
@@ -374,17 +374,17 @@ pub struct ProjectCommandChallengeBinding {
 
 /// A fault of the transaction of a command.
 #[derive(Debug)]
-pub enum ProjectCommandChallengeError {
+pub enum CommandTransactionError {
     Unavailable(Box<dyn std::error::Error + Send + Sync>),
 }
 
-impl std::fmt::Display for ProjectCommandChallengeError {
+impl std::fmt::Display for CommandTransactionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("The command store is unavailable")
     }
 }
 
-impl std::error::Error for ProjectCommandChallengeError {
+impl std::error::Error for CommandTransactionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         let Self::Unavailable(source) = self;
         Some(source.as_ref())

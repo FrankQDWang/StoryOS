@@ -143,8 +143,7 @@ pub(crate) async fn park_run(admin: &Client, call: &CommandCall<CreateAgentRunIn
         .unwrap();
 }
 
-/// Counts the Admission, Receipt, and settled fence rows of one idempotency key, and its unused
-/// Command Challenges.
+/// Counts the Admission, Receipt, and settled fence rows of one idempotency key.
 pub(crate) async fn request_rows(admin: &Client, key: &str) -> [i64; 3] {
     let written = admin
         .query_one(

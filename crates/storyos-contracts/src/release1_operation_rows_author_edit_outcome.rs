@@ -26,7 +26,6 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
             "sensitive_safe_read_origin",
             "protected_client_session_binding",
             "idempotency_key",
-            "project_command_challenge_proof_of_a_requested_challenge",
             "receipt_first_settlement_validation",
         ],
         OperationCatalog::new(
@@ -45,21 +44,15 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
         .notes(GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES)
         .query_proof(&[
             ("identity", "apply_author_edit_idempotency_key"),
-            ("header", "X-StoryOS-Anti-Forgery"),
-            ("header_presence", "only_after_a_challenge_request"),
-            ("source", "original_project_command_challenge_nonce"),
-            ("url", "forbidden"),
-            ("response", "forbidden"),
-            ("consumption", "none"),
             ("cache_control", "no-store"),
         ]),
     )
     .client(ClientOverride::Source {
         client: get_apply_author_edit_outcome_client_source,
-        declaration: "export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; antiForgery?: string }): Promise<GetApplyAuthorEditOutcomeResponse>;\n",
+        declaration: "export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string }): Promise<GetApplyAuthorEditOutcomeResponse>;\n",
     }),
     summary: "Read one exact Apply Author Edit outcome",
-    headers: Headers::NONE.optional_anti_forgery().no_store(),
+    headers: Headers::NONE.no_store(),
     schemas: SchemaSources::get(
         SchemaSource::typed("apply-author-edit-outcome-response", raw_schema::<GetApplyAuthorEditOutcomeResponse>, "StoryOS Apply Author Edit Outcome Response", GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE),
     ),
@@ -135,7 +128,7 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
 };
 
 pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::challenge(
+    operation: RegisteredOperation::command_key(
         &CLOSE_AUTHOR_EDIT_KEY,
         &[
             "server_derived_project_scope",
@@ -145,11 +138,15 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
             "exact_command_digest",
         ],
         OperationCatalog::new(
-            "challenge:close-author-edit-key",
+            "apply-author-edit-outcome:close-key",
             Owner::Admission,
             Binding {
-                idempotency: Idempotency::PathKeyAndChallenge,
-                ..Binding::CHALLENGE
+                action_class: ActionClass::None,
+                admission: Admission::CommandWithoutRecord,
+                editor: EditorRule::Unbound,
+                idempotency: Idempotency::PathKey,
+                settlement: Settlement::KeyOutcome,
+                error_profile: ErrorProfile::CommandKey,
             },
         )
         .notes(CLOSE_AUTHOR_EDIT_KEY_NOTES),
@@ -192,7 +189,7 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
 
 const CLOSE_AUTHOR_EDIT_KEY_NOTES: &str = "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.";
 
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key, and the Server ignores an anti-forgery header (ADR 0163). Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.";
+const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.";
 
 const GET_APPLY_AUTHOR_EDIT_OUTCOME_VISIBILITY: &str =
     "returns the current durable outcome; this Query writes nothing";
@@ -204,11 +201,10 @@ fn get_apply_author_edit_outcome_client_source() -> String {
         .replace("{idempotency_key}", "${encodeURIComponent(idempotencyKey)}");
     format!(
         concat!(
-            "\nexport async function getApplyAuthorEditOutcome({{ projectId, idempotencyKey, antiForgery, ...options }} = {{}}) {{\n",
+            "\nexport async function getApplyAuthorEditOutcome({{ projectId, idempotencyKey, ...options }} = {{}}) {{\n",
             "  if (typeof projectId !== \"string\" || projectId.length === 0) throw new TypeError(\"getApplyAuthorEditOutcome requires projectId\");\n",
             "  if (typeof idempotencyKey !== \"string\") throw new TypeError(\"getApplyAuthorEditOutcome requires an idempotency key\");\n",
-            "  const queryHeaders = typeof antiForgery === \"string\" ? {{ \"x-storyos-anti-forgery\": antiForgery }} : {{}};\n",
-            "  return queryJson({{ ...options, path: `{}`, queryHeaders }});\n",
+            "  return queryJson({{ ...options, path: `{}` }});\n",
             "}}\n",
         ),
         path,

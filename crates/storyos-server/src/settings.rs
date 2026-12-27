@@ -30,6 +30,8 @@ pub struct ServerSettings {
     pub database_url: Option<SecretString>,
     pub public_origin: Option<String>,
     pub bootstrap_sessions: Option<String>,
+    /// The secret of the Client Session binding and of the activity cursor. Its name comes from the
+    /// Command Challenge, which ADR 0165 removed. A new name needs a change of each host.
     pub challenge_secret: Option<SecretString>,
     pub model_destination: Option<String>,
     /// The `https` link to the author authorization of the runtime qualification (ADR 0049).
@@ -54,8 +56,8 @@ impl ServerSettings {
         storyos_settings::load(KEYS, EnvFile::Never)
     }
 
-    /// The command challenge secret. A missing secret, or one shorter than 32 bytes, stops startup.
-    pub fn required_challenge_secret(&self) -> Result<SecretString, SettingsError> {
+    /// The session secret. A missing secret, or one shorter than 32 bytes, stops startup.
+    pub fn required_session_secret(&self) -> Result<SecretString, SettingsError> {
         self.challenge_secret
             .clone()
             .filter(|secret| secret.expose_secret().len() >= 32)

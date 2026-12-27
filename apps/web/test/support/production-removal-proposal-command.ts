@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "playwright/test";
 import type { BrowserContext, Page } from "playwright";
-import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance }
+import { getAgentRun, getChapter, updateProjectAssistance }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunResponse, UpdateProjectAssistanceRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
 import { openEmptyProjectPage } from "./empty-project.ts";
-import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
+import { runStoryOSWorker, sessionFetch } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
@@ -41,10 +41,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
       client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
   const key = id();
-  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
-    route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
-    canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
-  await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+  await updateProjectAssistance({ ...options, request, idempotencyKey: key });
   await page.locator("[data-add-chapter]").click();
   await page.locator("[data-create-volume-action]").click();
   await page.locator('input[name="volume-title"]').fill("Volume");
@@ -117,8 +114,6 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await expect(card.locator(".block-proposal-text")).toBeHidden();
   };
   const accept = async (record?: () => void) => {
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
-      WHERE project_id='${projectId}'::uuid`);
     record?.();
     const accepted = page.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/acceptances"));
@@ -133,8 +128,6 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   await open();
   await accept();
   // Author Undo brings the Block and the card back.
-  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
-    WHERE project_id='${projectId}'::uuid`);
   await page.locator(EDITABLE).focus();
   const undone = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().endsWith("/author-actions/undo"));

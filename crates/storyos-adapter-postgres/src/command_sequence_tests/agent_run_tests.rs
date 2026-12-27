@@ -49,7 +49,7 @@ where
             AgentRunControlRefusal::MissingRun
         ))
     ));
-    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = &call.envelope.command_binding.idempotency_key;
     let written = request_rows(admin, key).await;
     seed_run(admin, &scope, &run_id, "waiting").await;
     let settled = settle_project_command(store, &call.envelope, &call.input)
@@ -81,7 +81,7 @@ where
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_refusal_before_admission_writes_no_row_and_keeps_the_challenge_unused() {
+async fn a_refusal_before_admission_writes_no_row_and_keeps_the_key_unused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let observed = vec![
@@ -132,7 +132,7 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
     )
     .await;
     let refused = store.create_agent_run(&call.envelope, &call.input).await;
-    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = &call.envelope.command_binding.idempotency_key;
     // A deployment with no Skill refuses each selection before Admission (ADR 0089).
     let mut selecting = create_agent_run_call(&store, /*base*/ 0x4600).await;
     selecting.input.skill_selections = vec![storyos_core::SkillPackageReference {
@@ -160,7 +160,7 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
             CreateAgentRunRefusal::SkillSelectionUnavailable
         ))
     ));
-    let selecting_key = &selecting.envelope.challenge_binding.idempotency_key;
+    let selecting_key = &selecting.envelope.command_binding.idempotency_key;
     assert_eq!(request_rows(&admin, selecting_key).await, [0, 0, 0]);
     assert_eq!(missing_run, ReplayError::Unavailable);
 }

@@ -1,8 +1,8 @@
 //! One replay read for the settled acknowledgement of a project command.
 
 use storyos_application::{
-    AuthorCommandAdmissionIds, Project, ProjectAssistanceAcknowledgement,
-    ProjectCommandChallengeBinding, ProjectScope,
+    AuthorCommandAdmissionIds, Project, ProjectAssistanceAcknowledgement, ProjectCommandBinding,
+    ProjectScope,
 };
 use storyos_core::{ReasonCode, TransitionOutcome};
 
@@ -14,7 +14,7 @@ use crate::command_response_project::{
     COMMAND_RESPONSE_PROJECT_FORMAT, CommandResponseProjectEvidence, read_command_response_project,
 };
 use crate::command_sequence::{AppliedVariant, ReplayEffect};
-use crate::{PostgresProjectReader, set_challenge_scope_on_client};
+use crate::{PostgresProjectReader, set_project_scope};
 use uuid::Uuid;
 
 /// The stored evidence of one settled command, read for an exact retry.
@@ -429,7 +429,7 @@ pub(crate) enum EffectKey {
 /// Reads the settled acknowledgement evidence of one exact retry in a read-only transaction.
 pub(crate) async fn read_command_replay(
     store: &PostgresProjectReader,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     receipt_id: &str,
     canonical_command_bytes: &[u8],
     effect: &ReplayEffect,
@@ -446,7 +446,7 @@ pub(crate) async fn read_command_replay(
 /// `request`, the replay does not compare the stored request with one.
 pub(crate) async fn read_replay_on(
     client: &crate::statement_cache::Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     receipt_id: &str,
     request: Option<&[u8]>,
     effect: &ReplayEffect,
@@ -577,20 +577,20 @@ pub(crate) async fn read_replay_on(
     })
 }
 
-/// Runs `read` in a read-only REPEATABLE READ transaction on a Challenge connection with the
+/// Runs `read` in a read-only REPEATABLE READ transaction on a connection of the pool with the
 /// Project Scope set. A failed read rolls back, and a failed commit is a store fault.
 pub(crate) async fn read_snapshot<T>(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     read: impl AsyncFnOnce(&crate::statement_cache::Client) -> Result<T, ReplayFault>,
 ) -> Result<T, ReplayFault> {
-    let client = store.connect_challenge().await.map_err(unavailable)?;
+    let client = store.connect_for_command().await.map_err(unavailable)?;
     client
         .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await
         .map_err(unavailable)?;
     let read = async {
-        set_challenge_scope_on_client(&client, scope)
+        set_project_scope(&client, scope)
             .await
             .map_err(unavailable)?;
         read(&client).await

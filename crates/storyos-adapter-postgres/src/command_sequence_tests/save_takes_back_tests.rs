@@ -191,7 +191,7 @@ impl<'a> Page<'a> {
                 author_command_admission_id: id(),
                 receipt_id: id(),
             };
-            command.challenge_binding.idempotency_key = id();
+            command.command_binding.idempotency_key = id();
             command.correlation_id = id();
             command.undo_group_id = id();
             command.completed_intent_record_id = id();

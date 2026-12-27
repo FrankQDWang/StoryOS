@@ -23,7 +23,7 @@ pub(super) const CREATE_EDITOR_SESSION_ROW: OperationRow = OperationRow {
             "server_derived_project_scope",
             "strict_origin",
             "protected_client_session_binding",
-            "project_command_challenge",
+            "idempotency_key",
         ],
         OperationCatalog::new(
             "editor-session:open",
@@ -46,10 +46,7 @@ pub(super) const CREATE_EDITOR_SESSION_ROW: OperationRow = OperationRow {
         "security_policy_revision",
     ])),
     summary: "Create one Editor Session",
-    headers: Headers::NONE
-        .origin()
-        .idempotency_key()
-        .optional_anti_forgery(),
+    headers: Headers::NONE.origin().idempotency_key(),
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "editor-session-create-request",

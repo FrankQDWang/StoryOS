@@ -4,13 +4,9 @@ import { test } from "vitest";
 
 import {
   cancelAgentRun,
-  digestCancelAgentRun,
   getAgentRun,
-  getProposal,
   steerAgentRun,
-  digestSteerAgentRun,
   pauseAgentRun,
-  digestPauseAgentRun,
   type CancelAgentRunRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
@@ -18,7 +14,7 @@ import {
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, admitRun, attempt, challenged, drainLeftoverWork, id, inspectFirstRunStep,
+import { BINDING, USER_A, admitRun, attempt, drainLeftoverWork, id, inspectFirstRunStep,
   inspectRun, prepare, produced, rewriteChapter, selected, settleOnce, serverForFile, steeringInputs,
 } from "../support/http-harness.ts";
 
@@ -39,18 +35,14 @@ async function retain(baseUrl: string, prepared: Awaited<ReturnType<typeof prepa
   const request = { command_schema: "storyos.command.steer-agent-run.request.v1" as const,
     steer_agent_run_input: { conversation_id: conversationId, author_message: { text },
       ...BINDING, correlation_id: key } };
-  return challenged(baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-    "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", request.command_schema,
-    await digestSteerAgentRun(request), key, async (antiForgery) => {
-      const options = { baseUrl, projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl,
-        idempotencyKey: key, antiForgery, request };
-      const retained = await steerAgentRun(options);
-      assert.equal(retained.effect.kind, "retained");
-      if (retained.effect.kind !== "retained") throw new Error("expected retained input");
-      assert.equal(retained.effect.input_position, position);
-      assert.deepEqual(await steerAgentRun(options), retained);
-      return retained;
-    });
+  const options = { baseUrl, projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl,
+    idempotencyKey: key, request };
+  const retained = await steerAgentRun(options);
+  assert.equal(retained.effect.kind, "retained");
+  if (retained.effect.kind !== "retained") throw new Error("expected retained input");
+  assert.equal(retained.effect.input_position, position);
+  assert.deepEqual(await steerAgentRun(options), retained);
+  return retained;
 }
 
 // The refused call of the compaction case makes the `finish` call beside it not count, so a second RunStep with a prior
@@ -64,11 +56,9 @@ test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_n
   if (original === FIRST) {
     const request = { command_schema: "storyos.command.pause-agent-run.request.v1" as const,
       pause_agent_run_input: { ...BINDING, correlation_id: id("d460") } };
-    await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", request.command_schema,
-      await digestPauseAgentRun(request), id("d461"), (antiForgery) => pauseAgentRun({
-        baseUrl: started.baseUrl, projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl,
-        request, idempotencyKey: id("d461"), antiForgery }));
+    await pauseAgentRun({
+      baseUrl: started.baseUrl, projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl,
+      request, idempotencyKey: id("d461") });
     assert.equal((await inspectRun(started.baseUrl, prepared, runId)).status, "paused");
   }
   const corrections = original.startsWith("Compact") ? [CORRECTION] : [CORRECTION, "Keep the ending open."];
@@ -117,12 +107,9 @@ test("author messages are limited by characters, not UTF-8 bytes", async () => {
   const request = { command_schema: "storyos.command.steer-agent-run.request.v1" as const,
     steer_agent_run_input: { conversation_id: created.conversation_id, author_message: { text: over },
       ...BINDING, correlation_id: id("d940") } };
-  const digest = await digestSteerAgentRun(request);
-  await assert.rejects(() => challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-    "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", request.command_schema,
-    digest, id("d941"), (antiForgery) => steerAgentRun({ baseUrl: started.baseUrl,
-      projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("d941"),
-      antiForgery, request })),
+  await assert.rejects(() => steerAgentRun({ baseUrl: started.baseUrl,
+    projectId: prepared.projectId, runId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("d941"),
+    request }),
     conflict("The AgentRun control binding conflicts."));
   await retain(started.baseUrl, prepared, runId, created.conversation_id, within, id("d950"), "1");
   await settleOnce();
@@ -285,11 +272,8 @@ test("Run settings stay captured when a legacy current revision is restored or e
       command_schema: "storyos.command.cancel-agent-run.request.v1",
       cancel_agent_run_input: { ...BINDING, correlation_id: id("da13") },
     };
-    await challenged(started.baseUrl, project.fetchImpl, project.projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-      cancel.command_schema, await digestCancelAgentRun(cancel), id("da12"),
-      (antiForgery) => cancelAgentRun({ ...options, runId: original.run_id,
-        idempotencyKey: id("da12"), antiForgery, request: cancel }));
+    await cancelAgentRun({ ...options, runId: original.run_id,
+      idempotencyKey: id("da12"), request: cancel });
     assert.equal((await getAgentRun({ ...options, runId: original.run_id })).status, "cancelled");
     await queryPostgres(`
       UPDATE storyos.conversation_memory_settings SET is_current = FALSE

@@ -17,7 +17,7 @@ fn store() -> PostgresProjectReader {
     )
 }
 
-/// The request of an exact retry: the same Command Challenge with new Server identities.
+/// The request of an exact retry: the same idempotency key with new Server identities.
 fn exact_retry(request: &OpenEditorSession, suffix: &str) -> OpenEditorSession {
     OpenEditorSession {
         editor_session_id: EditorSessionId::new(format!(
@@ -77,7 +77,7 @@ async fn an_exact_retry_separates_a_pre_capture_fence_from_a_damaged_acknowledge
     let (scope, ..) = seed_two_chapters(&store, OWNER, "e130", "e131", "e132", "e133").await;
     let request = open_session_request(&store, &scope, "e134").await;
     store.create_editor_session(&request).await.unwrap();
-    let key = &request.challenge_binding.idempotency_key;
+    let key = &request.command_binding.idempotency_key;
     let mut observed = Vec::new();
     for (evidence, suffix) in [("NULL", "e135"), ("'{}'::jsonb", "e136")] {
         admin

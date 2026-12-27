@@ -8,9 +8,9 @@ import type { UndoLatestAuthorActionRequest } from "../../../../generated/typesc
 import { authorUndoInput, createStory, deleteChapterInput, freshNamespace, id, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
-import { NOTHING_STORED, named, storedCommand } from "../support/stored-command.ts";
+import { NOTHING_STORED, storedCommand } from "../support/stored-command.ts";
 
-// ADR 0165: an Author Undo is one request with no Command Challenge.
+// ADR 0165: an Author Undo is one request.
 const server = serverForFile();
 
 const scope = ({ baseUrl, projectId, fetchImpl }: TestStory) => ({ baseUrl, projectId, fetchImpl });
@@ -44,27 +44,20 @@ const changed = (request: UndoLatestAuthorActionRequest, fields: object) => ({ .
 
 // The first Undo of the second row gives the Chapter back, and then an Undo needs an Editor Session (ADR 0155).
 test.each([["an Editor Session", withEditor, "conflicted"], ["no Chapter", withNoChapter, "unavailable"]] as const)(
-  "an Undo ignores the header of an old page, and each repeat gives its stored Receipt, with %s", async (_name, prepare, later) => {
-    const forms = [];
-    for (const header of [{ antiForgery: "0".repeat(64) }, {}]) {
-      const { story, request } = await prepare("One Request Undo Novel");
-      const undo = async () => {
-        const key = story.key();
-        const again = () => undoLatestAuthorAction({ ...scope(story), idempotencyKey: key, request, ...header });
-        const response = await again();
-        const stored = await storedCommand(story, key);
-        assert.ok(stored.key !== null && stored.admission !== null);
-        assert.deepEqual(await again(), response);
-        assert.deepEqual(await storedCommand(story, key), stored);
-        assert.deepEqual(await refusal(send(story, key, changed(request, { expected_author_undo_frontier_sequence: "9" }))),
-          [409, "idempotency_binding_conflict"]);
-        return { response, stored };
-      };
-      const [applied, second] = [await undo(), await undo()];
-      assert.deepEqual([applied.response.effect.kind, second.response.effect.kind], ["compensated", later]);
-      forms.push(named([applied, second]));
-    }
-    assert.deepEqual(forms[1], forms[0]);
+  "each repeat of an Undo gives its stored Receipt, with %s", async (_name, prepare, later) => {
+    const { story, request } = await prepare("One Request Undo Novel");
+    const undo = async () => {
+      const key = story.key();
+      const response = await send(story, key, request);
+      const stored = await storedCommand(story, key);
+      assert.ok(stored.key !== null && stored.admission !== null);
+      assert.deepEqual(await send(story, key, request), response);
+      assert.deepEqual(await storedCommand(story, key), stored);
+      assert.deepEqual(await refusal(send(story, key, changed(request, { expected_author_undo_frontier_sequence: "9" }))),
+        [409, "idempotency_binding_conflict"]);
+      return response.effect.kind;
+    };
+    assert.deepEqual([await undo(), await undo()], ["compensated", later]);
   });
 
 test("a malformed Undo writes no row", async () => {

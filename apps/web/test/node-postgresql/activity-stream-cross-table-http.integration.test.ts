@@ -7,9 +7,6 @@ import {
   applyAuthorEdit,
   createEditorSession,
   createVolume,
-  digestApplyAuthorEdit,
-  digestCreateEditorSession,
-  digestCreateVolume,
   getEditorSession,
   getManuscriptTree,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -19,7 +16,7 @@ import type {
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { PROJECT_A, TestProject, TestServer, USER_A, addVolume, challenged, createEmpty, eventPayloadDigest,
+import { PROJECT_A, TestProject, TestServer, USER_A, addVolume, createEmpty, eventPayloadDigest,
   parseSseFrames, postRun, runRequest, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
@@ -59,14 +56,11 @@ async function loadCurrentWriter(baseUrl: string): Promise<GetEditorSessionRespo
     security_policy_revision: SECURITY_POLICY_REVISION,
     correlation_id: "018f0000-0000-7001-8000-000000000e56",
   };
-  const digest = await digestCreateEditorSession(request);
-  const session = await challenged(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", request.command_schema, digest,
-    "018f0000-0000-7001-8000-000000000e57", (antiForgery) => createEditorSession({
-      baseUrl, projectId: PROJECT_A, request,
-      idempotencyKey: "018f0000-0000-7001-8000-000000000e57",
-      antiForgery, fetchImpl: browserFetch(baseUrl, "session-a"),
-    }));
+  const session = await createEditorSession({
+    baseUrl, projectId: PROJECT_A, request,
+    idempotencyKey: "018f0000-0000-7001-8000-000000000e57",
+    fetchImpl: browserFetch(baseUrl, "session-a"),
+  });
   return session;
 }
 
@@ -85,13 +79,10 @@ async function postVolume(
       correlation_id: VOLUME_CORRELATION,
     },
   };
-  const digest = await digestCreateVolume(request);
-  return challenged(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-    "/api/v1/projects/{project_id}/volumes", request.command_schema, digest, VOLUME_KEY,
-    (antiForgery) => createVolume({
-      baseUrl, projectId: PROJECT_A, request, idempotencyKey: VOLUME_KEY,
-      antiForgery, fetchImpl: browserFetch(baseUrl, "session-a"),
-    }));
+  return createVolume({
+    baseUrl, projectId: PROJECT_A, request, idempotencyKey: VOLUME_KEY,
+    fetchImpl: browserFetch(baseUrl, "session-a"),
+  });
 }
 
 test("activityStream delivers a payload-table Event then an Author Edit in position order", async () => {
@@ -134,13 +125,10 @@ test("activityStream delivers a payload-table Event then an Author Edit in posit
         },
       }],
     };
-    const authorEditDigest = await digestApplyAuthorEdit(authorEditRequest);
-    const applied = await challenged(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits", authorEditRequest.command_schema, authorEditDigest,
-      EDIT_KEY, (antiForgery) => applyAuthorEdit({
-        baseUrl, projectId: PROJECT_A, request: authorEditRequest, idempotencyKey: EDIT_KEY,
-        antiForgery, fetchImpl: browserFetch(baseUrl, "session-a"),
-      }));
+    const applied = await applyAuthorEdit({
+      baseUrl, projectId: PROJECT_A, request: authorEditRequest, idempotencyKey: EDIT_KEY,
+      fetchImpl: browserFetch(baseUrl, "session-a"),
+    });
     if (applied.effect.kind !== "authoritative_applied") {
       throw new Error("the fixture Author Edit was not authoritative");
     }

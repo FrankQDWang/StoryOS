@@ -8,7 +8,6 @@ import {
   type ClipboardPermissionResult,
   type ReducedMotionRequest,
   type ReducedMotionResult,
-  type CommandChallengeRateWindowsResult,
   type FrameRequestsRequest,
   type ImeCompositionRequest,
   type ImeCompositionResult,
@@ -23,7 +22,6 @@ import {
   parseClientSessionCookieResult,
   parseClipboardPermissionResult,
   parseReducedMotionResult,
-  parseCommandChallengeRateWindowsResult,
   parseFrameRequestsResult,
   parseImeCompositionResult,
   parseProjectReceiptsResult,
@@ -102,14 +100,6 @@ export async function verifyProductionHost(
 ): Promise<ProductionHostResult> {
   return parseProductionHostResult(
     await invokeStoryOSCommand(storyOSBrowserCommandNames.productionHost, request),
-  );
-}
-
-export async function resetCommandChallengeRateWindows(): Promise<CommandChallengeRateWindowsResult> {
-  return parseCommandChallengeRateWindowsResult(
-    await invokeStoryOSCommand(storyOSBrowserCommandNames.commandChallengeRateWindows, {
-      action: "reset",
-    }),
   );
 }
 

@@ -80,7 +80,7 @@ launch_exact_dist_server() {
       STORYOS_DATABASE_URL="$STORYOS_TEST_DATABASE_URL" \
       STORYOS_STORAGE_ADMIN_URL="$canary_admin_url" \
       STORYOS_BOOTSTRAP_SESSIONS="{\"session-a\":\"$stage1_user_id\"}" \
-      STORYOS_CHALLENGE_SECRET="test-only-challenge-secret-that-is-at-least-thirty-two-bytes" \
+      STORYOS_CHALLENGE_SECRET="test-only-session-secret-that-is-at-least-thirty-two-bytes" \
       "$server_bin" --bind 127.0.0.1:0 --web-root "$web_root"
   ) >"$launched_log" 2>&1 &
   launched_pid=$!

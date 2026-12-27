@@ -17,8 +17,8 @@ const type = async (workspace: Workspace, text: string) => {
   await applyTrustedInput({ operation: "insert_text", text });
 };
 const page = ({ shown, saveState, failure }: Workspace) => [shown().body, shown().editable, saveState(), failure()];
-const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_store_unavailable",
-  message: "The command challenge store is unavailable." }, 503);
+const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "session_secret_unavailable",
+  message: "The Server has no session secret." }, 503);
 const sessionRead = (workspace: Workspace) =>
   `GET ${P}/editor-sessions/${workspace.workspace().session.editor_session.editor_session_id}`;
 

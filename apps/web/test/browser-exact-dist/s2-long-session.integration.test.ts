@@ -3,7 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
   applyTrustedInput,
-  resetCommandChallengeRateWindows,
   updateClientSessionCookie,
 } from "../support/browser-command-client.ts";
 import {
@@ -88,7 +87,6 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
   focusManuscriptEnd(longEditor, applicationWindow(frame));
   for (let batch = 0; batch < 11; batch++) {
     if (batch % 5 === 0) {
-      await resetCommandChallengeRateWindows();
       longEditor.focus();
       focusManuscriptEnd(longEditor, applicationWindow(frame));
     }

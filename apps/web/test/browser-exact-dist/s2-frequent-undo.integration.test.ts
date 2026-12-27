@@ -75,25 +75,21 @@ it("keeps the editor writable through frequent undo of the page between Author E
   const requests = childWindow.performance.getEntriesByType("resource")
     .filter((entry): entry is PerformanceResourceTiming => entry instanceof childWindow.PerformanceResourceTiming)
     .filter((entry) => entry.startTime >= started);
-  const challenges = requests.filter((entry) => entry.name.endsWith("/anti-forgery-challenges"));
   const undos = requests.filter((entry) => entry.name.endsWith("/author-actions/undo"));
   const authorEdits = requests.filter((entry) => entry.name.endsWith("/manuscript/author-edits"));
   console.info(JSON.stringify({ issue: 888, elapsedSeconds, undoRequests: undos.length,
-    undoRequestsPerMinute: undos.length / (elapsedSeconds / 60), authorEditRequests: authorEdits.length,
-    challengeRequests: challenges.length }));
+    undoRequestsPerMinute: undos.length / (elapsedSeconds / 60), authorEditRequests: authorEdits.length }));
   const chapter = await getChapter({ baseUrl: childWindow.location.origin, projectId, chapterId,
     fetchImpl: childWindow.fetch.bind(childWindow) });
 
   expect({
     undoRequests: undos.length,
     authorEditRequests: authorEdits.length,
-    challengeRequests: challenges.length,
     editable: editor.getAttribute("contenteditable"),
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
     undoRequests: 0,
     authorEditRequests: ROUNDS * 3,
-    challengeRequests: 0,
     editable: "true",
     text: ["我们".repeat(ROUNDS)],
   });

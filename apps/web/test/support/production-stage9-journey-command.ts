@@ -185,11 +185,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     assert.deepEqual(errors, []);
 
     // 4. The deployment restarts with no model destination on the same database. The panel says that the assistant
-    // is not available, and the editor saves a line in Chapter A. The `shared` Challenge Rate Class permits 10
-    // Challenges in each minute for each client session of a Project, so the statement resets the Challenge
-    // rate windows of the Project before this step.
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-      WHERE project_id = '${project}'::uuid`);
+    // is not available, and the editor saves a line in Chapter A.
     await stopFirst();
     started.splice(started.indexOf(stopFirst), 1);
     server = await startStoryOSServer({ repositoryRoot, sessions: { "session-a": USER_A }, serverBinary: SERVER,

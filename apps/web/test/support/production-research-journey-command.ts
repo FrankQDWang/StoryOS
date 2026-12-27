@@ -32,9 +32,7 @@ async function pointAtFakes(projectId: string, model: string, mcp: string) {
   await queryStoryOSPostgres(`
     UPDATE storyos.processing_destination_identity_evidence_revisions
        SET endpoint = CASE evidence_kind WHEN 'mcp_remote_boundary' THEN '${mcp}' ELSE '${model}' END
-     WHERE project_id = '${projectId}'::uuid AND endpoint IS NOT NULL;
-    UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-     WHERE project_id = '${projectId}'::uuid`);
+     WHERE project_id = '${projectId}'::uuid AND endpoint IS NOT NULL`);
 }
 
 /** The stored Source Snapshots and Source Gaps of the Run. */

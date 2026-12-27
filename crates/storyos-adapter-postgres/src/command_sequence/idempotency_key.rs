@@ -1,6 +1,6 @@
 //! The row of an idempotency key: one key has one command digest and one effect (ADR 0163).
 
-use storyos_application::{ProjectCommandChallengeBinding, ProjectCommandError};
+use storyos_application::{ProjectCommandBinding, ProjectCommandError};
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 
@@ -26,7 +26,7 @@ pub(crate) enum KeyState {
 /// for the end of this transaction, and the read has the lock of the row.
 pub(crate) async fn claim_key(
     client: &Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
 ) -> Result<KeyState, ProjectCommandError> {
     write_and_read_key(
         client,
@@ -42,7 +42,7 @@ pub(crate) async fn claim_key(
 /// Closes a key that has no effect. A command of the key that runs now ends first.
 pub(crate) async fn close_key(
     client: &Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
 ) -> Result<KeyState, ProjectCommandError> {
     write_and_read_key(
         client,
@@ -61,7 +61,7 @@ pub(crate) async fn close_key(
 
 async fn write_and_read_key(
     client: &Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     write: &str,
 ) -> Result<KeyState, ProjectCommandError> {
     let key: [&(dyn ToSql + Sync); 5] = [

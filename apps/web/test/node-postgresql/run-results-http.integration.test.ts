@@ -162,7 +162,7 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     const [dispatchHold, streamHold] = [join(holds, "dispatch.hold"), join(holds, "stream.hold")];
     try {
       const runId = await admitted(bell.story, "海雾");
-      const cancel = await bell.story.challenge("cancelAgentRun", { path: { runId }, request: {
+      const cancel = bell.story.prepare("cancelAgentRun", { path: { runId }, request: {
         command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: bell.story.binding() } });
       writeFileSync(dispatchHold, "hold");
       writeFileSync(streamHold, "hold");

@@ -356,7 +356,7 @@ async fn admission_rows(admin: &Client, command: &ApplyAuthorEditCommand) -> [i6
                         AND idempotency_key = $2::text::uuid)",
             &[
                 &command.ids.author_command_admission_id,
-                &command.challenge_binding.idempotency_key,
+                &command.command_binding.idempotency_key,
             ],
         )
         .await
@@ -499,7 +499,7 @@ async fn an_author_edit_replay_needs_no_response_record_and_damaged_evidence_is_
                 "UPDATE storyos.command_idempotency
                     SET acknowledgement_format = NULL, response_project = NULL
                   WHERE command_kind = 'applyAuthorEdit' AND idempotency_key = $1::text::uuid",
-                &[&command.challenge_binding.idempotency_key],
+                &[&command.command_binding.idempotency_key],
             )
             .await
             .unwrap();
@@ -749,7 +749,7 @@ async fn outcome(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
 ) -> Result<Option<ApplyAuthorEditOutcome>, ProjectCommandError> {
-    let key = &command.challenge_binding.idempotency_key;
+    let key = &command.command_binding.idempotency_key;
     store
         .author_edit_outcome(&command.project_scope, &command.client_binding, key)
         .await
@@ -766,7 +766,7 @@ async fn the_outcome_query_gives_the_receipt_of_each_author_edit() {
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let first = store.apply_author_edit(&command).await.unwrap();
-        let key = &command.challenge_binding;
+        let key = &command.command_binding;
         assert_eq!(
             outcome(&store, &command).await.unwrap(),
             Some(ApplyAuthorEditOutcome::Committed(Box::new(

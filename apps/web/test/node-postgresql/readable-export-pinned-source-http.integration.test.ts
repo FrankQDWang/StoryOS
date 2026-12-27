@@ -8,14 +8,6 @@ import {
   createChapter,
   createEditorSession,
   createVolume,
-  digestApplyAuthorEdit,
-  digestCreateChapter,
-  digestCreateEditorSession,
-  digestCreateVolume,
-  digestExportHumanReadableManuscript,
-  digestUpdateChapter,
-  digestUpdateProject,
-  digestUpdateVolume,
   exportHumanReadableManuscript,
   getHumanReadableManuscriptExport,
   updateChapter,
@@ -33,7 +25,7 @@ import {
   queryStoryOSPostgres as queryPostgres,
   sessionFetch as browserFetch,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, challenged, settleOnce, serverForFile } from "../support/http-harness.ts";
+import { BINDING, USER_A, settleOnce, serverForFile } from "../support/http-harness.ts";
 
 const started = serverForFile();
 
@@ -52,13 +44,9 @@ async function admitExport(
   correlationId: string,
 ): Promise<string> {
   const request = exportRequest(correlationId);
-  const applied = await challenged(
-    command.baseUrl, command.fetchImpl, command.projectId, "POST", "/api/v1/projects/{project_id}/manuscript/exports",
-    request.command_schema, await digestExportHumanReadableManuscript(request), exportKey,
-    (antiForgery) => exportHumanReadableManuscript({
-      ...command, idempotencyKey: exportKey, antiForgery, request,
-    }),
-  );
+  const applied = await exportHumanReadableManuscript({
+    ...command, idempotencyKey: exportKey, request,
+  });
   if (applied.effect.kind !== "admitted") {
     throw new Error("Human-readable export must admit");
   }
@@ -96,14 +84,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d112",
     },
   };
-  const volume = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", volumeRequest.command_schema,
-    await digestCreateVolume(volumeRequest), "018f0000-0000-7001-8000-00000000d102",
-    (antiForgery) => createVolume({
-      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d102", antiForgery,
-      request: volumeRequest,
-    }),
-  );
+  const volume = await createVolume({
+    ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d102", request: volumeRequest,
+  });
   if (volume.effect.kind !== "authoritative_applied") {
     throw new Error("Volume A must apply");
   }
@@ -118,15 +101,10 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d113",
     },
   };
-  const chapter = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters",
-    chapterRequest.command_schema, await digestCreateChapter(chapterRequest), "018f0000-0000-7001-8000-00000000d103",
-    (antiForgery) => createChapter({
-      ...command, volumeId,
-      idempotencyKey: "018f0000-0000-7001-8000-00000000d103", antiForgery,
-      request: chapterRequest,
-    }),
-  );
+  const chapter = await createChapter({
+    ...command, volumeId,
+    idempotencyKey: "018f0000-0000-7001-8000-00000000d103", request: chapterRequest,
+  });
   if (chapter.effect.kind !== "authoritative_applied") {
     throw new Error("Chapter A must apply");
   }
@@ -134,14 +112,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
 
   const request = exportRequest("018f0000-0000-7001-8000-00000000d114");
   const exportKey = "018f0000-0000-7001-8000-00000000d104";
-  let nonce = "";
-  const applied = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/exports", request.command_schema,
-    await digestExportHumanReadableManuscript(request), exportKey,
-    (antiForgery) => exportHumanReadableManuscript({
-      ...command, idempotencyKey: exportKey, antiForgery: (nonce = antiForgery), request,
-    }),
-  );
+  const applied = await exportHumanReadableManuscript({
+    ...command, idempotencyKey: exportKey, request,
+  });
   assert.equal(applied.acknowledgement, "accepted");
   assert.equal(applied.effect.kind, "admitted");
   if (applied.effect.kind !== "admitted") {
@@ -159,7 +132,7 @@ test("an admitted human-readable export settles the pinned manuscript after late
   assert.equal(waiting.source_snapshot.snapshot_id, sourceSnapshotId);
 
   const replay = await exportHumanReadableManuscript({
-    ...command, idempotencyKey: exportKey, antiForgery: nonce, request,
+    ...command, idempotencyKey: exportKey, request,
   });
   assert.equal(replay.command_id, applied.command_id);
   if (replay.effect.kind !== "admitted") {
@@ -176,14 +149,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d115",
     },
   };
-  const renamed = await challenged(
-    baseUrl, fetchImpl, projectId, "PATCH", "/api/v1/projects/{project_id}", renameProject.command_schema,
-    await digestUpdateProject(renameProject), "018f0000-0000-7001-8000-00000000d105",
-    (antiForgery) => updateProject({
-      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d105", antiForgery,
-      request: renameProject,
-    }),
-  );
+  const renamed = await updateProject({
+    ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d105", request: renameProject,
+  });
   assert.equal(renamed.effect.kind, "authoritative_applied");
 
   const renameVolume = {
@@ -196,15 +164,10 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d116",
     },
   };
-  const renamedVolume = await challenged(
-    baseUrl, fetchImpl, projectId, "PATCH", "/api/v1/projects/{project_id}/volumes/{volume_id}",
-    renameVolume.command_schema, await digestUpdateVolume(renameVolume), "018f0000-0000-7001-8000-00000000d106",
-    (antiForgery) => updateVolume({
-      ...command, volumeId,
-      idempotencyKey: "018f0000-0000-7001-8000-00000000d106", antiForgery,
-      request: renameVolume,
-    }),
-  );
+  const renamedVolume = await updateVolume({
+    ...command, volumeId,
+    idempotencyKey: "018f0000-0000-7001-8000-00000000d106", request: renameVolume,
+  });
   assert.equal(renamedVolume.effect.kind, "authoritative_applied");
 
   const renameChapter = {
@@ -217,15 +180,10 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d117",
     },
   };
-  const renamedChapter = await challenged(
-    baseUrl, fetchImpl, projectId, "PATCH", "/api/v1/projects/{project_id}/chapters/{chapter_id}",
-    renameChapter.command_schema, await digestUpdateChapter(renameChapter), "018f0000-0000-7001-8000-00000000d107",
-    (antiForgery) => updateChapter({
-      ...command, chapterId,
-      idempotencyKey: "018f0000-0000-7001-8000-00000000d107", antiForgery,
-      request: renameChapter,
-    }),
-  );
+  const renamedChapter = await updateChapter({
+    ...command, chapterId,
+    idempotencyKey: "018f0000-0000-7001-8000-00000000d107", request: renameChapter,
+  });
   assert.equal(renamedChapter.effect.kind, "authoritative_applied");
 
   const sessionRequest: CreateEditorSessionRequest = {
@@ -233,15 +191,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
     ...BINDING,
     correlation_id: "018f0000-0000-7001-8000-00000000d118",
   };
-  const session = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest),
-    "018f0000-0000-7001-8000-00000000d108",
-    (antiForgery) => createEditorSession({
-      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d108", antiForgery,
-      request: sessionRequest,
-    }),
-  );
+  const session = await createEditorSession({
+    ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d108", request: sessionRequest,
+  });
   const from = session.base_snapshot.materialized_revision.body.length;
   const editRequest: ApplyAuthorEditRequest = {
     command_schema: "storyos.command.apply-author-edit.request.v2",
@@ -265,14 +217,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
       },
     }],
   };
-  const edited = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits",
-    editRequest.command_schema, await digestApplyAuthorEdit(editRequest), "018f0000-0000-7001-8000-00000000d109",
-    (antiForgery) => applyAuthorEdit({
-      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d109", antiForgery,
-      request: editRequest,
-    }),
-  );
+  const edited = await applyAuthorEdit({
+    ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d109", request: editRequest,
+  });
   assert.equal(edited.effect.kind, "authoritative_applied");
 
   const laterVolumeRequest = {
@@ -284,14 +231,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d11a",
     },
   };
-  const laterVolume = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", laterVolumeRequest.command_schema,
-    await digestCreateVolume(laterVolumeRequest), "018f0000-0000-7001-8000-00000000d10a",
-    (antiForgery) => createVolume({
-      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d10a", antiForgery,
-      request: laterVolumeRequest,
-    }),
-  );
+  const laterVolume = await createVolume({
+    ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000d10a", request: laterVolumeRequest,
+  });
   if (laterVolume.effect.kind !== "authoritative_applied") {
     throw new Error("Volume B must apply");
   }
@@ -305,16 +247,10 @@ test("an admitted human-readable export settles the pinned manuscript after late
       correlation_id: "018f0000-0000-7001-8000-00000000d11b",
     },
   };
-  const laterChapter = await challenged(
-    baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters",
-    laterChapterRequest.command_schema, await digestCreateChapter(laterChapterRequest),
-    "018f0000-0000-7001-8000-00000000d10b",
-    (antiForgery) => createChapter({
-      ...command, volumeId: laterVolumeId,
-      idempotencyKey: "018f0000-0000-7001-8000-00000000d10b", antiForgery,
-      request: laterChapterRequest,
-    }),
-  );
+  const laterChapter = await createChapter({
+    ...command, volumeId: laterVolumeId,
+    idempotencyKey: "018f0000-0000-7001-8000-00000000d10b", request: laterChapterRequest,
+  });
   assert.equal(laterChapter.effect.kind, "authoritative_applied");
 
   await settleOnce();

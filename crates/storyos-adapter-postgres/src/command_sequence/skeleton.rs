@@ -145,7 +145,7 @@ async fn claim<F: FirstUse>(
         store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
         require_release1_storage_activation_proof_on(client),
         read_project(client, envelope, ProjectRead::Locked),
-        claim_key(client, &envelope.challenge_binding),
+        claim_key(client, &envelope.command_binding),
         first_use.read(client, envelope),
     );
     let claimed = begun

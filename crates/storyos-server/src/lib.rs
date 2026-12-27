@@ -34,7 +34,6 @@ mod contract_reason;
 mod create_agent_run;
 mod create_chapter;
 mod create_project;
-mod create_project_challenge;
 mod create_volume;
 mod delete_chapter;
 mod delete_memory_entry;
@@ -51,12 +50,12 @@ mod manuscript_tree;
 mod memory_entries;
 mod passage_targets;
 mod pause_agent_run;
-mod project_command_challenge;
 mod project_conversations;
 mod project_export;
 mod public_origin;
 mod readable_export;
 mod reject_proposal_operations;
+mod request_checks;
 mod request_origin;
 mod request_span;
 mod research_source;
@@ -107,7 +106,6 @@ use chapter::get_chapter;
 use create_agent_run::{create_agent_run, get_agent_run};
 use create_chapter::create_chapter;
 use create_project::create_project;
-use create_project_challenge::create_project_challenge;
 use create_volume::create_volume;
 use delete_chapter::delete_chapter;
 use delete_memory_entry::delete_memory_entry;
@@ -123,7 +121,6 @@ use manuscript_statistics::get_statistics;
 use manuscript_tree::get_manuscript_tree;
 use memory_entries::list_memory_entries;
 use pause_agent_run::pause_agent_run;
-use project_command_challenge::create_project_command_challenge;
 use project_conversations::{get_project_conversation, list_project_conversations};
 use project_export::{export_project_archive, get_export_operation_query};
 use readable_export::{
@@ -169,7 +166,7 @@ pub struct ServerConfig {
     pub accepted_security_policy_revision: Option<String>,
     pub allowed_host: Option<String>,
     pub allowed_origin: Option<String>,
-    pub project_command_challenge_secret: Option<SecretString>,
+    pub session_secret: Option<SecretString>,
     pub trusted_local_session_bootstrap: TrustedLocalSessionBootstrap,
     pub session_cookie_secure: SessionCookieSecure,
     /// The one model destination that this deployment offers. `None` offers no assistance.
@@ -184,9 +181,10 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    /// The bytes of the command challenge secret, at the place that derives a challenge value.
-    pub(crate) fn challenge_secret(&self) -> Option<&[u8]> {
-        self.project_command_challenge_secret
+    /// The bytes of the session secret, at the place that derives the binding of a Client Session or
+    /// signs an activity cursor.
+    pub(crate) fn session_secret(&self) -> Option<&[u8]> {
+        self.session_secret
             .as_ref()
             .map(|secret| secret.expose_secret().as_bytes())
     }
@@ -197,11 +195,8 @@ impl fmt::Debug for ServerConfig {
         formatter
             .debug_struct("ServerConfig")
             .field(
-                "project_command_challenge_secret",
-                &self
-                    .project_command_challenge_secret
-                    .as_ref()
-                    .map(|_| "[REDACTED]"),
+                "session_secret",
+                &self.session_secret.as_ref().map(|_| "[REDACTED]"),
             )
             .finish_non_exhaustive()
     }
@@ -313,7 +308,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
     let protocol_method = method_filter(contracts::GET_PROTOCOL_PROFILE_METHOD);
     let project_method = method_filter(contracts::GET_PROJECT_METHOD);
     let chapter_method = method_filter(contracts::GET_CHAPTER_METHOD);
-    let challenge_method = method_filter(contracts::CREATE_PROJECT_COMMAND_CHALLENGE_METHOD);
     let create_editor_method = method_filter(contracts::CREATE_EDITOR_SESSION_METHOD);
     let get_editor_method = method_filter(contracts::GET_EDITOR_SESSION_METHOD);
     let apply_author_edit_method = method_filter(contracts::APPLY_AUTHOR_EDIT_METHOD);
@@ -506,13 +500,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 ),
         )
         .route(
-            contracts::CREATE_PROJECT_CHALLENGE_PATH,
-            routing::on(
-                method_filter(contracts::CREATE_PROJECT_CHALLENGE_METHOD),
-                create_project_challenge,
-            ),
-        )
-        .route(
             contracts::CREATE_PROJECT_PATH,
             routing::on(
                 method_filter(contracts::LIST_PROJECTS_METHOD),
@@ -554,10 +541,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 method_filter(contracts::SET_CURRENT_CHAPTER_METHOD),
                 set_current_chapter,
             ),
-        )
-        .route(
-            contracts::CREATE_PROJECT_COMMAND_CHALLENGE_PATH,
-            routing::on(challenge_method, create_project_command_challenge),
         )
         .route(
             contracts::CREATE_EDITOR_SESSION_PATH,
@@ -947,11 +930,11 @@ fn command_target_refused() -> ApiError {
     )
 }
 
-fn challenge_store_unavailable() -> ApiError {
+fn session_secret_unavailable() -> ApiError {
     problem(
         StatusCode::SERVICE_UNAVAILABLE,
-        "challenge_store_unavailable",
-        "The command challenge store is unavailable.",
+        "session_secret_unavailable",
+        "The Server has no session secret.",
     )
 }
 
@@ -1001,5 +984,5 @@ fn contract_chapter_revision(
 mod tests;
 
 #[cfg(test)]
-#[path = "project_command_challenge_tests.rs"]
-mod project_command_challenge_tests;
+#[path = "request_checks_tests.rs"]
+mod request_checks_tests;

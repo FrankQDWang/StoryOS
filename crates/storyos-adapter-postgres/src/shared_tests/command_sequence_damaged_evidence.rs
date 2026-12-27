@@ -29,7 +29,7 @@ pub(crate) async fn evidence_replays<C: ProjectCommand<Error: SequenceError> + C
     let Ok(settled) = settle_project_command(store, &call.envelope, &call.input).await else {
         panic!("the project command must settle");
     };
-    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = &call.envelope.command_binding.idempotency_key;
     let mut errors = Vec::new();
     for evidence in [
         "acknowledgement_format = NULL, response_project = NULL, response_assistance = NULL",

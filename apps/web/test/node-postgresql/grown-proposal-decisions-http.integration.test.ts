@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "vitest";
-import { acceptProposal, createEditorSession, digestAcceptProposal, digestCreateEditorSession,
-  digestUndoLatestAuthorAction, digestWithdrawProposal, getChapter, getEditorSession, getProposal,
+import { acceptProposal, createEditorSession,
+  getChapter, getEditorSession, getProposal,
   undoLatestAuthorAction, withdrawProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, CreateAgentRunRequest, CreateEditorSessionRequest, GetChapterResponse,
   GetProposalResponse, SelectionReference, UndoLatestAuthorActionRequest, WithdrawProposalRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
-import { BINDING, USER_A, admitProse, candidateTextReference, challenged, drainLeftoverWork, id, prepare,
+import { BINDING, USER_A, admitProse, candidateTextReference, drainLeftoverWork, id, prepare,
   readProposal, reviseCandidate, sendAuthorEdit } from "../support/acceptance.ts";
 import type { Started } from "../support/acceptance.ts";
 import { inspectFirstRunStep, postRun, serverForFile, settleRun } from "../support/http-harness.ts";
@@ -26,13 +26,11 @@ type Chapter = GetChapterResponse["chapter"];
 async function seedChapter(started: Started) {
   const ns = `bb${randomBytes(2).toString("hex")}`;
   const prepared = await prepare(started.baseUrl, id(`${ns}11`), "Grown decisions", `${ns}2`);
-  const { projectId, fetchImpl, chapterId } = prepared;
+  const { projectId, fetchImpl } = prepared;
   const sessionRequest: CreateEditorSessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1",
     ...BINDING, correlation_id: id(`${ns}31`) };
-  const session = await challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest), id(`${ns}32`),
-    (antiForgery) => createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
-      antiForgery, request: sessionRequest }));
+  const session = await createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
+    request: sessionRequest });
   const context = { prepared, session };
   let written = await sendAuthorEdit(started, context, { kind: "replace_block_selection",
     manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
@@ -104,11 +102,9 @@ async function acceptOperations(started: Started, seeded: Seeded, proposal: Prop
       validation_receipt_id: proposal.validation_receipt.validation_receipt_id, selected_operation_ids: operationIds,
       expected_authoritative_revision_id: seeded.chapter.current_revision.revision_id,
       editor_session_id: seeded.session.editor_session.editor_session_id, ...BINDING, correlation_id: id(`${key}1`) } };
-  return challenged(started.baseUrl, seeded.fetchImpl, seeded.projectId, "POST",
-    "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", body.command_schema,
-    await digestAcceptProposal(body), id(`${key}2`), (antiForgery) => acceptProposal({ baseUrl: started.baseUrl,
-      projectId: seeded.projectId, proposalId: proposal.proposal_id, fetchImpl: seeded.fetchImpl,
-      idempotencyKey: id(`${key}2`), antiForgery, request: body }));
+  return acceptProposal({ baseUrl: started.baseUrl,
+    projectId: seeded.projectId, proposalId: proposal.proposal_id, fetchImpl: seeded.fetchImpl,
+    idempotencyKey: id(`${key}2`), request: body });
 }
 
 test("accept all of a grown Proposal applies each Operation, and a part of it is refused", async () => {
@@ -144,11 +140,9 @@ test("a withdrawal closes all of a grown Proposal in one step", async () => {
       expected_target_revisions: [seeded.chapter.current_revision.revision_id],
       withdrawal_reason: { kind: "author_withdrew", note: { kind: "omitted" } },
       editor_session_id: seeded.session.editor_session.editor_session_id, ...BINDING, correlation_id: id(`${key}1`) } };
-  const withdrawn = await challenged(started.baseUrl, seeded.fetchImpl, seeded.projectId, "POST",
-    "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals", body.command_schema,
-    await digestWithdrawProposal(body), id(`${key}2`), (antiForgery) => withdrawProposal({ baseUrl: started.baseUrl,
-      projectId: seeded.projectId, proposalId: grown.proposal_id, fetchImpl: seeded.fetchImpl,
-      idempotencyKey: id(`${key}2`), antiForgery, request: body }));
+  const withdrawn = await withdrawProposal({ baseUrl: started.baseUrl,
+    projectId: seeded.projectId, proposalId: grown.proposal_id, fetchImpl: seeded.fetchImpl,
+    idempotencyKey: id(`${key}2`), request: body });
   assert.equal(withdrawn.effect.kind, "resolved");
   // The Operations stay pending and keep their reservations, as for each withdrawn Proposal.
   assert.deepEqual(await readProposal(started, seeded, grown.proposal_id), { ...grown, closure: "withdrawn" });
@@ -171,10 +165,8 @@ test("after a growth, Author Undo of an earlier candidate edit is a Barrier", as
     undo_latest_author_action_input: { expected_author_undo_frontier_sequence: session.author_undo_frontier_sequence!,
       expected_authoritative_revision_id: seeded.chapter.current_revision.revision_id,
       editor_session_id: seeded.session.editor_session.editor_session_id, ...BINDING, correlation_id: id(`${key}1`) } };
-  const undone = await challenged(started.baseUrl, seeded.fetchImpl, seeded.projectId, "POST",
-    "/api/v1/projects/{project_id}/author-actions/undo", body.command_schema, await digestUndoLatestAuthorAction(body),
-    id(`${key}2`), (antiForgery) => undoLatestAuthorAction({ baseUrl: started.baseUrl, projectId: seeded.projectId,
-      fetchImpl: seeded.fetchImpl, idempotencyKey: id(`${key}2`), antiForgery, request: body }));
+  const undone = await undoLatestAuthorAction({ baseUrl: started.baseUrl, projectId: seeded.projectId,
+    fetchImpl: seeded.fetchImpl, idempotencyKey: id(`${key}2`), request: body });
   assert.deepEqual(undone.effect, { kind: "unavailable", reason: "barrier" });
   assert.deepEqual(await readProposal(started, seeded, grown.proposal_id), grown);
 });
@@ -191,9 +183,6 @@ test("the reads show the joinable blocks of a crossing selection and the atomic 
   assert.deepEqual((await inspectFirstRunStep(started.baseUrl, seeded, run.run_id)).context.joinable_block_ids,
     [seeded.chapter.current_revision.blocks[1]!.manuscript_block_id]);
 });
-
-const undoRoute = "/api/v1/projects/{project_id}/author-actions/undo";
-const acceptRoute = "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances";
 
 test("undo acceptance requires a reversal proposal when the authoritative head has drifted", async () => {
   await drainLeftoverWork();
@@ -212,7 +201,7 @@ test("undo acceptance requires a reversal proposal when the authoritative head h
   assert.equal(undone.proposal_id, undone.effect.proposal_id);
   assert.deepEqual(await undoLatestAuthorAction({
     baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl,
-    idempotencyKey: id("e197"), antiForgery: undone.nonce, request: undone.request,
+    idempotencyKey: id("e197"), request: undone.request,
   }), undone.response);
   const chapter = await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
     chapterId: prepared.chapterId, fetchImpl: prepared.fetchImpl });
@@ -271,12 +260,10 @@ async function sendAccept(baseUrl: string, prepared: Awaited<ReturnType<typeof p
       correlation_id: input.correlationId,
     },
   };
-  return challenged(baseUrl, prepared.fetchImpl, prepared.projectId, "POST", acceptRoute,
-    request.command_schema, await digestAcceptProposal(request), input.idempotencyKey,
-    (antiForgery) => acceptProposal({
-      baseUrl, projectId: prepared.projectId, proposalId: input.proposalId, fetchImpl: prepared.fetchImpl,
-      idempotencyKey: input.idempotencyKey, antiForgery, request,
-    }));
+  return acceptProposal({
+    baseUrl, projectId: prepared.projectId, proposalId: input.proposalId, fetchImpl: prepared.fetchImpl,
+    idempotencyKey: input.idempotencyKey, request,
+  });
 }
 
 function undoBody(sessionId: string, frontier: string, expectedHead: string, correlationId: string): UndoLatestAuthorActionRequest {
@@ -295,10 +282,7 @@ function undoBody(sessionId: string, frontier: string, expectedHead: string, cor
 async function sendUndo(baseUrl: string, prepared: Awaited<ReturnType<typeof prepare>>, sessionId: string,
   frontier: string, expectedHead: string, correlationId: string, idempotencyKey: string) {
   const request = undoBody(sessionId, frontier, expectedHead, correlationId);
-  const options = { baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl,
-    idempotencyKey, antiForgery: "", request };
-  const response = await challenged(baseUrl, prepared.fetchImpl, prepared.projectId, "POST", undoRoute,
-    request.command_schema, await digestUndoLatestAuthorAction(request), idempotencyKey,
-    (antiForgery) => { options.antiForgery = antiForgery; return undoLatestAuthorAction(options); });
-  return { ...response, request, nonce: options.antiForgery, response };
+  const response = await undoLatestAuthorAction({ baseUrl, projectId: prepared.projectId,
+    fetchImpl: prepared.fetchImpl, idempotencyKey, request });
+  return { ...response, request, response };
 }

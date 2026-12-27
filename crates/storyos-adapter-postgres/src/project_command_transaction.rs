@@ -2,10 +2,10 @@
 
 use std::sync::LazyLock;
 
-use storyos_application::{ProjectCommandChallengeError, ProjectScope};
+use storyos_application::{CommandTransactionError, ProjectScope};
 
 use super::{
-    PooledClient, PostgresProjectCommandTransaction, PostgresProjectReader, challenge_error,
+    PooledClient, PostgresProjectCommandTransaction, PostgresProjectReader, transaction_error,
 };
 use crate::statement_cache::Client;
 
@@ -30,7 +30,7 @@ impl PostgresProjectReader {
     pub(super) async fn begin_serializable_project_command_transaction(
         &self,
         scope: &ProjectScope,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
+    ) -> Result<PostgresProjectCommandTransaction, CommandTransactionError> {
         self.project_transaction(scope, TransactionKind::Serializable)
             .await
     }
@@ -38,7 +38,7 @@ impl PostgresProjectReader {
     pub async fn begin_project_command_transaction(
         &self,
         scope: &ProjectScope,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
+    ) -> Result<PostgresProjectCommandTransaction, CommandTransactionError> {
         self.project_transaction(scope, TransactionKind::Project)
             .await
     }
@@ -47,7 +47,7 @@ impl PostgresProjectReader {
         &self,
         scope: &ProjectScope,
         kind: TransactionKind,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
+    ) -> Result<PostgresProjectCommandTransaction, CommandTransactionError> {
         let transaction = self.unstarted_transaction().await?;
         self.begin(&transaction.client, scope, kind).await?;
         Ok(transaction)
@@ -56,8 +56,8 @@ impl PostgresProjectReader {
     /// The transaction of a connection before its `begin`, which can go with the first statements.
     pub(super) async fn unstarted_transaction(
         &self,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
-        let client = self.connect_challenge().await?;
+    ) -> Result<PostgresProjectCommandTransaction, CommandTransactionError> {
+        let client = self.connect_for_command().await?;
         Ok(PostgresProjectCommandTransaction { client })
     }
 
@@ -66,7 +66,7 @@ impl PostgresProjectReader {
         client: &PooledClient,
         scope: &ProjectScope,
         kind: TransactionKind,
-    ) -> Result<(), ProjectCommandChallengeError> {
+    ) -> Result<(), CommandTransactionError> {
         let begin = match kind {
             TransactionKind::Project => client.batch_execute("BEGIN"),
             TransactionKind::Serializable | TransactionKind::AuthorCommand => {
@@ -87,22 +87,22 @@ impl PostgresProjectReader {
             )
         })
         .await;
-        begun.map_err(challenge_error)?;
+        begun.map_err(transaction_error)?;
         scoped?;
         registered
     }
 
-    pub(super) async fn connect_challenge(
+    pub(super) async fn connect_for_command(
         &self,
-    ) -> Result<PooledClient, ProjectCommandChallengeError> {
-        self.pool.checkout().await.map_err(challenge_error)
+    ) -> Result<PooledClient, CommandTransactionError> {
+        self.pool.checkout().await.map_err(transaction_error)
     }
 }
 
-pub(super) async fn set_challenge_scope_on_client(
+pub(super) async fn set_project_scope(
     client: &Client,
     scope: &ProjectScope,
-) -> Result<(), ProjectCommandChallengeError> {
+) -> Result<(), CommandTransactionError> {
     set_scope(client, scope, PROJECT_SCOPE).await
 }
 
@@ -110,7 +110,7 @@ async fn set_scope(
     client: &Client,
     scope: &ProjectScope,
     settings: &str,
-) -> Result<(), ProjectCommandChallengeError> {
+) -> Result<(), CommandTransactionError> {
     client
         .execute(
             settings,
@@ -118,5 +118,5 @@ async fn set_scope(
         )
         .await
         .map(|_| ())
-        .map_err(challenge_error)
+        .map_err(transaction_error)
 }

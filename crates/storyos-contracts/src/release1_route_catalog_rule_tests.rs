@@ -252,12 +252,6 @@ fn author_edit_keeps_its_one_ingress_and_its_independent_outcome_query() {
         outcome["query_proof"],
         json!({
             "identity": "apply_author_edit_idempotency_key",
-            "header": "X-StoryOS-Anti-Forgery",
-            "header_presence": "only_after_a_challenge_request",
-            "source": "original_project_command_challenge_nonce",
-            "url": "forbidden",
-            "response": "forbidden",
-            "consumption": "none",
             "cache_control": "no-store",
         })
     );

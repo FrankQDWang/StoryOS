@@ -15,7 +15,7 @@ async fn an_assistance_replay_separates_a_project_only_record_from_damaged_assis
         .update_project_assistance(&call.envelope, &call.input)
         .await
         .unwrap();
-    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = &call.envelope.command_binding.idempotency_key;
     let mut errors = Vec::new();
     for evidence in [
         "acknowledgement_format = 'command_response_project.v1', response_assistance = NULL",

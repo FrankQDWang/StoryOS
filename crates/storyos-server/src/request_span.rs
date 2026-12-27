@@ -46,7 +46,7 @@ pub(super) fn record_control_run(
     run_id: &str,
 ) {
     if let Ok(id) = super::canonical_uuid(run_id)
-        && id != envelope.challenge_binding.idempotency_key
+        && id != envelope.command_binding.idempotency_key
     {
         record_run(&id);
     }

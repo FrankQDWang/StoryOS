@@ -12,7 +12,7 @@ async fn run_start_after_other_write(
     admin: &Client,
     project: &str,
     chapter: &str,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     ids_suffix: &str,
     write: (&str, &[&(dyn tokio_postgres::types::ToSql + Sync)]),
 ) -> Result<CreateAgentRunSettlement, CreateAgentRunCommandError> {
@@ -73,11 +73,7 @@ async fn run_start_after_other_write(
 }
 
 /// Asserts that the Run start of `binding` left its key with no row and wrote no Run.
-async fn assert_nothing_written(
-    admin: &Client,
-    project: &str,
-    binding: &ProjectCommandChallengeBinding,
-) {
+async fn assert_nothing_written(admin: &Client, project: &str, binding: &ProjectCommandBinding) {
     let rows = admin
         .query_one(
             "SELECT (SELECT count(*) FROM storyos.command_idempotency

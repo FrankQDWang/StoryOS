@@ -111,11 +111,9 @@ async fn a_failed_first_read_of_the_first_group_gives_its_own_sqlstate() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     let (scope, _chapter_id) = assisted_chapter(&store, "a19").await;
-    let client = store.connect_challenge().await.unwrap();
+    let client = store.connect_for_command().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
-    crate::set_challenge_scope_on_client(&client, &scope)
-        .await
-        .unwrap();
+    crate::set_project_scope(&client, &scope).await.unwrap();
 
     // Each read of the group casts the Run ID to a UUID. The first read, the steering inputs,
     // fails on that cast, and each later read of the group fails with 25P02.
@@ -299,11 +297,9 @@ async fn availability_sqlstate(
     scope: &ProjectScope,
     references: &[AdmittedSelection],
 ) -> Option<SqlState> {
-    let client = store.connect_challenge().await.unwrap();
+    let client = store.connect_for_command().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
-    crate::set_challenge_scope_on_client(&client, scope)
-        .await
-        .unwrap();
+    crate::set_project_scope(&client, scope).await.unwrap();
     let read = crate::selection_references::availability(&client, scope, references).await;
     client.batch_execute("ROLLBACK").await.unwrap();
     sqlstate(read)
@@ -420,9 +416,9 @@ async fn a_failed_read_of_the_second_group_beside_a_chapter_reference_gives_its_
             locations: vec![location],
         },
     )];
-    let client = store.connect_challenge().await.unwrap();
+    let client = store.connect_for_command().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
-    crate::set_challenge_scope_on_client(&client, &fixture.scope)
+    crate::set_project_scope(&client, &fixture.scope)
         .await
         .unwrap();
     let current = AgentRunReadSelection::Current;

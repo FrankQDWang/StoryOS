@@ -219,7 +219,7 @@ primitive failure are residual platform risks rather than Foundation features.
 
 A pure browser claim is intentionally narrower than physical-human
 attestation. Browser-observed input, user activation, a valid session,
-anti-forgery evidence, a command digest, or even a credential ceremony does
+an exact Origin, a command digest, or even a credential ceremony does
 not by itself prove what one physical person saw or meant. A stronger claim
 requires a separately trusted display and confirmation surface that is outside
 the selected Release 1 boundary.
@@ -259,7 +259,7 @@ boundary:
 | editor binding | exact `editor_session_id` when editor-bound, or an explicit not-applicable value |
 | action and request contract | one closed author action class plus API major, method, route template, command schema, and command kind |
 | command meaning | Server-recomputed canonical command digest and Digest Profile covering exact targets, expected Heads or Revisions, and every typed command field |
-| replay protection | exact pre-domain idempotency-record identity and key plus the consumed one-use anti-forgery nonce-record identity; a nonce value is never durable authority |
+| replay protection | exact pre-domain idempotency-record identity and key |
 | lifetime and invocation | Server-clock `issued_at` and `expires_at`, with first invocation admitted only within the owned lifetime and recovery limited to the contract's exact direct-edit branch |
 | settlement | one append-only Admission lifecycle with read-only reconciliation and exactly one `ReceiptSettled` or `RequiresReconfirmation` terminal settlement |
 
@@ -404,18 +404,16 @@ deriving requester identity and exact existing or Server-allocated prospective
 Project Scope and validating the exact Protected Web Client build,
 client-contract and security-policy identities, Client Session Binding and
 generation, applicable Editor Session, action class,
-canonical command digest, target and expected Heads, one-use nonce record,
-idempotency record, and admission lifetime. Approval and Acceptance bind exact
+canonical command digest, target and expected Heads, and
+idempotency record. Approval and Acceptance bind exact
 immutable inputs.
 
 **Required structural mitigation.** The protocol must define one concrete
-request-authentication and anti-forgery binding for both the trusted local
+request-authentication and site binding for both the trusted local
 Client launch and future cloud sessions without requiring account UX now.
 Every state-changing request must use an exact versioned non-simple command,
-reject absent or disallowed Origin and Host at the Server boundary, and bind
-its anti-forgery/session evidence to the trusted User, Project Scope, method,
-and command digest. An Author Edit has no challenge: the exact Host, Origin, cookie, and content type refuse another site ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). For an Author Undo with no challenge request, the Server writes this evidence from the
-request itself ([ADR 0160](../adr/0160-send-a-save-in-one-request.md)). The Server uses separate versioned HMAC-SHA256 domains for the opaque session-binding digest and one-use nonce. The Server secret is the HMAC key and never enters the message, durable record, response, diagnostic, or log. CORS is deny-by-default with an exact first-party origin;
+and reject absent or disallowed Origin and Host at the Server boundary. The exact
+Host, Origin, cookie, and content type refuse another site ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). The Server uses one versioned HMAC-SHA256 domain for the opaque session-binding digest. The Server secret is the HMAC key and never enters the message, durable record, response, diagnostic, or log. CORS is deny-by-default with an exact first-party origin;
 no wildcard credential policy, URL bearer credential, GET mutation, or
 loopback exception is allowed. Cloud transport requires TLS. Local network
 binding and browser private-network behavior are defense in depth, not

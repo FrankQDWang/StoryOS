@@ -81,7 +81,7 @@ impl ErrorProfile {
         Self::QueryCurrentChapter,
         Self::QueryProjection,
         Self::QueryProtocol,
-        Self::Challenge,
+        Self::CommandKey,
         Self::Stream,
     ];
 
@@ -224,7 +224,7 @@ impl ErrorProfile {
                 "rate_limited",
                 "upgrade_required",
             ],
-            Self::Challenge => &[
+            Self::CommandKey => &[
                 "invalid_request",
                 "invalid_session",
                 "operation_denied",

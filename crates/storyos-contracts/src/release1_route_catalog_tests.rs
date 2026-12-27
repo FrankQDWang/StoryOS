@@ -98,7 +98,7 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
                 Some(query)
             }
             Settlement::Read
-            | Settlement::Challenge
+            | Settlement::KeyOutcome
             | Settlement::Stream
             | Settlement::Committed
             | Settlement::CommittedOrReconfirmation => None,

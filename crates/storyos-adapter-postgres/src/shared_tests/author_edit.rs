@@ -3,7 +3,7 @@
 use crate::author_edit::*;
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, EditorClientBinding, EditorSessionId,
-    ProjectCommandChallengeBinding, ProjectScope,
+    ProjectCommandBinding, ProjectScope,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot};
@@ -23,8 +23,8 @@ pub(crate) fn binding(
     path: &str,
     schema: &str,
     key: &str,
-) -> ProjectCommandChallengeBinding {
-    ProjectCommandChallengeBinding {
+) -> ProjectCommandBinding {
+    ProjectCommandBinding {
         project_scope: scope.clone(),
         client_session_binding_digest: "binding:author-edit".to_owned(),
         client_session_generation: 1,
@@ -45,7 +45,7 @@ pub(crate) fn author_command(
     key: &str,
     suffix: &str,
 ) -> ApplyAuthorEditCommand {
-    let challenge_binding = binding(
+    let command_binding = binding(
         scope,
         CommandKind::ApplyAuthorEdit.as_str(),
         "/api/v1/projects/{project_id}/manuscript/author-edits",
@@ -60,7 +60,7 @@ pub(crate) fn author_command(
             client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
             security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
         },
-        challenge_binding,
+        command_binding,
         canonical_command_bytes: Vec::new(),
         correlation_id: format!("018f0000-0000-7001-8000-000000000{suffix}0"),
         ids: AuthorCommandAdmissionIds {
@@ -116,7 +116,7 @@ pub(crate) fn author_command(
 pub(crate) fn bind_canonical_payload(command: &mut ApplyAuthorEditCommand) {
     let author_edit_units = serde_json::to_value(&command.author_edit_units).unwrap();
     let payload = serde_json::json!({
-        "command_schema": command.challenge_binding.command_schema,
+        "command_schema": command.command_binding.command_schema,
         "client_contract_revision": command.client_binding.client_contract_revision,
         "security_policy_revision": command.client_binding.security_policy_revision,
         "correlation_id": command.correlation_id,
@@ -133,7 +133,7 @@ pub(crate) fn bind_canonical_payload(command: &mut ApplyAuthorEditCommand) {
         "author_edit_units": author_edit_units,
     });
     command.canonical_command_bytes = serde_json::to_vec(&payload).unwrap();
-    command.challenge_binding.canonical_command_digest = format!(
+    command.command_binding.canonical_command_digest = format!(
         "sha256:storyos.command.applyAuthorEdit.jcs.v1:{}",
         sha256_hex(&command.canonical_command_bytes)
     );
