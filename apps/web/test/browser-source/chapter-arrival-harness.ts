@@ -311,6 +311,8 @@ export function arrivalServer() {
       treeRevision += 1;
       return author_action_sequence;
     },
+    /** The Editor Sessions of `sessionBases` that the Server no longer has. */
+    closedSessions: new Set<string>(),
     /** The identity of each Editor Session, in the order of creation. */
     sessionIds: () => [...bases.keys()],
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
@@ -459,6 +461,10 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
         message: "The command challenge is invalid or expired." }, 422);
     }
+    // As the Server does, a save whose key has an answer gets that answer again, with no state of the Editor Session.
+    const stored = name !== AUTHOR_EDITS ? undefined
+      : committed.get(`GET ${P}/manuscript/author-edit-outcomes/${server.saveKeys.at(-1)}`) as object | undefined;
+    if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
     const closing = [...sentKeys].find((key) => name === `POST ${P}/manuscript/author-edit-outcomes/${key}/close`);
     if (closing !== undefined) {
       const read = async () => {
@@ -484,6 +490,9 @@ export function arrivalServer() {
     }
     const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
     if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (sessionRead !== undefined && server.closedSessions.has(sessionRead)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
     if (sessionRead !== undefined) {
       return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
     }
@@ -1131,9 +1140,11 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   let lastLoad = loaded;
   /**
    * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the page
-   * has no editor before the load, as in a browser, so the load asks the outcome of each save with no known result.
+   * has no editor before the load, as in a browser, so the load asks the outcome of each save with no known result. After a
+   * `crash`, the page writes nothing more.
    */
-  const reload = async (real = false) => {
+  const reload = async (real = false, { crash = false } = {}) => {
+    if (crash) closeTrackedDatabases(openDatabases);
     view.unmount();
     if (real) leaveEditorSession();
     closeTrackedDatabases(openDatabases);

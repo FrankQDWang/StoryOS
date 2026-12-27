@@ -1,0 +1,228 @@
+import { expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
+import { AUTHOR_EDITS, asksToStay, authorWaits, openWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, ROUTES, SECOND, THIRD, THIRD_PART, click, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { editInOtherTab } from "./other-page-lock.ts";
+import { BLOCK, CHAPTER, PROJECT } from "./scenario.ts";
+
+// Each typed letter is one time on the Server, or one time in 本地恢复内容, for each way in which a page ends or changes
+// while text waits. This file knows only the screen and the Server, and no form of the store of the browser (#2689).
+useDecisionPage();
+
+const candidates = () => [...document.querySelectorAll(".block-proposal-text")];
+/** The two places of typing: the second paragraph, and the candidate of the third one. The candidate of the first is the one that the author accepts. */
+const PLACES = {
+  "the Chapter": { click: () => applyTrustedInput({ operation: "click_block_end", block: 1 }), row: (typed: string) =>
+    ["正文修改 · 未能保存", `Base\nSecond${typed}\nThird`] },
+  "a candidate": { click: () => userEvent.click(candidates().at(-1)!), row: (typed: string) =>
+    ["候选修改 · 未能保存", `Third new.${typed}`] },
+} as const;
+type Place = keyof typeof PLACES;
+const type = async (place: Place, text: string) => {
+  await PLACES[place].click();
+  await userEvent.keyboard(`{End}${text}`);
+};
+
+/** All text of the author: on the Server, on the screen, and in the list. */
+const text = async ({ server, shown }: Workspace) => ({
+  server: [server.texts[CHAPTER]!.body, (await server.candidateEdit!(THIRD_PART.operation_id, [])).before],
+  screen: [shown().body, candidates().at(-1)?.textContent],
+  list: [...document.querySelectorAll("[data-local-recovery] article")].map((row) =>
+    [row.querySelector("p")!.textContent, row.querySelector("[data-local-recovery-text]")!.textContent]),
+});
+/** The Server and the screen have `typed` in the place, and the list has `rows`. The page takes input and shows no failure. */
+const has = (workspace: Workspace, place: Place, typed: string, { first = "Base", rows = [] as (readonly string[])[] } = {}) => {
+  const texts = [`${first}\nSecond${place === "the Chapter" ? typed : ""}\nThird`, `Third new.${place === "a candidate" ? typed : ""}`];
+  return expect.poll(async () => ({ ...await text(workspace), editable: workspace.shown().editable, save: workspace.saveState(),
+    failure: workspace.failure(), asks: asksToStay() }), { timeout: 10_000 })
+    .toEqual({ server: texts, screen: texts, list: rows, editable: true, save: "saved", failure: "", asks: false });
+};
+
+const open = async () => {
+  const workspace = await openPage(ONE, (server) => {
+    Object.assign(server, { undoEdits: true, sessionBases: true });
+    suggestOther(server);
+  });
+  await expect.poll(() => candidates().length).toBe(2);
+  return workspace;
+};
+
+/** The state of the first letter, when the second letter waits behind it. `goes` lets the text go on. */
+const STATES = {
+  "that did not go": { starts: ({ stopIdle }) => { stopIdle(); }, waits: () => true,
+    goes: ({ stopIdle, runIdle }) => { stopIdle(false); runIdle(); } },
+  "that the Server has, with no answer": { starts: ({ server }) => { server.holdAnswer(AUTHOR_EDITS); },
+    waits: ({ server }) => server.isHeld(AUTHOR_EDITS), goes: ({ server }) => { server.release(AUTHOR_EDITS); } },
+  "with no network": { starts: ({ server }) => { server.refuse.add(AUTHOR_EDITS); }, waits: ({ server }) => server.saveKeys.length > 0,
+    goes: ({ server }) => { server.refuse.delete(AUTHOR_EDITS); } },
+} satisfies Record<string, Record<"starts" | "goes", (workspace: Workspace) => void> & { waits: (workspace: Workspace) => boolean }>;
+type State = keyof typeof STATES;
+
+type Way = { act: (workspace: Workspace, goes: () => void) => Promise<void>; typed?: string };
+const reloads = (options?: { crash: boolean }): Way["act"] => async (workspace, goes) => {
+  await workspace.reload(true, options);
+  goes();
+};
+const presses = (keys: string): Way["act"] => async (_workspace, goes) => {
+  await userEvent.keyboard(keys);
+  goes();
+};
+const WAYS = {
+  "no act": { act: async (_workspace, goes) => { goes(); } },
+  "a reload": { act: reloads() },
+  "a crash": { act: reloads({ crash: true }) },
+  "a take-over by a second tab": { act: async (_workspace, goes) => {
+    const closeOtherTab = await editInOtherTab(PROJECT);
+    await expect.poll(() => document.querySelector("[data-edit-here]")).not.toBeNull();
+    goes();
+    await click("[data-edit-here]");
+    closeOtherTab();
+  } },
+  "a closed Editor Session": { act: async (workspace, goes) => {
+    for (const id of workspace.server.sessionIds()) workspace.server.closedSessions.add(id);
+    await reloads()(workspace, goes);
+  } },
+  "an accepted other candidate": { act: async (workspace, goes) => {
+    await click("[data-proposal-accept]");
+    // The decision waits for the text, or the page refuses the click.
+    goes();
+    await expect.poll(() => workspace.server.answered.includes(ROUTES.accept) || workspace.shown().alert !== undefined).toBe(true);
+  } },
+  "one ⌘Z": { act: presses("{Meta>}z{/Meta}"), typed: "a" },
+  "two ⌘Z": { act: presses("{Meta>}zz{/Meta}"), typed: "" },
+  "two ⌘Z and two ⇧⌘Z": { act: presses("{Meta>}zz{Shift>}zz{/Shift}{/Meta}") },
+} satisfies Record<string, Way>;
+
+it.each((Object.keys(PLACES) as Place[]).flatMap((place) => (Object.keys(STATES) as State[]).flatMap((state) =>
+  (Object.keys(WAYS) as (keyof typeof WAYS)[]).map((way) => [place, state, way] as const))))(
+  "keeps text in %s %s one time after %s", async (place, state, way) => {
+    const workspace = await open();
+    const { server } = workspace;
+    const { act, typed = "ab" }: Way = WAYS[way];
+    const { starts, waits, goes } = STATES[state];
+    starts(workspace);
+    await type(place, "a");
+    await expect.poll(() => waits(workspace)).toBe(true);
+    // The pause ends the undo step.
+    authorWaits();
+    await userEvent.keyboard("b");
+    // The letters are in the browser.
+    await expect.poll(asksToStay).toBe(false);
+    await act(workspace, () => { goes(workspace); });
+
+    // The text of a Session that does not open again goes to the list, also beside a letter that the Server has.
+    const closed = way === "a closed Editor Session";
+    const saved = !closed ? typed : state === "that the Server has, with no answer" ? "a" : "";
+    const end = { first: server.answered.includes(ROUTES.accept) ? "First new." : "Base",
+      rows: closed ? [PLACES[place].row("ab")] : [] };
+    await has(workspace, place, saved, end);
+    // The page goes on, and one more load changes nothing.
+    await type(place, "n");
+    await has(workspace, place, `${saved}n`, end);
+    await workspace.reload(true);
+    await has(workspace, place, `${saved}n`, end);
+    expect(server.unexpected).toEqual([]);
+  });
+
+it.each(Object.keys(PLACES) as Place[])("keeps 260 letters in %s that wait behind a save with no answer, also after a reload", async (place) => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await type(place, "a");
+  await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
+  const letters = "bcdefghijklmn".repeat(10);
+  for (const _half of ["first", "second"]) {
+    await userEvent.keyboard(letters);
+    await expect.poll(() => [asksToStay(), workspace.shown().editable, workspace.shown().alert], { timeout: 20_000 })
+      .toEqual([false, true, undefined]);
+  }
+  await workspace.reload(true);
+  server.refuse.delete(AUTHOR_EDITS);
+  await has(workspace, place, `a${letters}${letters}`);
+});
+
+const paragraphs = () => [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")];
+const choose = async (action: string) => {
+  const box = paragraphs()[0]!.getBoundingClientRect();
+  paragraphs()[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20, clientY: box.top + 6 }));
+  await click("[data-paragraph-handle]");
+  await click(`[data-paragraph-action="${action}"]`);
+};
+const [B, S, T] = ["Base", "Second", "Third"].map((name) => [name, undefined] as const) as [Line, Line, Line];
+type Line = readonly [text: string, firstLine: string | undefined];
+/** Each kind of input, and the paragraphs after it with their stored first line. */
+const INPUTS: Record<string, readonly [act: () => Promise<unknown>, after: readonly Line[]]> = {
+  "a paste with a new paragraph": [async () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "1\n2");
+    paragraphs()[1]!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, [B, ["Second1", undefined], ["2", undefined], T]],
+  "Enter and a letter": [() => userEvent.keyboard("{Enter}n"), [B, S, ["n", undefined], T]],
+  "Enter over the start of the next paragraph, and a letter": [async () => {
+    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}{Enter}n");
+  }, [B, S, ["nhird", undefined]]],
+  "a deletion over two paragraphs": [() => userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}{Backspace}"),
+    [B, ["Secondhird", undefined]]],
+  "a composition": [async () => {
+    // The place in the text of the page, with two line breaks between two paragraphs.
+    const at = "Base\n\nSecond".length;
+    await applyImeComposition({ text: "ni", replacementStart: at, replacementEnd: at, selectionStart: 2, selectionEnd: 2 });
+    await applyTrustedInput({ operation: "insert_text", text: "你" });
+  }, [B, ["Second你", undefined], T]],
+  "a first line at Backspace, and a letter": [() => userEvent.keyboard("{Home}{Backspace}n"), [B, ["nSecond", "flush"], T]],
+  "删除段落 of the first paragraph": [() => choose("delete"), [S, T]],
+  "顶格 of the first paragraph and 删除段落": [async () => {
+    await choose("first-line");
+    await choose("delete");
+    // The first Block takes the place and the look of the next one.
+  }, [["Second", "indented"], T]],
+};
+it.each(Object.keys(INPUTS))("keeps %s one time behind a save with no answer, also after a reload", async (input) => {
+  const [act, after] = INPUTS[input]!;
+  const blocks = [B, S, T].map(([line], at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text: line }));
+  const workspace = await openWorkspace((server) => {
+    server.acceptEdits = true;
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird" };
+  });
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("!");
+  await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
+  await userEvent.keyboard("{Backspace}");
+  await PLACES["the Chapter"].click();
+  await userEvent.keyboard("{End}");
+  await act();
+  await expect.poll(asksToStay).toBe(false);
+  const lines = after.map(([line]) => line);
+  await expect.poll(() => paragraphs().map((paragraph) => paragraph.textContent)).toEqual(lines);
+  await workspace.reload(true);
+  expect(paragraphs().map((paragraph) => paragraph.textContent)).toEqual(lines);
+  server.refuse.delete(AUTHOR_EDITS);
+  await expect.poll(() => [server.texts[CHAPTER]!.blocks!.map((block) => [block.text, block.first_line]), workspace.saveState()],
+    { timeout: 10_000 }).toEqual([after, "saved"]);
+  expect(paragraphs().map((paragraph) => paragraph.textContent)).toEqual(lines);
+});
+
+it.each(Object.keys(PLACES) as Place[])("keeps text in %s one time when the disk is full, and then not", async (place) => {
+  const workspace = await open();
+  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
+    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  try {
+    await type(place, "a");
+    await expect.poll(() => [workspace.saveState(), asksToStay()]).toEqual(["needs_attention", true]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  // The author comes back to the tab.
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("focus"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(asksToStay).toBe(false);
+  const rows = [place === "the Chapter" ? ["正文修改 · 未能保存", "Seconda"] : PLACES[place].row("a")];
+  await workspace.reload(true);
+  await has(workspace, place, "", { rows });
+});
