@@ -952,8 +952,8 @@ function ProjectEditorView({
     };
   }, [writing]);
   /**
-   * After a decision that did not apply, the Server can have a later text. No text goes during the read of the Chapter, so
-   * it is not on its own save. When the text is a later one, the Project opens again before the next act and the text.
+   * After a decision that did not apply, the Server can have a later text. No text of the page goes during the read of the
+   * Chapter, so a later Revision is from another place. The Project then opens again before the next act, and before the text.
    */
   const checkText = async () => {
     if (writing === undefined || editorState.kind !== "editor-ready") return;
