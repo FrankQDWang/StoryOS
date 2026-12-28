@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 
+import { heldBlocksKey } from "./accepted-at-click.ts";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { useComposerPort, type ComposerPort } from "./composer-port.ts";
 import { followEditorPlace } from "./editor-place.ts";
@@ -60,11 +61,11 @@ function blockAtPosition(doc: ProseMirrorNode, position: number): Block | undefi
 
 /**
  * The place of the handle at the first line of the Block, or at the line of the position `at` in it, or undefined when
- * that line is not in the view.
+ * that line is not in the view, or when the document has another text than the page (`HeldBlock`).
  */
 function handlePlace(editor: Editor, block: Block, at?: number): Omit<Target, "id"> | undefined {
   const element = editor.view.nodeDOM(block.position);
-  if (!(element instanceof HTMLElement)) return undefined;
+  if (!(element instanceof HTMLElement) || heldBlocksKey.getState(editor.state)?.some(({ blockId }) => blockId === block.node.attrs.id)) return undefined;
   const box = element.getBoundingClientRect();
   const inBlock = at !== undefined && at > block.position && at < block.position + block.node.nodeSize;
   let middle: number;

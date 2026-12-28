@@ -220,7 +220,8 @@ it.each([
   await expect.poll(() => element(".proposal-actions")).toBeNull();
   await expect.poll(() => [workspace.shown().editable, "arriving" in workspace.ready()]).toEqual([true, false]);
   await expect.poll(() => seen(workspace).text).toBe("Secondxy");
-  expect(focused()).toBe(document.body);
+  // The press on a button of the card keeps the focus in the text.
+  await pageBody(workspace);
   await undoesOnce(workspace);
   await expect.poll(() => workspace.shown().alert).toBe(BARRIER);
 });

@@ -175,15 +175,17 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
 
   // A decision is an entry with no title, so the acts of the tree do not see it. Each one has one end.
   it.each([
-    { name: "with a result, and one with none", drops: false, view: true, log: ["one after 1 with a B", "one false", "two after 1 with a B", "two true"] },
-    { name: "with no result that ends the ones that wait", drops: true, view: true, log: ["one after 1 with a B", "two false", "shows two", "one false"] },
-    { name: "with no view", drops: false, view: false, log: ["one false", "two false"] },
+    { name: "with a result, and one with none", drops: false, view: true, log: ["one after 1 with a B", "one false", "text of one",
+      "two after 1 with a B", "two true", "text of two"] },
+    { name: "with no result that ends the ones that wait", drops: true, view: true, log: ["one after 1 with a B", "two false", "text of two",
+      "shows two", "one false", "text of one"] },
+    { name: "with no view", drops: false, view: false, log: ["one false", "text of one", "two false", "text of two"] },
   ])("does decisions between two commands of the tree $name", async ({ drops, view, log: expected }) => {
     const at = page({ answers: ["refused"] });
     const log: string[] = [];
     const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
       target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
-    (applied, last) => { log.push(`${name} ${applied}${last ? " last" : ""}`); });
+    { flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied, last) => { log.push(`${name} ${applied}${last ? " last" : ""}`); });
     const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
       run: async ({ act, key }) => {
         log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
@@ -208,7 +210,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     at.queue.deciding({ dropped: () => {}, run: async () => { at.queue.dropDecisions(); } });
     for (const name of ["one", "two", "three"]) {
       at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
-        target: { proposalId: "p", operationId: "o", revisionId: "r" } }, (_applied, last) => { log.push(`${name} ${last}`); });
+        target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { flush: async () => true, end: () => {} }, (_applied, last) => { log.push(`${name} ${last}`); });
     }
     await at.rest();
     expect(log).toEqual(["two false", "three true", "one true"]);

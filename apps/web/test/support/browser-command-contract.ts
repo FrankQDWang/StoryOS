@@ -13,8 +13,9 @@ export const storyOSBrowserCommandNames = {
 } as const;
 
 export type ImeCompositionRequest = { readonly operation: "cancel" } | {
-  readonly replacementEnd: number;
-  readonly replacementStart: number;
+  /** With none, the composition goes to the selection, as a real input method does. */
+  readonly replacementEnd?: number;
+  readonly replacementStart?: number;
   readonly selectionEnd: number;
   readonly selectionStart: number;
   readonly text: string;
@@ -67,7 +68,7 @@ type AuthorEditSubmissionHoldResult = Readonly<{
 }>;
 export type ProductionHostRequest = Readonly<{
   scenario: "open_edit_reload_two_pages" | "prose_request" | "first_owner_edit"
-    | "conflicted_proposal" | "run_evidence" | "captured_memory" | "multi_proposal" | "removal_proposal" | "paragraph_menu" | "candidate_input" | "candidate_undo" | "candidate_conflict" | "composer_controls"
+    | "conflicted_proposal" | "run_evidence" | "captured_memory" | "multi_proposal" | "removal_proposal" | "paragraph_menu" | "candidate_input" | "candidate_undo" | "accept_typing" | "candidate_conflict" | "composer_controls"
     | "selection_reference" | "research_journey" | "skill_journey" | "plan_journey" | "subrun_journey" | "run_preview_journey" | "stage9_journey" | "project_conversations" | "project_settings"
     | "memory_settings_journey" | "stage7_journey" | "author_voice_journey" | "stage11_journey" | "effort_journey"
     | "chapter_switch_load" | "chapter_switch_load_outcome"
@@ -122,24 +123,14 @@ export function parseImeCompositionRequest(value: unknown): ImeCompositionReques
     exactObject(value, ["operation"], "IME cancellation request");
     return { operation: "cancel" };
   }
-  const request = exactObject(value, [
-    "replacementEnd",
-    "replacementStart",
-    "selectionEnd",
-    "selectionStart",
-    "text",
-  ], "IME composition request");
+  const replaces = typeof value === "object" && value !== null && "replacementStart" in value;
+  const request = exactObject(value, [...replaces ? ["replacementEnd", "replacementStart"] : [], "selectionEnd",
+    "selectionStart", "text"], "IME composition request");
   const text = boundedText(property(request, "text"), "IME composition text");
-  const replacementStart = boundedIndex(
-    property(request, "replacementStart"),
-    1_048_576,
-    "IME replacement start",
-  );
-  const replacementEnd = boundedIndex(
-    property(request, "replacementEnd"),
-    1_048_576,
-    "IME replacement end",
-  );
+  const replacement = !replaces ? {} : {
+    replacementStart: boundedIndex(property(request, "replacementStart"), 1_048_576, "IME replacement start"),
+    replacementEnd: boundedIndex(property(request, "replacementEnd"), 1_048_576, "IME replacement end"),
+  };
   const selectionStart = boundedIndex(
     property(request, "selectionStart"),
     text.length,
@@ -150,10 +141,10 @@ export function parseImeCompositionRequest(value: unknown): ImeCompositionReques
     text.length,
     "IME selection end",
   );
-  if (replacementStart > replacementEnd || selectionStart > selectionEnd) {
+  if ((replacement.replacementStart ?? 0) > (replacement.replacementEnd ?? 0) || selectionStart > selectionEnd) {
     throw new TypeError("IME composition ranges must be ordered");
   }
-  return { replacementEnd, replacementStart, selectionEnd, selectionStart, text };
+  return { ...replacement, selectionEnd, selectionStart, text };
 }
 
 export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
@@ -305,7 +296,7 @@ export function parseAuthorEditSubmissionHoldResult(
 export function parseProductionHostRequest(value: unknown): ProductionHostRequest {
   const request = exactObject(value, ["scenario"], "production host request");
   const scenario = property(request, "scenario");
-  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "paragraph_menu" && scenario !== "candidate_input" && scenario !== "candidate_undo" && scenario !== "candidate_conflict" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_outcome" && scenario !== "history_requests") {
+  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "paragraph_menu" && scenario !== "candidate_input" && scenario !== "candidate_undo" && scenario !== "accept_typing" && scenario !== "candidate_conflict" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_outcome" && scenario !== "history_requests") {
     throw new TypeError("production host scenario is unsupported");
   }
   return { scenario };

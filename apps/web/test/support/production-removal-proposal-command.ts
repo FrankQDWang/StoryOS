@@ -150,11 +150,11 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   await expect.poll(chapterBlocks).toEqual([OPENING, `${FIRST} More.`]);
   const project = "/api/v1/projects/{project}";
   const edit = sent.indexOf(`POST ${project}/manuscript/author-edits`);
-  // The reads of the reopen run in parallel, so their order is free.
-  expect({ decision: sent.slice(0, 1), reopen: sent.slice(1, accepted).sort(), key: sent.slice(accepted, edit + 1) })
+  // The page does not open again. Its reads run in parallel, so their order is free.
+  expect({ decision: sent.slice(0, 1), reads: sent.slice(1, accepted).sort(), key: sent.slice(accepted, edit + 1) })
     .toEqual({ decision: [`POST ${project}/proposals/{id}/acceptances`],
-      reopen: [`GET ${project}/activity`, `GET ${project}/chapters/{chapter}/open-proposals`,
-        `GET ${project}/manuscript/statistics`, `GET ${project}/manuscript/tree`, `GET ${project}/proposals/{id}`],
+      reads: [`GET ${project}/activity`, `GET ${project}/chapters/{chapter}/open-proposals`,
+        `GET ${project}/manuscript/statistics`, `GET ${project}/proposals/{id}`],
       key: [`POST ${project}/manuscript/author-edits`] });
 
   // The second browser saves another Block on its earlier base and catches up with the Chapter without the removed Block,

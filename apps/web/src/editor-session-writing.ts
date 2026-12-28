@@ -8,6 +8,7 @@ import { flattenChapterBody, originOfReplacement, paragraphsEqual, type Captured
 import type { CandidateText } from "./server-texts.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { ownerOf } from "./text-marks.ts";
+import type { TextHold } from "./text-owner.ts";
 import type { GetEditorSessionResponse, UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { backsAtPresses, beforeChange, holdsBlock, type BackAtPress, type DecidedChange, type OpenCard } from "./undone-decision.ts";
@@ -81,9 +82,10 @@ export interface EditorSessionWritingController {
   subscribe(listener: () => void): () => void;
   /**
    * Sends the input that was captured before the call, and waits for its save. True when the Server has it and the page
-   * needs no act of the author. Input after the call does not make the wait longer and does not change the result.
+   * needs no act of the author. Input after the call does not make the wait longer and does not change the result. With
+   * `text`, it is for the input from before the press of a decision.
    */
-  flush(): Promise<boolean>;
+  flush(text?: TextHold): Promise<boolean>;
   /**
    * Waits for each Author Undo, and then for the present try of the saves of the input from
    * before (ADR 0153, ADR 0159).
@@ -545,9 +547,9 @@ export function createEditorSessionWritingController({
   };
 
   const allSaved = () => state.chapterSaved;
-  const flush = async (): Promise<boolean> => {
+  const flush = async (text: Pick<TextHold, "flush"> = texts): Promise<boolean> => {
     // A letter of after the call waits for its own save, and it is no failure of this one.
-    if (await texts.flush()) return stopped || !earlierBase && state.projection.save_state !== "needs_attention";
+    if (await text.flush()) return stopped || !earlierBase && state.projection.save_state !== "needs_attention";
     // Text that did not go is in the store before a decision looks at it.
     await texts.written();
     return false;
@@ -974,8 +976,8 @@ export function createEditorSessionWritingController({
       // Input during the wait is newer than the saved text, so the editor is not quiet.
       if (composing || captured !== capturedBefore) return incomplete();
       if (!queued && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
-      if (!allSaved()) {
-        return { kind: "refused", reason: state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
+      if (!allSaved() && !(queued && texts.waitsForDecision)) {
+        return { kind: "refused", reason: texts.waitsForDecision ? "decision_runs" : state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
       }
       const goes = holds ? texts.pause() : undefined;
       try {

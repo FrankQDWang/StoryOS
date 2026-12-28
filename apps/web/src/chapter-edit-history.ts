@@ -8,15 +8,13 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
 import type { BlockProposalInspect, UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { HeldPresses } from "./held-presses.ts";
+import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts";
 import { focusIsFree } from "./tree-change.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 import type { CardAtClick } from "./waiting-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
-/** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
-type Place = { readonly owner: string; readonly offset: number };
-export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
 /** A longer pause between two inputs ends a run of typing, as in `prosemirror-history`. */
 const UNDO_STEP_PAUSE_MS = 500;
@@ -135,16 +133,16 @@ export function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, 
 }
 
 /** The end of the change from `from` to `to`: an ordinary editor puts the caret there after an undo. */
-export function changedEnd(from: Blocks, to: Blocks): { blockId: string; offset: number } | undefined {
+export function changedEnd(from: Blocks, to: Blocks): Place | undefined {
   const { anchor, before, after } = changedBlocks(from, to);
   const last = after.at(-1);
   if (last === undefined) {
-    const blockId = anchor ?? to[0]?.manuscript_block_id;
-    return blockId === undefined ? undefined : { blockId, offset: anchor === undefined ? 0 : Infinity };
+    const owner = anchor ?? to[0]?.manuscript_block_id;
+    return owner === undefined ? undefined : { owner, offset: anchor === undefined ? 0 : Infinity };
   }
   const had = before.find((block) => block.manuscript_block_id === last.manuscript_block_id);
   const change = had === undefined ? undefined : contiguousUtf16Replace(had.text, last.text);
-  return { blockId: last.manuscript_block_id,
+  return { owner: last.manuscript_block_id,
     offset: change === undefined ? last.text.length : change.from + change.text.length };
 }
 
@@ -259,7 +257,7 @@ export class ChapterEditHistory {
 }
 
 /**
- * The open saves of one text that the page knows, each with the text after it (ADR 0150, ADR 0154): the text of a
+ * The open saves of one text that the page knows, each with the text after it (ADR 0150): the text of a
  * Chapter, or of a candidate. A save that takes earlier saves back takes them off the list. An entry with no action is
  * a text that another command gave.
  */
@@ -423,26 +421,6 @@ export function createChapterHistories(waiting = new HeldPresses()) {
   };
 }
 export type ChapterHistories = ReturnType<typeof createChapterHistories>;
-
-const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
-const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
-
-export function selectedPlaces(doc: Node, selection: { readonly anchor: number; readonly head: number }): Selected {
-  const place = (position: number): Place | undefined => {
-    const at = doc.resolve(position);
-    return at.depth === 0 ? undefined : { owner: ownerOf(at.parent), offset: at.parentOffset };
-  };
-  const [anchor, head] = [place(selection.anchor), place(selection.head)];
-  return anchor === undefined || head === undefined ? undefined : { anchor, head };
-}
-
-function positionOf(doc: Node, { owner, offset }: Place): number | undefined {
-  let found: number | undefined;
-  doc.forEach((node, start) => {
-    if (ownerOf(node) === owner) found = start + 1 + Math.min(offset, node.content.size);
-  });
-  return found;
-}
 
 /** The meta of a transaction that is an undo or a redo of the page: its `InputMark`. */
 export const HISTORY_MOVE = "storyos.historyMove";

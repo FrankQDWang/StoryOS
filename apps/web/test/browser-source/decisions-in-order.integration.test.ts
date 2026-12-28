@@ -81,10 +81,10 @@ it.each([["accept", "accept"], ["accept", "reject"], ["reject", "accept"], ["rej
     await press(second, PARTS[1]!);
     // The page shows both results, and one request is out.
     expect({ ...seen(), ...page(workspace), sent: [...sent] }).toEqual({ body: text(first, second), cards: [],
-      editable: false, save: "saved", sent: [`${first} 1`] });
+      ...READY, sent: [`${first} 1`] });
     workspace.server.release(ROUTES[first]);
     await expect.poll(() => shows(workspace)).toEqual({ body: text(first, second), cards: [], sentences: [], ...READY });
-    expect([sent, workspace.server.texts[CHAPTER]!.body]).toEqual([[`${first} 1`, `${second} 2`], text(first, second)]);
+    await expect.poll(() => [sent, workspace.server.texts[CHAPTER]!.body]).toEqual([[`${first} 1`, `${second} 2`], text(first, second)]);
     await takesInput(workspace);
   });
 
@@ -100,7 +100,7 @@ it("does three decisions in the order of the presses, before the first answer", 
   await held(workspace, ROUTES.accept);
   workspace.server.release(ROUTES.accept);
   await expect.poll(() => shows(workspace)).toEqual({ body, cards: [], sentences: [], ...READY });
-  expect([sent, workspace.server.texts[CHAPTER]!.body]).toEqual([["accept 3", "reject 1", "accept 2"], body]);
+  await expect.poll(() => [sent, workspace.server.texts[CHAPTER]!.body]).toEqual([["accept 3", "reject 1", "accept 2"], body]);
 });
 
 it("decides on two Proposals, and the save of a letter in the second one comes before both", async () => {
@@ -184,6 +184,8 @@ it("shows the sentence of a refused 接受 while the 接受 of another part of t
 
 it("goes on with the next decision when the read of one before it is refused", async () => {
   const workspace = await open(TWO, withOther);
+  // The new editor part has no read of the Proposal.
+  workspace.server.noSessionState = true;
   workspace.server.holdAnswer(ROUTES.accept);
   await press("accept", PARTS[0]!);
   await press("reject", PARTS[2]!);
@@ -199,6 +201,7 @@ it.each([["拒绝", "refused", REFUSED], ["接受", "applied", "接受结果已�
   "does the command of the tree behind %s when the open of the Project has no answer", async (decision, _end, sentence) => {
     const workspace = await open(ONE);
     if (decision === "拒绝") refuses(workspace);
+    workspace.server.noSessionState = true;
     shortLimits();
     workspace.server.hold(READ_A);
     await press(decision === "拒绝" ? "reject" : "accept", PARTS[0]!);

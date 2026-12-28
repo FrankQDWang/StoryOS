@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { HistoryMove } from "./chapter-edit-history.ts";
+import type { KeptCaret } from "./kept-caret.ts";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
@@ -13,6 +14,9 @@ export interface HistoryControls {
   run(move: HistoryMove, pressed: Element | null): void;
   /** Gives the focus to the editor. A Project with no Chapter has none. */
   focus?(): void;
+  /** The selection of the editor, for the next editor part. */
+  caret?(): KeptCaret | undefined;
+  showCaret?(caret: KeptCaret): void;
 }
 
 /** The ⋯ of the manuscript: 撤销 and 重做. Another row needs a decision of the author. */

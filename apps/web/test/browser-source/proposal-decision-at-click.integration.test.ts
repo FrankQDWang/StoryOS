@@ -548,7 +548,7 @@ it.each([
     const before = acceptPage(view);
     await view.click("accept");
     await expect.poll(fake.held).toBe(1);
-    expect(acceptPage(view)).toEqual({ ...before, cards: [], controls: [], editable: "false",
+    expect(acceptPage(view)).toEqual({ ...before, cards: [], controls: [], editable: "true",
       statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
     fake.release();
     await expect.poll(() => ({ commands: answered(fake), page: acceptPage(view) }))
@@ -585,7 +585,7 @@ it("keeps the accepted text of an applied Operation of an independent group on e
         const shown = firstTexts(view);
         fake.release();
         await expect.poll(reopen.calls).toBe(1);
-        expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+        expect(acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
         reopen.release();
         // The install shows the Revision of the answer. The fake resolves each Operation of an applied Proposal.
         await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
@@ -637,7 +637,7 @@ it("ends the accepted form of an applied Accept whose answer has the Revision th
   await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake) => {
     await view.click("accept");
     await expect.poll(fake.held).toBe(1);
-    expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+    expect(acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
     fake.release();
     await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
       .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });

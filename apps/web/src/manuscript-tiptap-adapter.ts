@@ -31,6 +31,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
+import { positionOf, type Selected } from "./kept-caret.ts";
 import { candidateEditLimit, chapterEditLimit, chapterTakes, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
@@ -70,18 +71,15 @@ export function isStoryosHydrateTransaction(transaction: { getMeta: (key: string
   return transaction.getMeta(STORYOS_HYDRATE) === true;
 }
 
-/** Gives the editor the text `blocks`. The caret goes to `caret`. With `scrolls`, it comes into view. */
+/** Gives the editor the text `blocks`, with its cards. The selection goes to `caret`. With `scrolls`, it comes into view. */
 export function hydrateManuscriptBlocks(editor: Editor, blocks: readonly ManuscriptParagraph[],
-  caret?: { blockId: string; offset: number }, scrolls = false): void {
-  const next = editor.schema.nodeFromJSON(manuscriptBlocksJson(blocks));
-  const transaction = editor.state.tr.replaceWith(0, editor.state.doc.content.size, next);
+  caret?: Selected, scrolls = false): void {
+  const { doc } = editor.state;
+  const transaction = editor.state.tr.replaceWith(0, doc.content.size, manuscriptContentWithCandidates(doc, blocks));
   transaction.setMeta(STORYOS_HYDRATE, true);
   transaction.setMeta("addToHistory", false);
-  transaction.doc.forEach((node, start) => {
-    if (node.attrs.id === caret?.blockId) {
-      transaction.setSelection(TextSelection.create(transaction.doc, start + 1 + Math.min(caret!.offset, node.content.size)));
-    }
-  });
+  const [anchor, head] = caret === undefined ? [] : [positionOf(transaction.doc, caret.anchor), positionOf(transaction.doc, caret.head)];
+  if (anchor !== undefined && head !== undefined) transaction.setSelection(TextSelection.create(transaction.doc, anchor, head));
   editor.view.dispatch(scrolls ? transaction.scrollIntoView() : transaction);
 }
 
@@ -227,8 +225,12 @@ export function pageSelection(view: EditorView): TextSelection | undefined {
   const { anchorNode, focusNode } = selection ?? {};
   if (selection === null || anchorNode == null || focusNode == null
     || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return undefined;
-  return TextSelection.create(view.state.doc, view.posAtDOM(anchorNode, selection.anchorOffset),
-    view.posAtDOM(focusNode, selection.focusOffset));
+  const { doc } = view.state;
+  // After the click on a button of a card, the caret of the page can stay between two paragraphs when the card goes. It
+  // shows at the start of the next one, and a click there changes nothing.
+  const made = TextSelection.between(doc.resolve(view.posAtDOM(anchorNode, selection.anchorOffset)),
+    doc.resolve(view.posAtDOM(focusNode, selection.focusOffset)));
+  return made instanceof TextSelection ? made : undefined;
 }
 
 /** Takes the selection of the page when it is in the editor and the text selection of the editor is different (#2019). */

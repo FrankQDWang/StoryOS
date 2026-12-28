@@ -255,6 +255,57 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
 }
 
 /**
+ * A letter in another paragraph between the press of 接受 and its answer, with the real Server (ADR 0164, rule 15). The
+ * letter goes to the Server after the answer, in the same editor part. The first ⌘Z takes the letter back, and the second
+ * one takes the 接受 back. A reload shows the same text and the card.
+ */
+export async function verifyProductionAcceptTyping(context: BrowserContext, origin: string) {
+  const { page, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Accept typing",
+    { script: "propose_block" });
+  const card = page.locator(".block-proposal");
+  const text = await page.locator(".block-proposal-text").textContent();
+  assert.ok(text);
+  edits.length = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let heldAnswers = 0;
+  await page.route((url) => url.pathname.endsWith("/acceptances"), async (route) => {
+    const response = await route.fetch();
+    heldAnswers += 1;
+    await held;
+    await route.fulfill({ response });
+  });
+  const editor = await page.locator(EDITABLE).elementHandle();
+  await card.locator("button[data-proposal-accept]").click();
+  await expect.poll(() => heldAnswers).toBe(1);
+  await blocks.nth(0).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  expect({ cards: await card.count(), first: await blocks.nth(0).textContent(),
+    accepted: await page.locator("[data-accepted-text]").allTextContents(), sent: edits.length })
+    .toEqual({ cards: 0, first: "One.x", accepted: [text], sent: 0 });
+  release();
+  const both = ["One.x", "Two.", text, "Four."];
+  await expect.poll(chapterBlocks).toEqual(both);
+  await page.locator(SAVED).waitFor();
+  expect({ shown: await blocks.allTextContents(), same: await editor!.evaluate((element) => element.isConnected),
+    caret: await page.evaluate(() => [getSelection()?.anchorNode?.textContent, getSelection()?.anchorOffset]) })
+    .toEqual({ shown: both, same: true, caret: ["One.x", 5] });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(chapterBlocks).toEqual(["One.", "Two.", text, "Four."]);
+  await page.locator(SAVED).waitFor();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(chapterBlocks).toEqual(TEXTS);
+  for (const reloads of [true, false]) {
+    await expect(card.locator("button:enabled")).toHaveText(["接受", "拒绝"]);
+    await page.locator(SAVED).waitFor();
+    expect(await blocks.allTextContents()).toEqual(TEXTS);
+    if (reloads) await page.reload();
+  }
+  await page.close();
+}
+
+/**
  * A letter in a paragraph with an open candidate that the page did not read, with the real Server, for a removal
  * candidate and a change candidate (ADR 0158). The Server refuses the Author Edit with `proposal_head_present`. The page
  * catches up: it shows the stored text and the card, the letter is in 本地恢复内容, and the save state is 已保存, not

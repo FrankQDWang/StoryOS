@@ -122,7 +122,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. A close of the key of a save with no answer
- * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). While `hidesOutcomes` is true, no
+ * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0159). While `hidesOutcomes` is true, no
  * answer to a repeat of an applied save arrives.
  */
 export function arrivalServer() {
@@ -210,6 +210,8 @@ export function arrivalServer() {
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
     derived: [] as (readonly [proposalId: string, revisionId: string, chapterId?: string])[],
+    /** The answer of an Acceptance has no state of the Editor Session, so the page opens the Project again. */
+    noSessionState: false,
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
     listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false,
@@ -760,7 +762,7 @@ export function arrivalServer() {
       snapshot = { id: `018f0000-0000-7001-8000-00000095${String(position).padStart(4, "0")}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
-      const state = await server.sessionState();
+      const state = await server.stateOf(String(request.editor_session_id));
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,

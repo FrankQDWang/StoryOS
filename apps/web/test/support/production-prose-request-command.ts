@@ -527,8 +527,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       .click();
     const rejectButton = page.locator(`[data-proposal-id="${secondProposalId}"] button[data-proposal-reject]`);
     await rejectButton.waitFor({ state: "detached" });
+    await expect.poll(() => rejectionPosts).toBe(2);
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
-    assert.equal(rejectionPosts, 2);
     assert.ok(rejectionResult !== undefined);
     assert.equal(rejectionResult.effect.kind, "resolved");
     if (rejectionResult.effect.kind !== "resolved") throw new Error("Rejection did not resolve");
@@ -606,8 +606,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       document.querySelector(".tiptap > p")?.textContent === expected,
     restored.candidate_text, { polling: 100 });
     await acceptButton.waitFor({ state: "detached" });
+    await expect.poll(() => acceptancePosts).toBe(5);
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
-    assert.equal(acceptancePosts, 5);
     const applied = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
     assert.equal(applied.operation_resolution, "applied");
     const acceptedChapter = await getChapter({ ...options, chapterId });

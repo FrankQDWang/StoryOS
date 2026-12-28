@@ -35,8 +35,8 @@ export async function start(fields: object = ONE, prepare: (server: Workspace["s
 }
 export async function accepted(workspace: Workspace, text = NEW) {
   await click("[data-proposal-accept]");
-  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
-    .toEqual([[], text, "saved", true]);
+  await expect.poll(() => [cards(), body(workspace), serverText(workspace), document.querySelector("[data-accepted-text]"),
+    workspace.saveState(), workspace.shown().editable]).toEqual([[], text, text, null, "saved", true]);
 }
 /** The page in the first frame after the key Z of `press`. */
 export async function frameOfUndo<Seen>(seen: () => Seen, press = undo) {
@@ -137,7 +137,9 @@ export async function decided([first, second]: readonly [Decision, Decision], be
   if (typeof between !== "string") await between(workspace);
   else if (between !== "") await letter(workspace, between, block);
   await expect.poll(buttons).toEqual(READY);
-  await click(`[data-proposal-operation-id="${SECOND_CARD[0]}"] [data-proposal-${second}]`);
+  // `userEvent.click` finds a button by its name, and another card can have the same one.
+  await applyTrustedInput({ operation: "pointer_down", selector: `[data-proposal-operation-id="${SECOND_CARD[0]}"] [data-proposal-${second}]` });
+  await applyTrustedInput({ operation: "pointer_up" });
   await expect.poll(cards).toEqual(others);
   await rests(workspace);
   return workspace;

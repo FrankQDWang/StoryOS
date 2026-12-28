@@ -509,14 +509,14 @@ it.each(DECISIONS)("sends no %s that waits when a Run gives its candidate anothe
   }, undefined, { otherConflict: control === "withdraw" });
 });
 
-it("takes no input while a decision reads", async () => {
+it("holds the save of a letter while a decision reads", async () => {
   await withCards("reject", async (view) => {
     await view.listAhead();
     await clickThatReads(view, "reject");
     await view.caretInThird();
     await userEvent.keyboard("?");
     expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, reads: view.fake.heldProposalReads() })
-      .toEqual({ third: "Third", reads: 2 });
+      .toEqual({ third: "Third?", reads: 2 });
     view.fake.releaseRead(-1);
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect({ decided: view.decided, other: view.card(OTHER) !== null, edits: view.fake.edits })
@@ -661,11 +661,10 @@ it("ends 撤回 when the page goes away in the save before it, and its read has 
 
 describe("in the full workspace", () => {
   useArrivalWorkspace();
-  const SWITCH_REFUSED = "无法切换章节：请等这次操作完成。";
   const READ = `GET ${P}/proposals/${PROPOSAL}`;
   const ACCEPTED_REVISION = "018f0000-0000-7001-8000-0000002541f1";
 
-  it.each(["accept", "reject"] as const)("refuses a switch to another Chapter while %s reads", async (control) => {
+  it.each(["accept", "reject"] as const)("holds a switch to another Chapter while %s reads", async (control) => {
     const route = `POST ${P}/proposals/${PROPOSAL}/${ROUTE[control]}`;
     const decided: string[] = [];
     const held: (() => void)[] = [];
@@ -715,17 +714,10 @@ describe("in the full workspace", () => {
     await applyTrustedInput({ operation: "pointer_up" });
     await expect.poll(() => held.length).toBe(2);
     workspace.button(CHAPTER_B).click();
-    await expect.poll(workspace.shown).toMatchObject({ title: server.texts[CHAPTER]!.title, alert: SWITCH_REFUSED });
+    await expect.poll(workspace.shown).toMatchObject({ title: server.texts[CHAPTER]!.title, alert: undefined });
     expect({ decided, card: document.querySelector(`.block-proposal`) }).toEqual({ decided: [], card: null });
     for (const release of held.splice(0)) release();
     await expect.poll(() => decided).toEqual([R2]);
-    await expect.poll(() => workspace.shown().body).toBe(control === "accept" ? `${TEXT}\nSecond!` : "Base\nSecond!");
-    // This fake gives no Editor Session on the Revision of an Acceptance, so only the 拒绝 goes on to the switch.
-    if (control === "accept") return;
-    await expect.poll(async () => {
-      if (workspace.shown().title !== server.texts[CHAPTER_B]!.title) workspace.button(CHAPTER_B).click();
-      await new Promise(requestAnimationFrame);
-      return workspace.shown();
-    }).toMatchObject({ title: server.texts[CHAPTER_B]!.title, body: server.texts[CHAPTER_B]!.body, editable: true });
+    await expect.poll(workspace.shown).toMatchObject({ title: server.texts[CHAPTER_B]!.title, body: server.texts[CHAPTER_B]!.body, editable: true });
   });
 });

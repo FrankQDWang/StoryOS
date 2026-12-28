@@ -22,6 +22,12 @@ import type { TextsPart, TextsView, UnsavedTextsOptions } from "./texts-view.ts"
  */
 type Stop = "refused" | "closed" | "stale" | "held" | ReadonlySet<string>;
 
+/** The text of the page around one decision. */
+export interface TextHold {
+  flush(): Promise<boolean>;
+  end(): void;
+}
+
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
 
 /** One owner of the unsaved texts of one Project. `openUnsavedTexts` gives the one of the page. */
@@ -62,11 +68,29 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let unreadable = false;
   // The Revision of the base when the Server had another text than the one of a save.
   let otherAt: string | undefined;
-  const pauses = new Set<symbol>();
+  // Each hold in its order: the last text that can go before its end, and its one Chapter when it is for a decision.
+  const holds = new Map<symbol, { readonly last: number; readonly chapter?: string | null | undefined }>();
+  // No input joins a text up to this one.
+  let cut = 0;
   let closing: Promise<boolean> | undefined;
   let ends = 0;
 
   const ofChapter = () => chapterId === undefined ? texts.all.filter(isSent) : texts.all.filter((text) => text.chapter_id === chapterId);
+  /** The last text that can go before the end of each hold of the open Chapter. */
+  const holdsHere = () => [...holds.values()].flatMap(({ last, chapter }) => chapter === undefined || chapter === chapterId ? [last] : []);
+  /** The last text that no hold stops. */
+  const free = () => Math.min(texts.last, ...holdsHere());
+  const hold = (last: number, chapter?: string | null) => {
+    const own = Symbol();
+    holds.set(own, { last, chapter });
+    return {
+      to(next: number): void { holds.set(own, { last: next, chapter }); },
+      end(): void {
+        holds.delete(own);
+        saves.wake();
+      },
+    };
+  };
   const ofCandidate = (owner: string) => texts.all.filter(inCandidate).filter(({ candidate }) => ownerOf(candidate) === owner);
   /** A text of a candidate from before a load: the page does not know the text of the Server yet. It is not in the order. */
   const waitsForRead = (text: UnsavedText) => inCandidate(text) && server.candidate(ownerOf(text.candidate)) === undefined
@@ -126,7 +150,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     void change({ remove: [text] });
     return "next";
   };
-  /** The Blocks of a refused request that have an open candidate: only their text goes into the list (ADR 0135). */
+  /** The Blocks of a refused request that have an open candidate: only their text goes into the list (ADR 0158). */
   const findBlocks = async (text: SentText): Promise<LaneStep> => {
     let open: ReadonlySet<string>;
     try {
@@ -152,8 +176,20 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const stop = stops.get(first.key);
       // An open decision keeps the base, so the same conflict comes again: the text waits for the next part.
       if (stop === "stale" && base?.authoritative_head_revision_id === first.sent?.expected_authoritative_revision_id) halted = true;
-      void change(onChapter(own, server.blocks, { place, heads: base?.proposal_head_revision_ids.length ?? 0, mintId,
-        ended: typeof stop === "object" || stop === "refused" ? stop : undefined }));
+      const at = { place, heads: base?.proposal_head_revision_ids.length ?? 0, mintId };
+      if (typeof stop === "object" || stop === "refused") void change(onChapter(own, server.blocks, { ...at, ended: stop }));
+      else {
+        // The texts from before and after the press of a decision that waits stay two texts.
+        let [blocks, from] = [server.blocks, 0];
+        for (const to of [...holdsHere(), texts.last]) {
+          const part = own.filter(({ sequence }) => sequence > from && sequence <= to);
+          if (part.length === 0) continue;
+          const step = onChapter(part, blocks, at);
+          void change(step);
+          blocks = step.remove === undefined ? part.at(-1)!.after : step.put?.filter(inChapter).at(-1)?.after ?? blocks;
+          from = to;
+        }
+      }
     }
     for (const text of ofChapter().filter(inCandidate)) {
       if (stops.has(text.key)) void change(onCandidate(ofCandidate(ownerOf(text.candidate)), place, undefined));
@@ -206,7 +242,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     if (isSent(text) && stops.has(text.key)) return findBlocks(text);
     if (isSent(text)) return send(text, false);
     const { session } = server;
-    if (pauses.size > 0 || text.sequence > through || session === undefined) return "rest";
+    if (text.sequence > Math.min(through, free()) || session === undefined) return "rest";
     if (inChapter(text) && !paragraphsEqual(text.before, session.base_snapshot.materialized_revision.blocks)) return opensAgain();
     const own = inputsOf(text);
     if (changesNothing(text) && own.freeBlock === undefined) {
@@ -224,7 +260,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const goes = { ...text, sent };
     flights.add(text.key);
     // A command that starts during the write can move the base, so the request does not go.
-    if (await change({ put: [goes] }) && !texts.isOver && closing === undefined && pauses.size === 0) return send(goes, true);
+    if (await change({ put: [goes] }) && !texts.isOver && closing === undefined && text.sequence <= free()) return send(goes, true);
     flights.delete(text.key);
     others.wake();
     if (!texts.isOver) {
@@ -258,7 +294,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     return steps.includes("no_answer") ? "no_answer" : "next";
   }, timers);
 
-  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0160). */
+  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0159). */
   const others = createSaveLane(async () => {
     // A Chapter with a request on its way comes after the end of that request.
     const busy = new Set(texts.all.filter(({ key }) => flights.has(key)).map(({ chapter_id: chapter }) => chapter));
@@ -300,6 +336,27 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   };
   globalThis.addEventListener("online", tryNow);
   saves.wake();
+
+  /** Sends the texts up to `last`. True when the Server has them all. It ends with the present try, not with a later one. */
+  const sendsTo = async (last: number): Promise<boolean> => {
+    void writes.write();
+    candidates.now();
+    await candidates.rests();
+    through = Math.max(through, last);
+    saves.now();
+    const isDone = () => !server.isBehind && !ofChapter().some(({ sequence }) => sequence <= last);
+    // The sends go on while the author writes, so their rest is not the end of this wait.
+    return new Promise((resolve) => {
+      const end = () => {
+        checks.delete(check);
+        resolve(isDone());
+      };
+      const check = () => { if (isDone()) end(); };
+      checks.add(check);
+      check();
+      void saves.rests().then(end);
+    });
+  };
 
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
   const chapterInput = (edit: CapturedManuscriptEdit) => {
@@ -374,7 +431,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const cancels = mark?.move === "cancel";
       const alone = cancels || edit.kind === "move_block";
       // A step of ⌘Z and another input have two texts, so that the save of the step can name what it takes back.
-      const joins = last !== undefined && last === ofChapter().at(-1) && !isSent(last) && !alone && inputsOf(last).alone !== true
+      const joins = last !== undefined && last === ofChapter().at(-1) && !isSent(last) && !alone && last.sequence > cut
+        && inputsOf(last).alone !== true
         && inputsOf(last).marks.some(({ move }) => move !== undefined) === (mark?.move !== undefined);
       const joined = joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
       const heads = joined.candidate === undefined ? server.session?.base_snapshot.proposal_head_revision_ids : joined.heads;
@@ -395,42 +453,39 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return text.key;
     },
 
-    /** Sends the texts from before the call. True when the Server has them all. It ends with the present try, not with a later one. */
-    async flush(): Promise<boolean> {
-      const open = ofChapter().at(-1);
-      // A letter after the call starts a text of its own, so that the wait does not become longer.
-      if (open !== undefined) texts.setInputs(open.key, { ...inputsOf(open), alone: true });
-      const last = texts.last;
-      void writes.write();
-      candidates.now();
-      await candidates.rests();
-      through = Math.max(through, last);
-      saves.now();
-      const isDone = () => !server.isBehind && !ofChapter().some(({ sequence }) => sequence <= last);
-      // The sends go on while the author writes, so their rest is not the end of this wait.
-      return new Promise((resolve) => {
-        const end = () => {
-          checks.delete(check);
-          resolve(isDone());
-        };
-        const check = () => { if (isDone()) end(); };
-        checks.add(check);
-        check();
-        void saves.rests().then(end);
-      });
+    /** Sends the texts from before the call (`sendsTo`). A letter after it starts a text of its own, so the wait does not become longer. */
+    flush(): Promise<boolean> {
+      cut = texts.last;
+      return sendsTo(cut);
+    },
+    /** The press of a decision: at its turn, `flush` sends the texts from before the press. Each later one waits for `end`. */
+    press(): TextHold {
+      cut = texts.last;
+      const [last, own] = [cut, hold(cut, chapterId)];
+      return {
+        async flush() {
+          const saved = await sendsTo(last);
+          own.to(0);
+          return saved;
+        },
+        end: own.end,
+      };
+    },
+    /** True when each text of the Chapter with no end is from after the press of a decision that waits or runs. */
+    get waitsForDecision(): boolean {
+      const pressed = [...holds.values()].flatMap(({ last, chapter }) => chapter === chapterId ? [last] : []);
+      return !server.isBehind && ofChapter().every(({ sequence }) => sequence > Math.min(texts.last, ...pressed));
     },
     /** True when the last state is in the store, or in the list when another page has the edit. */
     written: () => writes.write(),
     /** True when the text with the key has no end. */
     isOpen: (key: string): boolean => texts.all.some((text) => text.key === key),
     /** No new request goes until the caller calls the returned function. One that went out goes on, and so does its repeat. */
-    pause(): () => void {
-      const own = Symbol();
-      pauses.add(own);
-      return () => {
-        pauses.delete(own);
-        saves.wake();
-      };
+    pause(): () => void { return hold(0).end; },
+    /** After `pause`: waits for the saves that went out. True when the Server has no text that the page has no answer for. */
+    async sendsEnd(): Promise<boolean> {
+      await saves.rests();
+      return !server.isBehind && !ofChapter().some(isSent);
     },
     /** The Session of the open Chapter after a decision or an Author Undo of the page. The texts go on its text. */
     installs(read: GetEditorSessionResponse): void {
