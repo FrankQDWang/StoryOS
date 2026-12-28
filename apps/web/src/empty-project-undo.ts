@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getManuscriptTree, type GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type AuthorQueue, isCommand, type UndoEntry, undosOf } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, isUndo, type QueueEntry, type UndoEntry, undosOf } from "./author-queue.ts";
 import { sendAuthorUndo } from "./author-undo.ts";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
@@ -50,7 +50,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, presses,
     return () => { live.current = false; };
   }, []);
   /** One Undo and the read after it. Gives the sentence of an Undo that changed nothing. */
-  const undoOne = async (source: string, pressed: Element | null): Promise<string | undefined> => {
+  const undoOne = async (key: string, source: string, pressed: Element | null): Promise<string | undefined> => {
     let told: string | undefined;
     let answered = true;
     try {
@@ -80,46 +80,53 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, presses,
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no later press goes on.
     const ends = !answered && undosOf(authorQueue.snapshot().entries).length > 1;
     if (ends) authorQueue.dropUndos();
+    // The page waits for no answer now, so an editor that opens takes input.
+    authorQueue.changeUndo(key, { out: false });
     if (read) await open.show(next, pressed);
     return answered || !read || ends || frontier.current === source ? told : undefined;
   };
-  const run = async ({ key, pressed }: UndoEntry) => {
+  const run = async ({ key, action, pressed }: UndoEntry) => {
     const { current: source } = frontier;
     if (source == null) {
       authorQueue.dropUndo(key, "gone");
       return;
     }
-    authorQueue.changeUndo(key, { out: true, closes: false });
-    const told = await undoOne(source, pressed);
+    authorQueue.changeUndo(key, { out: true });
+    // The Server takes only its latest action back, so no request goes for another one.
+    const told = action !== undefined && source !== String(action) ? AUTHOR_UNDO_UNCHANGED_MESSAGE : await undoOne(key, source, pressed);
     if (told !== undefined) {
       setSentence(told);
       authorQueue.dropUndos();
     }
-    authorQueue.dropUndo(key, told === undefined && live.current ? "saved" : "not_saved", true);
+    authorQueue.dropUndo(key, told === undefined && live.current ? "saved" : "not_saved");
   };
-  useLayoutEffect(() => authorQueue.undoing(run));
+  // This view asks for the result of no Undo.
+  useLayoutEffect(() => authorQueue.undoing(async (entry) => { if (isUndo(entry)) await run(entry); }));
   const waits = () => undosOf(authorQueue.snapshot().entries).length > 0;
-  const press = (move: "undo" | "redo", pressed: Element | null) => {
-    if (!editsProject(projectId)) return;
+  /** What a press is for: the ⌘Z that ⇧⌘Z takes away, or the act that ⌘Z takes back. The menu asks it too. */
+  const finds = (move: "undo" | "redo"): { readonly takesAway?: UndoEntry; readonly entry?: QueueEntry | undefined } | undefined => {
     const { entries } = authorQueue.snapshot();
     const last = undosOf(entries).at(-1);
-    if (move === "redo") {
-      if (last !== undefined && last === entries.at(-1) && last.out !== true) authorQueue.dropUndo(last.key, "gone");
-      return;
-    }
-    if (entries.length === 0 && frontier.current == null) return;
-    setSentence(undefined);
+    if (move === "redo") return last !== undefined && last === entries.at(-1) && last.out !== true ? { takesAway: last } : undefined;
+    if (entries.length === 0 && opened.author_undo_frontier_sequence == null) return undefined;
     // The entry of a command that waits, so the press ends when that one fails.
-    const of = entries.filter(isCommand).filter(({ key }) => !undosOf(entries).some((undo) => undo.of === key)).at(-1);
-    authorQueue.undo({ of: of?.key, chapterId: undefined, closes: false, pressed, ended: presses.shownWork?.start() ?? (() => {}) });
+    return { entry: entries.filter(isCommand).filter(({ key }) => !undosOf(entries).some((undo) => undo.of === key)).at(-1) };
+  };
+  const press = (move: "undo" | "redo", pressed: Element | null) => {
+    const found = editsProject(projectId) ? finds(move) : undefined;
+    if (found === undefined) return;
+    const { takesAway, entry } = found;
+    if (takesAway !== undefined) return authorQueue.dropUndo(takesAway.key, "gone");
+    setSentence(undefined);
+    authorQueue.undo({ move, at: entry?.place ?? 0, of: entry?.key, chapterId: undefined, closes: false, pressed,
+      ended: presses.shownWork?.start() ?? (() => {}) });
   };
   useEffect(() => {
     if (covered) return;
     for (let move = presses.take(); move !== undefined; move = presses.take()) press(move, null);
   });
   const controls = useRef<HistoryControls>(null);
-  useImperativeHandle(controls, () => ({ run: press, can: (move) => move === "redo" ? waits()
-    : authorQueue.snapshot().entries.length > 0 || opened.author_undo_frontier_sequence != null }));
+  useImperativeHandle(controls, () => ({ run: press, can: (move) => finds(move) !== undefined }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
     const key = pageUndoKey(event);
     if (key === undefined || covered) return;

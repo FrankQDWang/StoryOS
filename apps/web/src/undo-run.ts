@@ -1,4 +1,4 @@
-import type { UndoEntry } from "./author-queue.ts";
+import { isBlind, type UndoEntry } from "./author-queue.ts";
 import { givesNoCard, leavesChapter, sendAuthorUndo } from "./author-undo.ts";
 import { candidateText, type ChapterHistory } from "./chapter-edit-history.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
@@ -61,14 +61,12 @@ export interface UndoPage {
 
 /**
  * `applied`: `session` has the text of now, `noCard` is true for a Rejection whose card cannot come back, `reversal` for
- * an Undo that made a Reversal Proposal, and `opens` names
- * the Chapter that the Undo left the Project in, or null with none. `next`: the act has no way back, or it is no longer the
- * next one, so the press is for the act before it. `moved`: the Server has a later state than the page.
+ * an Undo that made a Reversal Proposal, and `opens` names the Chapter that the Undo left the Project in, or null with none.
+ * `moved`: the Server has a later state than the page.
  */
 export type UndoEnd =
   | { readonly kind: "applied"; readonly session: GetEditorSessionResponse | undefined; readonly noCard: boolean;
-    readonly ofTree: boolean; readonly reversal?: boolean; readonly opens?: string | null | undefined }
-  | { readonly kind: "next" }
+    readonly reversal?: boolean; readonly opens?: string | null | undefined }
   | { readonly kind: "moved"; readonly later: boolean }
   | { readonly kind: "failed"; readonly error?: unknown; readonly unknown?: string };
 
@@ -115,7 +113,8 @@ export function closedAfter(history: ChapterHistory, frontier: string | null | u
  * A letter and its deletion with no pause between them are two open actions, and the page has no step for them. Before an
  * Author Undo, one save with no change takes each such pair of the Chapter and of each candidate back, the latest first, so
  * that the Undo reaches the action before them. The Server refuses a save that names a Block with an open candidate
- * (ADR 0125), so a save of the Chapter names a free Block. False when it has none. A pair from before `act` stays.
+ * (ADR 0125), so a save of the Chapter names a free Block. A pair from before the act of `entry` stays. False when a pair
+ * that must go back is still there: it has no free Block or no place, or its save failed.
  */
 async function cancelEqualSaves(page: UndoPage, entry: UndoEntry): Promise<boolean> {
   const { workspace: { texts }, history, writing } = page;
@@ -134,54 +133,50 @@ async function cancelEqualSaves(page: UndoPage, entry: UndoEntry): Promise<boole
   const order = pairs.flatMap(({ action, edit }) => action === undefined ? [] : [{ action: BigInt(action), edit }])
     .sort((left, right) => left.action > right.action ? -1 : 1);
   for (const [index, { edit }] of order.entries()) {
-    if (edit === undefined || index >= PAIR_PLACES) return false;
-    texts.join(edit, { mark: { move: "cancel", above: entry.action, at: entry.text!.places + index } });
-    if (!await writing.flush(entry.text)) return true;
+    const at = entry.text?.places[index];
+    if (edit === undefined || at === undefined) return false;
+    texts.join(edit, { mark: { move: "cancel", above: entry.action, at } });
+    if (!await writing.flush(entry.text)) return false;
   }
   return true;
 }
-/** The places that a press keeps for the saves of such pairs, or for the step of a candidate. */
-export const PAIR_PLACES = 16;
 
-/** Takes the act of `entry` back at the Server. The page then shows the result (`use-author-undo.ts`). */
+/**
+ * Takes the act of `entry` back at the Server, or with no name in the entry the latest open one. The Server takes only its
+ * latest open action back, so no request goes when that is another one than the entry names. The page then shows the
+ * result (`use-author-undo.ts`).
+ */
 export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd> {
   const { workspace, history, writing, baseUrl, fetchImpl, cryptoImpl, isGone } = page;
   const { project_scope: { project_id: projectId }, editor_session_id: editorSessionId } = workspace.partition;
   const failed = (error?: unknown): UndoEnd => ({ kind: "failed", error });
-  const { action: act, change } = entry;
-  const saved = await writing.flush(entry.text);
+  const { action: act } = entry;
+  const unchanged = (earlierBase?: boolean) => failed(new AuthorUndoUnchangedError(earlierBase));
+  const saved = await writing.flush(entry.text) && await cancelEqualSaves(page, entry);
   if (isGone()) return failed();
   // An editor that needs attention shows its own reason.
   if (writing.snapshot().projection.save_state === "needs_attention") return failed();
-  if (!saved) return failed(new AuthorUndoUnchangedError());
-  // An undo or a redo of the page stays the latest action, and Author Undo does not take it back.
-  const stops = (at: bigint | undefined, reason: UndoLatestAuthorActionUnavailableReason): UndoEnd => {
-    if (act !== undefined && at !== undefined) {
-      history.acts.noWayPast(at);
-      if (change === undefined) return { kind: "next" };
-    }
-    return failed(new AuthorUndoUnavailableError(reason));
-  };
-  if (!await cancelEqualSaves(page, entry)) return stops(act, "barrier");
-  if (isGone()) return failed();
+  if (!saved) return unchanged();
   const { session } = writing.snapshot();
   const open = latestOpen(history, session);
-  if (open === undefined) return failed();
+  if (open === undefined) return act === undefined ? failed() : unchanged(true);
   const { frontier } = open;
-  // The Server takes another action back first, for example of another tab, and the letters have no card.
-  if (history.acts.isLetter(act) && frontier !== String(act)) {
-    history.acts.dropLetters();
-    return { kind: "next" };
-  }
   const { reason, later } = undoStop(history, session, open);
-  if (reason !== undefined) return stops(BigInt(frontier), reason);
+  /** The Server takes nothing back past its latest action, so the next press is for a later step of the page. */
+  const stops = (why: UndoLatestAuthorActionUnavailableReason): UndoEnd => {
+    history.acts.noWayPast(BigInt(frontier));
+    return failed(new AuthorUndoUnavailableError(why));
+  };
+  if (reason !== undefined) return stops(reason);
   if (later !== undefined) return failed(new AuthorUndoLaterChapterError(later));
-  if (change !== undefined && frontier !== String(act)) return failed(new AuthorUndoUnchangedError(true));
-  // The page saved a step after the act, so the press is for that step.
-  const step = history.edits.steps("undo").filter(({ place }) => place < entry.place).at(-1);
-  if (act !== undefined && history.edits.actBefore(step) !== act) return { kind: "next" };
+  /** Another tab has a later act. Nothing on the page shows the letter of a card that is away, so the next press is for the act before it. */
+  const isLater = () => {
+    if (history.acts.of(act)?.letter === true) history.acts.dropLetters();
+    return unchanged(true);
+  };
+  if (act !== undefined && frontier !== String(act)) return isLater();
   // With no network, an Undo that waits for its answer takes the input of the author away.
-  if (entry.closes && navigator.onLine === false) return failed(new AuthorUndoUnchangedError());
+  if (isBlind(entry) && navigator.onLine === false) return unchanged();
   const { base_snapshot: base } = session;
   const readSession = (limited: typeof fetch) => getEditorSession({ baseUrl, projectId, editorSessionId, fetchImpl: limited });
   let treeRead: Promise<void> | undefined;
@@ -211,22 +206,22 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
     if (next !== undefined) history.acts.frontierIs(next.author_undo_frontier_sequence);
     switch (effect.kind) {
       case "reversal_required":
-        return { kind: "applied", session: next, noCard: false, ofTree: false, reversal: true };
+        return { kind: "applied", session: next, noCard: false, reversal: true };
       case "compensated": {
         history.acts.frontierIs(effect.author_undo_frontier_sequence);
         history.decisions.delete(effect.source_sequence);
         // A command of the tree waits for this read, because it goes with the tree revision that it gives.
         await treeRead?.catch(() => {});
         const leaves = "project" in answer && leavesChapter(answer, base.chapter_id);
-        return { kind: "applied", session: leaves ? undefined : next, noCard: givesNoCard(answer), ofTree: treeRead !== undefined,
+        return { kind: "applied", session: leaves ? undefined : next, noCard: givesNoCard(answer),
           ...leaves ? { opens: answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id } : {} };
       }
       case "conflicted":
         if (next !== undefined) workspace.texts.installs(next);
-        return failed(new AuthorUndoUnchangedError(true));
+        return isLater();
       case "unavailable":
         history.noWayBack.set(frontier, effect.reason);
-        return stops(BigInt(frontier), effect.reason);
+        return stops(effect.reason);
       default:
         return failed(new Error("Author Undo did not compensate"));
     }

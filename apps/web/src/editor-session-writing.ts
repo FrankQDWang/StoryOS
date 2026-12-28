@@ -53,15 +53,15 @@ export interface EditorSessionWritingController {
   /**
    * Sends the input that was captured before the call, and waits for its save. True when the Server has it and the page
    * needs no act of the author. Input after the call does not make the wait longer and does not change the result. With
-   * `text`, it is for the input from before the press of a decision.
+   * `text`, it is for the input from before the press of an act.
    */
   flush(text?: TextHold): Promise<boolean>;
   /** Waits for the present try of the saves of the input from before (ADR 0159). */
   whenIdle(): Promise<void>;
   /**
    * Runs a structural command after the editor is quiet: the Server has the input from before the call. With `holds`, no text
-   * goes to the Server before the end of the command, because the command can move the base. A letter that waits for a
-   * decision comes after the command.
+   * goes to the Server before the end of the command, because the command can move the base. A letter that waits for an
+   * act before it comes after the command.
    */
   runAfterQuiesce<Result>(command: (projection: PendingEditProjection) => Promise<Result>, options?: { holds?: boolean })
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
@@ -252,7 +252,7 @@ export function createEditorSessionWritingController({
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait is newer than the saved text, so the editor is not quiet.
       if (composing || captured !== capturedBefore) return incomplete();
-      if (!state.chapterSaved && !texts.waitsForDecision) {
+      if (!state.chapterSaved && !texts.waitsForAct) {
         return { kind: "refused", reason: state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
       }
       const goes = holds ? texts.pause() : undefined;

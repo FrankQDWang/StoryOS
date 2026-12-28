@@ -5,7 +5,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
-import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
+import { heldBlocksKey, type HeldBlock, keepsPlace, keptPlaceKey, landsPlace, shownBlocks, shownElement } from "./accepted-at-click.ts";
 import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidate-input-rule.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
@@ -107,8 +107,6 @@ export interface ManuscriptEditorProps {
   presses?: UndoPresses | undefined;
   /** True while the page opens a Chapter or a later text, so a press is for the editor of after that. */
   opens?: (() => boolean) | undefined;
-  /** True while a command of the tree or a Chapter switch runs: a step of the text then has the inputs of one save. */
-  commandRuns?: (() => boolean) | undefined;
   /** True when the editor stopped, so no press of the Undo key waits for it. The page shows the reason. */
   editorStopped?: (() => boolean) | undefined;
   /** Gets the end of a press of the Undo key that changed nothing. */
@@ -185,7 +183,7 @@ export function ManuscriptEditor({
   editable,
   writing,
   history, historyControls,
-  undo, undoEditor, undone, undidCards = false, shownText = blocks, opens, commandRuns, editorStopped, presses, onFailure,
+  undo, undoEditor, undone, undidCards = false, shownText = blocks, opens, editorStopped, presses, onFailure,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
@@ -279,8 +277,6 @@ export function ManuscriptEditor({
   inputRef.current = arrival ?? writing;
   const editorStoppedRef = useRef(editorStopped);
   editorStoppedRef.current = editorStopped;
-  const commandRunsRef = useRef(commandRuns);
-  commandRunsRef.current = commandRuns;
   const proposalsRef = useRef(proposals);
   proposalsRef.current = proposals;
   const onAcceptProposalRef = useRef(onAcceptProposal);
@@ -296,7 +292,7 @@ export function ManuscriptEditor({
     if (JSON.stringify(selected) !== JSON.stringify(selectedRef.current)) historyRef.current?.endRun();
     selectedRef.current = selected;
   };
-  // The selection at the last press of ⌘Z that changes the text: when it stays, the caret goes to the change.
+  // The selection at the last press of ⌘Z whose text the page does not know: when it stays, the caret goes to the change.
   const undidRef = useRef<Selected>(undefined);
   /** The text of the last render, as the page showed it. */
   const shownTextRef = useRef<readonly ManuscriptParagraph[]>(undefined);
@@ -311,6 +307,11 @@ export function ManuscriptEditor({
   const onFailureRef = useRef(onFailure);
   onFailureRef.current = onFailure;
   const doPressesRef = useRef(() => {});
+  /** A counted press is for what was before it, and an input came after it. */
+  const endsPresses = () => {
+    // The input ends each earlier sentence, so this one shows after it.
+    if (presses?.end() === true) queueMicrotask(() => { onFailureRef.current?.(new AuthorUndoUnchangedError()); });
+  };
   onAcceptProposalRef.current = onAcceptProposal;
   onRejectProposalRef.current = onRejectProposal;
   onWithdrawProposalRef.current = onWithdrawProposal;
@@ -386,8 +387,8 @@ export function ManuscriptEditor({
       const mark = transaction.getMeta(HISTORY_MOVE) as InputMark | undefined ?? {};
       const record = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">, run: boolean) => {
         if (mark.move === undefined) {
-          historyRef.current?.record({ ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.(),
-            composedAtRef.current);
+          endsPresses();
+          historyRef.current?.record({ ...edit, selectedBefore, selectedAfter, run }, composedAtRef.current);
         }
         composedAtRef.current = undefined;
       };
@@ -456,14 +457,13 @@ export function ManuscriptEditor({
     && !composingRef.current && !editor.view.composing && opens?.() !== true;
   useImperativeHandle<UndoEditor | null, UndoEditor | null>(undoEditor, () => editor === null ? null : {
     moves: (move, step, pressed, at) => {
-      if (history === undefined) return "hidden";
       stepWaitedRef.current = at !== undefined;
-      try { return applyStep(editor, history, move, step, pressed, at); } finally { stepWaitedRef.current = false; }
+      try { return applyStep(editor, move, step, pressed, at); } finally { stepWaitedRef.current = false; }
     },
     hasCard: (step) => hasCard(editor.state, step),
     isAway: (move, step) => isAway(editor.state, move, step),
     refuses: (blockIds) => { refuseInputRef.current([...blockIds]); },
-  }, [editor, history]);
+  }, [editor]);
   useImperativeHandle(historyControls, () => ({
     can: (move) => {
       if (editor === null || editorStoppedRef.current?.() === true) return false;
@@ -482,6 +482,8 @@ export function ManuscriptEditor({
    */
   const showCaret = ({ selected, blocks: earlier, focused }: KeptCaret): boolean => {
     if (editor === null) return false;
+    // The place of an Author Undo that waits is the later one.
+    if (keptPlaceKey.getState(editor.state) !== undefined) return true;
     const places = keptPlaces(selected, earlier, blocks);
     const { doc, tr } = editor.state;
     const [anchor, head] = places === undefined ? [] : [positionOf(doc, places.anchor), positionOf(doc, places.head)];
@@ -500,11 +502,12 @@ export function ManuscriptEditor({
       undo!.press(move, pressed, repeat);
       return;
     }
-    const step = history?.next(move);
-    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0105). A held key counts for no later editor.
-    if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (move === "redo" || history!.act() === undefined)
-      && applyStep(editor, history!, move, step, pressed) === "moved" || repeat) return;
-    presses?.add(move);
+    const step = move === "undo" ? history?.latest() : history?.next(move);
+    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0105). A press that counts goes before them.
+    if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (presses?.count ?? 0) === 0
+      && applyStep(editor, move, step, pressed) === "moved") history!.took(move, step);
+    // A held key counts for no later editor, and a read-only tab has none.
+    else if (!repeat && !readOnlyTab) presses?.add(move);
   };
   const pressCount = useSyncExternalStore(presses?.subscribe ?? ignoreChanges, () => presses?.count ?? 0);
   /** Does the presses from while no editor could. */
@@ -611,21 +614,15 @@ export function ManuscriptEditor({
     holds(heldBlocks);
   }, [editor, heldKey, refusedCompositions]);
 
-  // An Author Undo puts the caret at its change, as in an ordinary editor. The document has that text at the answer.
+  // From its press, an Author Undo has the caret at its change, as in an ordinary editor.
   useLayoutEffect(() => {
     if (editor === null || undone === undefined) return;
-    const { doc, selection } = editor.state;
+    undidRef.current = undone.known ? undefined : selectedPlaces(editor.state.doc, editor.state.selection);
     const earlier = shownTextRef.current;
-    const at = !undone.known || earlier === undefined || paragraphsEqual(earlier, shownText) ? undefined : changedEnd(earlier, shownText);
-    if (at !== undefined) {
-      const ids = shownText.map((block) => block.manuscript_block_id);
-      const place = [at.owner, ...ids.slice(0, ids.indexOf(at.owner)).reverse()]
-        // The saved text of a held Block does not show, and the caret has no place at its end.
-        .map((owner) => positionOf(doc, { owner, offset: heldBlocks.some(({ blockId }) => blockId === owner) ? 0 : Infinity })).find((position) => position !== undefined) ?? 1;
-      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, place)).scrollIntoView());
-      if (focusIsFree()) editor.view.focus();
-      undidRef.current = selectedPlaces(doc, editor.state.selection);
-    } else undidRef.current = selectedPlaces(doc, selection);
+    const place = !undone.known || earlier === undefined || paragraphsEqual(earlier, shownText) ? undefined : changedEnd(earlier, shownText);
+    if (place === undefined) return;
+    editor.view.dispatch(keepsPlace(editor.state, place));
+    if (focusIsFree()) editor.view.focus();
   }, [editor, undone?.key]);
   useLayoutEffect(() => { shownTextRef.current = shownText; });
 
@@ -667,7 +664,7 @@ export function ManuscriptEditor({
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
     }
     const shown = jumpShown();
-    showCards(undidCards);
+    showCards(undidCards && keptPlaceKey.getState(editor.state) === undefined);
     showKeptCaret();
     if (!editable) { focusedProposalRef.current = undefined; return; }
     // A jump that landed keeps its mark, and the view follows its candidate until a later act of the author.
@@ -700,6 +697,15 @@ export function ManuscriptEditor({
       }
     });
   }, [editor, proposals, focusProposal, editable, marksLanding, refusedCards, refusedCompositions]);
+
+  // The change comes into view at the press, after its cards show.
+  useEffect(() => {
+    const owner = editor === null ? undefined : keptPlaceKey.getState(editor.state)?.owner;
+    if (editor === null || owner === undefined) return;
+    const block = shownBlocks(editor.state).find(({ blockId, position }) => (blockId ?? editor.state.doc.nodeAt(position)?.attrs.id) === owner);
+    const shown = block && shownElement(editor.view, block);
+    if (shown instanceof HTMLElement) shown.scrollIntoView({ block: "nearest" });
+  }, [editor, undone?.key]);
 
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
@@ -805,7 +811,7 @@ export function ManuscriptEditor({
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && (readOnlyTab || textTakenRef.current !== textGiven
         || written?.chapterSaved === true && written.projection.unsettled_intent_count === 0)))) {
-      // An Undo shows its change, and so does its failure. Each other new text keeps the caret where the author writes.
+      // An Undo with an unknown text shows its change now. Each other new text keeps the caret where the author writes.
       const end = undidRef.current !== undefined && rendered !== undefined
         && JSON.stringify(selectedPlaces(editor.state.doc, editor.state.selection)) === JSON.stringify(undidRef.current)
         ? changedEnd(rendered, blocks) : undefined;
@@ -815,6 +821,8 @@ export function ManuscriptEditor({
     }
     textTakenRef.current = textGiven;
     if (undone === undefined) undidRef.current = undefined;
+    const kept = keptPlaceKey.getState(editor.state);
+    if (kept !== undefined) editor.view.dispatch((undone === undefined ? landsPlace : keepsPlace)(editor.state, kept));
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
@@ -867,14 +875,12 @@ export function ManuscriptEditor({
     /** A composition is an input of a run of typing. */
     const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
       const mark: InputMark = {};
-      // The text of the composition came after such a press.
-      if (presses?.end() === true) onFailureRef.current?.(new AuthorUndoUnchangedError());
+      endsPresses();
       const start = compositionStartRef.current;
       composedAtRef.current = undefined;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
-      historyRef.current?.record({ ...edit, mark, run: true, selectedAfter: selectedRef.current,
-        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, commandRunsRef.current?.(),
-      start?.at);
+      historyRef.current?.record({ ...edit, run: true, selectedAfter: selectedRef.current,
+        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, start?.at);
       return mark;
     };
     const endComposition = (event: CompositionEvent): void => {

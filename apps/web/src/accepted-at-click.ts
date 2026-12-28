@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
+import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
 import { candidateParts } from "./selection-reference-draft.ts";
 import "./accepted-at-click.css";
 
@@ -16,6 +17,52 @@ export type HeldBlock = { blockId: string; text: string } | { blockId: string; r
   | { blockId: string; text: string; heading: boolean; after: string | undefined };
 
 export const heldBlocksKey = new PluginKey<readonly HeldBlock[]>("storyos-held-blocks");
+
+/** The Blocks that an Author Undo gives back and that the document does not have, each with the Block of the document before it. */
+export function returnedBlocks(state: EditorState): ReadonlyMap<string, string | undefined> {
+  const places = new Map<string, string | undefined>();
+  for (const item of heldBlocksKey.getState(state) ?? []) {
+    if ("after" in item) places.set(item.blockId, item.after !== undefined && places.has(item.after) ? places.get(item.after) : item.after);
+  }
+  return places;
+}
+
+/**
+ * The one place of the caret while an Author Undo waits: the change in the text that shows, or the paragraph that comes back
+ * and that the author clicked. The document can have another text there, so the caret of the editor stands near it.
+ */
+export const keptPlaceKey = new PluginKey<Place | undefined>("storyos-kept-place");
+
+/** Puts the caret at `place` of the text that shows, until the author goes to another paragraph. */
+export function keepsPlace(state: EditorState, place: Place): Transaction {
+  const { owner, offset } = place;
+  const returned = returnedBlocks(state);
+  const isHeld = (heldBlocksKey.getState(state) ?? []).some(({ blockId }) => blockId === owner);
+  const position = returned.has(owner) ? positionOf(state.doc, { owner: String(returned.get(owner)), offset: Infinity })
+    // The saved text of a held Block does not show, and the caret has no place at its end.
+    : positionOf(state.doc, { owner, offset: isHeld ? 0 : offset });
+  return state.tr.setSelection(position === undefined ? TextSelection.atStart(state.doc) : TextSelection.create(state.doc, position))
+    .setMeta(keptPlaceKey, { place });
+}
+/** The Undo ended, so the document has the text that shows. The caret goes to its place, and the view stays. */
+export function landsPlace(state: EditorState, place: Place): Transaction {
+  const position = positionOf(state.doc, place);
+  const transaction = state.tr.setMeta(keptPlaceKey, { place: undefined });
+  return position === undefined ? transaction : transaction.setSelection(TextSelection.create(state.doc, position));
+}
+export const keptPlacePlugin = () => new Plugin<Place | undefined>({
+  key: keptPlaceKey,
+  state: {
+    init: () => undefined,
+    apply: (transaction, place, _earlier, { selection }) => {
+      const given = transaction.getMeta(keptPlaceKey) as { place: Place | undefined } | undefined;
+      if (given !== undefined) return given.place;
+      const { $head } = selection;
+      const leaves = transaction.selectionSet && !transaction.docChanged && ($head.depth === 0 || ownerOf($head.parent) !== place?.owner);
+      return leaves ? undefined : place;
+    },
+  },
+});
 
 /** A shown part of an accepted candidate. An empty text has the height of one line, as an empty Block has. */
 function shownPart(tag: "span" | "p" | "h1", text: string, part?: string): HTMLElement {
@@ -129,6 +176,14 @@ export function heldBlocksPlugin(): Plugin<readonly HeldBlock[]> {
         // A later part is no part of the document, so a press on it is one in its Block, which takes no input.
         mousedown: (view, event) => {
           const part = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-accepted-part]") : null;
+          const [owner] = [...returnedBlocks(view.state).keys()].filter((id) => part?.dataset.acceptedPart === `${id}:${RETURNED}`);
+          if (owner !== undefined) {
+            event.preventDefault();
+            view.dispatch(keepsPlace(view.state, { owner, offset: Infinity }));
+            view.focus();
+            return true;
+          }
+          if (keptPlaceKey.getState(view.state) !== undefined) view.dispatch(view.state.tr.setMeta(keptPlaceKey, { place: undefined }));
           const block = heldParts(view.state).find(({ blockId }) => blockId !== undefined && part?.dataset.acceptedPart?.startsWith(`${blockId}:`));
           if (block === undefined) return false;
           event.preventDefault();

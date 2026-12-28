@@ -812,12 +812,11 @@ it("opens the Project one time when an open decision keeps the base of a conflic
 
 it("tells the Server which save a step of ⌘Z takes back", async () => {
   await openProject();
-  const letter: InputMark = {};
-  type("Basea", letter);
+  type("Basea", {});
   await saved();
   type("Base", { move: "undo" });
   type("Baseb", {});
   await saved();
   expect(server.requests.map(({ request }) => request.compensated_source_sequence)).toEqual([undefined, "1", undefined]);
-  expect([letter.action, history.noWayBack.get("2"), history.saves.actions, server.text()]).toEqual([1n, "barrier", ["3"], "Baseb"]);
+  expect([history.noWayBack.get("2"), history.saves.actions, server.text()]).toEqual(["barrier", ["3"], "Baseb"]);
 });

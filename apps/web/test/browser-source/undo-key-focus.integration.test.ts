@@ -441,8 +441,7 @@ it.each(OPEN_STEPS)("does a press one time at the end when $step", async ({ name
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.shown().alert, undoing()])
     .toEqual([title, true, BARRIER, false]);
   await expect.poll(workspace.saveState).toBe("saved");
-  // The rename has no way back at this Server, so the press goes on to the act before it.
-  expect(seen(workspace).undos).toBe(name === RENAME_B ? 2 : 1);
+  expect(seen(workspace).undos).toBe(1);
 });
 
 it.each([

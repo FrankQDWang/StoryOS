@@ -20,6 +20,12 @@ export type AuthorAct =
 
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
+/**
+ * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create leaves the
+ * new Chapter, and the one of the delete of the open Chapter opens that one.
+ */
+export const leavesOf = (act: AuthorAct, openChapterId: string | undefined): string | true | undefined =>
+  act.kind === "create-chapter" ? act.target : act.kind === "delete" && act.target === openChapterId ? true : undefined;
 /** True when `act` names the item that `create` makes. */
 export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
   || act.kind === "move" && act.of === target
@@ -46,7 +52,6 @@ const listOf = (tree: Tree, { item, target }: Place): readonly Row[] =>
   (item === "volume" ? [tree.volumes] : tree.volumes.map((volume) => volume.chapters))
     .find((rows: readonly Row[]) => rows.some((row) => idOf(row) === target)) ?? [];
 const rowOf = (tree: Tree, place: Place) => listOf(tree, place).find((row) => idOf(row) === place.target);
-export const titleOf = (tree: Tree, place: Place): string | undefined => rowOf(tree, place)?.title;
 const withList = (tree: Tree, { item, target }: Place, change: <Each extends Row>(rows: Each[]) => Each[]): Tree =>
   ({ ...tree, volumes: item === "volume" ? change(tree.volumes) : tree.volumes.map((volume) =>
     volume.chapters.some((chapter) => chapter.chapter_id === target) ? { ...volume, chapters: change(volume.chapters) } : volume) });

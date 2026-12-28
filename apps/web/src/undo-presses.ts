@@ -42,5 +42,4 @@ export class UndoPresses {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   };
-  version = (): number => this.#count;
 }
