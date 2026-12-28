@@ -2,11 +2,11 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
-import { ONE, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ACTIVITY, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
+import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
-import { OLD, PART, RENAME_B, UNCHANGED, accepted, body, end, heldUndo, noCardOnce, opens, rename, rests, start, undo } from "./undo-decision-page.ts";
+import { OLD, PART, REMOVE, RENAME_B, UNCHANGED, accepted, body, deletesC, end, heldUndo, noCardOnce, opens, rename, rests, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2676: each ⌘Z that goes to the Server is one request, and its answer has the state of the Editor Session.
 useDecisionPage();
@@ -45,6 +45,62 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>]>([
   await decide(workspace);
   expect(await press(workspace)).toEqual(APPLIED);
   expect([cards(), body(workspace)]).toEqual([PART, OLD]);
+});
+
+const [TREE, STATISTICS, CARDS] = [`GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`, `GET ${P}/chapters/${CHAPTER}/open-proposals`];
+const inMenuOf = async (chapterId: string, row: string) => {
+  await click(`[data-chapter-menu="${chapterId}"]`);
+  await click(row);
+};
+it.each<{ act: string; fields?: object; acts: () => Promise<unknown>; sent: string[]; next?: string[] }>([
+  { act: "a rename", acts: () => rename(), sent: [RENAME_B, TREE, STATISTICS] },
+  { act: "a move", acts: () => inMenuOf(CHAPTER_B, '[data-chapter-move="down"]'), sent: [RENAME_B, TREE, STATISTICS] },
+  { act: "a delete of another Chapter", acts: deletesC, sent: [REMOVE, STATISTICS] },
+  { act: "a create of a Volume", acts: async () => {
+    await click("[data-add-chapter]");
+    await click("[data-create-volume-action]");
+    await userEvent.keyboard("Volume B{Enter}");
+  }, sent: [`POST ${P}/volumes`, TREE, STATISTICS] },
+  // The new Chapter opens, as after a click: its switch, and the open on the new base with the Editor Session.
+  { act: "a create of a Chapter", acts: () => createD(), next: [UNDO, SESSION_READ], sent: [`POST ${P}/volumes/${VOLUME}/chapters`, TREE, STATISTICS,
+    `GET ${P}/chapters/new`, `PUT ${P}/current-chapter`, "GET /api/v1/projects", `GET ${P}`, `GET ${P}/chapters/new`, SESSION_READ,
+    TREE, STATISTICS, `GET ${P}/chapters/new/open-proposals`] },
+  { act: "a 拒绝", acts: () => click("[data-proposal-reject]"), sent: [ROUTES.reject, CARDS, PROPOSAL_READ] },
+  { act: "a 撤回", fields: { ...ONE, ...RECOVERY }, acts: () => click("[data-proposal-withdraw]"),
+    sent: [ROUTES.withdraw, CARDS, PROPOSAL_READ] },
+])("sends one time each request of $act, and the next ⌘Z needs no read before it", async ({ fields, acts, sent, next = [UNDO] }) => {
+  const workspace = await start(fields, (server) => { server.deleteChapter = true; });
+  await frames(5);
+  const before = workspace.server.requests.length;
+  // The time gives the reads of the Activity.
+  const requests = () => workspace.server.requests.slice(before).filter((name) => name !== ACTIVITY)
+    .map((name) => name.replace(workspace.server.created[0] ?? "new", "new")).sort();
+  await acts();
+  await expect.poll(requests).toEqual([...sent].sort());
+  await expect.poll(() => [workspace.saveState(), workspace.shown().editable]).toEqual(["saved", true]);
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  await frames(20);
+  expect(requests()).toEqual([...sent].sort());
+  expect(await press(workspace)).toEqual({ ...APPLIED, requests: next });
+});
+
+// Each answer is lost, and the tree shows the delete. Only the Editor Session then has the Author Action.
+it("takes a delete with no answer back at the next ⌘Z", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  let removed = false;
+  server.routes.set(REMOVE, () => {
+    if (!removed) server.deleteAsAction(CHAPTER_C);
+    removed = true;
+    throw new TypeError("Failed to fetch");
+  });
+  await deletesC();
+  await expect.poll(() => server.requests.filter((name) => name === REMOVE).length, { timeout: 5_000 }).toBe(3);
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  await rests(workspace);
+  expect([workspace.button(CHAPTER_C), workspace.shown().alert]).toEqual([null, undefined]);
+  expect((await press(workspace)).requests[0]).toBe(UNDO);
+  await expect.poll(() => workspace.button(CHAPTER_C)?.textContent).toBe("Chapter C");
 });
 
 it("sends one request for each act of a press that goes on below a card that cannot come back", async () => {

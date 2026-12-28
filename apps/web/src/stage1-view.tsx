@@ -167,7 +167,7 @@ interface ProjectEditorHandle {
   takesSelection: () => boolean;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
-  /** The steps around the command of a delete: the editor rests before it, and the Project opens again after it. */
+  /** The steps around the command of a delete: the editor rests before it, and after it the Project opens again only when the editor needs that. */
   deleteSteps: (act: Extract<AuthorAct, { kind: "delete" }>, go: () => Promise<ActEnd>) => Promise<void>;
   navigateProposal: (destination: ProposalDestination) => void;
   openedProposal: (locator: ProposalLocator) => void;
@@ -880,10 +880,11 @@ function ProjectEditorView({
   // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
   // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
   const catchUpWaitsRef = useRef(false);
-  onEarlierBaseRef.current = () => {
+  const opensLater = async (chapter?: GetChapterResponse) => {
     if (structureRuns()) catchUpWaitsRef.current = true;
-    else void catchUp();
+    else await catchUp(chapter);
   };
+  onEarlierBaseRef.current = () => { void opensLater(); };
   const endStructure = (replaced = false) => {
     structureInFlightRef.current = false;
     deleteRunsRef.current = false;
@@ -948,7 +949,7 @@ function ProjectEditorView({
       frontReadRef.current = read;
       const chapter = await read;
       frontReadRef.current = undefined;
-      if (chapter !== undefined && open && !structureRuns()) await catchUp(chapter);
+      if (chapter !== undefined && open) await opensLater(chapter);
     };
     checkFrontRef.current = front;
     const atFront = () => { void front(); };
@@ -977,8 +978,8 @@ function ProjectEditorView({
         // Another tab can delete the Chapter.
         .catch((error: { status?: unknown }) => error.status === 404 ? "deleted" as const : undefined);
       const isLater = read === "deleted" || read !== undefined && read.chapter.current_revision.revision_id !== installed;
-      if (isLater && installed === revision() && !structureRuns() && partChapterRef.current === currentChapterId) {
-        await catchUp(read === "deleted" ? undefined : read);
+      if (isLater && installed === revision() && partChapterRef.current === currentChapterId) {
+        await opensLater(read === "deleted" ? undefined : read);
       }
       await catchUpRef.current;
     } finally {
@@ -1492,7 +1493,6 @@ function ProjectEditorView({
   };
   const deleteSteps: ProjectEditorHandle["deleteSteps"] = async (act, go) => {
     const noun = act.item === "chapter" ? "章节" : "卷";
-    let replaced = false;
     deleteRunsRef.current = true;
     try {
       const remove = () => runWhenQuiet(async () => {
@@ -1503,14 +1503,12 @@ function ProjectEditorView({
           setSwitchRecovery(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : `无法删除${noun}。`);
           return;
         }
-        // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
         keepUndoSentence();
-        // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
-        if (writing !== undefined && act.target === currentChapterId) catchUpWaitsRef.current = true;
-        if (catchUpWaitsRef.current) return;
-        const next = await reopen();
+        // A deletion moves only the bases on its Chapter, so another editor part stays. It opens again when a switch moved its
+        // base or has no known result, and when the delete has no Author Action, which only the Editor Session then has.
+        if (act.target === currentChapterId || end.action === null || movedRef.current || resultUnknownRef.current) catchUpWaitsRef.current = true;
         // The next command of the queue finds the new part.
-        replaced = await shows(next);
+        if (writing === undefined) await shows(await reopen());
       });
       // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
       // not for a save that gets no answer.
@@ -1535,7 +1533,7 @@ function ProjectEditorView({
     } catch {
       setSwitchRecovery(`无法删除${noun}。`);
     } finally {
-      await endStructure(replaced);
+      await endStructure();
     }
   };
 
@@ -1775,8 +1773,8 @@ function ProjectEditorView({
             await writing?.whenComposed();
             // A switch of the Chapter ended before this open, so its Chapter stays.
             const still = () => partChapterRef.current === selectedChapter.chapter.chapter_id;
-            // The next act of the queue finds the new part.
-            if (still()) await shows(next, { still, caret: caretHere(removalCaret(removed) ?? historyControls.current?.caret?.()) });
+            // The next act of the queue finds the new part. An editor that stopped takes no input again, so a new one starts.
+            if (still()) await shows(next, { still, anew: saveStateRef.current === "needs_attention", caret: caretHere(removalCaret(removed) ?? historyControls.current?.caret?.()) });
           }}
           pageLeft={() => partChapterRef.current !== selectedChapter.chapter.chapter_id}
           checkText={checkText}

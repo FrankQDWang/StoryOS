@@ -4,16 +4,18 @@ import { userEvent } from "vitest/browser";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { SLOW_SAVE_MS } from "../../src/save-state-line.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, openProposals } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, openProposals, refusedSave } from "./chapter-arrival-harness.ts";
 import { CONDITION, type Control, FIRST_PART, type Inspect, ONE, OTHER_PART, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, TWO, type Workspace, answer, cards, click, count,
   decide, element, keyOf, lostAnswer, open, page, reroute, sends, sentences, takesInput, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { REMOVE, deletesC } from "./undo-decision-page.ts";
 
 // Issue 2712: the page keeps no record of a decision. Each state of a card from the press to the result, for each decision
 // (ADR 0123, ADR 0164 rule 5).
 
 useDecisionPage();
+const READ_A = `GET ${P}/chapters/${CHAPTER}`;
 const CONTROLS = ["accept", "reject", "withdraw"] as const;
 const CONFLICT = "候选文字的恢复材料冲突，正文保持不变。";
 /** The candidate with the sentence `text`. The condition of the Withdrawal comes first. */
@@ -269,15 +271,16 @@ it.each([...CONTROLS.map((control) => [control, ""] as const), ["accept", ", wit
   await expect.poll(() => shows(workspace)).toEqual(result(control, letter === "" ? undefined : "Thirdw"));
 });
 
-it.each(["no result", "a refusal"])("changes nothing of the Chapter where the author went before a 撤回 ends with %s", async (end) => {
+it.each(["no result", "a refusal", "a later text"])("changes nothing of the Chapter where the author went before a 撤回 ends with %s", async (end) => {
   const workspace = await start("withdraw");
   const { server } = workspace;
   let go = () => {};
   const held = new Promise<void>((resolve) => { go = resolve; });
   let sent = 0;
-  reroute(server, ROUTES.withdraw, async () => {
+  reroute(server, ROUTES.withdraw, async (before, init) => {
     sent += 1;
     await held;
+    if (end === "a later text") return before(init);
     return end === "a refusal" ? jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied", message: "No." }, 422) : lostAnswer();
   });
   await click("[data-proposal-withdraw]");
@@ -291,17 +294,76 @@ it.each(["no result", "a refusal"])("changes nothing of the Chapter where the au
   await userEvent.keyboard("w");
   const { body } = workspace.shown();
   expect(body).toMatch(/w$/);
-  const projects = count(server.requests, `GET ${P}`);
+  const opens = () => [`GET ${P}`, READ_A].map((name) => count(server.requests, name));
+  const before = opens();
+  if (end === "a later text") server.editElsewhere(CHAPTER);
   go();
-  await expect.poll(() => sent).toBe(end === "a refusal" ? 1 : 3);
+  await expect.poll(() => sent).toBe(end === "no result" ? 3 : 1);
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   await frames(20);
-  expect([document.querySelector(".ProseMirror") === editor, workspace.shown().body, sentences(), count(server.requests, `GET ${P}`)])
-    .toEqual([true, body, [], projects]);
+  expect([document.querySelector(".ProseMirror") === editor, workspace.shown().body, sentences(), opens()])
+    .toEqual([true, body, [], before]);
   server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("saved");
   await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => shows(workspace)).toEqual(notApplied("withdraw", undefined));
+  await expect.poll(() => shows(workspace)).toEqual(notApplied("withdraw", undefined, end === "a later text" ? "Third~" : "Third"));
+});
+
+/** Clicks 撤回, and holds its request before the Server reads it. */
+const withdraws = async ({ server }: Workspace) => {
+  server.hold(ROUTES.withdraw);
+  await click("[data-proposal-withdraw]");
+  await expect.poll(() => server.isHeld(ROUTES.withdraw)).toBe(true);
+};
+
+it("keeps the editor of the Chapter when the author comes back to it before a 撤回 ends with a later text", async () => {
+  const workspace = await start("withdraw", (server) => { server.sessionBases = true; });
+  const { server } = workspace;
+  await withdraws(workspace);
+  for (const [chapter, title] of [[CHAPTER_B, "Chapter B"], [CHAPTER, "Chapter A"]] as const) {
+    await userEvent.click(workspace.button(chapter));
+    await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable]).toEqual([title, false, true]);
+  }
+  const editor = document.querySelector(".ProseMirror");
+  const reads = count(server.requests, READ_A);
+  server.editElsewhere(CHAPTER);
+  await answer(workspace, "withdraw");
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  await frames(20);
+  expect([document.querySelector(".ProseMirror") === editor, count(server.requests, READ_A)]).toEqual([true, reads]);
+});
+
+it("shows the later text of another browser after a delete that waits behind a 撤回 that did not apply", async () => {
+  const workspace = await start("withdraw", (server) => { Object.assign(server, { sessionBases: true, deleteChapter: true, undoEdits: true }); });
+  const { server } = workspace;
+  await withdraws(workspace);
+  await deletesC();
+  const blocks = server.texts[CHAPTER]!.blocks!.map((block) =>
+    block.manuscript_block_id === THIRD ? { ...block, text: "Third elsewhere" } : block);
+  server.editElsewhere(CHAPTER);
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird elsewhere" };
+  await answer(workspace, "withdraw");
+  await expect.poll(() => shows(workspace)).toEqual(notApplied("withdraw", "正文已变化，撤回未完成。", "Third elsewhere"));
+  expect(sends(workspace, REMOVE)).toBe(1);
+});
+
+it("opens the Project after a 撤回 when the Server refused the save before it, and saves the letter", async () => {
+  const workspace = await start("withdraw");
+  const { server } = workspace;
+  server.saveAnswer = refusedSave;
+  server.hold(AUTHOR_EDITS);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("w");
+  await click("[data-proposal-withdraw]");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  server.holdAnswer(ROUTES.withdraw);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => server.isHeld(ROUTES.withdraw)).toBe(true);
+  expect(workspace.saveState()).toBe("needs_attention");
+  server.saveAnswer = undefined;
+  await answer(workspace, "withdraw");
+  await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState(), workspace.shown().editable, cards()])
+    .toEqual(["Base\nSecond\nThirdw", "saved", true, []]);
 });
 
 it("sends a 撤回 of the whole Proposal with its key from another card of it", async () => {
