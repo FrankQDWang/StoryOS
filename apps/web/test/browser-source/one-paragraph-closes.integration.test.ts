@@ -168,9 +168,8 @@ it.each([["accept", 1], ["accept", 2], ["reject", 1], ["reject", 2]] as const)(
     await caretIn("Third");
     await userEvent.keyboard("1");
     await rests(workspace, ["Base", "Second", "Third1"]);
-    // No pause: the press of the decision ends the run of typing.
+    // No pause and no move of the caret: the press of the decision ends the run of typing.
     await decide(workspace, control);
-    await caretIn("Third");
     await userEvent.keyboard("2");
     for (let count = 0; count < presses; count += 1) await undo();
     await answer(workspace, control);
