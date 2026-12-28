@@ -76,7 +76,7 @@ it.each(CONTROLS)("gives the candidate of %s back after the limits when the Serv
     await takesInput(workspace);
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
-    expect(keys.length).toBe(1);
+    await expect.poll(() => keys.length).toBe(1);
   });
 
 // The number of the requests that get no answer.

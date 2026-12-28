@@ -93,7 +93,8 @@ it("is as before after a reload that follows the letter and its deletion", async
   await press("y");
   await expect.poll(() => page(workspace)).toEqual(saved(`${CANDIDATE}y`));
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.shown().title, workspace.saveState()]).toEqual(["Chapter B", "saved"]);
+  await expect.poll(() => [workspace.ready(), workspace.saveState()])
+    .toEqual([{ title: "Chapter B", body: "Beta", editable: true, alert: undefined }, "saved"]);
   workspace.server.routes.delete(AUTHOR_EDITS);
   workspace.server.acceptEdits = true;
   await workspace.typeAtEnd("z");
