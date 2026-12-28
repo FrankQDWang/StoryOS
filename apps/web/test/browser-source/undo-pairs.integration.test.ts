@@ -59,7 +59,7 @@ it.each<[Answers, string]>([
   ["held", "letter and its deletion, 接受 of a change, the answers, ⌘Z"],
   ["held", "拒绝, ⌘Z, ⌘Z, rename, ⌘Z"],
   // The second create ends the ⌘Z of the time of the first one.
-  ["held", "letter in a candidate, move, the answers, create, ⌘Z, create, ⌘Z, ⌘Z, ⌘Z, ⌘Z"],
+  ["held", "letter in a candidate, move, the answers, create, ⌘Z, create, ⌘Z, ⌘Z, ⌘Z, ⌘Z, ⌘Z"],
   ["held", "letter in a candidate, rename, 撤回, the answers, delete of the open Chapter, ⌘Z, ⌘Z, ⌘Z, ⌘Z"],
   ["held", "delete of another Chapter, ⌘Z, rename, ⇧⌘Z, ⌘Z"],
 ])("gives the first state back: %s: %s", async (answers, steps) => {
