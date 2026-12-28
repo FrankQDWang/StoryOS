@@ -1,4 +1,4 @@
-use storyos_application::{CreateChapterInput, CreateChapterPublicOrder};
+use storyos_application::{CreateChapterInput, CreateChapterPublicOrder, NewChapterIdentity};
 use storyos_core::TransitionOutcome;
 
 use super::command_admission::{
@@ -6,6 +6,7 @@ use super::command_admission::{
     controlled_project, positive, structure_title,
 };
 use super::contract_reason::contract_reason;
+use super::page_identity::{create_problem, page_identity};
 use super::*;
 
 const CREATE_CHAPTER: ProjectCommandRoute = ProjectCommandRoute {
@@ -49,7 +50,15 @@ pub(super) async fn create_chapter(
                     }
                 }
             };
+            let identity = match &input.identity {
+                None => None,
+                Some(new) => Some(NewChapterIdentity {
+                    chapter_id: page_identity(&new.chapter_id)?,
+                    first_block_id: page_identity(&new.first_block_id)?,
+                }),
+            };
             Ok(CreateChapterInput {
+                identity,
                 volume_id: volume_id.clone(),
                 title,
                 placement,
@@ -62,7 +71,7 @@ pub(super) async fn create_chapter(
         .store
         .create_chapter(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| CREATE_CHAPTER.problem(error))?;
+        .map_err(|error| create_problem(&CREATE_CHAPTER, error))?;
     admitted.hold_first_acknowledgement().await;
     let mut authority = None;
     let result = settlement.outcome.receipt_result();

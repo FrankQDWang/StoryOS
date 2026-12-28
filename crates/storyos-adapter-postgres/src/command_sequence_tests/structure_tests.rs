@@ -216,6 +216,7 @@ async fn a_create_receipt_without_its_order_replays_the_historical_acknowledgeme
     let earlier = create_chapter_call(&store, /*base*/ 0x9610).await;
     create_chapter(&store, &earlier).await.unwrap();
     let input = CreateChapterInput {
+        identity: None,
         placement: CreateChapterPlacement::Append,
         volume_id: earlier.input.volume_id.clone(),
         title: "Chapter B".to_owned(),

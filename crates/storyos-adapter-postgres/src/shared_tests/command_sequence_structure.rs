@@ -7,10 +7,10 @@ use crate::shared_tests::command_sequence_support::{
 };
 use storyos_application::{ChapterId, EditorSessionId, VolumeId};
 use storyos_application::{
-    CreateChapterInput, CreateChapterSettlement, CreateVolumeInput, CreateVolumeSettlement,
-    DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput, DeleteVolumeSettlement,
-    ProjectCommandError, ProjectScope, SetCurrentChapterInput, UpdateChapterInput,
-    UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
+    CreateChapterInput, CreateChapterSettlement, CreateStructureError, CreateVolumeInput,
+    CreateVolumeSettlement, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
+    DeleteVolumeSettlement, ProjectCommandError, ProjectScope, SetCurrentChapterInput,
+    UpdateChapterInput, UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{CreateChapterPlacement, ReasonCode, ReceiptResult, TransitionOutcome};
@@ -18,7 +18,7 @@ use storyos_core::{CreateChapterPlacement, ReasonCode, ReceiptResult, Transition
 pub(crate) async fn create_volume(
     store: &PostgresProjectReader,
     call: &CommandCall<CreateVolumeInput>,
-) -> Result<CreateVolumeSettlement, ProjectCommandError> {
+) -> Result<CreateVolumeSettlement, CreateStructureError> {
     store.create_volume(&call.envelope, &call.input).await
 }
 
@@ -39,7 +39,7 @@ pub(crate) async fn delete_volume(
 pub(crate) async fn create_chapter(
     store: &PostgresProjectReader,
     call: &CommandCall<CreateChapterInput>,
-) -> Result<CreateChapterSettlement, ProjectCommandError> {
+) -> Result<CreateChapterSettlement, CreateStructureError> {
     store.create_chapter(&call.envelope, &call.input).await
 }
 
@@ -113,6 +113,7 @@ pub(crate) async fn new_volume(
     expected_tree_revision: u64,
 ) -> VolumeId {
     let input = CreateVolumeInput {
+        volume_id: None,
         title: format!("Volume {suffix:04x}"),
         expected_tree_revision,
     };
@@ -132,6 +133,7 @@ pub(crate) async fn new_chapter(
     expected_tree_revision: u64,
 ) -> ChapterId {
     let input = CreateChapterInput {
+        identity: None,
         volume_id: volume_id.as_ref().to_owned(),
         title: format!("Chapter {suffix:04x}"),
         placement: CreateChapterPlacement::Append,
@@ -155,6 +157,7 @@ pub(crate) async fn titled_volume(
     expected_tree_revision: u64,
 ) -> String {
     let input = CreateVolumeInput {
+        volume_id: None,
         title: title.to_owned(),
         expected_tree_revision,
     };
@@ -175,6 +178,7 @@ pub(crate) async fn titled_chapter(
     expected_tree_revision: u64,
 ) -> String {
     let input = CreateChapterInput {
+        identity: None,
         volume_id: volume_id.to_owned(),
         title: title.to_owned(),
         placement: CreateChapterPlacement::Append,
@@ -239,6 +243,7 @@ pub(crate) async fn create_volume_call(
 ) -> CommandCall<CreateVolumeInput> {
     let scope = seed_project(store, &format!("{base:04x}")).await;
     let input = CreateVolumeInput {
+        volume_id: None,
         title: "Volume".to_owned(),
         expected_tree_revision: 1,
     };
@@ -332,6 +337,7 @@ pub(crate) async fn create_chapter_call(
     let scope = seed_project(store, &format!("{base:04x}")).await;
     let volume_id = new_volume(store, &scope, base + 1, /*expected_tree_revision*/ 1).await;
     let input = CreateChapterInput {
+        identity: None,
         volume_id: volume_id.as_ref().to_owned(),
         title: "Chapter".to_owned(),
         placement: CreateChapterPlacement::Append,

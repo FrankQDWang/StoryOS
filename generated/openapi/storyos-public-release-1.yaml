@@ -780,7 +780,7 @@ paths:
         '405':
           description: Method not allowed
         '409':
-          description: Idempotency or tree revision conflict
+          description: Idempotency, identity, or tree revision conflict
         '412':
           description: Session binding refused
         '413':
@@ -983,7 +983,7 @@ paths:
         '405':
           description: Method not allowed
         '409':
-          description: Idempotency or tree revision conflict
+          description: Idempotency, identity, or tree revision conflict
         '412':
           description: Session binding refused
         '413':

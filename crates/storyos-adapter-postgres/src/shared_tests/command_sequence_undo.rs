@@ -137,6 +137,7 @@ pub(crate) async fn undo_call(
                 .unwrap()
                 .get(/*idx*/ 0);
             let input = CreateVolumeInput {
+                volume_id: None,
                 title: "Volume".to_owned(),
                 expected_tree_revision: expected_tree_revision.try_into().unwrap(),
             };

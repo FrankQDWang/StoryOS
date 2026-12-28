@@ -336,14 +336,14 @@ pub(crate) async fn undo_named(
 /// Settles one call, replays it with new request identities, and requires an equal settlement.
 ///
 /// Returns the stored Receipt result kind and the authority rows of the first settlement.
-pub(crate) async fn replayed_outcome<I: Clone, A, N, C, R, P, Z>(
+pub(crate) async fn replayed_outcome<I: Clone, A, N, C, R, P, Z, E: Debug>(
     store: &PostgresProjectReader,
     admin: &Client,
     call: &CommandCall<I>,
     settle: impl AsyncFn(
         &PostgresProjectReader,
         &CommandCall<I>,
-    ) -> Result<ProjectCommandSettlement<A, N, C, R, P, Z>, ProjectCommandError>,
+    ) -> Result<ProjectCommandSettlement<A, N, C, R, P, Z>, E>,
 ) -> (String, [i64; 5])
 where
     A: Debug + PartialEq,

@@ -150,10 +150,11 @@ pub use manuscript_statistics::{
 };
 pub use manuscript_structure::{
     ChapterCreated, ChapterDeleted, CreateChapterInput, CreateChapterPublicOrder,
-    CreateChapterSettlement, CreateVolumeInput, CreateVolumePublicOrder, CreateVolumeSettlement,
-    DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput, DeleteVolumeSettlement,
-    UpdateChapterInput, UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
-    VolumeCreated, VolumeDeleted,
+    CreateChapterSettlement, CreateStructureError, CreateVolumeInput, CreateVolumePublicOrder,
+    CreateVolumeSettlement, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
+    DeleteVolumeSettlement, NewChapterIdentity, NewIdentityInUse, UpdateChapterInput,
+    UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement, VolumeCreated,
+    VolumeDeleted,
 };
 pub use manuscript_tree::{
     CanonicalManuscriptTree, ChapterNode, GetManuscriptTree, VolumeId, VolumeNode,

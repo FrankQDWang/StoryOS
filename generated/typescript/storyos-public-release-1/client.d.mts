@@ -155,7 +155,7 @@ export type CreateEditorSessionResponse = { schema_id: string, correlation_id: s
 
 export type GetEditorSessionResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, author_undo_frontier_chapter_id?: string | null, };
 
-export type CreateVolumeInput = { title: string, expected_tree_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateVolumeInput = { title: string, expected_tree_revision: string, volume_id?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateVolumeRequest = { command_schema: string, create_volume_input: CreateVolumeInput, };
 
@@ -197,7 +197,9 @@ export type DeleteVolumeResponse = { schema_id: string, correlation_id: string, 
 
 export type CreateChapterPlacement = { "kind": "before", chapter_id: string, } | { "kind": "after", chapter_id: string, };
 
-export type CreateChapterInput = { title: string, expected_tree_revision: string, placement?: CreateChapterPlacement, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateChapterIdentity = { chapter_id: string, first_block_id: string, };
+
+export type CreateChapterInput = { title: string, expected_tree_revision: string, placement?: CreateChapterPlacement, identity?: CreateChapterIdentity, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateChapterRequest = { command_schema: string, create_chapter_input: CreateChapterInput, };
 

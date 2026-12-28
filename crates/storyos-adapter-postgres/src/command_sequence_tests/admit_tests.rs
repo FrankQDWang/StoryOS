@@ -694,7 +694,10 @@ async fn a_key_that_does_not_settle_leaves_no_admission() {
     let first = with_skipped_update(&admin, command_keys, &when[2], first).await;
     let second = store.create_project(&projects[1]);
     let second = with_skipped_update(&admin, project_keys, &when[3], second).await;
-    assert!(matches!(volume, Err(ProjectCommandError::Unavailable(_))));
+    assert!(matches!(
+        volume.map_err(SequenceError::sequence),
+        Err(ProjectCommandError::Unavailable(_))
+    ));
     assert!(matches!(
         work.map_err(SequenceError::sequence),
         Err(ProjectCommandError::Unavailable(_))

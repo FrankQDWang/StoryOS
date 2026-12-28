@@ -20,7 +20,7 @@ pub(crate) async fn insert_first_chapter(
     titles: &FirstChapterTitles,
 ) -> Result<ChapterId, ProjectCommandError> {
     let volume_id = Uuid::now_v7().to_string();
-    let chapter_id = Uuid::now_v7().to_string();
+    let identity = crate::create_chapter::server_identity();
     let revision_id = Uuid::now_v7().to_string();
     let volume = insert_volume(client, scope, &volume_id, &titles.volume).await;
     one_row(volume, "the first Volume has no row")?;
@@ -28,7 +28,7 @@ pub(crate) async fn insert_first_chapter(
         client,
         scope,
         (&volume_id, /*tree_order*/ 1),
-        &chapter_id,
+        &identity,
         &revision_id,
         &titles.chapter,
     )
@@ -40,12 +40,12 @@ pub(crate) async fn insert_first_chapter(
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &chapter_id,
+                &identity.chapter_id,
             ],
         )
         .await;
     one_row(opened, "the new Project has no row")?;
-    Ok(ChapterId::new(chapter_id))
+    Ok(ChapterId::new(identity.chapter_id))
 }
 
 /// The complete payload of `project_created`: an empty Project, or one that opens on its first Chapter.

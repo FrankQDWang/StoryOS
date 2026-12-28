@@ -11,10 +11,25 @@ use storyos_core::{
     UpdateVolumeRefusal,
 };
 
-use crate::{ChapterId, StructureSettlement, VolumeId};
+use crate::{ChapterId, RefusableCommandError, StructureSettlement, VolumeId};
+
+/// The IDs that the page gives to a new Chapter and to its first paragraph.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NewChapterIdentity {
+    pub chapter_id: String,
+    pub first_block_id: String,
+}
+
+/// An ID that the page gives to a new item is in use in the Project, also when its item is deleted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NewIdentityInUse;
+
+pub type CreateStructureError = RefusableCommandError<NewIdentityInUse>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateVolumeInput {
+    /// The ID that the page gives to the new Volume.
+    pub volume_id: Option<String>,
     pub title: String,
     pub expected_tree_revision: u64,
 }
@@ -72,6 +87,7 @@ pub type DeleteVolumeSettlement = StructureSettlement<
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateChapterInput {
+    pub identity: Option<NewChapterIdentity>,
     pub volume_id: String,
     pub title: String,
     pub placement: CreateChapterPlacement,

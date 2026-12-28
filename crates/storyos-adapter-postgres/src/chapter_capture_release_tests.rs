@@ -93,6 +93,7 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
         .enumerate()
     {
         let input = CreateChapterInput {
+            identity: None,
             volume_id: volume_id.clone(),
             title: title.to_owned(),
             placement: CreateChapterPlacement::Append,

@@ -48,6 +48,7 @@ mod manuscript_search;
 mod manuscript_statistics;
 mod manuscript_tree;
 mod memory_entries;
+mod page_identity;
 mod passage_targets;
 mod pause_agent_run;
 mod project_conversations;
