@@ -154,12 +154,15 @@ it("gives the card of a refused decision back before the reads of the new editor
   const workspace = await open(TWO);
   refuses(workspace);
   const list = openProposals(CHAPTER);
-  workspace.server.hold(list);
+  workspace.server.refuse.add(list);
+  workspace.server.holdAnswer(ROUTES.accept);
   await press("accept", PARTS[0]!);
   await press("reject", PARTS[1]!);
-  await held(workspace, list);
+  await held(workspace, ROUTES.accept);
+  workspace.server.release(ROUTES.accept);
   await expect.poll(() => [sends(workspace, ROUTES.reject), seen()]).toEqual([1, { body: "First new.\nSecond\nThird", cards: [PARTS[1]] }]);
-  workspace.server.release(list);
+  workspace.server.refuse.delete(list);
+  globalThis.dispatchEvent(new Event("online"));
   await expect.poll(() => shows(workspace)).toEqual({ body: "First new.\nSecond\nThird", cards: [PARTS[1]], sentences: [REFUSED], ...READY });
 });
 
