@@ -79,6 +79,8 @@ export class ServerActs {
   #known = 0n;
   /** The place of the latest press of such an act. */
   begun = 0;
+  /** The place of the latest act of the author, also an input. */
+  last = 0;
 
   add(act: ServerAct): void {
     this.see(act.action);
@@ -100,9 +102,9 @@ export class ServerActs {
     return this.#acts.reduce<ServerAct | undefined>((latest, act) => latest === undefined || act.action > latest.action ? act : latest, undefined);
   }
 
-  /** The latest press of `chapterId` or of each Chapter. `taken` has the acts whose Author Undo waits or runs. */
-  latest(chapterId: string, taken: ReadonlySet<bigint | undefined>): ServerAct | undefined {
-    return this.#acts.filter((act) => !taken.has(act.action) && (act.chapterId === undefined || act.chapterId === chapterId))
+  /** The latest press before `before` of `chapterId` or of each Chapter. `taken` has the acts whose Author Undo waits or runs. */
+  latest(chapterId: string, taken: ReadonlySet<bigint | undefined>, before: number): ServerAct | undefined {
+    return this.#acts.filter((act) => !taken.has(act.action) && act.place < before && (act.chapterId === undefined || act.chapterId === chapterId))
       .sort((left, right) => left.place - right.place || (left.action < right.action ? -1 : 1)).at(-1);
   }
 
@@ -211,11 +213,12 @@ export class ChapterEditHistory {
     const start = joins ? replaced(edit.before, indexIn(edit.before, last.anchor, last.after), last.after, last.before)
       : undefined;
     this.endRedo();
+    this.#acts.last = nextPlace();
     if (start !== undefined) this.drop(last!);
     // A letter and its deletion in one run leave no step, and they end the run.
     this.#runs = edit.run && (start === undefined || !paragraphsEqual(start, edit.after));
     if (start === undefined || !paragraphsEqual(start, edit.after)) {
-      this.#put("undo", { ...edit, ...changedBlocks(start ?? edit.before, edit.after), place: nextPlace(),
+      this.#put("undo", { ...edit, ...changedBlocks(start ?? edit.before, edit.after), place: this.#acts.last,
         ...start === undefined ? {} : { selectedBefore: last!.selectedBefore } });
     }
   }
@@ -379,7 +382,7 @@ export function createChapterHistories(presses = new UndoPresses()) {
         edits.endRun();
         if (act !== undefined && (act.ofChapter ?? id) === id) edits.endRedo();
       }
-      if (act !== undefined) acts.begun = nextPlace();
+      if (act !== undefined) acts.begun = acts.last = nextPlace();
     },
     acts,
   };

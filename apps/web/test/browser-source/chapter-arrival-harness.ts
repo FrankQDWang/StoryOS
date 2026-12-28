@@ -225,6 +225,12 @@ export function arrivalServer() {
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     /** The requests that get no answer, also not later: the Server can drop the work of a request that the page ended. */
     silent: undefined as ((name: string) => boolean) | undefined,
+    /** The requests whose answers wait until `releaseAll`. */
+    holdsAnswers: undefined as ((name: string) => boolean) | undefined,
+    releaseAll() {
+      server.holdsAnswers = undefined;
+      for (const waits of held.values()) for (const go of waits.splice(0)) go();
+    },
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** The Project has no Chapter. */
@@ -1010,7 +1016,7 @@ export function arrivalServer() {
       server.lostSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
-    if (holdingAnswers.delete(name)) await wait(name);
+    if (holdingAnswers.delete(name) || server.holdsAnswers?.(name) === true) await wait(name);
     server.answered.push(name);
     return name === AUTHOR_EDITS && server.changeAnswer !== undefined ? server.changeAnswer(response) : response;
   };

@@ -118,7 +118,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, presses,
     const { takesAway, entry } = found;
     if (takesAway !== undefined) return authorQueue.dropUndo(takesAway.key, "gone");
     setSentence(undefined);
-    authorQueue.undo({ move, at: entry?.place ?? 0, of: entry?.key, chapterId: undefined, closes: false, pressed,
+    authorQueue.undo({ move, at: entry?.place ?? 0, of: entry?.key, chapterId: undefined, since: 0, closes: false, pressed,
       ended: presses.shownWork?.start() ?? (() => {}) });
   };
   useEffect(() => {

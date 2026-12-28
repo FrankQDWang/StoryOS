@@ -63,6 +63,8 @@ export interface UndoEntry {
   action?: bigint | undefined;
   /** What the page shows as taken back from the press. */
   change?: DecidedChange | undefined;
+  /** The place of the latest act of the author at the press. The presses with no act between them have the same one. */
+  since: number;
   /** It moves this step of the text at its turn, with no Author Undo. */
   step?: HistoryStep | undefined;
   /** The page cannot show the text of its result, so the editor takes no input before its end. */
@@ -73,9 +75,12 @@ export interface UndoEntry {
   text?: TextHold | undefined;
   /** The element that had the focus at the press. */
   pressed: Element | null;
-  ended: (end: WorkEnd) => void;
+  /** `entry` is the entry at its end. */
+  ended: (end: WorkEnd, entry: UndoEntry) => void;
 }
 export type UndoPress = Omit<UndoEntry, "key" | "place" | "out">;
+/** What a press takes back. A press whose act was not there goes on to the act before it, with the same place and texts. */
+export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "step" | "closes">;
 /** It only reads whether the action `asks` is still open, after an Author Undo with no known result. */
 export interface AskEntry { key: string; place: number; asks: bigint; ended: () => void }
 export type Entry = QueueEntry | DecisionEntry | UndoEntry | AskEntry;
@@ -170,23 +175,20 @@ export interface AuthorQueue {
   change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">, action?: string | null) => void;
   /** Ends each decision whose turn did not come. */
   dropDecisions: () => void;
-  /**
-   * Adds a press of ⌘Z or ⇧⌘Z. It leaves the queue at `dropUndo`, or at the end of the function of `undoing`. A press that did
-   * not know its act is for an act before each known one, so a known one goes before it.
-   */
+  /** Adds a press of ⌘Z or ⇧⌘Z. It leaves the queue at `dropUndo`, or at the end of the function of `undoing`. */
   undo: (press: UndoPress) => void;
   /** Resolves when the function of `undoing` asked for the result of the Undo of `action`. */
   ask: (action: bigint) => Promise<void>;
   /** `run` does an Author Undo at its turn. Gives the end of it. */
   undoing: (run: (entry: UndoEntry | AskEntry) => Promise<void>) => () => void;
-  changeUndo: (key: string, change: Pick<UndoEntry, "out" | "change">) => void;
+  changeUndo: (key: string, change: Partial<UndoTarget> & Pick<UndoEntry, "out">) => void;
   /**
    * Takes an Author Undo out. `undone` is the command of the tree that it took back. A rename that waits and was made on the
    * title of that command goes on from the title before it, so the last title of the author wins.
    */
   dropUndo: (key: string, end: WorkEnd, undone?: AuthorAct) => void;
-  /** Ends each Author Undo whose turn did not come. */
-  dropUndos: () => void;
+  /** Ends each Author Undo whose turn did not come. With `since`, a press from after a later act of the author stays: it takes that act back. */
+  dropUndos: (since?: number) => void;
 }
 /** The part of the queue for decisions and Author Undos. */
 export type DecisionQueue = Omit<AuthorQueue, "add" | "around" | "started" | "take">;
@@ -223,7 +225,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
         : { ...next, act: { ...next.act, before: undone.before } }) };
     }
     entry.text?.end();
-    entry.ended(end);
+    entry.ended(end, entry);
     tell();
   };
   /** The entry `key` ended. An Undo of it gets its Author Action, or it has nothing to take back. */
@@ -375,10 +377,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     goes = false;
   };
   const enter = (entry: Entry) => {
-    const { entries } = state;
-    const next = isUndo(entry) && entry.at > 0 ? entries.findIndex((each) => isUndo(each) && each.at === 0 && each.key !== turn) : -1;
-    const at = next === -1 ? entries.length : next;
-    state = { ...state, runs: state.runs || isWork(entry), entries: [...entries.slice(0, at), entry, ...entries.slice(at)] };
+    state = { ...state, runs: state.runs || isWork(entry), entries: [...state.entries, entry] };
     tell();
     if (goes) return;
     goes = true;
@@ -437,8 +436,8 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       tell();
     },
     dropUndo,
-    dropUndos: () => {
-      for (const { key } of state.entries.filter(isUndo)) if (key !== turn) dropUndo(key, "not_saved");
+    dropUndos: (since) => {
+      for (const entry of state.entries.filter(isUndo)) if (entry.key !== turn && (since === undefined || entry.since === since)) dropUndo(entry.key, "not_saved");
     },
     dropDecisions: () => {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);

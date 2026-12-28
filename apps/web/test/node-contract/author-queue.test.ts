@@ -210,7 +210,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const log: string[] = [];
     at.queue.undoing(async (entry) => { if (isUndo(entry)) { log.push(`run ${entry.action}`); at.queue.dropUndo(entry.key, "saved"); } });
     at.rename("a", "a", "A");
-    at.queue.undo({ move: "undo", at: 1, of: at.queue.snapshot().entries[0]!.key, chapterId: "a", closes: false, pressed: null, ended: (end) => { log.push(end); } });
+    at.queue.undo({ move: "undo", at: 1, of: at.queue.snapshot().entries[0]!.key, chapterId: "a", since: 0, closes: false, pressed: null, ended: (end) => { log.push(end); } });
     await at.rest();
     expect(log).toEqual(expected);
   });
@@ -219,7 +219,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const at = page();
     let ends = () => {};
     at.queue.undoing(() => new Promise((resolve) => { ends = () => { resolve(); }; }));
-    at.queue.undo({ move: "undo", at: 0, chapterId: undefined, closes: true, pressed: null, ended: () => {} });
+    at.queue.undo({ move: "undo", at: 0, chapterId: undefined, since: 0, closes: true, pressed: null, ended: () => {} });
     at.queue.decide({ kind: "accept", chapterId: "one", operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
       target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: [], flush: async () => true, end: () => {} }, () => {});
     const runs = [at.queue.snapshot().runs];
