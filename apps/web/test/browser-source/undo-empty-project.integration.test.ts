@@ -172,7 +172,7 @@ it("counts each press during the wait for the answer, and a held key does nothin
   expect(undos(workspace)).toBe(2);
 });
 
-it("ends a press with the sentence when the Server refuses the command that it waits for", async () => {
+it("ends a press with no sentence of its own when the Server refuses the command that it waits for", async () => {
   const workspace = await emptied();
   workspace.server.hold(VOLUMES);
   await createVolume("Later");
@@ -185,7 +185,7 @@ it("ends a press with the sentence when the Server refuses the command that it w
   workspace.server.release(VOLUMES);
   await expect.poll(() => element("[data-create-volume-error]")).not.toBeNull();
   await rests();
-  expect([undos(workspace), page()]).toEqual([0, { ...EMPTY, sentence: UNCHANGED }]);
+  expect([undos(workspace), page()]).toEqual([0, EMPTY]);
 });
 
 it("takes a new Volume back that is on its way at the press, and then the command before it", async () => {

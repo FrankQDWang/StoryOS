@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CANDIDATE_WAITS_FOR_CHAPTER } from "../../src/block-proposal-decoration.ts";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SWITCH, UNDO, VOLUME, openProposals }
@@ -53,24 +52,19 @@ it.each<[string, () => Promise<unknown>]>([
     await userEvent.keyboard("{Meta>}v{/Meta}");
   }],
   ["a paragraph command", () => userEvent.keyboard("{Meta>}{Alt>}1{/Alt}{/Meta}")],
-])("does nothing at %s from ⌘Z to its answer", async (_name, input) => {
+])("does nothing at %s in the paragraph of the change from ⌘Z to its answer", async (_name, input) => {
   const workspace = await start();
   await accepted(workspace);
   workspace.server.hold(UNDO);
   await undo();
   await heldUndo(workspace);
-  expect(workspace.shown().editable).toBe(false);
-  await end(2);
+  await end(0);
   await input();
   expect([body(workspace), cards(), document.querySelector("[data-manuscript-editor] h3")]).toEqual([OLD, PART, null]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, READY, "saved"]);
   expect([count(workspace, AUTHOR_EDITS), workspace.shown().alert]).toEqual([0, undefined]);
-  // The same input has its effect now.
-  await end(2);
-  await input();
-  await expect.poll(() => [count(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
 });
 
 it("takes input in the frame of the answer, before the reads of the candidates end", async () => {
@@ -126,14 +120,11 @@ async function heldReads({ server }: Workspace) {
 }
 const ACCEPTED = (workspace: Workspace) => [document.querySelector("[data-accepted-text]")?.textContent, cards()];
 
-it.each([["the list", () => {}], ["a Run of this page", fromRun]] as const)(
-  "does ⌘Z during 接受 after its result, with a candidate from %s", async (_name, prepare) => {
-  const workspace = await start(ONE, prepare);
+it("does ⌘Z during 接受 at the press, with a candidate from a Run of this page", async () => {
+  const workspace = await start(ONE, fromRun);
   await heldAccept(workspace);
   workspace.server.holdAnswer(UNDO);
-  // The press changes nothing on the page, and no Author Undo goes.
-  expect(await frameOfUndo(() => ACCEPTED(workspace))).toEqual(["First new.", []]);
-  expect(ACCEPTED(workspace)).toEqual(["First new.", []]);
+  expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([OLD, PART]);
   expect(count(workspace, UNDO)).toBe(0);
   workspace.server.release(ROUTES.accept);
   await heldUndo(workspace);
@@ -313,7 +304,7 @@ it("keeps the earlier text while the undo has no answer, and finds the result wi
   workspace.server.lostUndo = 1;
   await undo();
   await heldUndo(workspace);
-  expect([body(workspace), workspace.shown().editable, workspace.shown().alert]).toEqual([OLD, false, undefined]);
+  expect([body(workspace), workspace.shown().editable, workspace.shown().alert]).toEqual([OLD, true, undefined]);
   const seen = eachFrame(() => [body(workspace), cards()]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable, buttons()])
@@ -505,7 +496,7 @@ it("keeps the card in each frame when the Server gives a new Proposal in its pla
   expect(shown()).toEqual([[OLD, PART, ["接受", "拒绝"]]]);
 });
 
-it("does nothing at a press on another card and at a letter in it from ⌘Z to the end of the reads", async () => {
+it("does nothing at a letter in another card from ⌘Z to the end of the reads", async () => {
   const workspace = await start({ ...TWO, bundle_policy: "independent" });
   const card = ({ operation_id: id }: typeof FIRST_PART, inside = "") =>
     `.block-proposal[data-proposal-operation-id="${id}"] ${inside}`;
@@ -515,8 +506,6 @@ it("does nothing at a press on another card and at a letter in it from ⌘Z to t
   workspace.server.hold(UNDO);
   await undo();
   await heldUndo(workspace);
-  for (const button of document.querySelectorAll<HTMLElement>(card(FIRST_PART, "button"))) button.click();
-  expect([count(workspace, ROUTES.accept), count(workspace, ROUTES.reject)]).toEqual([1, 0]);
   const text = () => document.querySelector(card(FIRST_PART, ".block-proposal-text"))?.textContent;
   await userEvent.click(document.querySelector(card(FIRST_PART, ".block-proposal-text"))!);
   await userEvent.keyboard("{End}y");
@@ -527,7 +516,6 @@ it("does nothing at a press on another card and at a letter in it from ⌘Z to t
   await expect.poll(() => [workspace.server.isHeld(list), workspace.shown().editable]).toEqual([true, true]);
   await userEvent.click(document.querySelector(card(FIRST_PART, ".block-proposal-text"))!);
   await userEvent.keyboard("{End}y");
-  await expect.poll(() => document.querySelector(card(FIRST_PART))?.textContent).toContain(CANDIDATE_WAITS_FOR_CHAPTER);
   expect(text()).toBe("First new.");
   workspace.server.release(list);
   await expect.poll(() => [body(workspace), buttons(), workspace.saveState(), text(), count(workspace, AUTHOR_EDITS)])

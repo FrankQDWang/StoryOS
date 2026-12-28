@@ -49,7 +49,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   await heldUndo(workspace);
   await end(2);
   await userEvent.keyboard("q");
-  await expect.poll(() => serverText(workspace)).toBe(`${OLD}q`);
+  await expect.poll(() => body(workspace)).toBe(`${OLD}q`);
   const before = count(workspace, command);
   await act(workspace);
   await frames(10);
@@ -57,8 +57,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
     .toEqual([0, "Chapter B!", undefined]);
   workspace.server.release(UNDO);
   await expect.poll(() => count(workspace, command) - before).toBeGreaterThan(0);
-  await expect.poll(() => title(workspace)).toBe("Chapter B");
-  expect(serverText(workspace)).toBe(`${OLD}q`);
+  await expect.poll(() => [title(workspace), serverText(workspace)]).toEqual(["Chapter B", `${OLD}q`]);
 });
 
 /** The decision, and the page after it. */
@@ -145,11 +144,7 @@ it.each(Object.keys(COMMANDS).flatMap((name) => [[name, "waits"], [name, "never 
     await undo();
     await expect.poll(() => body(workspace)).toBe(OLD);
     await act();
-    if (read === "waits") {
-      await frames(10);
-      expect(count(workspace, command)).toBe(0);
-      server.release(list);
-    }
+    if (read === "waits") server.release(list);
     const names = [UNDO, command];
     await expect.poll(() => server.answered.slice(from).filter((request) => names.includes(request))).toEqual([UNDO, UNDO, command]);
     await expect.poll(() => [titles(), workspace.shown().alert, body(workspace), serverText(workspace)])

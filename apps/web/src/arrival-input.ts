@@ -14,7 +14,7 @@ const REFUSED_ORIGINS: ReadonlySet<unknown> = new Set<InputOrigin>(["move_block"
 
 /** The part of the Editor Session Writing Controller that the editor uses for input, and the input check. */
 export interface ArrivalSink extends Pick<EditorSessionWritingController,
-  "capture" | "setComposing" | "fail" | "canAcceptInput" | "abandonUndo" | "showSaving"> {
+  "capture" | "setComposing" | "fail" | "canAcceptInput" | "showSaving"> {
   /** True when the Arriving Chapter accepts an input of the transaction origin `origin`. */
   accepts(origin: unknown): boolean;
   /** The editor gives each selection, so the editor of the hand-over can keep the caret. */
@@ -110,7 +110,6 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     },
     // An Arriving Chapter shows no suggestion, so it has no candidate input and no Author Undo.
     canAcceptInput: () => false,
-    abandonUndo: () => false,
     // The end of a composition gives its edit to `capture`, or no edit when the author cancelled it. After a stop,
     // `capture` accepts no edit, so the text of the composition stays in the shown text for the notice.
     setComposing(composing) {

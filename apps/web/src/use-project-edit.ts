@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ControlledProjectState } from "./editor-types.ts";
-import type { HeldPresses } from "./held-presses.ts";
 import { editsProject, onProjectEdit, waitToEdit } from "./project-edit-lock.ts";
 import { closeUnsavedTexts } from "./unsaved-texts.ts";
 
@@ -23,9 +22,10 @@ export const inOtherTab = (state: ControlledProjectState): boolean => state.kind
  * its work and the Project opens again. While the author is at a read-only page, it waits for the lock, and it reads the
  * Project again at each return to the front. So no tab that the author does not see gets the edit.
  */
-export function useProjectEdit({ current, presses, rests, open, show }: {
+export function useProjectEdit({ current, endUndos, rests, open, show }: {
   current: ControlledProjectState;
-  presses: HeldPresses;
+  /** Ends each press of ⌘Z that waits. */
+  endUndos: () => void;
   /** The end of a composition that the view does not know. */
   rests: () => Promise<void>;
   open: (projectId: string) => Promise<ControlledProjectState>;
@@ -42,7 +42,7 @@ export function useProjectEdit({ current, presses, rests, open, show }: {
     await rests();
     const ended = await (view.ends ?? closeUnsavedTexts)();
     // The Undo of a press that waited is an act of before the loss, and this tab sends it no more.
-    presses.end("told");
+    endUndos();
     if (ended !== false) {
       let next = await open(id);
       // The lock can change again during the open.

@@ -6,7 +6,7 @@ import { createChapterHistories } from "../../src/chapter-edit-history.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { accepted, rejected, server, withdrawn, type FakeOptions, type Planned } from "./decision-page-fake.ts";
-import { SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
+import { decisionQueue, SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
 import { ADMITTED, CLICKED, SHOWN, WAITING, fakeRecord } from "./replaced-record-fake.ts";
 import { BLOCK } from "./scenario.ts";
@@ -235,13 +235,12 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
     revisionId: "018f0000-0000-7001-8000-000000256372", blockId: SECOND_BLOCK, sourceRunId: run, sourceDecisionId: "",
     text: "Second.", eligible: true, expectedHeads: [] };
   await withActEnvironment(async () => {
-    const tab = await renderTab(test.workspace, [], fake.fetchImpl, undefined, (writing) => {
-      let [from, shown] = [writing.snapshot(), { ...writing.snapshot(), undone: { cards: [card], text: false, answered: false } }];
-      return { requestRecord: fakeRecord(CLICKED(run)).source, writing: { ...writing, snapshot: () => {
-        if (writing.snapshot() !== from) [from, shown] = [writing.snapshot(), { ...shown, ...writing.snapshot(), undone: shown.undone }];
-        return shown;
-      } } };
-    });
+    // A ⌘Z that waits for its turn.
+    const queue = decisionQueue();
+    const waits = { ...queue.snapshot(), entries: [{ key: "undo", place: 1, chapterId: undefined, action: 1n, closes: false, pressed: null,
+      change: { cards: [card] } }] };
+    const tab = await renderTab(test.workspace, [], fake.fetchImpl, undefined,
+      { requestRecord: fakeRecord(CLICKED(run)).source, decisions: { ...queue, snapshot: () => waits } });
     try {
       // The candidate of the replaced answer goes, so the display has the reads and the 重新生成.
       await expect.poll(() => fake.requests.some((request) => request.endsWith(proposal.proposal_id))).toBe(true);

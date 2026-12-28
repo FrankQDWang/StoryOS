@@ -185,7 +185,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const log: string[] = [];
     const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
       target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
-    { flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied, last) => { log.push(`${name} ${applied}${last ? " last" : ""}`); });
+    { places: 0, flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied) => { log.push(`${name} ${applied}`); });
     const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
       run: async ({ act, key }) => {
         log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
@@ -207,9 +207,10 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   it("rests when the decisions behind an Author Undo end before their turn", async () => {
     const at = page();
     let ends = () => {};
-    at.queue.undo(() => new Promise((resolve) => { ends = resolve; }));
+    at.queue.undoing(() => new Promise((resolve) => { ends = () => { resolve(); }; }));
+    at.queue.undo({ chapterId: undefined, closes: true, pressed: null, ended: () => {} });
     at.queue.decide({ kind: "accept", chapterId: "one", operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
-      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { flush: async () => true, end: () => {} }, () => {});
+      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: 0, flush: async () => true, end: () => {} }, () => {});
     const runs = [at.queue.snapshot().runs];
     await Promise.resolve();
     at.queue.dropDecisions();
@@ -217,18 +218,6 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     ends();
     await at.rest();
     expect(runs).toEqual([true, false]);
-  });
-
-  it("tells which decision is the last act at its end", async () => {
-    const at = page();
-    const log: string[] = [];
-    at.queue.deciding({ dropped: () => {}, run: async () => { at.queue.dropDecisions(); } });
-    for (const name of ["one", "two", "three"]) {
-      at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
-        target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { flush: async () => true, end: () => {} }, (_applied, last) => { log.push(`${name} ${last}`); });
-    }
-    await at.rest();
-    expect(log).toEqual(["two false", "three true", "one true"]);
   });
 
   it("ends an entry with no failure when the state after a refusal of the entry that it needs has it", async () => {

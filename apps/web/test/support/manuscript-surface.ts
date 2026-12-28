@@ -11,9 +11,11 @@ export function manuscriptEditor(
   return node;
 }
 
+/** The text that the page shows. A held Block has its saved text in the document, and it does not show. */
 export function manuscriptBody(editor: Element): string {
-  return [...editor.querySelectorAll(":scope > p, :scope > h1")]
-    .map((block) => block.textContent ?? "")
+  return [...editor.querySelectorAll(":scope > p:not(.held-block-hidden), :scope > h1:not(.held-block-hidden)")]
+    .map((block) => [...block.childNodes].filter((node) => !(node instanceof Element && node.matches(".held-block-hidden")))
+      .map((node) => node.textContent ?? "").join(""))
     .join("\n");
 }
 

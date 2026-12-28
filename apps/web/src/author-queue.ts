@@ -1,10 +1,14 @@
 import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
+import type { HistoryMove, HistoryStep } from "./chapter-edit-history.ts";
+import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
+import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, type Tree, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, titleOf, type Tree, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
+import type { DecidedChange } from "./undone-decision.ts";
 
 /** A request that the page sent, with its idempotency key. */
 export interface SentRequest { key: string; request: TreeRequest }
@@ -13,6 +17,8 @@ export interface QueueEntry {
   act: AuthorAct;
   /** The idempotency key of its command. */
   key: string;
+  /** Its place among the acts of the author. */
+  place: number;
   /** The keys of the earlier entries that it was made on. */
   needs: readonly string[];
   /** The request of an earlier act with no known result, which this act repeats. It always goes: only the Server knows its result. */
@@ -26,25 +32,67 @@ export interface QueueEntry {
 export interface DecisionEntry {
   act: DecisionAct;
   key: string;
+  place: number;
   /** The text of the page: the letters from after the press wait until the decision left the queue. */
   text: TextHold;
   phase: "waits" | "released" | "applied" | "back";
   /** The answer of an applied Acceptance: its parts, its Revision, and the Revision that the page showed then. */
   accepted?: { readonly operationIds: readonly string[]; readonly revisionId: string; readonly shownRevisionId: string } | undefined;
-  /** Runs one time at its result, or when it goes with none. `last`: no act came after it. */
-  ended: (applied: boolean, last: boolean) => void;
+  /** Runs one time at its result, or when it goes with none. */
+  ended: (applied: boolean) => void;
 }
 /** The display that shows the page now: it does a decision at its turn, and shows the ones that end before their turn. */
 export interface DecisionView {
   run: (entry: DecisionEntry) => Promise<void>;
   dropped: (entries: readonly DecisionEntry[]) => void;
 }
-/** The Author Undos that run together. `run` ends when the page has their results, so each later act goes after them. */
-export interface UndoEntry { key: string; run: () => Promise<void> }
+/** One press of ⌘Z that needs the Server, or the candidate that an earlier entry gives back. */
+export interface UndoEntry {
+  key: string;
+  place: number;
+  /** The Chapter of the press. A Project with no Chapter has none. */
+  chapterId: string | undefined;
+  /** The key of the entry that it takes back, when that one had no answer at the press. */
+  of?: string | undefined;
+  /** The Author Action that it takes back. With none and no `of`, it is the latest open one at its turn. */
+  action?: bigint | undefined;
+  /** What the page shows as taken back from the press. */
+  change?: DecidedChange | undefined;
+  /** It moves a step of the text at its turn, with no Author Undo. */
+  step?: { readonly move: HistoryMove; readonly step: HistoryStep } | undefined;
+  /** The page cannot show the text of its result, so the editor takes no input before its end. */
+  closes: boolean;
+  /** It only reads whether `action` is still open, after an Author Undo with no known result. */
+  asks?: true | undefined;
+  /** Its request went out, and the page does not have the result. */
+  out?: boolean | undefined;
+  /** The letters from after the press wait until it left the queue. */
+  text?: TextHold | undefined;
+  /** The element that had the focus at the press. */
+  pressed: Element | null;
+  ended: (end: WorkEnd) => void;
+}
+export type UndoPress = Omit<UndoEntry, "key" | "place" | "out">;
 export type Entry = QueueEntry | DecisionEntry | UndoEntry;
 export const isCommand = (entry: Entry): entry is QueueEntry => "needs" in entry;
 export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in entry;
-export const isUndo = (entry: Entry): entry is UndoEntry => "run" in entry;
+export const isUndo = (entry: Entry): entry is UndoEntry => "closes" in entry;
+/** The presses of ⌘Z that wait or run. */
+export const undosOf = (entries: readonly Entry[]): readonly UndoEntry[] => entries.filter(isUndo).filter(({ asks }) => asks !== true);
+
+/** Resolves when `rests` holds for the entries of `queue`. An entry that comes in the place of another one counts too. */
+export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, rests: (entries: readonly Entry[]) => boolean): Promise<void> =>
+  new Promise((resolve) => {
+    let ends = () => {};
+    const look = async () => {
+      await Promise.resolve();
+      if (!rests(queue.snapshot().entries)) return;
+      ends();
+      resolve();
+    };
+    ends = queue.subscribe(() => { void look(); });
+    void look();
+  });
 
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
@@ -107,14 +155,25 @@ export interface AuthorQueue {
   decide: (act: DecisionAct, text: TextHold, ended: DecisionEntry["ended"]) => void;
   /** Gives the end of the view. */
   deciding: (view: DecisionView) => () => void;
-  change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">) => void;
+  /** `action` is the Author Action of an applied decision. */
+  change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">, action?: string | null) => void;
   /** Ends each decision whose turn did not come. */
   dropDecisions: () => void;
-  /** Adds the Author Undos that `run` does at its turn. */
-  undo: (run: UndoEntry["run"]) => void;
+  /** Adds a press of ⌘Z. It leaves the queue at `dropUndo`, or at the end of the function of `undoing`. */
+  undo: (press: UndoPress) => void;
+  /** `run` does an Author Undo at its turn. Gives the end of it. */
+  undoing: (run: (entry: UndoEntry) => Promise<void>) => () => void;
+  changeUndo: (key: string, change: Pick<UndoEntry, "out" | "closes">) => void;
+  /**
+   * Takes an Author Undo out. After "saved" with `ofTree`, a rename that waits and was made on a title that this Undo changed
+   * goes on from the title of now, so the last title of the author wins.
+   */
+  dropUndo: (key: string, end: WorkEnd, ofTree?: boolean) => void;
+  /** Ends each Author Undo whose turn did not come. */
+  dropUndos: () => void;
 }
-/** The part of the queue for decisions. */
-export type DecisionQueue = Pick<AuthorQueue, "snapshot" | "subscribe" | "decide" | "deciding" | "change" | "dropDecisions">;
+/** The part of the queue for decisions and Author Undos. */
+export type DecisionQueue = Omit<AuthorQueue, "add" | "around" | "started" | "take">;
 
 export function createAuthorQueue({ started, read, send, newKey }: {
   started: () => number;
@@ -130,10 +189,38 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   let goes = false;
   let view: QueueView | undefined;
   let decider: DecisionView | undefined;
+  let undoer: ((entry: UndoEntry) => Promise<void>) | undefined;
   let turn: string | undefined;
+  // The tree at the turn of an Author Undo.
+  let atUndo: Tree | undefined;
   const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of [...listeners]) listener(); };
+
+  const dropUndo: AuthorQueue["dropUndo"] = (key, end, ofTree = false) => {
+    const entry = state.entries.filter(isUndo).find((each) => each.key === key);
+    if (entry === undefined) return;
+    const [before, now] = [atUndo, state.confirmed];
+    const renamed = new Set<string>();
+    state = { ...state, entries: state.entries.flatMap((each): Entry[] => {
+      if (each === entry) return [];
+      if (!ofTree || end !== "saved" || before === undefined || now === undefined || !isCommand(each) || each.act.kind !== "rename"
+        || renamed.has(each.act.target)) return [each];
+      renamed.add(each.act.target);
+      const title = titleOf(now, each.act);
+      return each.act.before !== titleOf(before, each.act) || title === undefined ? [each] : [{ ...each, act: { ...each.act, before: title } }];
+    }) };
+    entry.text?.end();
+    entry.ended(end);
+    tell();
+  };
+  /** The entry `key` ended. An Undo of it gets its Author Action, or it has nothing to take back. */
+  const undosGo = (key: string, action: string | null | undefined) => {
+    for (const each of state.entries.filter(isUndo).filter(({ of, action: known }) => of === key && known === undefined)) {
+      if (action == null) dropUndo(each.key, "not_saved");
+      else state = { ...state, entries: state.entries.map((entry) => entry === each ? { ...each, action: BigInt(action) } : entry) };
+    }
+  };
 
   /**
    * Ends `head` on the state `confirmed`, and with it each later entry that is done or cannot go on: the new state with the
@@ -167,6 +254,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
       view?.ended(entry, each);
+      undosGo(entry.key, each.kind === "applied" ? each.action : undefined);
       ended(each.kind !== "applied" && isCreate(entry.act) && deletes.includes(entry.act.target) ? { kind: "deleted" } : each);
     }
     tell();
@@ -226,7 +314,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   /** The one end of each decision, also of one that no view did. */
   const endDecision = ({ key }: DecisionEntry, applied: boolean) => {
     const entry = state.entries.filter(isDecision).find((each) => each.key === key);
-    if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(applied, state.entries.at(-1) === entry);
+    if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(applied);
+    if (!applied) undosGo(key, undefined);
   };
   /** The steps around an entry ended. */
   const rests = () => {
@@ -239,11 +328,17 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     for (let [head] = state.entries; head !== undefined; [head] = state.entries) {
       const entry = head;
       turn = entry.key;
-      if (!isCommand(entry)) {
-        await (isUndo(entry) ? entry.run() : decider?.run(entry))?.catch(() => {});
-        if (isDecision(entry)) endDecision(entry, false);
+      if (isUndo(entry)) {
+        atUndo = state.confirmed;
+        await undoer?.(entry).catch(() => {});
+        dropUndo(entry.key, "not_saved");
+        continue;
+      }
+      if (isDecision(entry)) {
+        await decider?.run(entry).catch(() => {});
+        endDecision(entry, false);
         state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
-        if (isDecision(entry)) entry.text.end();
+        entry.text.end();
         rests();
         continue;
       }
@@ -279,7 +374,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       presses.set(key, ended);
       const needed = lost !== undefined ? [] : state.entries.filter((entry) => isCommand(entry) && needs(act, entry.act))
         .map((entry) => entry.key);
-      enter({ act, key, needs: needed, request: lost?.request });
+      enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request });
       return true;
     },
     around: (next) => {
@@ -294,20 +389,32 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       tell();
       return true;
     },
-    decide: (act, text, ended) => { enter({ act, text, key: newKey(), phase: "waits", ended }); },
+    decide: (act, text, ended) => { enter({ act, text, key: newKey(), place: nextPlace(), phase: "waits", ended }); },
     deciding: (next) => {
       decider = next;
       return () => { if (decider === next) decider = undefined; };
     },
-    change: (key, change) => {
-      state = { ...state, entries: state.entries.map((entry) => {
-        if (entry.key !== key || !isDecision(entry)) return entry;
-        if (change.phase === "applied" || change.phase === "back") endDecision(entry, change.phase === "applied");
-        return { ...entry, ...change };
-      }) };
+    change: (key, change, action) => {
+      const entry = state.entries.filter(isDecision).find((each) => each.key === key);
+      if (entry === undefined) return;
+      if (change.phase === "applied" || change.phase === "back") endDecision(entry, change.phase === "applied");
+      if (change.phase === "applied") undosGo(key, action);
+      state = { ...state, entries: state.entries.map((each) => each === entry ? { ...entry, ...change } : each) };
       tell();
     },
-    undo: (undos) => { enter({ key: newKey(), run: undos }); },
+    undo: (press) => { enter({ ...press, key: newKey(), place: nextPlace() }); },
+    undoing: (next) => {
+      undoer = next;
+      return () => { if (undoer === next) undoer = undefined; };
+    },
+    changeUndo: (key, change) => {
+      state = { ...state, entries: state.entries.map((entry) => entry.key === key && isUndo(entry) ? { ...entry, ...change } : entry) };
+      tell();
+    },
+    dropUndo,
+    dropUndos: () => {
+      for (const { key } of state.entries.filter(isUndo)) if (key !== turn) dropUndo(key, "not_saved");
+    },
     dropDecisions: () => {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
       for (const entry of dropped) endDecision(entry, false);

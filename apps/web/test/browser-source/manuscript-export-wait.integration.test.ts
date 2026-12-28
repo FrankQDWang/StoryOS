@@ -165,8 +165,8 @@ it.each([
   { name: "an Accept", held: ACCEPT, input: CANDIDATE, opened: "Chapter A",
     prepare: suggestAndApply,
     start: clickAccept },
-  // Input abandons the Undo of a rename while it waits for a save, so the Undo no longer shows, and the save of the input goes.
-  { name: "an Author Undo that input abandons", held: AUTHOR_EDITS, input: "Base!", opened: "Chapter A",
+  // The export waits for the Undo of a rename and for the letter after it.
+  { name: "an Author Undo and a letter after it", undone: true, held: AUTHOR_EDITS, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await rename();
@@ -188,7 +188,7 @@ it.each([
       await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
       await workspace.typeAtEnd("?");
     } },
-])("exports after $name the manuscript that the click shows", async ({ held, input, opened, answer, prepare, start }) => {
+])("exports after $name the manuscript that the click shows", async ({ held, input, opened, answer, undone, prepare, start }) => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {
     prepare(server);
@@ -215,7 +215,8 @@ it.each([
   await expect.poll(() => workspace.shown().title).toBe(opened);
   expect({ file: fileView(file), input: file.includes(`\n${INDENT}${input}\n`), made: made.length,
     unexpected: workspace.server.unexpected })
-    .toEqual({ file: shown, input: true, made: 1, unexpected: [] });
+    .toEqual({ file: undone ? { ...shown, chapters: shown.chapters.map((title) => title.replace("!", "")) } : shown, input: true,
+      made: 1, unexpected: [] });
 });
 
 const ALL = ["Chapter A", "Chapter B", "Chapter C"];

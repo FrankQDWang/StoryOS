@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B } from "./chapter-arrival-harness.ts";
-import { ONE, READY, cards, click, open, page, sends, takesInput, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ONE, READY, ROUTES, cards, click, open, page, sends, takesInput, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
 // Issue 2569: the author types a letter and deletes it, so nothing changed, and then accepts a candidate of another
@@ -28,6 +28,7 @@ async function unchangedAndAccepted(candidate = false) {
   await expect.poll(workspace.saveState).toBe("saved");
   await click("[data-proposal-accept]");
   await expect.poll(() => shown(workspace)).toEqual({ ...READY, body: "First new.\nSecond\nThird", cards: 0 });
+  await expect.poll(() => workspace.server.answered.includes(ROUTES.accept)).toBe(true);
   expect(sends(workspace, AUTHOR_EDITS)).toBe(0);
   return workspace;
 }

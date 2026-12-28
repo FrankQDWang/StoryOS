@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
-import { cardAtClick, keptCard, ofDecision, otherCards, undoneCard, waitingCard, withKeptCards } from "../../src/waiting-cards.ts";
+import { cardAtClick, keptCard, ofDecision, otherCards, undoneCard, withKeptCards } from "../../src/waiting-cards.ts";
 
 const CARD: BlockProposalProjection = { proposalId: "p1", operationId: "o1", revisionId: "r1", blockId: "b1", sourceRunId: "",
   sourceDecisionId: "", text: "New.", eligible: true, rejectEligible: true, candidateEditable: true, expectedHeads: [],
@@ -23,16 +23,17 @@ test.each([
 });
 
 test("a waiting card shows what it showed at the click", () => {
-  const shown = { ...BOTH, accept: false, withdraw: true, copy: true, note: true };
-  const waits = { eligible: false, rejectEligible: false, withdrawEligible: false, copyEligible: true, earlierBase: true,
-    waits: { ...shown, pressOnly: false } };
-  assert.deepEqual(waitingCard(CARD, shown, true, false), { ...CARD, ...waits });
-  assert.deepEqual(waitingCard(NO_BUTTON, shown, false, false), { ...NO_BUTTON, ...waits });
-  // It has buttons of its own again.
-  assert.equal(waitingCard(CARD, shown, false, false), CARD);
-  assert.equal(waitingCard(NO_BUTTON, undefined, true, true), NO_BUTTON);
-  // During a press of ⌘Z that waits, it shows no button, and the page can still take a letter in it back.
-  assert.deepEqual(waitingCard(CARD, shown, false, true), { ...CARD, ...waits, waits: { ...shown, pressOnly: true } });
+  const waits = { ...BOTH, accept: false, withdraw: true, copy: true, note: true };
+  // A read from before the Author Undo gives its buttons, and it stays in its waiting form.
+  for (const card of [CARD, NO_BUTTON]) {
+    assert.deepEqual(withKeptCards({ cards: [card], kept: [], undone: [{ ...NO_BUTTON, waits }], openCandidates: [CARD], stopped: false, stops: false,
+      isGone: () => false }).cards, [{ ...NO_BUTTON, copyEligible: true, withdrawEligible: false, earlierBase: true, waits }]);
+  }
+});
+
+test("each card waits while the page does not know the text of an Undo", () => {
+  assert.deepEqual(withKeptCards({ cards: [CARD], kept: [], undone: [], openCandidates: [CARD], stopped: false, stops: true,
+    isGone: () => false }).cards, [{ ...NO_BUTTON, withdrawEligible: false, copyEligible: false, earlierBase: false, waits: BOTH }]);
 });
 
 test("a kept card takes no input and no decision, and in 需要处理 it has no button of a decision", () => {
@@ -59,17 +60,16 @@ test("adds each kept card that no read gives one time, and none on a Block with 
   const other = { ...CARD, operationId: "o2", blockId: "b2" };
   const undone = { ...CARD, operationId: "o3", blockId: "b3" };
   const shown = (change: Partial<Parameters<typeof withKeptCards>[0]> = {}) => withKeptCards({ cards: [CARD],
-    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, pressWaits: false, pressable: false, stopped: false,
+    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], stopped: false, stops: false,
     isGone: () => false, ...change });
   const parts = ({ cards, added }: ReturnType<typeof shown>) => [cards, added].map((list) =>
     list.map((card) => [card.operationId, card.waits !== undefined]));
-  assert.deepEqual(parts(shown()), [[["o1", true], ["o3", true], ["o2", true]], [["o3", true], ["o2", true]]]);
-  assert.deepEqual(parts(shown({ stopped: true, runs: false })), [[["o1", false], ["o3", false], ["o2", false]],
+  assert.deepEqual(parts(shown()), [[["o1", false], ["o3", true], ["o2", false]], [["o3", true], ["o2", false]]]);
+  assert.deepEqual(parts(shown({ stopped: true })), [[["o1", false], ["o3", false], ["o2", false]],
     [["o3", false], ["o2", false]]]);
   // The cards that a decision leaves keep their buttons, also before a read gives them.
-  const pressed = shown({ cards: [NO_BUTTON], pressable: true, runs: false });
+  const pressed = shown({ cards: [NO_BUTTON] });
   assert.deepEqual(pressed.cards.map((card) => [card.operationId, cardAtClick(card)]), [["o1", BOTH], ["o3", BOTH], ["o2", BOTH]]);
-  assert.deepEqual(parts({ ...pressed }), [[["o1", false], ["o3", false], ["o2", false]], [["o3", false], ["o2", false]]]);
   assert.deepEqual(parts(shown({ isGone: (card) => card.operationId === "o2" }))[1], [["o3", true]]);
-  assert.deepEqual(parts(shown({ openCandidates: [CARD, { ...other, operationId: "o4" }] })), [[["o1", true]], []]);
+  assert.deepEqual(parts(shown({ openCandidates: [CARD, { ...other, operationId: "o4" }] })), [[["o1", false]], []]);
 });

@@ -42,11 +42,10 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
 /**
  * What the page does with each act. `shown` gets each act as work of the page (#2342). A failure whose tree read failed
  * leaves the tree unknown, so a tree read that starts after it is work too: `read` starts it. `begins` runs at the press
- * of each act, and `failed` at its failure, with "told" when the page tells the author already. `applied` runs at its
- * answer with the Author Action. The view that shows at the end of an act does this for it, also for an act of a press in
+ * of each act. `applied` runs at its answer with the Author Action. The view that shows at the end of an act does this for it, also for an act of a press in
  * an earlier view.
  */
-type TreeWork = { steps: QueueView["steps"]; failed: (told?: "told") => void } & (
+type TreeWork = { steps: QueueView["steps"] } & (
   | { shown?: undefined }
   | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
     applied: (act: AuthorAct, end: Extract<ActEnd, { kind: "applied" }>) => void });
@@ -83,8 +82,6 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     works.current.delete(key);
     // The failed act did the rest for a dropped one.
     if (!("treeRead" in end)) return;
-    // The Server refused the command, so a press that waited for it has nothing to take back.
-    work.failed(act.kind === "delete" ? "told" : undefined);
     if (!end.treeRead) readAgain();
   };
   useLayoutEffect(() => queue.around({ steps: work.steps, ended }));

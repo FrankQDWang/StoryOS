@@ -7,6 +7,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SESSION_READ, UNDO, au
   from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";
 
 // Issue 2577: undo and redo of the text take effect in the page at the key, and the Server gets an ordinary save. Each
@@ -795,6 +796,7 @@ const typeInCandidate = async (workspace: Workspace, text: string) => {
 const accept = async (workspace: Workspace, text: string) => {
   await click("[data-proposal-accept]");
   await expect.poll(() => [cards(), body(workspace).split("\n")[0], workspace.saveState()]).toEqual([[], text, "saved"]);
+  await frames(10);
   await expect.poll(() => count(workspace, openProposals(CHAPTER)))
     .toBe(workspace.server.answered.filter((name) => name === openProposals(CHAPTER)).length);
 };
@@ -805,7 +807,7 @@ const withdraw = async (workspace: Workspace) => {
   await expect.poll(() => [cards(), workspace.shown().editable, workspace.saveState()]).toEqual([[], true, "saved"]);
 };
 
-it("moves no other step from an Author Undo to its result on the page", async () => {
+it("moves the steps of the text at once while an Author Undo has no result", async () => {
   const workspace = await start();
   await typed(workspace, 2, "w");
   await typed(workspace, 0, "x");
@@ -817,7 +819,7 @@ it("moves no other step from an Author Undo to its result on the page", async ()
   await undo();
   await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
   for (const key of [undo, undo, redo]) await key();
-  expect([body(workspace), workspace.footer()]).toEqual(["Basex\nSecondv\nThirdw", UNDOING]);
+  expect([body(workspace), workspace.footer()]).toEqual(["Basex\nSecond\nThirdw", UNDOING]);
   workspace.server.release(SESSION_READ);
   await expect.poll(() => [cards(), workspace.server.texts[CHAPTER]!.body, workspace.saveState(), workspace.footer()])
     .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "saved", ""]);
@@ -857,31 +859,21 @@ it.each(["waits", "takes a letter"])("keeps a step in a candidate until its card
   expect(candidate()).toBe("First new.y");
   await accept(workspace, "First new.y");
   const list = openProposals(CHAPTER);
-  if (does === "waits") workspace.server.hold(list);
-  else workspace.server.silent = (name) => name === list;
+  workspace.server.hold(list);
   const lists = count(workspace, list);
   await undo();
   await expect.poll(() => [body(workspace), count(workspace, list)]).toEqual(["Base\nSecondv\nThirdx", lists + 1]);
-  if (does === "waits") {
-    expect(workspace.footer()).toBe("");
-    await undo();
-    await redo();
-    expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdx", ""]);
-    workspace.server.release(list);
-  } else {
-    // The text takes a letter. The page still does not know the candidates.
+  expect(workspace.footer()).toBe("");
+  if (does !== "waits") {
     await end(2);
     await userEvent.keyboard("z");
     expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdxz", ""]);
     await undo();
-    await saved(workspace, "Base\nSecondv\nThirdx");
-    await undo();
-    expect(body(workspace)).toBe("Base\nSecondv\nThirdx");
-    workspace.server.silent = () => false;
-    await typed(workspace, 2, "q");
-    await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
-    await undo();
   }
+  await undo();
+  await redo();
+  expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdx", ""]);
+  workspace.server.release(list);
   await expect.poll(() => [candidate(), workspace.saveState(), workspace.footer()]).toEqual(["First new.y", "saved", ""]);
   await undo();
   await expect.poll(() => [candidate(), workspace.saveState()]).toEqual(["First new.", "saved"]);
@@ -1086,7 +1078,7 @@ it("does a press of ⌘Z that came during an Author Undo after the first one pas
   await undo();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   await undo();
-  expect(body(workspace)).toBe("Basex\nSecondy\nThird");
+  expect(body(workspace)).toBe("Basex\nSecond\nThird");
   workspace.server.release(UNDO);
   await saved(workspace, "Base\nSecond\nThird");
   expect([count(workspace, UNDO), titleB(workspace)]).toEqual([1, "Chapter B!"]);
@@ -1237,25 +1229,28 @@ it("does each press of ⌘Z that came during an Author Undo, in the order of the
   expect(count(workspace, UNDO)).toBe(2);
 });
 
-it.each<[string, (workspace: Workspace) => Promise<unknown>, string, string]>([
-  ["⇧⌘Z after it", redo, "Chapter B!", "Basex"],
-  ["a letter after it", async () => {
-    await end(0);
-    await userEvent.keyboard("q");
-  }, "Chapter B!", "Basexq"],
-])("does no press of ⌘Z with %s", async (_name, then, title, text) => {
+it("does no press of ⌘Z with ⇧⌘Z after it", async () => {
   const workspace = await undoRuns();
   await undo();
-  await then(workspace);
-  await expect.poll(() => workspace.shown().alert).toBe(text === "Basexq" ? "这次没有撤销，请稍后再试。" : undefined);
+  await redo();
+  expect(workspace.shown().alert).toBe(undefined);
   workspace.server.release(UNDO);
-  await rests(workspace, title, text);
+  await rests(workspace, "Chapter B!", "Basex");
   expect(count(workspace, UNDO)).toBe(1);
   // The press is gone, also after a later Author Undo.
-  if (text === "Basexq") {
-    await undo();
-    await rests(workspace, title, "Basex");
-  }
+  await undo();
+  await rests(workspace, "Chapter B", "Basex");
+});
+
+it("does a press of ⌘Z and the letter after it", async () => {
+  const workspace = await undoRuns();
+  await undo();
+  await end(0);
+  await userEvent.keyboard("q");
+  expect([body(workspace), workspace.shown().alert]).toEqual(["Basexq\nSecond\nThird", undefined]);
+  workspace.server.release(UNDO);
+  await rests(workspace, "Chapter B", "Basexq");
+  expect(count(workspace, UNDO)).toBe(2);
   await undo();
   await rests(workspace, "Chapter B", "Basex");
 });
@@ -1269,7 +1264,7 @@ it("does no press of a held key after an Author Undo", async () => {
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("does no press of ⌘Z after an Author Undo that changed nothing", async () => {
+it("keeps the step of a press after an Author Undo that changed nothing", async () => {
   const workspace = await start();
   await typed(workspace, 0, "x");
   await renameB(workspace);
@@ -1280,16 +1275,13 @@ it("does no press of ⌘Z after an Author Undo that changed nothing", async () =
   workspace.server.undoElsewhere();
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual(["这次没有撤销，请稍后再试。", ""]);
-  await new Promise(requestAnimationFrame);
-  expect(body(workspace)).toBe("Basex\nSecond\nThird");
-  // The press is gone, also after a later Author Undo.
-  const before = titleB(workspace);
+  const before = titleB(workspace)!;
+  await rests(workspace, before, "Base");
   await clickRenameB();
   await expect.poll(() => [titleB(workspace), workspace.footer()]).toEqual([`${before}!`, ""]);
   await undo();
-  await expect.poll(() => [count(workspace, UNDO), workspace.footer()]).toEqual([2, ""]);
-  await new Promise(requestAnimationFrame);
-  expect(body(workspace)).toBe("Basex\nSecond\nThird");
+  await rests(workspace, "Chapter B", "Base");
+  expect(count(workspace, UNDO)).toBe(2);
 });
 
 it("does the second press of ⌘Z in the Chapter that an Author Undo opened", async () => {

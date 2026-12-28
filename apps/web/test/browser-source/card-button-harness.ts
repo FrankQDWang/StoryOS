@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { ChapterEditHistory } from "../../src/chapter-edit-history.ts";
+import { createChapterHistories } from "../../src/chapter-edit-history.ts";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
@@ -71,12 +71,13 @@ export async function withCards(control: Control, check: (view: View) => Promise
   const ends: string[] = [];
   const list: { heads: readonly string[] | undefined } = { heads: undefined };
   let writing: Writing;
-  const history = new ChapterEditHistory();
+  const histories = createChapterHistories();
+  const history = histories.of(test.workspace.session.base_snapshot.chapter_id).edits;
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,
       runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, options.onAccepted, (made) => {
       writing = made;
-      return { history, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
+      return { history, histories, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
         onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; } };
     });

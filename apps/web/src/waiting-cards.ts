@@ -8,9 +8,7 @@ import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
  * waits shows the same at the same place, with 接受, 拒绝, and 撤回 disabled (ADR 0153).
  */
 export type CardAtClick = { readonly accept: boolean; readonly reject: boolean; readonly withdraw: boolean;
-  readonly copy: boolean; readonly note: boolean;
-  /** Only a press of ⌘Z waits. The card has its latest text, so the press can take a letter in it back. */
-  readonly pressOnly?: boolean };
+  readonly copy: boolean; readonly note: boolean };
 
 type Card = BlockProposalProjection;
 const decides = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible">) => card.eligible || card.rejectEligible === true || card.withdrawEligible === true;
@@ -21,16 +19,10 @@ export const cardAtClick = (card: Pick<Card, "eligible" | "rejectEligible" | "wi
   : { accept: card.eligible, reject: card.rejectEligible === true, withdraw: card.withdrawEligible === true,
     copy: card.copyEligible === true, note: card.earlierBase === true };
 
-/**
- * `card` in its waiting form: during a decision or an Author Undo (`runs`), and after it until the card has a button of
- * its own again, or until no press of ⌘Z waits (`pressWaits`).
- */
-export const waitingCard = (card: Card, shown: CardAtClick | undefined, runs: boolean, pressWaits: boolean): Card => {
-  const current = !runs && decides(card);
-  return shown === undefined || current && !pressWaits ? card
-    : { ...card, eligible: false, rejectEligible: false, withdrawEligible: false, copyEligible: shown.copy,
-      earlierBase: shown.note, waits: { ...shown, pressOnly: current } };
-};
+/** A card that ⌘Z gave back, in its waiting form: the page does not have the Revision that the Undo made. */
+const waitingCard = (card: Card, shown: CardAtClick | undefined): Card => shown === undefined ? card
+  : { ...card, eligible: false, candidateEditable: false, rejectEligible: false, withdrawEligible: false, copyEligible: shown.copy,
+    earlierBase: shown.note, waits: shown };
 
 /** The card of an accepted Operation as its Author Undo gives it back. The Undo makes a new base, so it has no note. */
 export const undoneCard = (card: Card): Card => ({ ...card, earlierBase: false,
@@ -76,26 +68,28 @@ export const endedInRead = (card: Card, proposal: BlockProposalInspect | undefin
 export const samePart = (left: Card) => (right: Card) => left.blockId === right.blockId && left.operationId === right.operationId;
 
 /**
- * The cards of the reads, in their waiting form where it is due, and the kept cards that no read gives (`added`). A card
- * that a decision kept does not wait (`pressable`). The cards of a decision that ⌘Z took back (`undone`) show at once. The
+ * The cards of the reads, and the kept cards that no read gives (`added`). A card that a decision kept has its buttons. The
+ * cards of a decision that ⌘Z took back (`undone`) show at once, and they wait for a read from after the Undo. With `stops`,
+ * each card waits: the page takes no decision before the end of an Undo whose text it does not know. The
  * Server gives no card back while another open candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
  */
-export function withKeptCards({ cards, kept, undone, openCandidates, runs, pressWaits, pressable, stopped, isGone }: {
+export function withKeptCards({ cards, kept, undone, openCandidates, stopped, stops, isGone }: {
   cards: readonly Card[]; kept: readonly Card[]; undone: readonly Card[];
   openCandidates: readonly { blockId: string; operationId: string }[];
-  runs: boolean; pressWaits: boolean; pressable: boolean; stopped: boolean; isGone: (card: Card) => boolean;
+  stopped: boolean; stops: boolean; isGone: (card: Card) => boolean;
 }): { cards: Card[]; added: Card[] } {
   const all = [...undone, ...kept].filter((card, at, list) => !isGone(card) && list.findIndex(samePart(card)) === at);
+  const waits = (card: Card) => stops || undone.some(samePart(card));
   const waiting = stopped ? cards : cards.map((card) => {
     const shown = all.find(samePart(card));
-    return shown === undefined ? card : pressable ? pressableCard(card, cardAtClick(shown)) : waitingCard(card, cardAtClick(shown), runs, pressWaits);
+    return shown === undefined && !stops ? card : (waits(card) ? waitingCard : pressableCard)(card, cardAtClick(shown ?? card));
   });
   const notRead = all.filter((card) => !cards.some(samePart(card)));
   const taken = notRead.some((card) => openCandidates.some((other) => other.blockId === card.blockId
     && other.operationId !== card.operationId));
   const added = taken ? [] : notRead.map((card) => {
-    const waits = keptCard(card, stopped);
-    return pressable && !stopped ? pressableCard(waits, waits.waits) : waits;
+    const kept = keptCard(card, stopped);
+    return waits(card) || stopped ? kept : pressableCard(kept, kept.waits);
   });
   return { cards: [...waiting, ...added], added };
 }

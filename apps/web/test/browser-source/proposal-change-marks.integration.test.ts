@@ -161,7 +161,7 @@ it("marks a word that the author types into an editable candidate and captures t
     captured: [{
       proposal: { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCK,
         sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: resultingBody, eligible: true,
-        rejectEligible: false, earlierBase: false, withdrawEligible: false,
+        candidateEditable: true, rejectEligible: false, earlierBase: false, withdrawEligible: false,
         copyEligible: false, conditionKind: "absent", validity: "", sessionEligible: false,
         expectedHeads: [PROPOSAL] },
       priorText: ROW_1.new, from: 40, to: 40, text: "他", resultingBody,

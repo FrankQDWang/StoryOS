@@ -24,6 +24,8 @@ type Stop = "refused" | "closed" | "stale" | "held" | ReadonlySet<string>;
 
 /** The text of the page around one decision. */
 export interface TextHold {
+  /** The first sequence of the kept places: a text that comes in one of them goes before each letter of after the press. */
+  readonly places: number;
   flush(): Promise<boolean>;
   end(): void;
 }
@@ -99,7 +101,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const own = Symbol();
     holds.set(own, { last, chapter });
     return {
-      to(next: number): void { holds.set(own, { last: next, chapter }); },
+      /** After the end it does nothing: ⇧⌘Z can take a ⌘Z away during its `flush`. */
+      to(next: number): void { if (holds.has(own)) holds.set(own, { last: next, chapter }); },
       end(): void {
         holds.delete(own);
         saves.wake();
@@ -374,8 +377,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   };
 
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
-  const chapterInput = (edit: CapturedManuscriptEdit, into: string) => {
-    const last = textsOf(into).filter(inChapter).at(-1);
+  const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
+    const last = textsOf(into).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
     const before = last?.after ?? (into === chapterId ? server.blocks : made!.blocks);
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
@@ -456,7 +459,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     join(edit: CapturedManuscriptEdit | CandidateSelectionEdit, { mark, atOnce = false, into = chapterId }: { mark?: InputMark | undefined; atOnce?: boolean; into?: string | null | undefined } = {})
       : string | undefined {
       if (over || typeof into !== "string" || into !== chapterId && into !== made?.chapterId) return undefined;
-      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit, into);
+      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit, into, mark?.at);
       if (!given || writes.lost) {
         void change(toList([fresh], place));
         return undefined;
@@ -464,16 +467,17 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const cancels = mark?.move === "cancel";
       const alone = cancels || edit.kind === "move_block";
       // A step of ⌘Z and another input have two texts, so that the save of the step can name what it takes back.
-      const joins = last !== undefined && last === textsOf(into).at(-1) && !isSent(last) && !alone && last.sequence > cut
+      const joins = mark?.at === undefined && last !== undefined && last === textsOf(into).at(-1) && !isSent(last) && !alone && last.sequence > cut
         && inputsOf(last).alone !== true
         && inputsOf(last).marks.some(({ move }) => move !== undefined) === (mark?.move !== undefined);
-      const joined = joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
+      const joined = mark?.at !== undefined ? { ...fresh, sequence: mark.at }
+        : joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
       const heads = joined.candidate !== undefined ? joined.heads : into === chapterId ? server.session?.base_snapshot.proposal_head_revision_ids : [];
       const text = joins && !changesNothing(joined) && unitsOf(joined, heads?.length ?? 0) === undefined ? fresh : joined;
       texts.setInputs(text.key, { marks: [...inputsOf(text).marks, ...mark === undefined ? [] : [mark]], history: into === chapterId ? part?.history : made!.history, alone,
         freeBlock: cancels ? block : undefined });
       // The text before a new one goes now.
-      if (text === fresh) through = texts.last;
+      if (text === fresh || mark?.at !== undefined) through = texts.last;
       if (changesNothing(text) && !cancels) {
         // A letter and its deletion: the Server has this text.
         marksEnd(text, inputsOf(text));
@@ -491,12 +495,18 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       cut = texts.last;
       return sendsTo(cut);
     },
-    /** The press of a decision: at its turn, `flush` sends the texts from before the press. Each later one waits for `end`. */
-    press(): TextHold {
+    /**
+     * The press of a decision or of an Author Undo: at its turn, `flush` sends the texts from before the press, and the ones in
+     * the `kept` places after them. Each later one waits for `end`.
+     */
+    press(kept = 0): TextHold {
+      const places = texts.keepPlaces(kept);
       cut = texts.last;
       const [last, own] = [cut, hold(cut, chapterId)];
       return {
+        places,
         async flush() {
+          own.to(last);
           const saved = await sendsTo(last);
           own.to(0);
           return saved;

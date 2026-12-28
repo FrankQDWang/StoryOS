@@ -61,7 +61,7 @@ function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, 
   const text = () => texts.snapshot().made.at(-1)?.after as readonly ManuscriptParagraph[] | undefined ?? blocks;
   const hasLetters = () => !paragraphsEqual(text(), blocks);
   const changed = () => {
-    if (hasLetters()) work ??= histories.waiting.shownWork?.start();
+    if (hasLetters()) work ??= histories.presses.shownWork?.start();
     else {
       work?.("gone");
       work = undefined;
@@ -73,7 +73,6 @@ function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, 
     chapterId, title, history: history.edits, start, controls: { current: null }, keptCaret: { current: undefined },
     accepts: () => failure === undefined,
     canAcceptInput: () => false,
-    abandonUndo: () => false,
     select() {},
     focus() {},
     capture(edit, _origin, mark) {
@@ -178,7 +177,6 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
     leave(end = "left") {
       const { current: chapter } = now;
       if (chapter === undefined) return;
-      histories.waiting.goTo(chapter.chapterId, openChapterId);
       left.current = { chapter, end };
       if (chapter.composing()) return;
       now.current = undefined;

@@ -49,6 +49,11 @@ export async function takePageTexts({ scope, openDatabase, mintId, onChange }: {
     get isOver() { return closed || writes.lost; },
     /** The last sequence that a text has. */
     get last() { return next - 1; },
+    /** Keeps `count` sequences for texts that come later, and gives the first one. */
+    keepPlaces(count: number): number {
+      next += count;
+      return next - count;
+    },
     newText: (chapterId: string) => ({ sequence: next, key: mintId(), chapter_id: chapterId }),
     inputsOf,
     setInputs(key: string, own: TextInputs): void { inputs.set(key, own); },

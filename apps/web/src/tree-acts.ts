@@ -46,6 +46,7 @@ const listOf = (tree: Tree, { item, target }: Place): readonly Row[] =>
   (item === "volume" ? [tree.volumes] : tree.volumes.map((volume) => volume.chapters))
     .find((rows: readonly Row[]) => rows.some((row) => idOf(row) === target)) ?? [];
 const rowOf = (tree: Tree, place: Place) => listOf(tree, place).find((row) => idOf(row) === place.target);
+export const titleOf = (tree: Tree, place: Place): string | undefined => rowOf(tree, place)?.title;
 const withList = (tree: Tree, { item, target }: Place, change: <Each extends Row>(rows: Each[]) => Each[]): Tree =>
   ({ ...tree, volumes: item === "volume" ? change(tree.volumes) : tree.volumes.map((volume) =>
     volume.chapters.some((chapter) => chapter.chapter_id === target) ? { ...volume, chapters: change(volume.chapters) } : volume) });

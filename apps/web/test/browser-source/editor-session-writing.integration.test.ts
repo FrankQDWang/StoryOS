@@ -352,37 +352,16 @@ it("reports no failure of a request that ends after the controller closes", asyn
   }
 });
 
-// ADR 0153: a closed controller holds no command for a press that showed.
-it("takes an ended press off the page, and does not wait for a press that showed after the controller closes", async () => {
-  const history = createChapterHistories().of(CHAPTER);
-  const session = await openWriting({ history });
-  const { writing } = session;
+it("keeps the stop of a composition whose text the page cannot take", async () => {
+  const { writing, failures, close } = await openWriting();
   try {
-    const card = (operationId: string) => ({ blockId: BLOCK, operationId, proposalId: PROPOSAL }) as DecidedChange["cards"][number];
-    for (const action of ["1", "2"]) {
-      history.acts.add(BigInt(action), CHAPTER);
-      history.decisions.set(action, { cards: [card(OPERATION)] });
-    }
-    const undo = writing.undo(undefined, { blockId: BLOCK, candidates: [] });
-    const press = () => {
-      writing.waiting.hold({ move: "undo", pressed: null });
-      writing.showHeld(() => [], () => {});
-      expect([writing.waiting.shown, writing.snapshot().undone?.cards.length]).toEqual([1, 2]);
-    };
-    press();
-    // The end of a press takes its change off the page, also when no editor looks at the list again.
-    writing.waiting.end("told");
-    await expect.poll(() => writing.snapshot().undone?.cards.length).toBe(1);
-    press();
-    writing.close();
-    await undo.catch(() => {});
-    writing.endInput();
-    let idle = false;
-    void writing.whenIdle().then(() => { idle = true; });
-    await expect.poll(() => idle).toBe(true);
-    // The next editor part has the press.
-    expect([writing.waiting.shown, writing.waiting.undoWaits]).toEqual([0, true]);
+    writing.setComposing(true);
+    writing.showSaving();
+    writing.setComposing(false);
+    writing.fail(new Error("Manuscript replacement is not a supported Block edit"));
+    await writing.flush();
+    expect([writing.snapshot().local, failures.length]).toEqual([true, 1]);
   } finally {
-    await session.close();
+    await close();
   }
 });

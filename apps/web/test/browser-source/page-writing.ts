@@ -1,4 +1,3 @@
-import { createAuthorQueue } from "../../src/author-queue.ts";
 import type { PageTimers } from "../../src/page-timers.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
@@ -15,10 +14,9 @@ export function openPageWorkspace(options: Parameters<typeof openEditorWorkspace
   return openEditorWorkspace({ ...options, fetchImpl: (input, init) => (given.now.fetchImpl ?? first)(input, init) });
 }
 
-/** The writing controller of the page. In the app it and the owner of the texts have the same requests and timers. */
-export function pageWriting(options: Omit<Parameters<typeof createEditorSessionWritingController>[0], "authorQueue"> & PageTimers) {
-  const { setTimeoutImpl: _start, clearTimeoutImpl: _stop, ...page } = given.now = options;
-  const noTree = () => { throw new Error("This page has no command of the tree"); };
-  return createEditorSessionWritingController({ ...page,
-    authorQueue: createAuthorQueue({ started: () => 0, read: noTree, send: noTree, newKey: () => crypto.randomUUID() }) });
+/** The writing controller of the page. The owner of the texts gets the requests and the timers. */
+export function pageWriting(options: Parameters<typeof createEditorSessionWritingController>[0] & PageTimers
+  & { baseUrl: string; fetchImpl?: typeof fetch }) {
+  given.now = options;
+  return createEditorSessionWritingController(options);
 }

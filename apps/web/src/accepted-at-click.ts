@@ -8,14 +8,17 @@ import "./accepted-at-click.css";
 
 /**
  * A Block of an Acceptance from the click until the install of the new state (ADR 0123): the page shows the Blocks of
- * the accepted text of a replacement, and no Block for a removal. The document keeps the saved text.
+ * the accepted text of a replacement, and no Block for a removal. The document keeps the saved text. An Author Undo of an
+ * Acceptance shows the earlier text in the same way until its answer (ADR 0153). A Block that it gives back and that the
+ * document does not have shows after the Block `after`, or first.
  */
-export type HeldBlock = { blockId: string; text: string } | { blockId: string; removal: true };
+export type HeldBlock = { blockId: string; text: string } | { blockId: string; removal: true }
+  | { blockId: string; text: string; heading: boolean; after: string | undefined };
 
 export const heldBlocksKey = new PluginKey<readonly HeldBlock[]>("storyos-held-blocks");
 
 /** A shown part of an accepted candidate. An empty text has the height of one line, as an empty Block has. */
-function shownPart(tag: "span" | "p", text: string, part?: string): HTMLElement {
+function shownPart(tag: "span" | "p" | "h1", text: string, part?: string): HTMLElement {
   const shown = document.createElement(tag);
   shown.dataset.acceptedText = "";
   if (part !== undefined) shown.dataset.acceptedPart = part;
@@ -34,12 +37,12 @@ function heldParts(state: EditorState) {
   const held = heldBlocksKey.getState(state) ?? [];
   const blocks: { node: ProseMirrorNode; position: number; end: number; item: HeldBlock | undefined }[] = [];
   state.doc.forEach((node, position) => {
-    const item = held.find((each) => each.blockId === node.attrs.id);
+    const item = held.find((each) => !("after" in each) && each.blockId === node.attrs.id);
     if (node.type.name !== "blockProposal") blocks.push({ node, position, end: position + node.nodeSize, item });
     // The cards of a Block show before the new Blocks of its candidate.
     else if (blocks.length > 0) blocks.at(-1)!.end = position + node.nodeSize;
   });
-  const eachRemoved = blocks.every(({ item }) => item !== undefined && "removal" in item);
+  const eachRemoved = !held.some((item) => "after" in item) && blocks.every(({ item }) => item !== undefined && "removal" in item);
   return blocks.map(({ item, ...block }, index) => {
     const text = item === undefined ? undefined : !("removal" in item) ? item.text : eachRemoved && index === 0 ? "" : null;
     const parts = text === undefined || text === null ? [] : candidateParts(text).map((part) => part.text);
@@ -49,13 +52,22 @@ function heldParts(state: EditorState) {
   });
 }
 
+/** The part of a Block that an Author Undo gives back and that the document does not have. */
+const RETURNED = -1;
+
 /** A paragraph that the page shows: the part `part` of the Block at `position`. Part 0 shows in the Block. */
 export interface ShownBlock { position: number; part: number; blockId: string | undefined; heading: boolean; text: string }
 
 /** The paragraphs that the page shows, as `heldParts` gives them. */
 export function shownBlocks(state: EditorState): ShownBlock[] {
-  return heldParts(state).flatMap(({ node, position, blockId, parts }) => (parts ?? [node.textContent])
+  const shown: ShownBlock[] = heldParts(state).flatMap(({ node, position, blockId, parts }) => (parts ?? [node.textContent])
     .map((text, part) => ({ position, part, blockId, heading: part === 0 && node.type.name === "heading", text })));
+  for (const item of heldBlocksKey.getState(state) ?? []) {
+    if (!("after" in item)) continue;
+    const at = shown.map((block) => String(block.blockId ?? state.doc.nodeAt(block.position)?.attrs.id)).lastIndexOf(String(item.after));
+    shown.splice(at + 1, 0, { position: shown[at]?.position ?? 0, part: RETURNED, blockId: item.blockId, heading: item.heading, text: item.text });
+  }
+  return shown;
 }
 
 /** The element of a paragraph of `shownBlocks`: the Block, or the paragraph that shows a later part. */
@@ -88,6 +100,17 @@ function heldDecorations(state: EditorState): DecorationSet {
       decorations.push(Decoration.widget(end, () => shownPart("p", part, `${blockId}:${order + 1}`),
         { side: order - later.length, key: `accepted:${blockId}:${order}:${part}` }));
     });
+  }
+  // The Blocks that come back stand one after the other, and each one before its cards (`projectBlockProposals`).
+  const places = new Map(heldParts(state).map(({ node, end }) => [String(node.attrs.id), end]));
+  for (const [order, item] of (heldBlocksKey.getState(state) ?? []).entries()) {
+    if (!("after" in item)) continue;
+    let card: number | undefined;
+    state.doc.forEach((node, position) => { if (node.type.name === "blockProposal" && node.attrs.blockId === item.blockId) card ??= position; });
+    const at = card ?? (item.after === undefined ? 0 : places.get(item.after) ?? 0);
+    places.set(item.blockId, at);
+    decorations.push(Decoration.widget(at, () => shownPart(item.heading ? "h1" : "p", item.text, `${item.blockId}:${RETURNED}`),
+      { side: order + 1, key: `back:${item.blockId}:${item.text}` }));
   }
   return DecorationSet.create(state.doc, decorations);
 }

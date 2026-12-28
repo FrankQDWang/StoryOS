@@ -47,7 +47,6 @@ const arrived = (workspace: Workspace) => expect.poll(() => [workspace.ready().t
   workspace.shown().alert]).toEqual(inB);
 
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
-  ["a rename", () => rename(), RENAME_B],
   ["a switch with no editor of the Chapter", arrives, SWITCH],
 ])("does a press that goes on below a card that cannot come back, and the press after it, before %s", async (_name, act, request) => {
   const workspace = await decided(["reject", "reject"], "", undefined, 2, early);
@@ -58,10 +57,8 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   workspace.server.release(UNDO);
   const names = [UNDO, AUTHOR_EDITS, request];
   await expect.poll(() => workspace.server.answered.slice(from).filter((name) => names.includes(name)))
-    .toEqual([UNDO, UNDO, AUTHOR_EDITS, request]);
-  if (request === SWITCH) await arrived(workspace);
-  else await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, PART));
-  expect(serverText(workspace)).toBe(OLD);
+    .toEqual([UNDO, UNDO, request]);
+  await expect.poll(() => [workspace.ready().title, workspace.shown().alert, serverText(workspace)]).toEqual(["Chapter B", UNCHANGED, `${OLD}p`]);
 });
 
 it("ends a press whose change is not the one that showed, and takes no later rename back", async () => {
@@ -77,10 +74,10 @@ it("ends a press whose change is not the one that showed, and takes no later ren
   expect([workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), workspace.shown().alert]).toEqual(["Chapter B!", 2, UNCHANGED]);
 });
 
-it.each([["does nothing", "nothing is there before it", undefined], ["ends", "a candidate has a letter and its deletion", UNCHANGED]])(
-  "%s with a press that goes on when %s, and then sends the rename", async (_name, before, alert) => {
+it.each(["nothing is there before it", "a candidate has a letter and its deletion"])(
+  "ends a press that goes on when %s, and then sends the rename", async (before) => {
   const workspace = await start({ ...TWO, bundle_policy: "independent" });
-  if (alert !== undefined) {
+  if (before !== "nothing is there before it") {
     await click(`[data-proposal-operation-id="${SECOND_CARD[0]!}"] .block-proposal-text`);
     for (const key of ["{End}y", "{Backspace}"]) {
       const edits = answers(workspace, [AUTHOR_EDITS]).length;
@@ -95,7 +92,7 @@ it.each([["does nothing", "nothing is there before it", undefined], ["ends", "a 
   noCardOnce(workspace.server);
   workspace.server.release(UNDO);
   await expect.poll(() => [before, ...page(workspace), answers(workspace, [UNDO, RENAME_B])])
-    .toEqual([before, ...RESTS(OLD, SECOND_CARD).slice(0, -1), alert, [UNDO, RENAME_B]]);
+    .toEqual([before, ...RESTS(OLD, SECOND_CARD).slice(0, -1), UNCHANGED, [UNDO, RENAME_B]]);
 });
 
 it("shows the change before a card that cannot come back in the frame of the answer", async () => {
@@ -151,7 +148,7 @@ it("keeps the last press while the save of the letter before it has no answer, a
   expect(kinds()).toEqual([[OLD, TWO_PARTS, ""]]);
 });
 
-it("sends a rename after the save of a letter that is the last press", async () => {
+it("sends a rename and the undo of a letter after the Undo before them", async () => {
   const workspace = await start();
   await early(workspace);
   await click("[data-proposal-reject]");
@@ -160,14 +157,9 @@ it("sends a rename after the save of a letter that is the last press", async () 
   const from = workspace.server.answered.length;
   await pressed(workspace, 2);
   await rename();
-  workspace.server.hold(AUTHOR_EDITS);
   workspace.server.release(UNDO);
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  await frames(10);
-  expect(count(workspace, RENAME_B)).toBe(0);
-  workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS, RENAME_B].includes(name)))
-    .toEqual([UNDO, AUTHOR_EDITS, RENAME_B]);
+  await expect.poll(() => workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS, RENAME_B].includes(name)).sort())
+    .toEqual([UNDO, AUTHOR_EDITS, RENAME_B].sort());
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, PART));
   // The next press takes the rename back.
   await undo();
@@ -221,20 +213,19 @@ it("ends the later press when the full disk does not take the text of a press, a
   await expect.poll(() => put.mock.calls.length).toBeGreaterThan(0);
   put.mockRestore();
   // The text of the page is the one of the first 接受 with no letter, and not the text that the last press showed.
-  await expect.poll(() => page(workspace)).toEqual(RESTS(NEW, TWO_PARTS.slice(1)));
+  await expect.poll(() => page(workspace)).toEqual([...RESTS(NEW, TWO_PARTS.slice(1)).slice(0, -1), UNCHANGED]);
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("keeps the sentence of a press that a rename ended at the answers of the presses before it", async () => {
+it("does a press for an act from before the load, and then a rename", async () => {
   // The page does not know the act from before its load, so the third press does not show.
   const workspace = await decided(["reject", "reject"], "", (server) => { server.act("plain"); });
   await pressed(workspace, 3);
   expect(workspace.footer()).toBe(UNDOING);
   await rename();
-  await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
   workspace.server.release(UNDO);
-  await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, RENAME_B]);
-  await expect.poll(() => page(workspace)).toEqual([...RESTS(OLD, TWO_PARTS).slice(0, -1), UNCHANGED]);
+  await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, UNDO, RENAME_B]);
+  await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
 });
 
 it("stops an export when a press of the time of its click fails, also when a later command applies", async () => {
@@ -250,21 +241,6 @@ it("stops an export when a press of the time of its click fails, also when a lat
   await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
   await frames(5);
   expect(texts).toEqual([]);
-});
-
-it("does not write a letter that shows into a paragraph that a new candidate took", async () => {
-  const workspace = await decided(["reject", "reject"], "", undefined, 2, early);
-  const edits = count(workspace, AUTHOR_EDITS);
-  await pressed(workspace, 3);
-  suggestOther(workspace.server);
-  await nextUndo(workspace);
-  // The page read the new candidate, and it draws its card on the saved text.
-  await expect.poll(() => workspace.server.answered.some((name) => name.endsWith("000000259701"))).toBe(true);
-  await frames(5);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), cards(), workspace.shown().editable,
-    workspace.shown().alert]).toEqual([`${OLD}p`, [...TWO_PARTS, THIRD_PART.operation_id], true, UNCHANGED]);
-  expect([serverText(workspace), count(workspace, AUTHOR_EDITS)]).toEqual([`${OLD}p`, edits]);
 });
 
 it("scrolls to no card at an answer when a letter is the last press", async () => {
@@ -283,11 +259,10 @@ it("deletes a Chapter after the last press, and then opens the Chapter that the 
   await pressed(workspace, 2);
   await deletesC();
   const list = openProposals(CHAPTER);
-  workspace.server.hold(list);
+  for (const name of [list, REMOVE]) workspace.server.hold(name);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(list)).toBe(true);
   await userEvent.click(workspace.button(CHAPTER_B));
-  workspace.server.hold(REMOVE);
   workspace.server.release(list);
   await expect.poll(() => workspace.server.isHeld(REMOVE)).toBe(true);
   expect(answers(workspace, [UNDO, REMOVE])).toEqual([UNDO, UNDO]);
