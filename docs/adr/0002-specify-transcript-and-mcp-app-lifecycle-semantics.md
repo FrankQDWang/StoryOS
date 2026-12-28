@@ -12,4 +12,5 @@ An MCP App in a transcript is an immutable, reproducible App View Artifact plus 
 - The Host admits the executable bytes for one exact Instance directly before they go into the sandbox. An earlier check of the loader does not authorize the execution.
 - A `ui/message` request is never author speech. It makes a transcript command only after an author confirmation.
 - A `ui/update-model-context` request gives only a bounded contribution with its source, and a later Run gets it only through Context Assembly.
+- The Host stores the close of an Instance before it removes the sandbox, and gives the App a limited time to end. It records an end without this as not normal.
 - The end of an Instance does not cancel an App Action that StoryOS accepted.

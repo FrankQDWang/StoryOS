@@ -62,7 +62,6 @@ Ask the coordinator only for a real decision. A product, contract, number, or wa
 ### 4. Implement
 
 - Use the `tdd` skill at the approved public seams.
-- Commit on the ticket branch.
 - Wait for `make check` in the turn that starts the command, in steps of at most 2 minutes.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
@@ -94,9 +93,9 @@ Write the hand-over notes for later tickets and a retro. After the report, chang
 
 ### 8. Merge the ticket
 
-The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
+The coordinator merges the ticket pull request by the [merge gate](#merge-gate) and posts the [Resolution](#resolution) on the ticket.
 
-After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Its pull request has a `Closes #<issue>` line for each ticket of the batch and goes into `<integration branch>-reviewed`. That branch starts at the base of the integration branch and moves to the reviewed tip after each batch. Each finding that the coordinator decides to fix gets a fix issue.
+After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Its pull request has a `Closes #<issue>` line for each ticket of the batch and goes into `<integration branch>-reviewed`. That branch starts at the base of the integration branch and moves to the reviewed tip after each batch. Each finding that the coordinator decides to fix gets a fix issue, and its pull request has its own review.
 
 ### 9. Merge the specification
 

@@ -1,6 +1,6 @@
 # Settle Every Project Command Through One Sequence Skeleton
 
-Each project command wrote its own copy of the transaction start, the idempotency key, the replay, the Receipt, and the commit, so a fix had to go into many places. One skeleton in `command_sequence` of the PostgreSQL adapter now owns these steps, and a command supplies only a small `ProjectCommand` adapter. The Author Edit, `createEditorSession`, and `deleteProject` do not use it. Author Undo selects the compensation or the Barrier through one exhaustive match, so a new Forward command kind does not compile until it declares its Author Undo Disposition.
+Each project command wrote its own copy of the transaction start, the idempotency key, the replay, the Receipt, and the commit, so a fix had to go into many places. One skeleton in `command_sequence` of the PostgreSQL adapter now owns these steps, and most commands supply only a small `ProjectCommand` adapter. [CODING_STANDARDS.md](../../CODING_STANDARDS.md#project-commands) names the others. Author Undo selects the compensation or the Barrier through one exhaustive match, so a new Forward command kind does not compile until it declares its Author Undo Disposition.
 
 The step order stays in the adapter and not behind an application port, because it has one implementation. This is a known difference from the rule of ADR 0007 that Core owns authoritative transitions.
 

@@ -9,5 +9,5 @@ Each change of a request mapping added a Model Registration, and the code kept 2
 
 ## Consequences
 
-- A superseded Registration stays in the code while a stored Run that can continue names it. A change can remove it at once only when the installation first checks, with a read, that no Run on the instance is queued, paused, or working.
+- A superseded Registration stays in the code while a stored Run that can continue names it. A later ticket removes it, with the evidence that no such Run exists. ADR 0110, ADR 0111, ADR 0131, and ADR 0144 are recorded exceptions: they removed it in the same change, and the installation checked before the upgrade that no Run was queued, paused, or working.
 - After such an upgrade, a Project stays bound to the removed Registration until its next Run of the author, and its background work waits until then.

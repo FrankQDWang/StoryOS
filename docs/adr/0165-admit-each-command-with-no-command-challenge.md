@@ -16,5 +16,5 @@ These losses are accepted, with no replacement:
 
 - The checks above are the only layer against a forged request.
 - No command has a rate limit. StoryOS has one author for each instance.
-- A request that arrives late applies when its expected Revision is still current. A message, a steering input, a pause, a cancel, an export, and `createProject` have no such field.
+- The end after 5 minutes is gone. A late request applies when its key is not closed and its expected Revision is still current. A message, a steering input, a pause, a cancel, an export, and `createProject` have no such field.
 - An ID of a new Project that any User has gives `409 project_exists`, so a User can learn that an ID is in use.

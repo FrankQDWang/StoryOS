@@ -1,9 +1,9 @@
 # End a Run at the Response With the Finish Call and Take the Final Answer From Its Argument
 
-After the `finish` call, a Run of the author or a Subrun made one more model request, although the call already held the complete answer. Such a Run now has three ends:
+After the `finish` call, a Run of the author or a Subrun made one more model request, although the call held the complete answer. Such a Run now has three ends:
 
 - The response with the `finish` call that counts. Its argument `answer` is the final answer.
-- A complete response with a text and no function call, also when it is no answer. The route does not enforce `tool_choice: "required"`: the model gave such a response in 5 of 87 requests, and the author then waited for a second copy.
+- A complete response with no function call and a usable answer as its text, not empty and not a refusal. The route does not enforce `tool_choice: "required"`: the model gave such a response in 5 of 87 requests, and the author then waited for a second copy.
 - The last RunStep, whose request has `tool_choice: "none"`.
 
 After a response with no text and no function call, the next request of a Run of the author has one Host sentence, because a request cannot be empty. A background Run does not end in these ways.
@@ -16,4 +16,4 @@ After a response with no text and no function call, the next request of a Run of
 
 ## Consequences
 
-- Only `finish` gives the list of the used Memory Entries, so a Run that ends at a text marks none.
+- Only `finish` gives the list of used Memory Entries, so a Run that ends at a text marks none.

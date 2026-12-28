@@ -9,4 +9,5 @@ The Server and the Worker kept no record of a failure, and the `Debug` form of m
 
 ## Consequences
 
-- No span records `owner_user_id`, a digest, an idempotency key, a nonce, or a credential. The one exception is the digest of a public input schema of a research server ([ADR 0141](0141-quarantine-a-research-registration-only-when-storyos-cannot-call-its-tools.md)). The field `session_tag` never holds the `Mcp-Session-Id`.
+- The stdout of the Server holds only the `STORYOS_SERVER_URL=` line of its start, which tests and scripts read.
+- No span records `owner_user_id`, a digest, an idempotency key, a nonce, a Credential Reference, or a credential. The one exception is the digest of a public input schema of a research server ([ADR 0141](0141-quarantine-a-research-registration-only-when-storyos-cannot-call-its-tools.md)). The field `session_tag` never holds the `Mcp-Session-Id`.

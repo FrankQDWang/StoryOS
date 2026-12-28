@@ -1,6 +1,6 @@
 # Deliver Stage 7 with One Project Instruction and Agent Memory as Typed Entries
 
-The author wants Agent Memory to hold the writing habits of the author and the facts that a search of the manuscript cannot give, for example a deliberate foreshadowing, and not a copy of the novel. A Project has one Project Instruction, a text that the author writes, and Agent Memory is a set of short Memory Entries. The Agent sees a bounded Memory Index, reads an entry with a Host Tool, and writes one when the author asks. Background work captures observations from the Conversations and the Chapters. It can only flag an entry that the author asked for, because such an entry must not change with no action of the author.
+The author wants Agent Memory to hold the writing habits of the author and the facts that a search of the manuscript cannot give, for example a deliberate foreshadowing, and not a copy of the novel. A Project has at most one Project Instruction, a text that the author writes, and Agent Memory is a set of short Memory Entries. The Agent sees a bounded Memory Index, reads an entry with a Host Tool, and writes one when the author asks. Background work captures observations from the Chapters and from each Conversation that permits it. It can only flag an entry that the author asked for, because such an entry must not change with no action of the author.
 
 ## Considered options
 

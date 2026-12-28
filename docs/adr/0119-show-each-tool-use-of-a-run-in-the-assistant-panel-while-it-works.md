@@ -1,6 +1,6 @@
 # Show Each Tool Use of a Run in the Assistant Panel While It Works
 
-A Run took 60 to 80 seconds, and the panel showed what the assistant read only after its end, so the author asked to see each step when it occurs. The Run read gives one Tool Use for each step from the stored ToolCalls, and the panel shows it while the Run works.
+A Run took 60 to 80 seconds, and the panel showed what the assistant read only after its end, so the author asked to see each step when it occurs. The Run read gives the Tool Uses of each step from the stored ToolCalls, and the panel shows them while the Run works.
 
 ## Considered options
 

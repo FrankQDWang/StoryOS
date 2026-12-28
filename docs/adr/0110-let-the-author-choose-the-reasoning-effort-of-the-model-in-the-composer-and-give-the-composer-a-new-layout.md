@@ -1,4 +1,4 @@
-# Let the Author Choose the Reasoning Effort of the Model in the Composer, and Give the Composer a New Layout
+# Let the Author Choose the Reasoning Effort of the Model in the Composer
 
 The time of a model request is mostly its output, and a trial on 2026-12-01 showed that a lower effort made a rewrite and a continuation much faster. The author judged that the effort is not the cause of a poor text. So the author chooses the Reasoning Effort of a Run in the composer, from the values of the model itself. A Run with no choice and each background Run get the default `medium` of the Registration, and the Web Client keeps the last choice for each Project in the browser.
 

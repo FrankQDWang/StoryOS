@@ -10,5 +10,6 @@ A Route Catalog kept by hand repeated the facts of the Operation Registry, and e
 
 ## Consequences
 
+- A refactor of the generator must give the same bytes. The check does not show a difference, because it compares only the present source with its present output.
 - The Route Catalog has only facts that the program uses. Its Event schemas stay, because the identity of the storage activation takes the digest of this file.
 - The writer emits no file that has no reader.
