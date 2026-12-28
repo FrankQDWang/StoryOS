@@ -317,6 +317,44 @@ it("does a delete of a Chapter after a decision, and a decision after that delet
   expect(workspace.shown().alert).toBeUndefined();
 });
 
+it("reads the Proposal in the new editor part after a delete, and sends nothing for another text", async () => {
+  const workspace = await open(ONE, (server) => { server.deleteChapter = true; });
+  workspace.server.hold(DELETE);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await held(workspace, DELETE);
+  await press("accept", PARTS[0]!);
+  // A Run changes the candidate, and the list of the new part has no answer when the decision has its turn.
+  (await workspace.server.candidateEdit!(PARTS[0]!, [{ kind: "replace_selection", from: 0, to: 0, text: "Later ",
+    manuscript_block_id: BLOCK, offset: 0, new_manuscript_block_id: "", left_manuscript_block_id: "", right_manuscript_block_id: "" }])).revise();
+  workspace.server.hold(openProposals(CHAPTER));
+  const reads = sends(workspace, PROPOSAL_READ);
+  workspace.server.release(DELETE);
+  await expect.poll(() => sends(workspace, PROPOSAL_READ)).toBe(reads + 1);
+  expect(workspace.server.isHeld(openProposals(CHAPTER))).toBe(true);
+  workspace.server.release(openProposals(CHAPTER));
+  await expect.poll(sentences, { timeout: 5_000 }).toEqual(["候选文字已变化。请检查当前版本。"]);
+  await expect.poll(() => element(`.block-proposal[data-proposal-operation-id="${PARTS[0]}"] .block-proposal-text`)?.textContent)
+    .toBe("Later First new.");
+  expect(sends(workspace, ROUTES.accept)).toBe(0);
+});
+
+it.each(["accept", "reject", "absent target"] as const)("sends one command for two clicks in one task: %s", async (control) => {
+  const workspace = await open(control === "absent target" ? { ...TWO, operations: [FIRST_PART,
+    { ...OTHER_PART, manuscript_block_id: "018f0000-0000-7001-8000-000000256104" }] } : ONE);
+  const kind = control === "accept" ? "accept" : "reject";
+  const at = control === "absent target" ? `button[data-proposal-reject]:not(.block-proposal *)` : button(kind, PARTS[0]!);
+  await expect.poll(() => element(at)).not.toBeNull();
+  const target = element(at)!;
+  target.click();
+  target.click();
+  await expect.poll(() => sends(workspace, ROUTES[kind])).toBe(1);
+  await takesInput(workspace);
+  await frames(5);
+  expect([sends(workspace, ROUTES[kind]), sentences()]).toEqual([1, []]);
+});
+
 it("ends ⌘Z with the sentence of the last decision that did not apply, and keeps the one before", async () => {
   const workspace = await open(TWO, (server) => { server.undoEdits = true; });
   refuses(workspace);
