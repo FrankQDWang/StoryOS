@@ -122,9 +122,10 @@ export interface EditorSessionWritingController {
   canUndo(act: boolean): boolean;
   /**
    * Runs a structural command after the editor is quiet: the Server has the input from before the call. With `holds`, no text
-   * goes to the Server before the end of the command, because the command can move the base.
+   * goes to the Server before the end of the command, because the command can move the base. With `queued`, the command has
+   * its turn in the queue of the page, so each decision that waits comes after it.
    */
-  runAfterQuiesce<Result>(command: (projection: PendingEditProjection) => Promise<Result>, options?: { holds: boolean })
+  runAfterQuiesce<Result>(command: (projection: PendingEditProjection) => Promise<Result>, options?: { holds?: boolean; queued?: boolean })
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /** A decision on a candidate starts. The quiet entry refuses until the caller calls the returned function (#2541). */
   startDecision(): () => void;
@@ -963,7 +964,7 @@ export function createEditorSessionWritingController({
         throw error;
       });
     },
-    async runAfterQuiesce(command, { holds } = { holds: false }) {
+    async runAfterQuiesce(command, { holds = false, queued = false } = {}) {
       if (composing) return incomplete();
       // A press that shows can still give a save, and that is no new input.
       while (undoAnswer !== undefined) await undoAnswer.wait;
@@ -972,7 +973,7 @@ export function createEditorSessionWritingController({
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait is newer than the saved text, so the editor is not quiet.
       if (composing || captured !== capturedBefore) return incomplete();
-      if (decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
+      if (!queued && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (!allSaved()) {
         return { kind: "refused", reason: state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
       }

@@ -5,7 +5,7 @@ import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { openCandidatesKey } from "./candidate-input-rule.ts";
 import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
-import type { UndoLatestAuthorActionUnavailableReason }
+import type { BlockProposalInspect, UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { HeldPresses } from "./held-presses.ts";
 import { focusIsFree } from "./tree-change.ts";
@@ -371,7 +371,9 @@ export function createChapterHistories(waiting = new HeldPresses()) {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
     /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
-    openCards: undefined as { readonly chapterId: string; readonly cards: DecidedChange["cards"] } | undefined,
+    openCards: undefined as { readonly chapterId: string; readonly cards: DecidedChange["cards"];
+      /** The reads of the Proposals of the cards. */
+      readonly proposals: readonly BlockProposalInspect[] } | undefined,
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {

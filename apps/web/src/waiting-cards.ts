@@ -48,6 +48,14 @@ export const unrejectedCard = (card: Card): Card => {
 export const ofDecision = ({ proposalId, operationIds }: { proposalId: string; operationIds: readonly string[] | "*" }) =>
   (card: Card) => card.proposalId === proposalId && (operationIds === "*" || operationIds.includes(card.operationId));
 
+/**
+ * `card` with the buttons that it had at the click of a decision, until its read gives them: the next decision goes after
+ * that one, and it reads the Proposal at its turn if it is necessary.
+ */
+const pressableCard = (card: Card, shown: CardAtClick | undefined): Card => shown === undefined || decides(card) ? card
+  : { ...card, eligible: shown.accept, rejectEligible: shown.reject, withdrawEligible: shown.withdraw, copyEligible: shown.copy,
+    earlierBase: shown.note, waits: undefined };
+
 /** The cards that a decision on `decided` leaves. */
 export const otherCards = (cards: readonly Card[], decided: (card: Card) => boolean): readonly Card[] => {
   const ended = cards.filter(decided).map((card) => card.operationId);
@@ -68,24 +76,27 @@ export const endedInRead = (card: Card, proposal: BlockProposalInspect | undefin
 export const samePart = (left: Card) => (right: Card) => left.blockId === right.blockId && left.operationId === right.operationId;
 
 /**
- * The cards of the reads, in their waiting form where it is due, and the kept cards that no read gives (`added`). The
- * cards of a decision that ⌘Z took back (`undone`) show at once. The Server gives no card back while another open
- * candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
+ * The cards of the reads, in their waiting form where it is due, and the kept cards that no read gives (`added`). A card
+ * that a decision kept does not wait (`pressable`). The cards of a decision that ⌘Z took back (`undone`) show at once. The
+ * Server gives no card back while another open candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
  */
-export function withKeptCards({ cards, kept, undone, openCandidates, runs, pressWaits, stopped, isGone }: {
+export function withKeptCards({ cards, kept, undone, openCandidates, runs, pressWaits, pressable, stopped, isGone }: {
   cards: readonly Card[]; kept: readonly Card[]; undone: readonly Card[];
   openCandidates: readonly { blockId: string; operationId: string }[];
-  runs: boolean; pressWaits: boolean; stopped: boolean; isGone: (card: Card) => boolean;
+  runs: boolean; pressWaits: boolean; pressable: boolean; stopped: boolean; isGone: (card: Card) => boolean;
 }): { cards: Card[]; added: Card[] } {
   const all = [...undone, ...kept].filter((card, at, list) => !isGone(card) && list.findIndex(samePart(card)) === at);
   const waiting = stopped ? cards : cards.map((card) => {
     const shown = all.find(samePart(card));
-    return shown === undefined ? card : waitingCard(card, cardAtClick(shown), runs, pressWaits);
+    return shown === undefined ? card : pressable ? pressableCard(card, cardAtClick(shown)) : waitingCard(card, cardAtClick(shown), runs, pressWaits);
   });
   const notRead = all.filter((card) => !cards.some(samePart(card)));
   const taken = notRead.some((card) => openCandidates.some((other) => other.blockId === card.blockId
     && other.operationId !== card.operationId));
-  const added = taken ? [] : notRead.map((card) => keptCard(card, stopped));
+  const added = taken ? [] : notRead.map((card) => {
+    const waits = keptCard(card, stopped);
+    return pressable && !stopped ? pressableCard(waits, waits.waits) : waits;
+  });
   return { cards: [...waiting, ...added], added };
 }
 

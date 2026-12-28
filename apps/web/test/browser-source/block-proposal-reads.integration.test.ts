@@ -9,7 +9,7 @@ import { ProposalReadCache, proposalLocatorOf, type ProposalRead, type ProposalR
   from "../../src/proposal-read-cache.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
+import { candidateFor, decisionQueue, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #2105: the editor reads a Proposal only for a use, a refresh reads only the Proposals that can have changed, and a
@@ -136,10 +136,11 @@ async function openDisplay(prepare: (workspace: EditorReadyState, server: Server
   const root = createRoot(host);
   const writing = pageWriting({ workspace, baseUrl: location.origin,
     fetchImpl: server.fetchImpl, onFailure: () => {} });
+  const decisions = decisionQueue();
   let props = { locators, refreshKey: 0, reportedAt: new Map<string, number>() as ReadonlyMap<string, number> };
   function View({ current }: { current: typeof props }) {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
-    return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
+    return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope, decisions,
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
       ...current, safeToProject: true, onAccepted: async () => {}, blocks: projection.blocks, editable: true,
       persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl: server.fetchImpl, cryptoImpl: crypto,

@@ -24,21 +24,19 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
 import {
   chapterSwitchRecoveryMessage,
-  DECISION_RUNS_SENTENCE,
   openSelectedChapter,
   selectedChapterSurface,
 } from "./chapter-navigation.ts";
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
-import type { PageDecisionCall } from "./proposal-decision.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
@@ -198,11 +196,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   shownWork: ShownWork;
   /** The undo and redo steps of each Chapter. They live longer than each editor part. */
   histories: ChapterHistories;
-  /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
-  decisionCall: (proposalId: string) => () => void;
-  onDecisionPhase: (end: () => void, phase: PageDecisionCall["phase"]) => void;
-  /** The decision calls of the page, also of an earlier editor part. */
-  decisionCalls: readonly PageDecisionCall[];
+  /** An act of the page starts, so it ends the presses of ⌘Z that wait and do not show. */
+  actBegins: () => void;
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree: () => Promise<void>;
@@ -316,12 +311,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   shownChapterRef.current = status.selectedChapterId;
   const [histories] = useState(() => createChapterHistories(props.heldPresses));
   useLayoutEffect(() => { histories.waiting.shownWork = shownWork; }, [histories, shownWork]);
-  // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
-  const [decisionCalls, setDecisionCalls] = useState<readonly PageDecisionCall[]>([]);
-  const decisionRuns = decisionCalls.some((call) => call.phase !== "ended");
-  const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
-    setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
-  }, []);
   // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. The
   // command waits for an Undo that went out, and for a press that shows (ADR 0152, rule 7).
   const commandBegins = useCallback(() => {
@@ -329,12 +318,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     editor.current?.endUndo();
     histories.waiting.endHidden();
   }, [histories]);
-  const decisionCall = useCallback((proposalId: string) => {
-    commandBegins();
-    const end = () => { onDecisionPhase(end, "ended"); };
-    setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
-    return end;
-  }, [commandBegins, onDecisionPhase]);
+  // A send waits for each decision of the page, as for the save (#2425).
+  const decisionRuns = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot).entries.some(isDecision);
   const steps: QueueView["steps"] = async (act, go) => {
     if (act.kind === "delete" && editor.current !== undefined) return editor.current.deleteSteps(act, go);
     await editor.current?.undosEnd();
@@ -506,9 +491,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           shownChapterRef={shownChapterRef}
           shownWork={shownWork}
           histories={histories}
-          decisionCall={decisionCall}
-          onDecisionPhase={onDecisionPhase}
-          decisionCalls={decisionCalls}
+          actBegins={commandBegins}
           copies={copies}
           handOverStore={handOverStore}
           caretStore={caretStore}
@@ -528,8 +511,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, decisionCall,
-  onDecisionPhase, decisionCalls, onStatus, onUndoTree,
+  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, actBegins,
+  onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, sentenceStore, decisionSentenceStore, activityStore,
@@ -720,10 +703,11 @@ function ProjectEditorView({
   const [proposalReports, setProposalReports] = useState<ReadonlyMap<string, number>>(() => new Map());
   useEffect(() => () => { writing?.close(); }, [writing]);
   useLayoutEffect(() => { if (editorState.kind === "editor-ready") nameEditorSession(editorState); }, [editorState]);
-  // A decision can start in an earlier editor part. While it waits for its answer, this part refuses a switch too.
-  const decisionWaits = decisionCalls.some((call) => call.phase === "waits");
+  // The queue has each decision, also one of an earlier editor part. While one has no answer, this part refuses a switch.
+  const decisions = useSyncExternalStore(authorQueue.subscribe, authorQueue.snapshot).entries.filter(isDecision);
+  const decisionWaits = decisions.some(({ phase }) => phase === "waits");
   useLayoutEffect(() => decisionWaits ? writing?.startDecision() : undefined, [writing, decisionWaits]);
-  const decisionUnanswered = decisionCalls.some((call) => call.phase === "waits" || call.phase === "released");
+  const decisionUnanswered = decisionWaits || decisions.some(({ phase }) => phase === "released");
   const handsOverRef = useRef(false);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
@@ -945,9 +929,9 @@ function ProjectEditorView({
 
   const readOnlyPart = editorState.kind === "editor-in-other-tab";
   // A read-only editor has no writing controller and no input to wait for.
-  const runWhenQuiet = <Result,>(command: (projection: PendingEditProjection | null) => Promise<Result>) =>
+  const runWhenQuiet = <Result,>(command: (projection: PendingEditProjection | null) => Promise<Result>, options?: { queued: boolean }) =>
     writing === undefined ? command(null).then((result) => ({ kind: "ran" as const, result }))
-      : writing.runAfterQuiesce(command);
+      : writing.runAfterQuiesce(command, options);
 
   // Without a ready editor, a selected Chapter opens read-only.
   const browseChapter = (chapterId: string) => {
@@ -1405,7 +1389,7 @@ function ProjectEditorView({
         replaced = true;
         // The next command of the queue finds the new part.
         flushSync(() => { onReopened(next); });
-      });
+      }, { queued: true });
       // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
       // not for a save that gets no answer.
       await writing?.whenComposed();
@@ -1423,7 +1407,6 @@ function ProjectEditorView({
           showUndoSentence(`无法删除${noun}。`);
         } else {
           setSwitchRecovery(quiet.reason === "incomplete_semantic_intent" ? `无法删除${noun}：请先完成当前输入。`
-            : quiet.reason === "decision_runs" ? `无法删除${noun}：${DECISION_RUNS_SENTENCE}`
             : quiet.reason === "journal_unavailable" ? `无法删除${noun}：本地编辑需要恢复。` : `无法删除${noun}。`);
         }
       }
@@ -1434,8 +1417,6 @@ function ProjectEditorView({
     }
   };
 
-  /** A command of the page runs that is no opening of a Chapter. */
-  const treeOrDecisionRuns = () => decisionCalls.some((call) => call.phase !== "ended") || treeChanges.waits();
   const editorBlocks = handOver !== undefined ? handOver.blocks()
     : selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
     ? editorParagraphs(pending.blocks)
@@ -1648,7 +1629,7 @@ function ProjectEditorView({
               initialSelection: input.focusAt(),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
               place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits,
-              commandRuns: treeOrDecisionRuns }}
+              commandRuns: treeChanges.waits }}
           historyControls={historyControls}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
           histories={histories}
@@ -1679,9 +1660,8 @@ function ProjectEditorView({
             copies.proposalsChanged();
           }}
           shownWork={shownWork}
-          decisionCall={decisionCall}
-          onDecisionPhase={onDecisionPhase}
-          decisionCalls={decisionCalls}
+          decisions={authorQueue}
+          onDecisionPress={actBegins}
           onAccepted={async (settled, accepted, removed, limit) => {
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
             // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
@@ -1693,12 +1673,15 @@ function ProjectEditorView({
             const given = removalCaret === undefined ? undefined
               : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
             await reopenWithCaret(caretStore, given, async () => {
-              const read = limit === undefined ? fetchImpl : stoppedFetch(fetchImpl, limit);
+              const read = stoppedFetch(fetchImpl, limit);
               const next = installed ?? await (settled ? reopenControlledProject({ baseUrl, fetchImpl: read, cryptoImpl,
                 opened }) : openControlledProject({ baseUrl, projectId: state.project.project.project_id,
                 fetchImpl: read, cryptoImpl }));
-              if (limit?.aborted === true) return;
-              onReopened(next);
+              limit.throwIfAborted();
+              // A switch of the Chapter ended before this open, so its Chapter stays.
+              if (shownChapterRef.current !== selectedChapter.chapter.chapter_id) return;
+              // The next act of the queue finds the new part.
+              flushSync(() => { onReopened(next); });
             });
           }}
           pageLeft={() => shownChapterRef.current !== selectedChapter.chapter.chapter_id}
@@ -1734,8 +1717,8 @@ function ProjectEditorView({
           }}
           onUndoTree={onUndoTree}
           undoOpens={() => undoOpensRef.current !== undefined}
-          commandRuns={() => structureRuns() || treeOrDecisionRuns() || navigationRuns(proposalNavigation)}
-          editorStopped={() => decisionCalls.every((call) => call.phase === "ended")
+          commandRuns={() => structureRuns() || treeChanges.waits() || navigationRuns(proposalNavigation)}
+          editorStopped={() => !authorQueue.snapshot().entries.some(isDecision)
             && (stopShows() || staysRef.current)}
           pressChapter={() => pageOpens() ? undefined : selectedChapterId}
           blocks={editorBlocks}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type ActEnd, type AuthorQueue, type QueueView, shownWith } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, isCreate, type NewTreeItem, type Tree } from "./tree-acts.ts";
@@ -24,7 +24,7 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   shown: Read;
   /** The rows of the creates with no id yet. `shown` does not have them. */
   newRows: readonly NewTreeItem[];
-  /** True until the last command and the steps of the view around it ended. */
+  /** True until the last act of the queue, also a decision, and the steps of the view around it ended. */
   waits: () => boolean;
   /**
    * True while the view takes no change of the tree, also none that waits: in a read-only tab (ADR 0166), and during the
@@ -64,8 +64,9 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   // The end of the shown work of each entry, by its key.
   const works = useRef(new Map<string, (end: WorkEnd) => void>());
   const startWorks = () => {
-    for (const { key } of queue.snapshot().entries) {
-      if (work.shown !== undefined && !works.current.has(key)) works.current.set(key, work.shown.start());
+    for (const entry of queue.snapshot().entries) {
+      const { key } = entry;
+      if (work.shown !== undefined && !isDecision(entry) && !works.current.has(key)) works.current.set(key, work.shown.start());
     }
   };
   // The tree read after a failure with no tree: a read that starts after `after` ends it.
@@ -109,7 +110,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
-    newRows: useMemo(() => entries.map(({ act }) => act).filter(isCreate), [entries]),
+    newRows: useMemo(() => entries.flatMap((entry) => isDecision(entry) || !isCreate(entry.act) ? [] : [entry.act]), [entries]),
     waits: () => queue.snapshot().runs,
     refuses,
     onCreated,

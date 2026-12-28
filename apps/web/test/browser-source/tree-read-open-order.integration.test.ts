@@ -11,7 +11,6 @@ useDecisionPage();
 
 const TREE = `GET ${P}/manuscript/tree`;
 const STATISTICS = `GET ${P}/manuscript/statistics`;
-const READ_A = `GET ${P}/chapters/${CHAPTER}`;
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
 const count = (workspace: Workspace, name: string) => workspace.server.requests.filter((each) => each === name).length;
@@ -33,43 +32,41 @@ async function rename(workspace: Workspace) {
   await expect.poll(() => count(workspace, TREE)).toBe(reads + 1);
 }
 
-/** Renames the Chapter B during an open: the 接受 of a candidate finds the text of another tab. The open ends, and its tree reads wait. */
-async function renameDuringOpen() {
+/** Renames the Chapter B after an open whose tree read waits: the 接受 of a candidate finds the text of another tab. */
+async function renameAfterOpen() {
   const workspace = await open(ONE, (server) => { server.sessionBases = true; });
   workspace.server.editElsewhere(CHAPTER);
   const reads = count(workspace, TREE);
   workspace.server.hold(TREE);
-  workspace.server.hold(READ_A);
   const statistics = count(workspace, STATISTICS);
   await click("[data-proposal-accept]");
-  await expect.poll(() => [count(workspace, TREE), workspace.server.isHeld(READ_A)]).toEqual([reads + 1, true]);
+  await expect.poll(() => [count(workspace, TREE), workspace.shown().body.endsWith("~"), workspace.shown().editable])
+    .toEqual([reads + 1, true, true]);
   await rename(workspace);
-  workspace.server.release(READ_A);
-  await expect.poll(workspace.saveState).toBe("saved");
   return { workspace, statistics };
 }
 
-it("keeps the open when a tree read of the earlier open arrives after the tree read of the open", async () => {
-  const { workspace, statistics } = await renameDuringOpen();
+it("keeps the title of a rename when the tree read of the open before it arrives first", async () => {
+  const { workspace, statistics } = await renameAfterOpen();
   workspace.server.release(TREE);
   await frames();
   workspace.server.release(TREE);
   await expect.poll(() => titleB(workspace)).toBe("Renamed");
   await frames();
-  // The answer of the rename changes the tree of the earlier open, the open reads its own, and its tree is from the answer.
-  expect(count(workspace, STATISTICS) - statistics).toBe(3);
+  // The open reads the statistics, and the answer of the rename changes its tree.
+  expect(count(workspace, STATISTICS) - statistics).toBe(2);
 });
 
-it("gives the open a tree revision when its tree read arrives after a later read, and reads the statistics again",
+it("gives the open a tree revision when its tree read arrives after a later read, and keeps the title of the rename",
   async () => {
-    const { workspace, statistics } = await renameDuringOpen();
+    const { workspace, statistics } = await renameAfterOpen();
     workspace.server.releaseLast(TREE);
     await expect.poll(() => titleB(workspace)).toBe("Renamed");
     await frames();
     workspace.server.release(TREE);
     await frames();
-    // As above: the tree of the open is later than its statistics read.
-    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 3]);
+    // As above.
+    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 2]);
   });
 
 it("reads the statistics one time for a switch when the tree read of a rename before it arrives first", async () => {

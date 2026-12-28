@@ -33,16 +33,17 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  * one Proposal with two parts. 撤回 and 复制 show at a recovery conflict.
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
-  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
+  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true; otherConflict?: boolean;
     revisions?: string[]; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
-  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
-    condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
+  const conflict = { base_authoritative_revision_id: CONDITION, condition_refs: [CONDITION],
+    source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } };
+  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? conflict : {},
     ...bundle === undefined ? {} : { bundle_policy: bundle, operations: [part(base.operations[0]!, 0),
       part(base.operations[0]!, 1)] },
   } as Proposal;
-  const other = { ...base, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
+  const other = { ...base, ...options.otherConflict === true ? conflict : {}, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
     manuscript_block_id: SECOND_BLOCK, operations: base.operations.map((item) => ({ ...item,
       operation_id: OTHER_OPERATION, manuscript_block_id: SECOND_BLOCK })) } as Proposal;
   const fake = server(test.workspace, main, options.answers ?? [control === "accept" ? accepted({ kind: "applied" })
@@ -69,8 +70,6 @@ export async function withCards(control: Control, check: (view: View) => Promise
   // Each end of a read of the list or of the Proposals in the display.
   const ends: string[] = [];
   const list: { heads: readonly string[] | undefined } = { heads: undefined };
-  // The decision calls that did not end.
-  const running = { decisions: 0 };
   let writing: Writing;
   const history = new ChapterEditHistory();
   await withActEnvironment(async () => {
@@ -79,14 +78,13 @@ export async function withCards(control: Control, check: (view: View) => Promise
       writing = made;
       return { history, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
-        onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; },
-        decisionCall: () => { running.decisions += 1; return () => { running.decisions -= 1; }; } };
+        onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; } };
     });
     try {
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {
         props.reportedAt = new Map([[id, props.refreshKey += 1]]);
         await tab.rerender();
-      }, other, ends, list, running, selected);
+      }, other, ends, list, selected);
       await decisionControlsReady(view.card);
       if (bundle === undefined) await decisionControlsReady(() => view.card(OTHER));
       await check(view);
@@ -103,8 +101,7 @@ export type View = ReturnType<typeof viewOf>;
 function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typeof server>, control: Control,
   decided: string[], writing: Writing,
   report: (id: string) => Promise<void>, other: Proposal, ends: string[],
-  list: { readonly heads: readonly string[] | undefined }, running: { readonly decisions: number },
-  selected: string[][]) {
+  list: { readonly heads: readonly string[] | undefined }, selected: string[][]) {
   const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
   const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
@@ -123,14 +120,14 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     await tab.rerender();
   };
   return { tab, dom, fake, card, button, decided, selected, report, listed,
-    /** The number of decision calls that did not end. */
-    running: () => running.decisions,
+    /** The number of decisions that did not end. */
+    running: tab.decisions,
     /** What a structural command, for example a switch of the Chapter, gets now. */
     quiet: async () => (await writing.runAfterQuiesce(async () => undefined)).kind,
     /** The display has an answer of the list. */
     listAnswered: () => ends.includes("list"),
     /** The decision that the click started ended, and the page has its result. */
-    async ended() { await expect.poll(() => running.decisions).toBe(0); if (tab.host.isConnected) await tab.rerender(); },
+    async ended() { await expect.poll(tab.decisions).toBe(0); if (tab.host.isConnected) await tab.rerender(); },
     text: () => card()?.querySelector(".block-proposal-text")?.textContent,
     statuses: () => JSON.stringify(page(tab.host).statuses),
     /** Where the focus is, and the text before the caret of the page. */
@@ -180,6 +177,14 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       await expect.poll(() => [fake.heldList(), fake.heldProposalReads()]).toEqual([1, 1]);
       fake.releaseProposalRead();
       await revisionShown(id, id === ID ? R2 : R3);
+    },
+    /** A Run makes the next Revision of the other candidate while a decision on it waits, and the display has the two reads. */
+    async reviseAway(text: string) {
+      ends.splice(0);
+      Object.assign(other, { revision_id: R3, operations: other.operations.map((item) => ({ ...item, candidate_text: text })) });
+      await report(OTHER);
+      await expect.poll(() => [...new Set(ends)].sort()).toEqual(["list", "proposals"]);
+      await tab.rerender();
     },
     /**
      * A Run makes the next Revision of the candidate. The display has the new head of the list, and its read of the

@@ -181,35 +181,26 @@ it.each([
   { control: "accept" as const, planned: accepted(REFUSED) },
   { control: "reject" as const, planned: rejected(REFUSED) },
   { control: "withdraw" as const, planned: withdrawn({ kind: "resolved" }) },
-])("ends the decision call only at the end of the call after the unmount: $control", async ({ control, planned }) => {
+])("ends the decision only at its answer after the unmount: $control", async ({ control, planned }) => {
   const test = await openBlocksWorkspace();
   const proposal = control === "withdraw" ? withdrawable(candidateFor(test.workspace)) : candidateFor(test.workspace);
   const fake = server(test.workspace, proposal, [planned], [], { holdDecisions: true });
-  let calls = 0;
-  const decisionCall = () => {
-    calls += 1;
-    let open = true;
-    return () => {
-      if (open) calls -= 1;
-      open = false;
-    };
-  };
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
-      decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { decisionCall });
+      decisionId: proposal.source.decision_id }], fake.fetchImpl);
     let mounted = true;
     try {
       const button = () => tab.host.querySelector<HTMLButtonElement>(`button[data-proposal-${control}]`);
       await expect.poll(() => button()?.disabled).toBe(false);
       await act(async () => { button()!.click(); });
-      await expect.poll(() => [fake.held(), calls]).toEqual([1, 1]);
+      await expect.poll(() => [fake.held(), tab.decisions()]).toEqual([1, 1]);
       mounted = false;
       await tab.unmount();
       // The short wait proves that the end of the call does not come before its answer.
       await new Promise((resolve) => { setTimeout(resolve, 50); });
-      const unmounted = calls;
+      const unmounted = tab.decisions();
       fake.release();
-      await expect.poll(() => calls).toBe(0);
+      await expect.poll(tab.decisions).toBe(0);
       expect({ unmounted, unexpected: fake.unexpected }).toEqual({ unmounted: 1, unexpected: [] });
     } finally {
       fake.release();

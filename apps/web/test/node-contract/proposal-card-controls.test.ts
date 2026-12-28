@@ -12,7 +12,7 @@ const READY: ProposalCardFacts = {
   proposal: { generation: "ready", validation: "valid", closure: "open", condition: "absent",
     receiptResult: "valid" },
   operation: { reservationState: "unresolved", removal: false, candidateEmpty: false, targetChanged: false },
-  local: { allRead: true, sessionOpen: true, editable: true, clickInFlight: false },
+  local: { allRead: true, sessionOpen: true, editable: true },
 };
 const READY_CONTROLS: ProposalCardControls = { eligible: true, candidateEditable: true, rejectEligible: true, earlierBase: false, withdrawEligible: false, copyEligible: false,
   sessionEligible: true };
@@ -65,7 +65,6 @@ const rows: [name: string, input: ProposalCardFacts, controls: Partial<ProposalC
   ["no open session", facts({ local: { sessionOpen: false } }),
     { ...NOT_READY, copyEligible: true, sessionEligible: false }],
   ["an editor that is not editable", facts({ local: { editable: false } }), NOT_READY],
-  ["a click in flight", facts({ local: { clickInFlight: true } }), NOT_READY],
   ["a listed Proposal that is not read, with a recovery conflict", facts(RECOVERY, { local: { allRead: false } }),
     { ...RECOVERY_CONTROLS, rejectEligible: false, withdrawEligible: false }],
 ];

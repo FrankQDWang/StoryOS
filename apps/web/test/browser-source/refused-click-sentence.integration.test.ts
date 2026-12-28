@@ -485,64 +485,6 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
   }
 }
 
-// Table 3 and rule 2: a click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:900).
-it("a Withdrawal click while a decision of another Proposal runs keeps the sentence of the failed copy", async () => {
-  await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
-    transport.control.hold = "rejections";
-    await scriptClick(await controlOf(tab.host, first, "拒绝"));
-    await expect.poll(() => transport.control.held.length).toBe(1);
-    await scriptClick(await controlOf(tab.host, second, "撤回"));
-    const during = statusText(tab.host, second);
-    transport.control.hold = undefined;
-    transport.release();
-    await expect.poll(() => calls).toContain("onDecisionEnd");
-    await settled(transport);
-    expect({ during, after: statusText(tab.host, second), commands: transport.commands.map(({ route }) => route),
-      unexpected: transport.unexpected }).toEqual({ during: `${RECOVERY}${COPY_FAILED}`,
-      after: `${RECOVERY}${COPY_FAILED}`, commands: ["rejections"], unexpected: [] });
-  });
-});
-
-// Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:570, :768). The first Proposal gets the sentence of the text that is not saved. Then a
-// Withdrawal of the second Proposal waits at its command, so that decision runs during the click.
-it.each([
-  { name: "Accept", label: "接受" },
-  { name: "Reject", label: "拒绝" },
-])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
-  const test = await openBlocksWorkspace(3);
-  const { workspace } = test;
-  const first = candidateFor(workspace);
-  const second = secondRecoveryConflict(workspace);
-  // The fake decides only for its first Proposal: here the second Proposal, which gets the Withdrawal.
-  const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first], "503");
-  try {
-    await display(workspace, [first, second], transport, async (tab, calls) => {
-      await typeInParagraph(tab.host);
-      await userEvent.click(await controlOf(tab.host, first, "接受"));
-      await expect.poll(() => statusText(tab.host, first)).toBe(NOT_SAVED);
-      transport.control.hold = "withdrawals";
-      // The control is disabled until the save of the text ends, and a click of a script then does nothing.
-      await expect.poll(async () => (await controlOf(tab.host, second, "撤回")).disabled).toBe(false);
-      await scriptClick(await controlOf(tab.host, second, "撤回"));
-      await expect.poll(() => transport.control.held.length).toBe(1);
-      await scriptClick(await controlOf(tab.host, first, label));
-      const during = statusText(tab.host, first);
-      transport.control.hold = undefined;
-      transport.release();
-      await expect.poll(() => calls.filter((call) => call === "onDecisionEnd").length).toBe(2);
-      await settled(transport);
-      expect({ during, after: statusText(tab.host, first), calls, commands: transport.commands.map(({ route }) => route),
-        unexpected: transport.unexpected }).toEqual({ during: NOT_SAVED, after: NOT_SAVED,
-        calls: ["onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
-        unexpected: [] });
-    });
-  } finally {
-    await test.close();
-  }
-});
-
 // Table 3: the sentence belongs to its Proposal.
 it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {

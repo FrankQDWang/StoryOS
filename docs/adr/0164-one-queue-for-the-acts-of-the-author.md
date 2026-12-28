@@ -4,7 +4,7 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 
 ## Rules
 
-1. One request is in flight at a time. A kind of act (`apps/web/src/tree-acts.ts`) gives six functions: `apply`, `done`, `fits`, `needs`, `request`, and `land`. `apply` on a state that has the act changes nothing.
+1. One request is in flight at a time. A kind of act of the tree (`apps/web/src/tree-acts.ts`) gives six functions: `apply`, `done`, `fits`, `needs`, `request`, and `land`. `apply` on a state that has the act changes nothing.
 2. A request gets the revision that `confirmed` has directly before its send. An act whose target is not as the author saw it (`fits`) sends nothing and ends with a sentence.
 3. The kind tells which earlier entries an entry needs (`needs`). When one of them fails, it ends too. Each other entry goes on. Only a rename needs others: the earlier renames of its target.
 4. After a refusal, a conflict, or an act that got no answer, the page reads the Server state, and then the act ends. Each later entry that does not fit that state ends at the same moment, before the page shows it.
@@ -15,9 +15,12 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 9. What belongs to the page at the end of an act goes to the view that shows at that moment: the Author Action, the tree read, and the end of the shown work. Only what belongs to the form of the press stays with the press: its sentence and its typed title.
 10. When an act got no answer at all, its form keeps the request. An Enter with the same title sends it again with its key, and no compare with `confirmed` ends it, because only the Server knows its result.
 
-11. The tries of rule 5 are one function (`apps/web/src/command-tries.ts`). 接受, 拒绝, and 撤回 use it too, with the read of their Proposal. They are not yet kinds of the queue: one of them runs at a time.
+11. The tries of rule 5 are one function (`apps/web/src/command-tries.ts`). 接受, 拒绝, and 撤回 use it too, with the read of their Proposal.
+12. 接受, 拒绝, and 撤回 are entries of the queue too (#2712). More than one of them waits, also of one Proposal and also between commands of the tree. An entry has what the page showed at the press: the parts, their texts, their cards, and the Proposal. While it waits, its parts are away and the text of 接受 shows ([ADR 0123](0123-show-an-action-of-the-author-at-the-click.md)). It has no function of rule 1: the editor part that shows at its turn saves the text, reads the Proposal when it does not have the latest one, compares it with the press, and sends the command. The next entry goes after the page shows the answer, also in a new editor part. The open of the Project after a decision has the time of one send (rule 5), because each entry waits for it.
+13. When a decision gets no answer and the read after it fails too, each decision that waits behind it ends with the same sentence, and nothing of it goes, because each one can wait as long. The commands of the tree behind it go on. Each other failure ends only its own decision, also a read that the Server refuses.
+14. A decision whose Chapter the page does not show at its turn ends, and nothing of it goes. A press of ⌘Z for a decision that ends with no result ends too: it takes no earlier act back.
 
-The kinds are the commands of the manuscript tree: the rename, the move, the delete, and the create of a Chapter or a Volume. A move names its neighbour and not a number, so an earlier act does not change its result. A create gets its id from its answer. Its row shows at the press, and `confirmed` gets the item at the landing. The queue waits for an Author Undo that shows.
+The other kinds are the commands of the manuscript tree: the rename, the move, the delete, and the create of a Chapter or a Volume. A move names its neighbour and not a number, so an earlier act does not change its result. A create gets its id from its answer. Its row shows at the press, and `confirmed` gets the item at the landing. The queue waits for an Author Undo that shows.
 
 A request can give the id of a new Volume, or one object with the ids of a new Chapter and its first paragraph (#2676). Each one is a UUIDv7. When the request has none, the Server makes them, so an earlier page still works. The two ids of a Chapter are one object, so that no request gives only one of them. An id that the Project already has, also of a deleted item, gives `409 identity_exists`. This refusal comes before the Admission, because no new try with the same id can succeed, and a refusal in a Receipt would need a new stored reason. The Server does not look at another Project or User, whose rows can have the same id.
 
@@ -41,8 +44,8 @@ A request can give the id of a new Volume, or one object with the ids of a new C
   - A move of the item directly below a row that waits for its create goes one place too far, because the new row has no id.
   - A create with no answer, then another command, and then an Enter in its form shows that the tree changed, when the Server does not have the create. The next Enter works.
   - The open of the Project after a delete, and after each command in the view with no Chapter, has no time limit, so a read with no answer holds the queue.
-  - When 接受 opens the page again during a composition for which a delete waits, the delete does not end, and no later command goes until a reload.
-  - A second delete whose turn comes during a decision comes back with the sentence of that decision.
+  - The save and the read before a decision have no time limit, so one with no answer holds the queue.
+  - The editor takes no input from the press of a decision to its end, also while the decision waits for a slow command of the tree.
   - ⌘Z directly after two creates, before the first new Chapter is open, can show a false sentence that a Chapter did not open. The tree and the open Chapter are correct.
   - In a Project with no Chapter, a conflict after another tab made the first Chapter leaves the view with no form of a new item until a reload.
   - A waiting delete that a read shows as done leaves the editor on the earlier base until the next command that changes the Chapter.

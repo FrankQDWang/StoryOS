@@ -423,9 +423,9 @@ it.each([
     await view.listAhead(next);
     await click(control);
     await expect.poll(view.fake.heldProposalReads).toBe(2);
-    // Another part that stays keeps its buttons, disabled (#2604).
+    // Another card that stays keeps its buttons (#2712).
     expect({ enabled: view.tab.host.querySelectorAll(".proposal-actions button:not(:disabled)").length,
-      decided: view.decided }).toEqual({ enabled: 0, decided: [] });
+      decided: view.decided }).toEqual({ enabled: bundle === "atomic" || control === "withdraw" ? 0 : 2, decided: [] });
     view.fake.releaseRead(-1);
     await expect.poll(view.statuses).toContain(CHANGED);
     await view.ended();
@@ -492,13 +492,27 @@ it("sends 接受 of a part that the author edited after a 拒绝 of the other pa
   }, "independent", { answers: [rejected({ kind: "resolved" }), accepted({ kind: "applied" })] });
 });
 
-it("starts no other decision and takes no input while a decision reads", async () => {
+it.each(DECISIONS)("sends no %s that waits when a Run gives its candidate another text before its turn", async (control) => {
+  await withCards("reject", async (view) => {
+    await click("reject");
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    const other = `[data-proposal-id="${OTHER}"] button[data-proposal-${control}]`;
+    await applyTrustedInput({ operation: "pointer_down", selector: other });
+    await applyTrustedInput({ operation: "pointer_up" });
+    await expect.poll(() => [view.card(OTHER), view.running()]).toEqual([null, 2]);
+    await view.reviseAway("Another text.");
+    view.fake.releaseAnswers();
+    await view.ended();
+    await expect.poll(view.statuses).toContain(CHANGED);
+    expect({ decided: view.decided, text: view.card(OTHER)?.querySelector(".block-proposal-text")?.textContent })
+      .toEqual({ decided: [FIRST], text: "Another text." });
+  }, undefined, { otherConflict: control === "withdraw" });
+});
+
+it("takes no input while a decision reads", async () => {
   await withCards("reject", async (view) => {
     await view.listAhead();
     await clickThatReads(view, "reject");
-    await applyTrustedInput({ operation: "pointer_down", selector: `[data-proposal-id="${OTHER}"] button[data-proposal-reject]` });
-    await applyTrustedInput({ operation: "pointer_up" });
-    // The button of the other card waits, so it takes no focus (#2604).
     await view.caretInThird();
     await userEvent.keyboard("?");
     expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, reads: view.fake.heldProposalReads() })

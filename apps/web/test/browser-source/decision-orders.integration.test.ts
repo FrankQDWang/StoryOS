@@ -37,7 +37,7 @@ it.each(["reject", "accept", "withdraw"] as const)("row 1: a card has no button 
   await takesInput(workspace, 0);
   expect(sends(workspace, ROUTES[control])).toBe(0);
 });
-it.each(["", ", also after input"])("takes the candidate away in a new part of Chapter A at the answer of its 撤回%s", async (input) => {
+it.each(["", ", also after input"])("keeps the candidate away in a new part of Chapter A before the answer of its 撤回%s", async (input) => {
   const workspace = await open({ ...ONE, ...RECOVERY });
   await decide(workspace, "withdraw");
   await userEvent.click(workspace.button(CHAPTER_B));
@@ -45,21 +45,18 @@ it.each(["", ", also after input"])("takes the candidate away in a new part of C
   // The fake settles at the request. The Server has the state from before until its answer.
   suggestBlockEdit(workspace.server, { ...ONE, ...RECOVERY });
   await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter A", [FIRST_PART.operation_id]]);
-  if (input !== "") {
-    // The save reads the Journal, the list, and the Proposal again, and the call still waits.
-    await takesInput(workspace);
-    expect([cards(), [...document.querySelectorAll(".block-proposal button:not(:disabled)")].map((button) => button.textContent)])
-      .toEqual([[FIRST_PART.operation_id], ["复制"]]);
-  }
+  await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter A", []]);
+  // The save reads the list and the Proposal again, and the call still waits.
+  if (input !== "") await takesInput(workspace);
+  expect(cards()).toEqual([]);
   Reflect.deleteProperty(workspace.server.lists, CHAPTER);
   reroute(workspace.server, PROPOSAL_READ, async (before) => {
     const read = await (await before()).json() as { proposal: object };
     return jsonResponse({ ...read, proposal: { ...read.proposal, closure: "withdrawn" } });
   });
   await answer(workspace, "withdraw");
-  await expect.poll(cards).toEqual([]);
-  await takesInput(workspace);
+  await takesInput(workspace, input === "" ? 2 : 1);
+  expect(cards()).toEqual([]);
 });
 
 // Row 2.
@@ -116,15 +113,11 @@ const withReturn = (server: Server) => {
   }
   server.run = { ...server.run!, run_id: run };
 };
-const ACTS = [["a removal of a Chapter", "无法删除章节"], ["a removal of a volume", "无法删除卷"],
-  ["a return to a candidate", "无法切换章节"]] as const;
-const doAct = (act: typeof ACTS[number][0]) => act === "a return to a candidate" ? click("[data-proposal-return]")
-  : remove(act === "a removal of a volume" ? "volume" : "chapter");
-it.each(ACTS)("row 2: %s during 拒绝 says that the operation runs", async (act, refusal) => {
-  const workspace = await open(ONE, act === "a return to a candidate" ? withReturn : undefined);
+it("row 2: a return to a candidate during 拒绝 says that the operation runs", async () => {
+  const workspace = await open(ONE, withReturn);
   await decide(workspace, "reject");
-  await doAct(act);
-  await expect.poll(() => alert(workspace)).toBe(`${refusal}：${WAITS}`);
+  await click("[data-proposal-return]");
+  await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
   await answer(workspace, "reject");
   await takesInput(workspace);
 });

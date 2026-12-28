@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { pageWriting } from "./page-writing.ts";
+import { decisionQueue } from "./proposal-display-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -30,7 +31,7 @@ it("keeps the editor editable when a Proposal navigation only reorders the known
   };
   const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { throw error; } });
-  const props = { scope, chapterId: workspace.session.base_snapshot.chapter_id,
+  const props = { decisions: decisionQueue(), scope, chapterId: workspace.session.base_snapshot.chapter_id,
     authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id, refreshKey: 0, safeToProject: true,
     onAccepted: async () => {}, blocks: workspace.session.base_snapshot.materialized_revision.blocks, editable: true, persistWorkspace: workspace, writing,
     baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
@@ -111,7 +112,7 @@ it("reads a Proposal no more when its read failed, its locator lost its Run, and
     };
     const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
       onFailure: (error) => { throw error; } });
-    const props = { scope, chapterId, authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id,
+    const props = { decisions: decisionQueue(), scope, chapterId, authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id,
       refreshKey: 0, safeToProject: true, onAccepted: async () => {}, blocks: workspace.session.base_snapshot.materialized_revision.blocks,
       editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
       onFailure: (error: unknown) => { throw error; } };

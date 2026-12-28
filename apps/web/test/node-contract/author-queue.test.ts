@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
-import { type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type BlockProposalInspect, type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { tryCommand } from "../../src/command-tries.ts";
 import { DECISION_RETRY_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { type ActEnd, createAuthorQueue, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
+import { type ActEnd, createAuthorQueue, isDecision, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
 import type { Tree } from "../../src/tree-acts.ts";
 import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
 
@@ -169,6 +170,47 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     await at.rest();
     look();
     expect(moments).toEqual([["AA B", 0, 3], ["AA B", 1, 3], ["AA B", 2, 2], ["AA B", 3, 1], ["AA B", 3, 0]]);
+  });
+
+  // A decision is an entry with no title, so the acts of the tree do not see it. Each one has one end.
+  it.each([
+    { name: "with a result, and one with none", drops: false, view: true, log: ["one after 1 with a B", "one false", "two after 1 with a B", "two true"] },
+    { name: "with no result that ends the ones that wait", drops: true, view: true, log: ["one after 1 with a B", "two false", "shows two", "one false"] },
+    { name: "with no view", drops: false, view: false, log: ["one false", "two false"] },
+  ])("does decisions between two commands of the tree $name", async ({ drops, view, log: expected }) => {
+    const at = page({ answers: ["refused"] });
+    const log: string[] = [];
+    const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
+      target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
+    (applied, last) => { log.push(`${name} ${applied}${last ? " last" : ""}`); });
+    const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
+      run: async ({ act, key }) => {
+        log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
+        if (act.chapterId === "two") { at.queue.change(key, { phase: "released" }); at.queue.change(key, { phase: "applied" }); return; }
+        if (drops) at.queue.dropDecisions();
+        throw new Error("no result");
+      } });
+    if (!view) stop();
+    at.rename("a", "a", "A");
+    decide("one");
+    decide("two");
+    at.rename("b", "b", "B");
+    expect(at.queue.snapshot().entries.map((entry) => isDecision(entry) && entry.phase)).toEqual([false, "waits", "waits", false]);
+    await at.rest();
+    expect({ log, sent: at.sent, ends: at.ends }).toEqual({ log: expected, sent: ["k1 a=A at 3", "k4 b=B at 3"],
+      ends: { A: "refused", B: "applied 41" } });
+  });
+
+  it("tells which decision is the last act at its end", async () => {
+    const at = page();
+    const log: string[] = [];
+    at.queue.deciding({ dropped: () => {}, run: async () => { at.queue.dropDecisions(); } });
+    for (const name of ["one", "two", "three"]) {
+      at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
+        target: { proposalId: "p", operationId: "o", revisionId: "r" } }, (_applied, last) => { log.push(`${name} ${last}`); });
+    }
+    await at.rest();
+    expect(log).toEqual(["two false", "three true", "one true"]);
   });
 
   it("ends an entry with no failure when the state after a refusal of the entry that it needs has it", async () => {
