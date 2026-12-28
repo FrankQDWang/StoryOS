@@ -604,7 +604,7 @@ export function BlockProposalDisplay({
     && !settledEarlier(proposal, item.operation_id)) === true ? proposal : undefined), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
-  // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0135).
+  // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0158).
   const openCandidates = reads.flatMap<OpenCandidate>(({ proposal }) => {
     if (proposal?.chapter_id !== chapterId || proposal.closure !== "open") return [];
     const pending = proposal.operations.filter((item) => item.resolution === "pending"

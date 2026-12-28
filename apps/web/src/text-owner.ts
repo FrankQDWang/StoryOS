@@ -126,7 +126,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     void change({ remove: [text] });
     return "next";
   };
-  /** The Blocks of a refused request that have an open candidate: only their text goes into the list (ADR 0135). */
+  /** The Blocks of a refused request that have an open candidate: only their text goes into the list (ADR 0158). */
   const findBlocks = async (text: SentText): Promise<LaneStep> => {
     let open: ReadonlySet<string>;
     try {
@@ -258,7 +258,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     return steps.includes("no_answer") ? "no_answer" : "next";
   }, timers);
 
-  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0160). */
+  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0159). */
   const others = createSaveLane(async () => {
     // A Chapter with a request on its way comes after the end of that request.
     const busy = new Set(texts.all.filter(({ key }) => flights.has(key)).map(({ chapter_id: chapter }) => chapter));

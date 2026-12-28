@@ -10,7 +10,6 @@ The Server refuses each Author Edit that names a Block with an open Block Propos
 ## Consequences
 
 - An input whose selection touches such a paragraph, its edges included, is refused as a whole, also after ⌘A.
-- The same rule closes a paragraph that shows another text than the document, for example the text of a 接受 before its answer (#2712). It has no card, so no sentence shows.
 - A move names only the Block that the Server sees move, so ⌘↓ in a paragraph with a candidate moves the next paragraph up and is stored.
 - The full replacement of ADR 0064 replaces target text that the Server stored before the candidate opened. The editor refuses an edit of the target while the candidate is open.
 - An undo or a redo of the text of such a paragraph is an input, and this rule refuses it ([ADR 0151](0151-undo-and-redo-the-text-in-the-page-at-the-key.md)). An Author Undo is not (ADR 0076).

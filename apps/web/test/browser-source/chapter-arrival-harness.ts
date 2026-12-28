@@ -122,7 +122,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. A close of the key of a save with no answer
- * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). While `hidesOutcomes` is true, no
+ * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0159). While `hidesOutcomes` is true, no
  * answer to a repeat of an applied save arrives.
  */
 export function arrivalServer() {
