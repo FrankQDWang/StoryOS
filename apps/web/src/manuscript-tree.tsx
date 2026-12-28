@@ -9,6 +9,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf } from "./tree-acts.ts";
+import type { NewChapter } from "./new-chapter.tsx";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
@@ -44,10 +45,10 @@ export function ManuscriptTree({
   selectedChapterId,
   onSelectChapter,
   onChapterPointer,
-  createsChapter,
   onVolumeUpdated,
   onRemoveChapter,
   onRemoveVolume,
+  newChapter,
 }: {
   /** The place of the plus symbol in the top row (`TreeTop`). */
   plusSlot?: HTMLElement | null;
@@ -59,15 +60,18 @@ export function ManuscriptTree({
   changes: TreeChanges;
   /** The tree is in the view of a Project with no Chapter. */
   empty?: boolean;
-  selectedChapterId?: string;
-  onSelectChapter: (chapterId: string) => void;
+  selectedChapterId?: string | undefined;
+  /** `toField`: a new Chapter shows with no focus, because the author went from its title to another control. */
+  onSelectChapter: (chapterId: string, toField?: boolean) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
-  /** Runs at the Enter of a new Chapter, and gives the function that opens it. */
-  createsChapter: (chapterId: string) => () => void;
   onVolumeUpdated: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
+  /** The new Chapter that shows. */
+  newChapter?: Pick<NewChapter, "chapterId" | "hasInput" | "controls"> | undefined;
 }) {
+  const newChapterRef = useRef(newChapter);
+  newChapterRef.current = newChapter;
   const [forms, setForms] = useState<readonly CreateForm[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
@@ -88,18 +92,20 @@ export function ManuscriptTree({
   };
   const begin = (volumeId: string, placement?: CreateChapterPlacement) =>
     open({ kind: "create-chapter", volumeId, ...(placement === undefined ? {} : { placement }) });
-  const submit = ({ key, place, failure }: CreateForm, typed: string) => {
+  const submit = ({ key, place, failure }: CreateForm, typed: string, toField: boolean) => {
     close(key);
     const title = typed.trim();
     // Another title is another create: the Server can still apply the first one.
     const again = failure?.again?.act.title === title ? failure.again : undefined;
     const act: CreateAct = again?.act ?? (place.kind === "create-volume" ? { ...place, target: uuidV7(), title }
       : { ...place, target: uuidV7(), firstBlockId: uuidV7(), title });
-    const applied = place.kind === "create-chapter" ? createsChapter(act.target) : onVolumeUpdated;
-    changes.add(act, (end) => {
-      if (end.kind === "applied") applied();
+    const added = changes.add(act, (end) => {
+      if (end.kind === "applied") onVolumeUpdated();
       else if ("treeRead" in end) {
-        const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus: focusIsFree(),
+        // The editor of the new Chapter goes away. With no letter in it, the author goes on in the form.
+        const shown = newChapterRef.current;
+        const focus = focusIsFree() || shown?.chapterId === act.target && shown.controls.current?.caret?.()?.focused === true && !shown.hasInput();
+        const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus,
           again: end.lost && { act, lost: end.lost } };
         setForms((now) => [...now, { key, place, failure: failed }]);
       } else if (end.kind === "dropped" && place.kind === "create-chapter") {
@@ -108,6 +114,7 @@ export function ManuscriptTree({
         setForms((now) => [...now, { key, place: { kind: place.kind, volumeId: place.volumeId }, failure: failed }]);
       }
     }, again?.lost);
+    if (added && place.kind === "create-chapter") onSelectChapter(act.target, toField);
   };
   // A later tree read can show the item of a create with no answer. A form with no sentence goes with its Volume.
   const ends = ({ place, failure }: CreateForm) => failure !== undefined && (failure.again !== undefined
@@ -115,7 +122,7 @@ export function ManuscriptTree({
       && place.kind === "create-chapter" && !tree.volumes.some((volume) => volume.volume_id === place.volumeId));
   if (forms.some(ends)) setForms(forms.filter((form) => !ends(form)));
   const formOf = (form: CreateForm) => <InlineCreateForm key={form.key} place={form.place} projectId={projectId}
-    failure={form.failure} refuses={changes.refuses} onSubmit={(title) => { submit(form, title); }}
+    failure={form.failure} refuses={changes.refuses} onSubmit={(title, toField) => { submit(form, title, toField); }}
     onCancel={() => { close(form.key); }} />;
   /** The forms at a Chapter, or at the end of a Volume: also the ones whose Chapter is not there now. */
   const chapterForms = (volume: GetManuscriptTreeResponse["volumes"][number], side?: "before" | "after", chapterId?: string) =>

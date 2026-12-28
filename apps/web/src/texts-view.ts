@@ -47,6 +47,8 @@ export interface TextsView {
   readonly saveState: "saving" | "saved" | "needs_attention";
   /** The texts of the open Chapter and of its candidates that have no end. */
   readonly texts: readonly UnsavedText[];
+  /** The texts of the Chapter of `makes`. */
+  readonly made: readonly UnsavedText[];
   readonly session: GetEditorSessionResponse | undefined;
   /** The Server did not take a text, and the page does not know why. No text of the Chapter goes before the next part. */
   readonly halted: boolean;
