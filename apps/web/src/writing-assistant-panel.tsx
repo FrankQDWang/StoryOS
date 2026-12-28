@@ -243,9 +243,9 @@ export function WritingAssistantPanel({
     if (view === null) return;
     const follow = followView(view, followNewest, () => placeEnd.current());
     follower.current = follow;
-    // The button shows while the follow is off and the end is below (ADR 0148).
+    // The button shows while the follow is off and the end is below.
     placeEnd.current = () => {
-      // With the follow on, the plan stays at the end of the view while the spring moves the text (ADR 0149).
+      // With the follow on, the plan stays at the end of the view while the spring moves the text.
       view.toggleAttribute("data-follows-end", followNewest.current);
       const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
       if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
@@ -502,11 +502,11 @@ export function WritingAssistantPanel({
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
   // The texts of a Run that works while the panel shows it, or that a send of the panel started, are paced from their
-  // first character, and not shown as texts of the page load (ADR 0145).
+  // first character, and not shown as texts of the page load.
   const expected = currentTerminal ? undefined
     : run !== undefined && currentRun === run ? run.run_id : started ? current?.runId : undefined;
   useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
-  // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
+  // The panel waits for the Run of the current turn: the live line shows.
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
   // show, also between two reads of a text that grows.
@@ -640,7 +640,7 @@ export function WritingAssistantPanel({
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessage text={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} />
-              {/* The live line is at the end of the work. It does not show above a text that grows (ADR 0143). */}
+              {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
@@ -687,7 +687,7 @@ export function WritingAssistantPanel({
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               </>}
               {/* The end of the turn: the plan of a Run that works, then the row. The end of the Run puts the row in the
-                place of the plan in one render, and a row that shows with the plan stays (ADR 0149). */}
+                place of the plan in one render, and a row that shows with the plan stays. */}
               {!planShows && !rowShows ? null : <div className="assistant-turn-end">
                 {planShows ? <RunPlanList run={currentRun} /> : null}
                 {/* The row of the last turn of the shown path always shows. */}

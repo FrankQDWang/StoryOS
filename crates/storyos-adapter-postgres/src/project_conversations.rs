@@ -1,4 +1,4 @@
-//! The reads of the Project Conversations of a Project (ADR 0094). Each read writes no row.
+//! The reads of the Project Conversations of a Project. Each read writes no row.
 
 use storyos_application::{
     ConversationBranchPoint, ProjectConversationListItem, ProjectConversationReader,

@@ -19,8 +19,7 @@
   list-style: none;
 }
 
-/* A new row before the answer has the look of the row after it (ADR 0123). */
-.tree-panel :is(button[data-chapter-id], li[data-new-chapter] > button) {
+.tree-panel button[data-chapter-id] {
   flex: 1;
   min-width: 0;
   height: 40px;
@@ -77,7 +76,7 @@ li[data-chapter-id] { position: relative; }
 .volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
 .volume-row-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
 [data-volume-title] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text-13) var(--font-serif); }
-.tree-panel :is(li[data-chapter-id], li[data-new-chapter]) { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
+.tree-panel li[data-chapter-id] { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
 .tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: var(--fill); border-left-color: var(--ink); }
 
 [data-create-chapter-menu], [data-chapter-menu] { opacity: 0; }

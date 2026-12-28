@@ -1,4 +1,4 @@
-//! The idempotency key of an Author Edit: two saves with one key, and the close beside a save (ADR 0163).
+//! The idempotency key of an Author Edit: two saves with one key, and the close beside a save (ADR 0159).
 
 use std::time::Duration;
 
@@ -466,7 +466,7 @@ async fn the_close_refuses_damaged_rows() {
 }
 
 /// The round trips on a connection that has each statement prepared. A repeat of a save does not
-/// classify it again, also when the Head moved (ADR 0163).
+/// classify it again, also when the Head moved (ADR 0159).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_round_trips_of_a_close_and_a_repeat() {

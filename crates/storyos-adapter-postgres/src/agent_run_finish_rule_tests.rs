@@ -45,7 +45,7 @@ async fn result_kinds(
 
 /// ADR 0111: a Run ends at the response with its `finish` call that counted, and the argument
 /// `answer` of that call is its final answer. The Host sends no closing request. A response with
-/// no text and no function call does not end the Run (ADR 0142), and an empty answer gives no
+/// no text and no function call does not end the Run (ADR 0111), and an empty answer gives no
 /// result.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -147,7 +147,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
     }
 }
 
-/// ADR 0142, the create path: a complete response with a text and no function call ends the Run
+/// ADR 0111, the create path: a complete response with a text and no function call ends the Run
 /// in its first RunStep. The text is the final answer, as the text of a last RunStep: the Run read
 /// gives the text that the fake streamed, which is the text of the Run Preview, and the answer
 /// advances the continuation. The Run has one model request and no ToolCall, and the next Run of

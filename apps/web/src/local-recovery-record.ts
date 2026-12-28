@@ -69,7 +69,7 @@ export interface RemovedChapterText {
 }
 
 /**
- * The text that a tab showed and that did not go again after an open candidate stopped a group (ADR 0135). The
+ * The text that a tab showed and that did not go again after an open candidate stopped a group (ADR 0158). The
  * catch-up writes it when the stored partition leaves for the new Editor Session, and it closes no work. Its key does not
  * start with the partition, so the reads of the work of a partition do not count it.
  */

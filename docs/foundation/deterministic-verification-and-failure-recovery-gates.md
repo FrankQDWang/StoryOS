@@ -531,7 +531,7 @@ or a source-line fault hook.
   For missing-first-acknowledgement `ApplyAuthorEdit`, cut at every selected
   Admission, Core, and acknowledgement boundary. Send the same request with the
   same key again, and compare the Receipt, the Activity, the Journal, and the
-  authority snapshot (ADR 0163).
+  authority snapshot (ADR 0165).
 - **`DVG-09` replay/retention corpus.** Exercise cursor resume, retained
   duplicates, generation handoff, cursor-too-old/resync, compaction Evidence
   Floor, post-Seal Mailbox dedupe, historical wire preservation,

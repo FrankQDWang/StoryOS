@@ -489,7 +489,7 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
             points.0.into_inner().unwrap(),
         ),
         (
-            // The texts of the first RunStep are the final answer (ADR 0142), so no next RunStep
+            // The texts of the first RunStep are the final answer (ADR 0111), so no next RunStep
             // opens.
             Some(CompleteAgentRun::Settled),
             Some(kept),

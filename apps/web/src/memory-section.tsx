@@ -69,7 +69,7 @@ function groups(entries: readonly MemoryEntryInspect[]): Group[] {
 }
 
 /**
- * The words of the foot of the list of the section `section` (ADR 0133): 已删除。 or 已删除 N 条。 while deletes of
+ * The words of the foot of the list of the section `section`: 已删除。 or 已删除 N 条。 while deletes of
  * the section are held, 已恢复。 after a 撤销 that took back the last one, else none.
  */
 function footWords(memory: MemoryEntries, section: string): { words: string; count: number } | undefined {
@@ -182,7 +182,7 @@ type Draft = {
  * right, the selected entry with 编辑 and 删除. The entries of the type character are in the section "人物" (ADR 0101).
  * 编辑 opens the one draft of the section. 保存 shows the change at the click; while it waits, 编辑 of each entry and
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
- * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
+ * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows.
  */
 export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft, cardFocus }:
   SettingsSectionProps) {
@@ -227,7 +227,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
       && (fields === undefined || fields.memoryEntryId === landing.memoryEntryId)) setChosen({ id: landing.memoryEntryId });
   }
   // A hide of the card ends each draft whose save does not wait: the hide comes after the question of a change, so the
-  // draft has nothing to keep. A change that waits stays (ADR 0133).
+  // draft has nothing to keep. A change that waits stays.
   useEffect(() => {
     if (endDraft === undefined) return;
     endDraft.current = () => setDraft((now) => now?.saving === false ? undefined : now);
@@ -443,7 +443,7 @@ export function OriginLine({ entry, projectId, now }: { entry: MemoryEntryInspec
 
 /**
  * 删除 of an entry, and the sentence under it after a delete that did not apply. 删除 asks nothing: the author can take
- * it back with 撤销 (ADR 0133). It is disabled while a change of the entry waits, in each section (ADR 0123).
+ * it back with 撤销. It is disabled while a change of the entry waits, in each section (ADR 0123).
  */
 export function EntryDelete({ entry, memory, editing = false, onDelete }: {
   entry: MemoryEntryInspect;

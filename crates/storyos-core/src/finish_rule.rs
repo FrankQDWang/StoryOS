@@ -1,4 +1,4 @@
-//! The finish rule (ADR 0091, ADR 0111, ADR 0142): a Run of the author or a Subrun ends at the
+//! The finish rule (ADR 0091, ADR 0111): a Run of the author or a Subrun ends at the
 //! response with a `finish` call that counted, and the argument `answer` of that call is the final
 //! answer. It also ends at a complete response with a text that is not blank and with no function
 //! call, and that text is the final answer. Each request before the last RunStep has
@@ -14,7 +14,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolChoice {
     /// A request before the last RunStep. The route does not enforce it, so a response can have
-    /// a text and no function call (ADR 0110, ADR 0142).
+    /// a text and no function call (ADR 0111).
     Required,
     /// The request of the last RunStep and a compaction summary request. The route does not
     /// enforce it.
@@ -31,7 +31,7 @@ impl ToolChoice {
 }
 
 /// The two facts of the Host sentence after a response of a Run of the author with no function
-/// call and no final answer. They say nothing about what the author sees (ADR 0142).
+/// call and no final answer. They say nothing about what the author sees (ADR 0111).
 macro_rules! no_answer_facts {
     () => {
         "Your last response had no function call and no answer"
@@ -40,7 +40,7 @@ macro_rules! no_answer_facts {
 
 /// The one input of a request of a Run of the author after a response of its Run with no function
 /// call and no final answer, after the current input when that input replaced the earlier input
-/// (ADR 0110, ADR 0142). A Subrun and a background Run name no prior response, so they get no Host
+/// (ADR 0111). A Subrun and a background Run name no prior response, so they get no Host
 /// sentence: each of their requests sends the full input again.
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_answer_facts!(),
@@ -48,7 +48,7 @@ pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
-/// request give the one action that is left (ADR 0110).
+/// request give the one action that is left (ADR 0111).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_answer_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
@@ -82,7 +82,7 @@ pub struct RunStepPlace {
     /// background Run. `None` when the Host executes no call of the last RunStep.
     pub last_step_operation: Option<ToolOperation>,
     /// Whether the Run ends at a `finish` call or at a text: a Run of the author and a Subrun
-    /// (ADR 0111, ADR 0142). `AgentRunKind::ends_at_finish` gives it.
+    /// (ADR 0111). `AgentRunKind::ends_at_finish` gives it.
     pub ends_at_finish: bool,
 }
 
@@ -123,7 +123,7 @@ impl RunStepPlace {
     }
 
     /// The output of each function call of a response of the last RunStep. The request that
-    /// names that response sends it, because each function call needs an output (ADR 0091).
+    /// names that response sends it, because each function call needs an output.
     pub fn unexecuted_call_output(self) -> String {
         format!(
             "StoryOS did not execute this call, because the Run reached its limit of {} \
@@ -205,7 +205,7 @@ pub struct StepCall {
 
 /// The text of the messages of a response: each text of its message items that is not empty, in
 /// item order, with a blank line between two texts. The Run Preview shows this text, so a final
-/// answer from it is the text that the author saw while it grew (ADR 0142).
+/// answer from it is the text that the author saw while it grew (ADR 0111).
 pub(crate) fn message_text(items: &[NativeStreamItem]) -> String {
     (items.iter())
         .filter(|item| item.role == StreamItemRole::Assistant)
@@ -247,7 +247,7 @@ pub enum FinishRuleOutcome {
 /// last RunStep. In the last RunStep, the text of a complete response is the final answer as an
 /// Advisory, and a final answer with no text gives no result. Before the last RunStep, a complete
 /// response of a Run of the author or of a Subrun with a text that is not blank and with no Tool
-/// item settles in the same way, and ends the Run (ADR 0142). A response with a Tool item that no
+/// item settles in the same way, and ends the Run (ADR 0111). A response with a Tool item that no
 /// function output can answer is never a prior response (ADR 0091).
 pub fn apply_finish_rule(
     limit: FinishRuleLimit,
@@ -316,7 +316,7 @@ pub fn apply_finish_rule(
             FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
         }
         // A text that is not blank is the final answer. A response with no text, a refusal, or a
-        // text that the store cannot hold gets the Host sentence and the next RunStep (ADR 0142).
+        // text that the store cannot hold gets the Host sentence and the next RunStep (ADR 0111).
         FinishRuleLimit::Open => match closing_answer(response_state, items) {
             answer @ FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision { .. }) => answer,
             _ => FinishRuleOutcome::NextRunStep,

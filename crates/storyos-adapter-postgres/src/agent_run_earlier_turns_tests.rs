@@ -209,7 +209,7 @@ async fn a_full_input_with_no_prior_response_sends_the_earlier_turn_in_exact_wor
             // request sends the earlier turn.
             json!([["decision", 0, false, &earlier]]),
             Value::Null,
-            // The current input digest does not count the earlier turns (ADR 0085).
+            // The current input digest does not count the earlier turns.
             true,
         )
     );

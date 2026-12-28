@@ -706,7 +706,7 @@ export function createAssistantRequestRecord({
   /**
    * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
    * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
-   * Inputs (ADR 0143). The module reads each such Run of the history again one time, and the exchange then shows the
+   * Inputs. The module reads each such Run of the history again one time, and the exchange then shows the
    * Run of the Server.
    */
   const readOldRuns = (reference: RequestReference) => {
@@ -988,7 +988,7 @@ export function createAssistantRequestRecord({
     && follow?.correlationId === current.correlationId ? follow.follow : ENDED_FOLLOW;
 
   /**
-   * Opens a Conversation of the Project from the Host (ADR 0094). From the selection, the module shows the exchanges
+   * Opens a Conversation of the Project from the Host. From the selection, the module shows the exchanges
    * of no other Conversation. The Conversation read gives the author message and the shown data of each Run, so each
    * earlier exchange shows its results at once (ADR 0115). The newest Run is the current exchange. Only it gets a Run
    * read, which gives each part of its exchange after the author message and the status line. When that read

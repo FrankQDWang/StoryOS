@@ -190,7 +190,7 @@ async fn a_run_step_after_a_steering_input_an_author_edit_or_a_head_move_continu
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     // The first response of each Run with an Author Edit has no text and no function call, so
     // the Run has a next RunStep. A `finish` call that counted or a text would end the Run (ADR
-    // 0111, ADR 0142).
+    // 0111).
     let message = "SCRIPT:blank_first";
     let edited = "Still, ";
     // A steering input while the first request is out.

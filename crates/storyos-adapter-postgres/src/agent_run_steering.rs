@@ -1,4 +1,4 @@
-//! Steering inputs at each RunStep position (ADR 0091). A steering input has the
+//! Steering inputs at each RunStep position. A steering input has the
 //! position of the RunStep that reads it: the RunStep after the one that was active when the Run
 //! retained it, or after the input before it. That RunStep reads the retained records of the
 //! active RunStep, also its Tool results.
@@ -230,7 +230,7 @@ pub(crate) async fn advance_before_request(
 
 /// Opens the RunStep that reads the next steering input after the active RunStep, with the
 /// Tool results of the Run, and claims the Run again. No RunStep opens after the last RunStep of
-/// the limit, and steerAgentRun retains no input for it (ADR 0091).
+/// the limit, and steerAgentRun retains no input for it.
 pub(crate) async fn advance(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

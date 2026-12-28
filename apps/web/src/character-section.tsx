@@ -36,7 +36,7 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
 
 /**
  * The section "人物" of the settings card (ADR 0101): a search, the list of the names, and the file of the
- * selected character. The only control that changes an entry is 删除, with the same rules as in 记忆 (ADR 0133).
+ * selected character. The only control that changes an entry is 删除, with the same rules as in 记忆.
  */
 export function CharacterSection({ scope, memory, landing, now }: SettingsSectionProps) {
   const [search, setSearch] = useState("");

@@ -1,5 +1,5 @@
 //! One command in one Serializable transaction, in three round trips to
-//! the database: the reads, the writes, and the `COMMIT` (ADR 0163).
+//! the database: the reads, the writes, and the `COMMIT` (ADR 0165).
 
 use storyos_application::{
     CommandCorrelation, DiagnosticField as _, ProjectCommandEnvelope, ProjectCommandError,

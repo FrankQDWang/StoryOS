@@ -30,7 +30,7 @@ impl NamedActions {
         )
     }
 
-    /// The disposition of a save that gives `text` to its candidate (ADR 0154). The save changes only
+    /// The disposition of a save that gives `text` to its candidate (ADR 0150). The save changes only
     /// the text of one Operation, so the rule compares that text, and not the Head of the Proposal.
     pub(super) fn of_candidate(&self, text: &str) -> ActionDisposition {
         self.disposition(

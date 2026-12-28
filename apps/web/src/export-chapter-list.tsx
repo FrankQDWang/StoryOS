@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 
-import type { ExportVolumeRow } from "./export-selection.ts";
+import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BoxCheckSymbol, BoxPartSymbol, FoldSymbol } from "./ui-symbols.tsx";
 
 /**
@@ -8,7 +8,7 @@ import { BoxCheckSymbol, BoxPartSymbol, FoldSymbol } from "./ui-symbols.tsx";
  * Chapters while it is open. Each row is a checkbox, so Tab reaches it and Space changes it.
  */
 export function ExportChapterList({ rows, selected, locked, onSelected, open, onOpen }: {
-  rows: readonly ExportVolumeRow[];
+  rows: GetManuscriptTreeResponse["volumes"];
   selected: ReadonlySet<string>;
   /** While the export waits, the selection and the open Volumes take no change. */
   locked: boolean;
@@ -22,43 +22,43 @@ export function ExportChapterList({ rows, selected, locked, onSelected, open, on
     list.current?.querySelector<HTMLElement>("[data-export-chapter] input:checked")
       ?.closest<HTMLElement>("[data-export-chapter]")?.scrollIntoView({ block: "nearest" });
   }, []);
-  const change = (keys: readonly string[], on: boolean) => {
+  const change = (ids: readonly string[], on: boolean) => {
     if (locked) return;
     const next = new Set(selected);
-    for (const key of keys) {
-      if (on) next.add(key);
-      else next.delete(key);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
     }
     onSelected(next);
   };
   return (
     <div ref={list} className="export-list soft-edge">
       {rows.map((volume) => {
-        const keys = volume.chapters.map((chapter) => chapter.key);
-        const count = keys.filter((key) => selected.has(key)).length;
-        const expanded = open.has(volume.volumeId);
+        const ids = volume.chapters.map((chapter) => chapter.chapter_id);
+        const count = ids.filter((id) => selected.has(id)).length;
+        const expanded = open.has(volume.volume_id);
         return (
-          <div key={volume.volumeId} className="export-volume" data-export-volume={volume.volumeId}>
+          <div key={volume.volume_id} className="export-volume" data-export-volume={volume.volume_id}>
             <div className="export-row export-volume-row">
               <button type="button" className="export-fold" aria-expanded={expanded} aria-disabled={locked}
-                aria-label={`${expanded ? "折叠" : "展开"} ${volume.title}`} data-export-fold={volume.volumeId}
+                aria-label={`${expanded ? "折叠" : "展开"} ${volume.title}`} data-export-fold={volume.volume_id}
                 onClick={() => {
                   if (locked) return;
                   const next = new Set(open);
-                  if (expanded) next.delete(volume.volumeId);
-                  else next.add(volume.volumeId);
+                  if (expanded) next.delete(volume.volume_id);
+                  else next.add(volume.volume_id);
                   onOpen(next);
                 }}>
                 <FoldSymbol />
               </button>
-              <Check title={volume.title} locked={locked} checked={count === keys.length}
-                mixed={count > 0 && count < keys.length} onChange={(on) => change(keys, on)} />
-              <small>{keys.length} 章</small>
+              <Check title={volume.title} locked={locked} checked={count === ids.length}
+                mixed={count > 0 && count < ids.length} onChange={(on) => change(ids, on)} />
+              <small>{ids.length} 章</small>
             </div>
             {expanded ? volume.chapters.map((chapter) => (
-              <div key={chapter.key} className="export-row export-chapter-row" data-export-chapter={chapter.key}>
-                <Check title={chapter.title} locked={locked} checked={selected.has(chapter.key)} mixed={false}
-                  onChange={(on) => change([chapter.key], on)} />
+              <div key={chapter.chapter_id} className="export-row export-chapter-row" data-export-chapter={chapter.chapter_id}>
+                <Check title={chapter.title} locked={locked} checked={selected.has(chapter.chapter_id)} mixed={false}
+                  onChange={(on) => change([chapter.chapter_id], on)} />
               </div>
             )) : null}
           </div>

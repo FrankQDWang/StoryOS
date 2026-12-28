@@ -296,7 +296,7 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
     }
     // The next Run of a Conversation after a Run that stopped at its limit with two calls, after
     // a Run that stopped at its limit with no function call, after a Run that ended at a text with
-    // no function call (ADR 0142), after a Run that ended with its `finish` call, and after such a
+    // no function call (ADR 0111), after a Run that ended with its `finish` call, and after such a
     // Run whose responses have no response reference.
     for (name, [first, limited, next], script, reference) in [
         (

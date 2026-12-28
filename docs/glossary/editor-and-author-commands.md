@@ -44,7 +44,7 @@ An immutable, bounded, sanitized Operational Record of an author command that an
 _Avoid_: Author Command Admission, rejected request copy, foreign-object audit oracle
 
 **Editor Session**:
-One browser editing session for an exact User and Project Scope, identified by `EditorSessionId`. Each open Editor Session of the owner writes ([ADR 0107](../adr/0107-let-each-tab-of-a-project-write-and-remove-the-project-writer-lock.md)), and the tabs of one browser use one of them ([ADR 0166](../adr/0166-let-one-tab-edit-a-project.md)). It owns local continuity and projection state while StoryOS Core and PostgreSQL retain authority. Its base snapshot is a persisted Canonical Query Snapshot with the same identity.
+One browser editing session for an exact User and Project Scope, identified by `EditorSessionId`. Each open Editor Session of the owner writes ([ADR 0107](../adr/0107-let-each-editor-session-of-a-project-write-and-remove-the-project-writer-lock.md)), and the tabs of one browser use one of them ([ADR 0166](../adr/0166-let-one-tab-edit-a-project.md)). It owns local continuity and projection state while StoryOS Core and PostgreSQL retain authority. Its base snapshot is a persisted Canonical Query Snapshot with the same identity.
 _Avoid_: Browser tab as authority, Project identity, server transaction
 
 **Local Edit Journal**:

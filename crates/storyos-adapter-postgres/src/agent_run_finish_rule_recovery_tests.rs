@@ -174,7 +174,7 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
     // The refused call and the `finish` call of RunStep 1 come before RunStep 2.
     let before = [refused(0), finish(0, false)];
     let cases = [
-        // ADR 0142, the retrieval path and the successor path: a text with no function call
+        // ADR 0111, the retrieval path and the successor path: a text with no function call
         // ends the Run, and the text is the final answer.
         (
             vec![text(RECOVERED_ANSWER)],

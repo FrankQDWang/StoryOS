@@ -1,4 +1,4 @@
-//! `applyAuthorEdit` in the command sequence (ADR 0076). It settles in one transaction (ADR 0163).
+//! `applyAuthorEdit` in the command sequence (ADR 0076). It settles in one transaction (ADR 0165).
 
 use std::time::SystemTime;
 
@@ -202,7 +202,7 @@ impl ProjectCommand for AuthorEdit<'_> {
         };
         // An edit and its deletion are two open actions, and the text after them is the text before
         // them. The Compensation writes its Revision also then, as an Author Undo does, so the
-        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
+        // lineage of the Head (ADR 0067) goes to the text before the edit.
         let result = match (result, disposition) {
             (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
                 match (&successor, candidate) {

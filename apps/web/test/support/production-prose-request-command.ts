@@ -266,8 +266,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(second.context.selected.find((item) =>
       item.source_class === "working_target")?.content, before.chapter.current_revision.body);
     assert.ok(completed.decision.kind === "prose_change" && completed.decision.continuation.kind === "present");
-    // The first RunStep continues from the decision of the prior Run. The default read shows the closing RunStep
-    // (ADR 0091).
+    // The first RunStep continues from the decision of the prior Run. The default read shows the closing RunStep.
     const secondStep = await firstRunStep(options, secondRunId);
     assert.ok(secondStep.model_attempt.kind === "present");
     assert.equal(secondStep.model_attempt.input_mapping, "incremental");
@@ -652,7 +651,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(separate.conversation_id, newAcknowledgement.conversation_id);
     await assert.rejects(() => getAgentRun({ ...options, projectId: uuidV7(), runId: newRunId }),
       (error) => error instanceof StoryOSProtocolError && error.status === 404);
-    // The first RunStep of a new Conversation has no prior response (ADR 0091).
+    // The first RunStep of a new Conversation has no prior response.
     const separateStep = await firstRunStep(options, newRunId);
     assert.ok(separateStep.model_attempt.kind === "present");
     assert.equal(separateStep.model_attempt.input_mapping, "none");

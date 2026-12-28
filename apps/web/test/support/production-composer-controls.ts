@@ -160,7 +160,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     assert.equal(consumed.status, "completed");
     assert.ok(consumed.model_attempt.kind === "present");
     // The RunStep after the paused Model Attempt consumes the steering input. The default read shows the closing
-    // RunStep (ADR 0091).
+    // RunStep.
     assert.equal(steeringInputs(consumed)[0]?.model_attempt_id, await queryStoryOSPostgres(`SELECT model_attempt_id::text
       FROM storyos.model_attempts WHERE run_id = '${runId}'::uuid AND attempt_role = 'decision'
       ORDER BY model_attempt_id OFFSET 1 LIMIT 1;`));

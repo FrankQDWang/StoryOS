@@ -100,7 +100,7 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
   const shownTime = time === undefined || Number.isNaN(time.getTime()) ? undefined : time;
   const full = useHoverName(shownTime === undefined ? "" : FULL_TIME.format(shownTime));
   const copyAnswer = () => {
-    // The copy takes the complete answer, also while its last characters still show (ADR 0145).
+    // The copy takes the complete answer, also while its last characters still show.
     flushSync(finishEndedTexts);
     const parts = [...actions.current?.closest(".assistant-exchange")?.querySelectorAll("[data-answer-part]") ?? []];
     const mine = ++press.current;

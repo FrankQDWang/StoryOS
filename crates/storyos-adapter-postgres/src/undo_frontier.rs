@@ -166,11 +166,11 @@ pub(crate) async fn head_lineage_revision(
 }
 
 /// Whether the Revision that the Author Action at `sequence` edited or withdrew is a Proposal Head
-/// Lineage Revision of the head of its Proposal (ADR 0068). Only later Proposal Compensations can
+/// Lineage Revision of the head of its Proposal (ADR 0067). Only later Proposal Compensations can
 /// explain a head that moved after the action, so the walk goes back through them from the head:
 ///
 /// - The Undo Receipt names the Revision that the Compensation appended and its parent. The Receipt
-///   of a save that is a Compensation (ADR 0154) binds its Revision.
+///   of a save that is a Compensation (ADR 0150) binds its Revision.
 /// - The step goes to the prior Revision of the compensated Forward action.
 /// - A save can take back a range of actions, so it is a step only when the actions from its source to
 ///   itself made each Revision between. An Author Undo must not replace a Revision of the Agent.

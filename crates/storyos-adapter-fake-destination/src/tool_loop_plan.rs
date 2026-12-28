@@ -3,7 +3,7 @@
 //! messages script the other cases of the finish rule and the RunStep limit:
 //!
 //! - `SCRIPT:text_answer` gets the final answer as a text with no function call, which ends the
-//!   Run (ADR 0142).
+//!   Run (ADR 0111).
 //! - A message that ends with `SCRIPT:blank_before_finish` gets a response with no text and no
 //!   function call when each function output of the request answers the prior response.
 //! - `SCRIPT:propose_blank_before_finish` gets a `propose_edit` call alone in the first request
@@ -46,7 +46,7 @@ use storyos_core::{
 use crate::create_plan::{FakeCreate, Intent, assistant_item, complete, evidence_item};
 
 /// The empty text of a response with no text and no function call before a `finish` call that
-/// counted. Such a response gets the Host sentence and the next RunStep (ADR 0142).
+/// counted. Such a response gets the Host sentence and the next RunStep (ADR 0111).
 const BLANK_TEXT: &str = "";
 
 /// The final answer of the last RunStep of a Run that never finishes.

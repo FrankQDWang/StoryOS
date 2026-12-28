@@ -172,12 +172,12 @@ pub struct CreateRequest {
     pub previous_response_reference: Option<String>,
     /// Whether the prior response read the current input of this request (ADR 0085).
     pub prior_input: PriorInput,
-    /// Whether the prior response is a response of this Run with no function call (ADR 0110).
+    /// Whether the prior response is a response of this Run with no function call (ADR 0111).
     pub prior_response: PriorResponseCalls,
     /// The Tool Exposure of this RunStep. The adapter declares each exposed Tool as one function
     /// and sends no Tool for an empty Exposure (ADR 0084).
     pub tool_exposure: ToolExposure,
-    /// The `tool_choice` of the finish rule (ADR 0091).
+    /// The `tool_choice` of the finish rule (ADR 0111).
     pub tool_choice: storyos_core::ToolChoice,
     /// The place of the RunStep of this request against the limit of its Run (ADR 0103).
     pub run_step: storyos_core::RunStepPlace,
@@ -188,7 +188,7 @@ pub struct CreateRequest {
     pub tool_outputs: Vec<ToolOutput>,
     /// The call identifiers of the prior response that have no ToolCall, because the Host
     /// executed no call of the last RunStep. The request gives each of them the output
-    /// `RunStepPlace::unexecuted_call_output` (ADR 0091).
+    /// `RunStepPlace::unexecuted_call_output`.
     pub unexecuted_call_ids: Vec<String>,
 }
 

@@ -1,4 +1,4 @@
-"""The changed area of `make check` (ADR 0162): the crates, the Web test files, and the tool tests of a change.
+"""The changed area of `make check` (ADR 0070): the crates, the Web test files, and the tool tests of a change.
 
 The change is the diff from the merge base of the base to HEAD. A changed file gets a place only from a relation that a
 tool gives:

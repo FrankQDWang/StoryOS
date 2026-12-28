@@ -11,7 +11,7 @@ import { nothingWaits } from "../support/inline-chapter-creation.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
 import { closeOpenedChapter, historicalProblem, mountApp, openedChapterRoute, VOLUME }
   from "./historical-acknowledgement-fixture.ts";
-import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, trackDatabase }
+import { BLOCK, CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, trackDatabase }
   from "./scenario.ts";
 
 // A rename, an archive, and a restore of a Project show at the click, and a failure shows the state from before the
@@ -510,6 +510,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
   const API = `/api/v1/projects/${PROJECT}`;
   let empty = start !== "workspace";
   let changed = false;
+  // The ids of the Chapter A and of its first paragraph. The page gives new ones with each create.
+  let made = { chapter_id: CHAPTER, first_block_id: BLOCK };
   const project = { title: "Project A", revision: revisions += 10 };
   const gate = gates();
   const { sent, record } = recorder();
@@ -551,6 +553,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
+      made = (JSON.parse(String(init?.body)) as { create_chapter_input: { identity: typeof made } }).create_chapter_input.identity;
       return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
         title: "Chapter A", order: "1", current_chapter_id: CHAPTER, tree_revision: "5" } });
     }
@@ -565,11 +568,17 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     return workspace(method, path);
   };
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const asked = new URL(input instanceof Request ? input.url : input).pathname;
+    // The Server does not have the deleted Chapter.
+    if (made.chapter_id !== CHAPTER && asked.includes(CHAPTER)) return jsonResponse(NOT_FOUND, 404);
+    const path = asked.replace(made.chapter_id, CHAPTER);
     const method = init?.method ?? "GET";
     record(method, path, init);
     const response = await route(method, path, init);
-    if (response !== undefined) return response;
+    if (response !== undefined) {
+      return response.headers.get("content-type")?.includes("json") !== true ? response
+        : new Response((await response.text()).replaceAll(CHAPTER, made.chapter_id).replaceAll(BLOCK, made.first_block_id), response);
+    }
     unexpected.push(`${method} ${path}`);
     throw new Error(`unexpected request: ${method} ${path}`);
   };

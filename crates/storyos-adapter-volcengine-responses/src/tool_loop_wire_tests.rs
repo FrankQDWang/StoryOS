@@ -258,7 +258,7 @@ async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_
 /// ADR 0111, ADR 0131: the mapping declares the `finish` call of a Run of the author with the
 /// required arguments `answer` and `used_memory`, and its instructions say that the complete
 /// final answer goes in that argument or in a text with no function call, that a text for the
-/// author has no internal name (ADR 0142), that the answer after a settled `propose_edit` call
+/// author has no internal name (ADR 0111), that the answer after a settled `propose_edit` call
 /// is short and does not repeat the candidate text, and how
 /// to list the used Memory Entries with the sentence of round 2 of the probe.
 #[tokio::test]

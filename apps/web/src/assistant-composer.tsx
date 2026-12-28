@@ -38,7 +38,7 @@ type ConversationSelection = { runId?: string; conversationId?: string; conversa
  * Effort choice, and its Conversation selection. `selected` gives false after the author opened another Conversation.
  * `release` ends the exchange that the panel shows for it.
  */
-/** `read`: the keys of the draft references that the message sends. The send reads them at its start (ADR 0106). */
+/** `read`: the keys of the draft references that the message sends. The send reads them at its start. */
 type WaitingSend = { text: string; references: SentReferences; read: readonly string[]; skills: SentSkills | undefined;
   chosen: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean;
   /** The Chapter of the page at the press. */
@@ -89,7 +89,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   regenerable?: boolean;
   /** A count of the requests for the focus of the message field: each change gives it the focus. */
   focusRequest?: number;
-  /** The button 回到底部, which floats above the composer (ADR 0148). */
+  /** The button 回到底部, which floats above the composer. */
   toEnd?: ReactNode;
   available: boolean;
   sending: boolean;
@@ -571,7 +571,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
 
   /**
    * The references of a message that waited for the save, read from the draft at the send: the save gave them its
-   * Revision. A reference whose text is gone left the draft, and it does not go (ADR 0106).
+   * Revision. A reference whose text is gone left the draft, and it does not go.
    */
   const referencesAtSend = (wait: WaitingSend): SentReferences => {
     const entries = context === undefined ? [] : sentDraftEntries(draftEntries(context.scope));

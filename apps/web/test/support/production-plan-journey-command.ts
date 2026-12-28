@@ -53,7 +53,7 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     assert.ok(answer?.kind === "answer" && answer.text.length > 0);
 
     // An event of the Run Watch brings the end of the Run. The Run read keeps the plan, and the panel shows only the
-    // answer (ADR 0149).
+    // answer.
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
     // ADR 0112: the panel read the Run one time after the send, and then followed it with one Run Watch.
     // The Server sends the change of the Run to the Run Watch at once, so the panel sends no other Run read.

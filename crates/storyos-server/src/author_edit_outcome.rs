@@ -8,7 +8,7 @@ use super::request_checks::{
 };
 use super::*;
 
-/// Closes the idempotency key of one Author Edit, and gives its outcome after the close (ADR 0163).
+/// Closes the idempotency key of one Author Edit, and gives its outcome after the close (ADR 0159).
 pub(super) async fn close_author_edit_key(
     State(state): State<Arc<ServerState>>,
     Path((project_id, idempotency_key)): Path<(String, String)>,

@@ -1,9 +1,8 @@
-// ADR 0145.
 const FOLLOW_MS = 220;
 const RESUME_PX = 24;
 
 /**
- * The follow of the end of `view` (ADR 0148): `following` is true only while the view is at its end or a move of the
+ * The follow of the end of `view`: `following` is true only while the view is at its end or a move of the
  * spring to the end runs. `toEnd` moves the view to the end with a critically damped spring, or at once. `changed` runs
  * at each change of `following` and at the start and the end of a move.
  */

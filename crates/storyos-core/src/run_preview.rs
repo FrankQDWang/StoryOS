@@ -33,12 +33,12 @@ impl RunPreview {
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
     /// `call_id`) are stored and whose calls `resolved_calls` are resolved, beside a Run read whose
     /// Decision `shown` gives a text of this attempt. The answer text is the answer of the attempt
-    /// by the rule of ADR 0142, and the Decision of the read does not give it (issue 2524). It also
-    /// gives the change texts of each `propose_edit` call that is not resolved, in call order (ADR
-    /// 0109), because the results give the Proposal of a call that settled, and the Work Note of each
-    /// function call in call order that is not stored, because the Run Timeline gives the note of a
-    /// stored call (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
-    /// arguments. `None` when no text is there.
+    /// by the answer rule of the UI standards, and the Decision of the read does not give it (issue
+    /// 2524). It also gives the change texts of each `propose_edit` call that is not resolved, in
+    /// call order (ADR 0109), because the results give the Proposal of a call that settled, and the
+    /// Work Note of each function call in call order that is not stored, because the Run Timeline
+    /// gives the note of a stored call (ADR 0144). No reasoning summary, no refusal, no JSON
+    /// syntax, and no other Tool arguments. `None` when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
         stored_calls: &[String],
@@ -53,7 +53,7 @@ impl RunPreview {
             is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
         };
         // The message text is the final answer only of a response with no function call (ADR
-        // 0142).
+        // 0111).
         let answer_text = match (shown, items.iter().any(|item| is_function_call(&item))) {
             (DecisionShows::Answer, _) => String::new(),
             (_, false) => crate::message_text(items),

@@ -27,7 +27,7 @@ const titles = (shown: Tree) => shown.volumes[0]!.chapters.map((chapter) => chap
 const problem = (status: number, code: string) => Object.assign(new StoryOSProtocolError(), { code: "command_http_error",
   status, responseBody: JSON.stringify({ schema_id: "storyos.problem.v1", code }) });
 
-type Answer = "applied" | "no_effect" | "refused" | "conflicted" | "4xx" | "no answer" | "lost" | "historical";
+type Answer = "applied" | "no_effect" | "refused" | "conflicted" | "4xx" | "no answer" | "lost" | "historical" | "id used";
 
 /**
  * A page with the Chapters `a` and `b`, with their identities as titles, on a Server that gives `answers` in their order
@@ -62,6 +62,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     if (holds) await new Promise<void>((resolve) => { gates.push(resolve); });
     const answer = answers.shift() ?? (stored.has(key) || request.expectedTreeRevision === String(revision) ? "applied" : "conflicted");
     if (answer === "4xx") throw problem(400, "invalid_request");
+    if (answer === "id used") throw problem(409, "identity_exists");
     if (answer === "historical") throw problem(409, "historical_acknowledgement_unavailable");
     if (answer === "no answer") throw new TypeError("Failed to fetch");
     const response = updateChapterFixture as UpdateChapterResponse;
@@ -73,7 +74,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
       const receipt = { ...response.receipt, author_action_sequence: String(action += 1) };
       stored.set(key, request.kind === "create-chapter"
         ? { ...created, receipt: { ...created.receipt, author_action_sequence: String(action) },
-          effect: { ...created.effect, chapter_id: "c", tree_revision: String(revision) } }
+          effect: { ...created.effect, chapter_id: request.chapterId, tree_revision: String(revision) } }
         : { ...response, receipt, effect: { kind: "authoritative_applied", chapter_id: target, title: request.title,
           order: request.order, tree_revision: String(revision), project_activity_position: "4" } });
     }
@@ -98,7 +99,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     rename: (target: string, before: string, after: string) =>
       queue.add({ kind: "rename", item: "chapter", target, before, after }, (end) => {
         ends[after] = end.kind === "applied" ? `applied ${end.action}` : end.kind;
-        if (end.kind !== "applied" && !end.treeRead) unread.push(after);
+        if ("treeRead" in end && !end.treeRead) unread.push(after);
       }),
     release: async () => { await vi.waitUntil(() => gates.length > 0); gates.shift()!(); },
     rest: () => vi.waitUntil(() => queue.snapshot().entries.length === 0),
@@ -343,7 +344,6 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const early = at.start();
     at.rename("a", "a", "A");
     await vi.waitUntil(() => at.sent.length === 1);
-    // Each of these reads can have the act, and then a create would show two times.
     const during = [at.queue.take(early, tree({ a: "A", b: "X" }, "4")), at.queue.take(at.start(), tree({ a: "A", b: "X" }, "4"))];
     expect([during, at.shown()]).toEqual([[false, false], "A b"]);
     await at.release();
@@ -352,17 +352,15 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     expect([at.queue.take(at.start(), tree({ a: "A", b: "Y" }, "4")), at.shown()]).toEqual([true, "A Y"]);
   });
 
-  // The rows of the page are the shown Chapters and one row for each create with no answer.
   it.each([
-    { name: "a create", act: { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const,
+    { name: "a create", act: { kind: "create-chapter", target: "c", firstBlockId: "f", volumeId: "V", title: "New" } as const,
       later: { a: "a", b: "b", c: "New" }, rows: "a b New" },
     { name: "a delete", act: { kind: "delete", item: "chapter", target: "c" } as const, c: "c",
       later: { a: "a", b: "b", c: "c" }, rows: "a b" },
   ])("shows the rows of $name at each moment when a read starts after its send and comes before its answer", async ({ act, c, later, rows }) => {
     const at = page({ holds: true, ...c === undefined ? {} : { c } });
     const moments = new Set<string>();
-    const look = () => moments.add([at.shown(), ...at.queue.snapshot().entries.flatMap((entry) =>
-      entry.act.kind === "create-chapter" ? [entry.act.title] : [])].join(" "));
+    const look = () => moments.add(at.shown());
     at.queue.subscribe(look);
     at.queue.add(act, () => {});
     await vi.waitUntil(() => at.sent.length === 1);
@@ -377,35 +375,48 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     expect({ moments: [...moments], taken }).toEqual({ moments: [rows], taken: [false, false] });
   });
 
-  it("gives the request of a create with no answer to its end, and sends the same request again for it", async () => {
-    const at = page({ answers: ["lost", "no answer", "no answer"] });
-    const create = { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const;
+  const CREATE = { kind: "create-chapter", target: "c", firstBlockId: "f", volumeId: "V", title: "New" } as const;
+  it.each<{ name: string; setup: Parameters<typeof page>[0]; sent: string[] }>([
+    { name: "each answer is lost", setup: { answers: ["lost", "no answer", "no answer"] },
+      sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k1 c=New at 3 again"] },
+    { name: "the Server has the id with another key", setup: { answers: ["id used"], other: { c: "New" } }, sent: ["k1 c=New at 3"] },
+  ])("ends a create as applied when the tree read shows its id: $name", async ({ setup, sent }) => {
+    const at = page(structuredClone(setup));
     const ends: ActEnd[] = [];
-    at.queue.add(create, (end) => { ends.push(end); });
+    at.queue.add(CREATE, (end) => { ends.push(end); });
+    await at.rest();
+    expect({ ends, sent: at.sent, shown: at.shown() }).toEqual({ ends: [{ kind: "applied", action: null }], sent, shown: "a b New" });
+  });
+
+  it("gives the request of a create with no answer to its end, and sends the same request again for it", async () => {
+    // The Server applies the create after the tree read.
+    const at = page({ answers: ["no answer", "no answer", "lost"] });
+    const ends: ActEnd[] = [];
+    at.queue.add(CREATE, (end) => { ends.push(end); });
     await at.rest();
     const lost: SentRequest = { key: "k1", request: { kind: "create-chapter", projectId: treeFixture.project_scope.project_id,
-      expectedTreeRevision: "3", volumeId: "V", placement: undefined, title: "New" } };
+      expectedTreeRevision: "3", chapterId: "c", firstBlockId: "f", volumeId: "V", placement: undefined, title: "New" } };
     expect(ends).toEqual([{ kind: "unconfirmed", treeRead: true, lost }]);
-    // Another command goes before the author sends the create again.
+    // Other commands go before the author sends the create again.
     at.rename("a", "a", "A");
     await at.rest();
-    at.queue.add(create, (end) => { ends.push(end); }, lost);
+    at.rename("a", "a", "AA");
+    await at.rest();
+    at.queue.add(CREATE, (end) => { ends.push(end); }, lost);
     await at.rest();
     // The stored answer has the tree revision 4, and the page has 5 and the Chapter.
-    expect({ end: ends[1], shown: at.shown(), revision: at.queue.snapshot().confirmed?.tree_revision })
-      .toEqual({ end: { kind: "applied", action: "41", id: "c" }, shown: "A b New", revision: "5" });
-    at.rename("b", "b", "B");
-    await at.rest();
-    expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k1 c=New at 3 again", "k2 a=A at 4", "k1 c=New at 3",
-      "k3 b=B at 5"], ends: { A: "applied 42", B: "applied 43" } });
+    expect({ end: ends[1], shown: at.shown(), revision: at.queue.snapshot().confirmed?.tree_revision, sent: at.sent, ends: at.ends })
+      .toEqual({ end: { kind: "applied", action: "41" }, shown: "AA b New", revision: "5",
+        sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k1 c=New at 3 again", "k2 a=A at 3", "k3 a=AA at 4", "k1 c=New at 3"],
+        ends: { A: "conflicted", AA: "applied 42" } });
   });
 
   it("sends a kept request also when its place is gone from the tree, because only the Server knows its result", async () => {
     const at = page({ answers: ["refused"] });
     const lost: SentRequest = { key: "kept", request: { kind: "create-chapter", projectId: "p", expectedTreeRevision: "3",
-      volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" } };
+      chapterId: "c", firstBlockId: "f", volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" } };
     at.rename("a", "a", "A");
-    at.queue.add({ kind: "create-chapter", target: "k", volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" },
+    at.queue.add({ kind: "create-chapter", target: "c", firstBlockId: "f", volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" },
       (end) => { at.ends.New = end.kind; }, lost);
     await at.rest();
     expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 a=A at 3", "kept c=New at 3"], ends: { A: "refused", New: "applied" } });

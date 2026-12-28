@@ -31,9 +31,9 @@ fn command(facts: u8) -> CreateAgentRun {
     }
 }
 
-/// Each combination of the facts gets the refusal of its first fact in the order of ADR 0138 and
-/// ADR 0140, so no fact hides a fact before it. Only a branch reads the fact of a named Run with
-/// no final answer: a version of a cancelled Run is admitted (ADR 0138).
+/// Each combination of the facts gets the refusal of its first fact in the order below,
+/// so no fact hides a fact before it. Only a branch reads the fact of a named Run with
+/// no final answer: a version of a cancelled Run is admitted.
 #[test]
 fn each_combination_of_the_facts_gets_the_refusal_of_its_first_fact() {
     let branch = 1 << 7;

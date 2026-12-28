@@ -1,6 +1,6 @@
 name: Verify pull request
 
-# The fast check tier of ADR 0070. The product tests run on the machine of the author (ADR 0162).
+# The fast check tier of ADR 0070. The product tests run on the machine of the author.
 on:
   pull_request:
     types: [opened, reopened, synchronize]

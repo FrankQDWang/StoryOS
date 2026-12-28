@@ -161,12 +161,12 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 /// One project command: its declared profile, its settlement type, its locked facts, its own
 /// effect rows, and its applied effect decoder.
 ///
-/// Implementations never run transaction control (ADR 0031) and never write the Admission,
+/// Implementations never run transaction control (ADR 0114) and never write the Admission,
 /// Receipt, settlement link, authority, or idempotency rows. `settle_project_command` writes
 /// those rows in one fixed order.
 ///
 /// A command settles in three round trips: its reads go with the claim of its key, its writes go in
-/// one group, and the `COMMIT` goes alone. ADR 0165, rule 7, gives the commands that have more.
+/// one group, and the `COMMIT` goes alone (ADR 0165). Some commands have more.
 pub(crate) trait ProjectCommand: Sync {
     const SPEC: CommandSpec<Self::Error>;
     /// The settlement error. A command that refuses before its Admission declares

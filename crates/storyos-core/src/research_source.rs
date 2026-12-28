@@ -1,6 +1,6 @@
 //! The Source Snapshots and Source Gaps of one settled research ToolCall (research provenance
 //! contract section 7). The Tool Registration names the text format of each tool result, so the
-//! Snapshot does not name the service (ADR 0084). The result text that the Tool Gateway validated
+//! Snapshot does not name the service. The result text that the Tool Gateway validated
 //! is split once into entries: each entry with a URL is one Snapshot, and each requested URL that
 //! the server reports as failed, empty, or missing is one Gap. A Gap is never a citation.
 

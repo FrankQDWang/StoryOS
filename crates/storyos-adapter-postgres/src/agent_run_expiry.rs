@@ -55,7 +55,7 @@ pub(crate) async fn plan_expiry_rebuild(
         return Ok(ExpiryAdmission::Dispatch(None));
     }
     let conversation_id = run.conversation()?;
-    // A later RunStep continues from a Model Attempt of this Run, not from the prior Run (ADR 0091).
+    // A later RunStep continues from a Model Attempt of this Run, not from the prior Run.
     if run_has_decision_attempt(client, claim).await? {
         return Ok(ExpiryAdmission::Dispatch(None));
     }

@@ -1,13 +1,13 @@
 # Delivery
 
-This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md), [ADR 0162](../adr/0162-run-the-tests-of-the-changed-area-for-a-pull-request.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
+This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
 
 ## Roles
 
 - **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves a ticket above 1500 counted lines only when the lines above the limit are mechanical or generated.
-- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, examines the evidence, and merges the ticket pull requests and the aggregate pull request. Before dispatch, it splits each ticket above 1500 counted lines that the author did not approve. It approves a split only for its size.
+- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, and merges by the [merge gate](#merge-gate). Before dispatch, it splits each ticket above 1500 counted lines that the author did not approve. It approves a split only for its size.
 - **Executor:** one session for an ordered chain of tickets, in one worktree. The executor implements each ticket, runs its checks, and sends its final report. It runs no review and does not merge.
-- **Reviewer:** one of the three read-only reviewers of the cross review. Each reviewer is a new context.
+- **Reviewer:** one of the three read-only reviewers of the cross review.
 
 ## Standing approvals
 
@@ -23,7 +23,7 @@ The author approved these items for all work. Do them without a question:
 
 - The coordinator makes one integration branch for each specification from an exact `main` commit. During the specification, the coordinator can freeze `main`.
 - Each ticket branch starts from the current tip of the integration branch. Two chains never change the same files at the same time.
-- The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`, so that the coordinator and the reviewers find the ticket.
+- The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`
 - The aggregate pull request goes from the integration branch to `main`. Its body has a `Closes #<issue>` line for the specification and for each delivered ticket. It has no closing reference for an unmet product stage gate or for another specification.
 - Implementation commits go to `main` only through the aggregate pull request. Each merge is an ordinary merge commit, unless the specification requires another method.
 
@@ -62,7 +62,6 @@ Ask the coordinator only for a real decision. A product, contract, number, or wa
 ### 4. Implement
 
 - Use the `tdd` skill at the approved public seams.
-- Commit on the ticket branch.
 - Wait for `make check` in the turn that starts the command, in steps of at most 2 minutes.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
@@ -94,9 +93,9 @@ Write the hand-over notes for later tickets and a retro. After the report, chang
 
 ### 8. Merge the ticket
 
-The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
+The coordinator merges the ticket pull request by the [merge gate](#merge-gate) and posts the [Resolution](#resolution) on the ticket.
 
-After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding that the coordinator decides to fix gets a fix issue.
+After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Its pull request has a `Closes #<issue>` line for each ticket of the batch and goes into `<integration branch>-reviewed`. That branch starts at the base of the integration branch and moves to the reviewed tip after each batch. Each finding that the coordinator decides to fix gets a fix issue, and its pull request has its own review.
 
 ### 9. Merge the specification
 
@@ -107,8 +106,6 @@ Then the coordinator synchronizes `main`. A closed issue alone does not prove ac
 ### 10. Retrospect and clean up
 
 Use the `retro` skill before the work context is cleared. Record each environment finding that you can act on in its owner issue or contract. Remove the worktrees and the temporary branches only after their work and evidence are kept. Keep unrelated work and historical evidence.
-
-A closed ticket and a historical record keep the workflow of their own commit.
 
 ## Check Evidence Line
 
@@ -133,9 +130,9 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 
 ## Cross review
 
-The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements.
+The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements. There is no second review, because the review rounds took too much time (author, 2026-12-14).
 
-1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`. The copy has no `.git`, so a write of a reviewer cannot reach a checkout.
+1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`.
 2. Three read-only reviewers work at the same time in the copy, each in a new context:
    - A Claude subagent of the coordinator session on Opus 5.6 at effort high.
    - A headless Codex run: `codex exec -s read-only --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort=xhigh -o <answer file> "$(cat <prompt file>)" < /dev/null`.

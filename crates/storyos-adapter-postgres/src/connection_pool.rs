@@ -1,4 +1,4 @@
-//! The `storyos_runtime` connections of one process (ADR 0031): at most the maximum of the pool
+//! The `storyos_runtime` connections of one process (ADR 0114): at most the maximum of the pool
 //! (ADR 0114), each in use or idle.
 
 #[cfg(test)]

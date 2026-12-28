@@ -378,7 +378,7 @@ fn the_snapshot_record_decodes_to_the_pinned_exposure() {
     );
 }
 
-/// ADR 0144, the case table of the value of `note` by the kind of call: only a Tool that declared
+/// ADR 0144, the value of `note` by the kind of call: only a Tool that declared
 /// the Work Note takes `note`, and the validated arguments and their digest have no note. A Tool
 /// with no declaration, as `finish` and each Tool of a Subrun, refuses `note` as an unknown field.
 #[test]

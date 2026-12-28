@@ -1,4 +1,4 @@
-//! The final answer of a Run at its active RunStep (ADR 0111, ADR 0142): the argument `answer` of
+//! The final answer of a Run at its active RunStep (ADR 0111): the argument `answer` of
 //! the `finish` call that counted, or the text of the `advisory` Decision of a response with no
 //! function call: a text before the last RunStep, or the text of the last RunStep. Each
 //! reader of the final answer reads it from `final_answer_rows` or `counted_finish_rows`, so the
@@ -21,7 +21,7 @@ pub(crate) use blank_answer_pattern;
 /// The row `(model_attempt_id, decision_id, answer, arguments, decision_position, call_position)`
 /// of the `finish` call that counted in the active RunStep of the Run with the alias `$run`. A
 /// `finish` call counts when it settled and no other call of its response was refused (ADR
-/// 0091). When a response has more than one `finish` call, only the first in item order can
+/// 0111). When a response has more than one `finish` call, only the first in item order can
 /// count, so each reader gets the same answer. The answer can be blank.
 macro_rules! counted_finish_rows {
     ($run:literal) => {

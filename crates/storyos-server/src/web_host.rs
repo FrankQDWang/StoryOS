@@ -100,7 +100,7 @@ async fn web_response(
 }
 
 /// The pages of a Project: the writing workspace `/projects/{project_id}`, and the workspace with its settings
-/// card `/projects/{project_id}/settings` (ADR 0094). Each path can have one last `/`.
+/// card `/projects/{project_id}/settings`. Each path can have one last `/`.
 fn is_project_page(path: &str) -> bool {
     let page = path.strip_suffix('/').unwrap_or(path);
     let Some(rest) = page

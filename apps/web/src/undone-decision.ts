@@ -26,7 +26,7 @@ export function beforeChange(blocks: Blocks, { text }: DecidedChange): Manuscrip
 
 /** An open candidate, or a card that opens again. */
 export type OpenCard = Pick<OpenCandidate, "blockId" | "operationId"> & { readonly reversal?: boolean | undefined };
-/** True when `card` stops input in the Block. The card of a Reversal Proposal stops it in each Block (ADR 0135). */
+/** True when `card` stops input in the Block. The card of a Reversal Proposal stops it in each Block (ADR 0158). */
 export const holdsBlock = (card: OpenCard, blockId: string): boolean => card.reversal === true || card.blockId === blockId;
 
 /** What one press of ⌘Z takes back, and the text after it. An `act` goes through the Server, and a `step` is a save. */

@@ -44,7 +44,7 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave }: {
   fetchImpl: typeof fetch;
   /**
    * Holds the page load of a link of the menu while a command of the settings card waits, and gives true when it holds
-   * it (ADR 0133).
+   * it.
    */
   leave: (href: string) => boolean;
 }) {

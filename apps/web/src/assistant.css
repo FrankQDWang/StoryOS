@@ -41,7 +41,7 @@
   line-height: 1.7;
 }
 
-/* The follow of a text that grows owns the place of the view, and it is a little behind the end (ADR 0145). */
+/* The follow of a text that grows owns the place of the view, and it is a little behind the end. */
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
@@ -83,7 +83,7 @@
 .assistant-question-pin span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
-/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover (ADR 0149). */
+/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover. */
 .assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
 [data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
 [data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 64px; background: var(--assistant-panel); }
@@ -145,7 +145,7 @@
 .subrun-drawer-line { color: var(--muted); }
 .assistant-exchange button { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 
-/* The work of a Run (run-work-list.tsx, ADR 0143): a folded line for each group of steps, which opens its list, and
+/* The work of a Run (run-work-list.tsx): a folded line for each group of steps, which opens its list, and
    the live line of the step that works. A line of the list has the symbol of the kind of its step. */
 .assistant-steps { margin: 0 -8px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .assistant-exchange .assistant-steps > button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
