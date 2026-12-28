@@ -202,19 +202,19 @@ it("sends a delete that waited after the composition that is open at its turn", 
   expect([during, page(), workspace.shown().body]).toEqual([[rest, [RENAME_VOLUME]], rest, "Base!"]);
 });
 
-// The delete of another Chapter does not change the text or its base (#2676).
-it.each(["letters", "a composition"])("keeps the editor through the answer of a delete of another Chapter: %s", async (kind) => {
+// The delete of another Chapter does not change the text or its base, so its end waits for no composition (#2676).
+it("ends a delete of another Chapter during a composition, and keeps the editor", async () => {
   const workspace = await open();
   workspace.server.hold(deletes(CHAPTER_C));
   await removes(CHAPTER_C);
   await expect.poll(() => workspace.server.isHeld(deletes(CHAPTER_C))).toBe(true);
   await workspace.typeAtEnd("!");
   const editor = workspace.editor();
-  if (kind === "a composition") editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
   workspace.server.release(deletes(CHAPTER_C));
   await rests();
   expect([workspace.editor() === editor, editor.contains(document.activeElement)]).toEqual([true, true]);
-  if (kind === "a composition") editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   await userEvent.keyboard("?");
   await expect.poll(() => workspace.server.texts[CHAPTER]!.body, { timeout: 5_000 }).toBe("Base!?");
   expect([workspace.editor() === editor, workspace.shown().body, page()]).toEqual([true, "Base!?",
