@@ -24,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -346,7 +346,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
     chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
       [chapter.chapter_id, chapter.title]))),
-    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => { chosen.current = place.chapterId; editor.current?.showPlace(place); },
+    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => { chosen.current = { chapterId: place.chapterId }; editor.current?.showPlace(place); },
     timers: props.searchTimers });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
@@ -373,12 +373,19 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
   }, [shownTree, state.project.project_scope]);
 
-  // The Chapter that the author chose last. It stays when the editor part starts again.
-  const chosen = useRef<string>(undefined);
+  // The Chapter that the author chose last, with the caret that it opens with when it is new. It stays when the editor
+  // part starts again.
+  const chosen = useRef<{ chapterId: string; selection?: EditorSelection }>(undefined);
+  const isNew = (chapterId: string) => changes.creates().some(({ target }) => target === chapterId);
   const selectChapter = (chapterId: string, contents?: boolean) => {
-    chosen.current = chapterId;
+    chosen.current = { chapterId };
     // A new Chapter opens at the answer of its create.
-    if (changes.isNew(chapterId)) return Promise.resolve(false);
+    if (isNew(chapterId)) {
+      const selection = { ...CHAPTER_START };
+      chooseJump(selection);
+      chosen.current = { chapterId, selection };
+      return Promise.resolve(false);
+    }
     return editor.current?.selectChapter(chapterId, contents) ?? Promise.resolve(false);
   };
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
@@ -393,11 +400,15 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // the tree also when it does not open, or when a later click or a failure ends its switch. A Chapter that the author
   // chose after the Enter is the later choice, so the new Chapter does not open.
   const createsChapter = (chapterId: string) => {
-    chosen.current = chapterId;
+    chosen.current = { chapterId, selection: CHAPTER_START };
     return () => {
       void readTree();
-      if (chosen.current !== chapterId) return;
-      caretStore.current = { chapterId, selection: CHAPTER_START };
+      const { current } = chosen;
+      if (current?.chapterId !== chapterId || current.selection === undefined) return;
+      // An act that waits can delete the Chapter.
+      const { confirmed, entries } = props.authorQueue.snapshot();
+      if (confirmed === undefined || chapterName(shownWith(confirmed, entries), chapterId) === undefined) return;
+      caretStore.current = { chapterId, selection: current.selection };
       editor.current?.openCreatedChapter(chapterId);
     };
   };
@@ -429,7 +440,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={props.settingsControl.takeConversationOpener}
-      onNavigateProposal={(destination) => { chosen.current = destination.chapterId; editor.current?.navigateProposal(destination); }}
+      onNavigateProposal={(destination) => { chosen.current = { chapterId: destination.chapterId }; editor.current?.navigateProposal(destination); }}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       onRequestRecord={setRequestRecord}
       assistant={{
@@ -460,7 +471,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               selectedChapterId={status.selectedChapterId}
               onSelectChapter={(chapterId) => { void selectChapter(chapterId, true); }}
               onChapterPointer={(chapterId, inside) => {
-                if (opensChapters && !changes.isNew(chapterId)) copies.pointer(chapterId, inside);
+                if (opensChapters && !isNew(chapterId)) copies.pointer(chapterId, inside);
               }}
               createsChapter={createsChapter}
               onVolumeUpdated={readTree}

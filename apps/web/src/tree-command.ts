@@ -20,7 +20,6 @@ export type TreeRequest = { projectId: string; expectedTreeRevision: string } & 
   | { kind: "delete-volume"; volumeId: string });
 export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | UpdateChapterResponse | UpdateVolumeResponse
   | DeleteChapterResponse | DeleteVolumeResponse;
-export type TreeEffect = Extract<TreeResponse["effect"], { kind: "authoritative_applied" }>;
 
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it

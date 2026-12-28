@@ -438,8 +438,7 @@ it.each([
     .toEqual({ file: shown, base: true, unexpected: [] });
 });
 
-// A new Chapter that the page shows before the Server gives its id can be selected (#2363). Its row keeps one key of
-// the page from its first show, also after the Server gave the id. The command goes after the wait, with that id.
+// A new Chapter can be selected before the answer of its create (#2363). The command goes after the wait.
 const exportRow = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
   .filter((row) => row.textContent === title).at(-1)!;
 const exportRows = () => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
@@ -523,7 +522,7 @@ it("sends the id of its own create for a new Chapter with the title of an earlie
 });
 
 // Two new Chapters with one title and one place (#2363). The page has one create at a time: the first create landed,
-// so its Chapter is in the tree, and the second create waits. The selected first row sends its own id after the wait
+// and the second create waits. The selected first row sends its own id after the wait
 // for the second create, not the id of the other row with its title.
 it("sends the id of the selected landed new Chapter while a new Chapter with its title and place waits", async () => {
   const workspace = await openWorkspace((server) => { server.deleteChapter = true; });

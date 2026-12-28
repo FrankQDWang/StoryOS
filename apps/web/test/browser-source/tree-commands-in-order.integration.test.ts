@@ -88,6 +88,45 @@ it("opens the second of two new Chapters when its Enter comes before the first a
   await expect.poll(() => [workspace.shown().title, workspace.shown().body]).toEqual(["Second", "x"]);
 });
 
+it("reads nothing at a click on the row of a new Chapter before its answer, and opens it at the answer with the caret", async () => {
+  const workspace = await open();
+  workspace.server.hold(CREATE);
+  await newChapter();
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  // The click on another Chapter is a later choice than the Enter, and the click on the new row is a later one again.
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  const row = element("li[data-chapter-id]:last-child [data-chapter-title]")!;
+  const id = row.getAttribute("data-chapter-id")!;
+  await userEvent.click(row);
+  const atClick = workspace.server.requests.filter((name) => name.includes(id));
+  workspace.server.release(CREATE);
+  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "First", editable: true });
+  await userEvent.keyboard("x");
+  await expect.poll(() => workspace.shown().body).toBe("x");
+  expect({ atClick, created: workspace.server.created }).toEqual({ atClick: [], created: [id] });
+});
+
+it("does not open a new Chapter that the author deleted before its answer", async () => {
+  const workspace = await open();
+  workspace.server.hold(CREATE);
+  await newChapter();
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  const id = element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
+  await removes(id);
+  workspace.server.hold(deletes(id));
+  workspace.server.release(CREATE);
+  await expect.poll(() => workspace.server.isHeld(deletes(id))).toBe(true);
+  await frames(20);
+  workspace.server.release(deletes(id));
+  await rests();
+  await frames(20);
+  expect({ requests: workspace.server.requests.filter((name) => name.includes(id)), switches: workspace.server.switches, title: workspace.shown().title, page: page() })
+    .toEqual({ requests: [deletes(id)], switches: [], title: "Chapter A", page: { volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: [] } });
+});
+
 it.each(["before", "after"])("goes to the Chapter of a click during the open of a new Chapter: %s the next new Chapter lands", async (order) => {
   const workspace = await open();
   workspace.server.hold(SWITCH);

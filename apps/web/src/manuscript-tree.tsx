@@ -21,8 +21,11 @@ const PLUS_MENU_WIDTH = 232;
 interface CreateForm {
   key: string;
   place: { kind: "create-chapter"; volumeId: string; placement?: CreateChapterPlacement } | { kind: "create-volume" };
-  /** A create that failed: its sentence, the typed title, and the act with its request when it got no answer. */
-  failure?: { sentence: string; title: string; focus: boolean; again: { act: CreateAct; lost: SentRequest } | undefined };
+  /**
+   * A create that failed: its sentence, the typed title, and the act with its request when it got no answer. It has no
+   * sentence when only its neighbour failed.
+   */
+  failure?: { sentence: string | undefined; title: string; focus: boolean; again: { act: CreateAct; lost: SentRequest } | undefined };
 }
 const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure): string => ({
   refused: kind === "create-chapter" ? "无法在此位置创建章，请检查目录。" : "无法创建卷，请检查标题。",
@@ -57,7 +60,7 @@ export function ManuscriptTree({
   /** The tree is in the view of a Project with no Chapter. */
   empty?: boolean;
   selectedChapterId?: string;
-  onSelectChapter?: (chapterId: string) => void;
+  onSelectChapter: (chapterId: string) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
   /** Runs at the Enter of a new Chapter, and gives the function that opens it. */
   createsChapter: (chapterId: string) => () => void;
@@ -70,7 +73,8 @@ export function ManuscriptTree({
   const plus = useRef<HTMLButtonElement>(null);
   // A form stays open while a command waits (#2308). No form opens when the view changes between the Project with no
   // Chapter and the workspace at the end of a command: that view has another tree, so the form would go away.
-  const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty;
+  const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
+    || (empty && changes.creates().some(({ kind }) => kind === "create-chapter"));
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
   const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
   /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
@@ -94,21 +98,28 @@ export function ManuscriptTree({
     const applied = place.kind === "create-chapter" ? createsChapter(act.target) : onVolumeUpdated;
     changes.add(act, (end) => {
       if (end.kind === "applied") applied();
-      else if (end.kind !== "dropped") {
+      else if ("treeRead" in end) {
         const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus: focusIsFree(),
           again: end.lost && { act, lost: end.lost } };
         setForms((now) => [...now, { key, place, failure: failed }]);
+      } else if (end.kind === "dropped" && place.kind === "create-chapter") {
+        // Its neighbour is not there, so the form goes to the end of the Volume.
+        const failed = { sentence: undefined, title: typed, focus: false, again: undefined };
+        setForms((now) => [...now, { key, place: { kind: place.kind, volumeId: place.volumeId }, failure: failed }]);
       }
     }, again?.lost);
   };
-  // A later tree read can show the item of a create with no answer.
-  const openForms = forms.filter(({ failure }) => failure?.again === undefined || !kindOf(failure.again.act).done(tree, failure.again.act));
+  // A later tree read can show the item of a create with no answer. A form with no sentence goes with its Volume.
+  const ends = ({ place, failure }: CreateForm) => failure !== undefined && (failure.again !== undefined
+    ? kindOf(failure.again.act).done(tree, failure.again.act) : failure.sentence === undefined
+      && place.kind === "create-chapter" && !tree.volumes.some((volume) => volume.volume_id === place.volumeId));
+  if (forms.some(ends)) setForms(forms.filter((form) => !ends(form)));
   const formOf = (form: CreateForm) => <InlineCreateForm key={form.key} place={form.place} projectId={projectId}
     failure={form.failure} refuses={changes.refuses} onSubmit={(title) => { submit(form, title); }}
     onCancel={() => { close(form.key); }} />;
   /** The forms at a Chapter, or at the end of a Volume: also the ones whose Chapter is not there now. */
   const chapterForms = (volume: GetManuscriptTreeResponse["volumes"][number], side?: "before" | "after", chapterId?: string) =>
-    openForms.filter(({ place }) => {
+    forms.filter(({ place }) => {
       if (place.kind !== "create-chapter" || place.volumeId !== volume.volume_id) return false;
       const { placement } = place;
       return side === undefined ? !volume.chapters.some((chapter) => chapter.chapter_id === placement?.chapter_id)
@@ -212,7 +223,7 @@ export function ManuscriptTree({
           );
         })}
         {/* Also the form of a Chapter whose Volume another browser deleted. */}
-        {openForms.filter(({ place }) => place.kind === "create-volume"
+        {forms.filter(({ place }) => place.kind === "create-volume"
           || !tree.volumes.some((volume) => volume.volume_id === place.volumeId)).map(formOf)}
       </ul>
     </nav>

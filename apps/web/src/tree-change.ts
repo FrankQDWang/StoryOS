@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import { type ActEnd, type AuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
-import { type AuthorAct, isCreate, type Tree } from "./tree-acts.ts";
+import { type AuthorAct, type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
 
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
@@ -22,8 +22,8 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** What the Server said last. */
   tree: Read;
   shown: Read;
-  /** True while the create of the item has no end. The page reads nothing of the item then. */
-  isNew: (id: string) => boolean;
+  /** The creates with no end. The page reads nothing of their items. */
+  creates: () => readonly CreateAct[];
   /** True until the last act of the queue, also a decision, and the steps of the view around it ended. */
   waits: () => boolean;
   /**
@@ -81,8 +81,8 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     if (end.kind === "applied" && work.shown !== undefined) work.applied(act, end);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
-    // The failed create did the rest for a dropped act.
-    if (end.kind === "applied" || end.kind === "dropped") return;
+    // The failed act did the rest for a dropped one.
+    if (!("treeRead" in end)) return;
     // The Server refused the command, so a press that waited for it has nothing to take back.
     work.failed(act.kind === "delete" ? "told" : undefined);
     if (!end.treeRead) readAgain();
@@ -94,7 +94,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
-    isNew: (id) => queue.snapshot().entries.some((entry) => !isDecision(entry) && isCreate(entry.act) && entry.act.target === id),
+    creates: () => queue.snapshot().entries.flatMap((entry) => isDecision(entry) || !isCreate(entry.act) ? [] : [entry.act]),
     waits: () => queue.snapshot().runs,
     refuses,
     add: (act, pressEnded, lost) => {

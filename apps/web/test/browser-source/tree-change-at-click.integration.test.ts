@@ -37,7 +37,7 @@ type Chapter = { chapter_id: string; title: string; order: string };
 type Volume = { volume_id: string; title: string; order: string; chapters: Chapter[] };
 type End = "applied" | "conflicted" | "refused" | "failure" | "no answer" | "historical" | "unopened";
 type Input = { title?: string; order?: string; placement?: { kind: "before" | "after"; chapter_id: string };
-  identity?: { chapter_id: string; first_block_id: string }; volume_id?: string };
+  identity?: { chapter_id: string; first_block_id: string }; volume_id?: string; expected_tree_revision?: string };
 type Command = { schema: string; id: string };
 
 function held() {
@@ -115,7 +115,7 @@ function appliedAnswer(command: Command, input: Input, volumes: Volume[], revisi
   const effect = {
     "update-chapter": { ...updateChapterFixture.effect, chapter_id: command.id, title: input.title, order: input.order },
     "update-volume": { ...updateVolumeFixture.effect, volume_id: command.id, title: input.title, order: input.order },
-    "create-chapter": { ...createChapterFixture.effect, chapter_id: input.identity?.chapter_id, volume_id: VOLUME, title: input.title,
+    "create-chapter": { ...createChapterFixture.effect, chapter_id: input.identity?.chapter_id, volume_id: command.id, title: input.title,
       order: order(input.identity?.chapter_id), current_chapter_id: CHAPTER },
     "create-volume": { ...createVolumeFixture.effect, volume_id: input.volume_id, title: input.title, order: order(input.volume_id) },
     "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
@@ -219,7 +219,9 @@ async function open(end: End = "applied",
       if (!stored.has(key) && command.schema.startsWith("create") && idsOf(volumes).includes((given.identity?.chapter_id ?? given.volume_id)!)) {
         return jsonResponse({ schema_id: "storyos.problem.v1", code: "identity_exists", message: "no" }, 409);
       }
-      if (!stored.has(key) && (applies || (options.applyLost === true && ended === "no answer"))) {
+      // As on the Server, a command on an earlier tree revision changes nothing.
+      const stale = !stored.has(key) && given.expected_tree_revision !== String(revision);
+      if (!stored.has(key) && !stale && (applies || (options.applyLost === true && ended === "no answer"))) {
         volumes = applied(volumes, command, given).map((volume) => ({ ...volume, chapters: volume.chapters.map((chapter) =>
           chapter.chapter_id === CHAPTER_C ? { ...chapter, title: "C2" } : chapter) }))
           .filter((volume) => options.deleteVolumeB !== true || volume.volume_id !== VOLUME_B);
@@ -227,7 +229,7 @@ async function open(end: End = "applied",
         stored.set(key, appliedAnswer(command, given, volumes, revision));
       }
       if (ended === "conflicted") revision += 1;
-      return applies ? jsonResponse(stored.get(key)) : answer(command, ended, volumes, moves);
+      return applies && stale ? answer(command, "conflicted", volumes, moves) : applies ? jsonResponse(stored.get(key)) : answer(command, ended, volumes, moves);
     }
     if (reads[route] !== undefined) return jsonResponse(reads[route]());
     // The switch to a new or another Chapter is not about these tests, so its Chapter read ends it.
@@ -268,6 +270,8 @@ async function open(end: End = "applied",
   recording = true;
   return {
     root, tree, gate, treeGate, sent, unmount,
+    /** Each later tree read gets its answer. */
+    endFailTree: () => { options.failTree = false; },
     commands: () => commands,
     /** The number of commands that the page started, each one time. */
     intents: () => intents.size,
@@ -425,21 +429,6 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     await expect.poll(() => page.outline()).toEqual(read([["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["✎"]]]));
     expect({ atClick, commands: page.commands() }).toEqual({ atClick: { form: true,
       outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["✎"]]] }, commands: 1 });
-  });
-
-  it("reads nothing at a click on the row of a new Chapter before its answer, and opens the Chapter at the answer", async () => {
-    const page = await open();
-    await action("a create of a Chapter").act(page);
-    await page.gate.reached;
-    const id = page.root.querySelector(NEW_ROW)!.getAttribute("data-chapter-id")!;
-    // The click on another Chapter is a later choice than the Enter, and the click on the new row is a later one again.
-    click(page.root, `${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`);
-    click(page.root, `${NEW_ROW} [data-chapter-title]`);
-    const read = `GET ${API}/chapters/${id}`;
-    const atClick = page.sent.filter((entry) => entry.includes(`/chapters/${id}`));
-    page.gate.release();
-    await expect.poll(() => page.sent.includes(read)).toBe(true);
-    expect(atClick).toEqual([]);
   });
 
   it.each([
@@ -762,17 +751,48 @@ describe("a create form while another change of the tree waits (#2308)", () => {
       .toEqual({ keys: 1, items: ["Kept"], rows: ["Kept"], form: null, sentences: [] });
   });
 
-  it.each(["chapter", "volume"] as const)("creates another %s after an Enter with another title in the form of a lost create", async (form) => {
+  it.each([
+    { form: "chapter" as const, sentence: "目录已改变，请取消后重新选择位置。" }, { form: "volume" as const, sentence: "目录已改变，请刷新后重试。" },
+  ])("creates another $form after another title in the form of a lost create, with one more Enter", async ({ form, sentence }) => {
     const page = await open("applied", { ends: ["no answer", "no answer"], applyLost: true, failTree: true });
     page.gate.release();
     await FORMS[form].open(page);
     await type(page, "First");
     await expect.poll(() => page.sentence(), { timeout: 6_000 }).toBe("创建未确认，标题已保留。请按 Enter 重试。");
+    page.endFailTree();
     await type(page, "Second");
+    // The Server has the first create, so the page has an earlier tree revision.
+    await expect.poll(() => page.sentence()).toBe(sentence);
+    const conflicted = page.outline().flat(2).filter((row) => row === "First" || row === "✎Second");
+    page.input()!.form!.requestSubmit();
     await expect.poll(() => page.outline().flat(2)).toContain("Second");
     await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
-    expect({ keys: new Set(page.keys()).size, items: page.items().filter((item) => ["First", "Second"].includes(item)), sentences: page.sentences() })
-      .toEqual({ keys: 2, items: ["First", "Second"], sentences: [] });
+    expect({ conflicted, keys: new Set(page.keys()).size, items: page.items().filter((item) => ["First", "Second"].includes(item)), sentences: page.sentences() })
+      .toEqual({ conflicted: ["First", "✎Second"], keys: 3, items: ["First", "Second"], sentences: [] });
+  });
+
+  it("closes the form of a lost create for good when a later tree read shows the Chapter", async () => {
+    const page = await open("applied", { ends: ["no answer", "no answer"], applyLost: true, failTree: true });
+    page.gate.release();
+    await FORMS.chapter.open(page);
+    await type(page, "Kept");
+    // The author writes on, so the form does not take the focus, and no blur sends it again.
+    focusManuscriptEnd(page.root.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR)!, window);
+    await expect.poll(() => page.sentence(), { timeout: 6_000 }).toBe("创建未确认，标题已保留。请按 Enter 重试。");
+    const sends = page.commands();
+    page.endFailTree();
+    // The conflict of the rename reads the tree.
+    await menu(page, VOLUME_ROW(VOLUME_B), "[data-begin-rename-volume]");
+    const rename = page.tree().querySelector<HTMLInputElement>('form[data-rename-volume] input')!;
+    rename.value = "V";
+    rename.form!.requestSubmit();
+    await expect.poll(() => page.outline().flat(2)).toContain("Kept");
+    const atRead = page.tree().querySelector("form[data-create-chapter]");
+    await menu(page, NEW_ROW, "[data-delete-chapter]");
+    click(page.root, `${NEW_ROW} [data-confirm-delete-chapter]`);
+    await expect.poll(() => page.items()).not.toContain("Kept");
+    await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
+    expect({ atRead, form: page.tree().querySelector("form[data-create-chapter]"), sends }).toEqual({ atRead: null, form: null, sends: 2 });
   });
 });
 
@@ -794,24 +814,31 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
       .toEqual({ atPress: { outline: renamed(outline), commands: 0 }, sentences: [], revisions: ["3", "4"] });
   });
 
-  // Each act names the item of a create that waits. When that create fails, only it has a sentence.
-  const ON_NEW: { name: string; create: string; act: (page: Opened) => Promise<void>; outline: unknown[] }[] = [
+  // Each act names the item of a create that waits. When that create fails, only it has a sentence, and a deleted item none.
+  const NO_CHAPTER = { sentences: ["无法在此位置创建章，请检查目录。"], outline: [["Volume A", ["A", "B", "C", "✎New"]], ["Volume B", []]] };
+  const NO_VOLUME = { sentences: ["无法创建卷，请检查标题。"], outline: [...BEFORE, ["✎New", []]] };
+  const ON_NEW: { name: string; create: string; act: (page: Opened) => Promise<void>; outline: unknown[];
+    refused: { sentences: string[]; outline: unknown[] } }[] = [
     { name: "a rename of the new Chapter", create: "Chapter", act: async (page) => {
       await menu(page, NEW_ROW, "[data-begin-rename-chapter]"); await type(page, "Name");
-    }, outline: [["Volume A", ["A", "B", "C", "Name"]], ["Volume B", []]] },
+    }, outline: [["Volume A", ["A", "B", "C", "Name"]], ["Volume B", []]], refused: NO_CHAPTER },
     { name: "a move up of the new Chapter", create: "Chapter", act: (page) => menu(page, NEW_ROW, '[data-chapter-move="up"]'),
-      outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]] },
+      outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]], refused: NO_CHAPTER },
     { name: "a move down of the Chapter above it", create: "Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER_C), '[data-chapter-move="down"]'),
-      outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]] },
+      outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]], refused: NO_CHAPTER },
     { name: "a delete of the new Chapter", create: "Chapter", act: async (page) => {
       await menu(page, NEW_ROW, "[data-delete-chapter]"); click(page.root, `${NEW_ROW} [data-confirm-delete-chapter]`);
-    }, outline: BEFORE },
+    }, outline: BEFORE, refused: { sentences: [], outline: BEFORE } },
     { name: "a create below the new Chapter", create: "Chapter", act: async (page) => {
       await menu(page, NEW_ROW, '[data-chapter-placement="after"]'); await type(page, "Next");
-    }, outline: [["Volume A", ["A", "B", "C", "New", "Next"]], ["Volume B", []]] },
+    }, outline: [["Volume A", ["A", "B", "C", "New", "Next"]], ["Volume B", []]], refused: { ...NO_CHAPTER,
+      outline: [["Volume A", ["A", "B", "C", "✎New", "✎Next"]], ["Volume B", []]] } },
+    { name: "a delete of the new Volume", create: "Volume", act: async (page) => {
+      await menu(page, NEW_VOLUME_ROW, "[data-delete-volume]"); click(page.root, `${NEW_VOLUME_ROW} [data-confirm-delete-volume]`);
+    }, outline: BEFORE, refused: { sentences: [], outline: BEFORE } },
     { name: "a create in the new Volume", create: "Volume", act: async (page) => {
       await menu(page, NEW_VOLUME_ROW, '[data-chapter-placement="append"]'); await type(page, "Next");
-    }, outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["Next"]]] },
+    }, outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["Next"]]], refused: NO_VOLUME },
   ];
   it.each(ON_NEW)("shows $name at the press before the answer of the create, and sends it after that answer", async ({ create, act, outline }) => {
     const page = await open();
@@ -824,17 +851,41 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     await expect.poll(() => page.outline()).toEqual(read(outline));
     expect({ atPress, sentences: page.sentences() }).toEqual({ atPress: { outline, commands: 0 }, sentences: [] });
   });
-  it.each(ON_NEW)("sends nothing for $name after a refused create, and shows only the sentence of the create", async ({ create, act }) => {
+  it.each(ON_NEW.filter(({ name }) => name.startsWith("a delete")))("opens nothing after $name and the answer of its create", async ({ create, act }) => {
+    const page = await open();
+    await action(`a create of a ${create}`).act(page);
+    await page.gate.reached;
+    await act(page);
+    page.gate.release();
+    await expect.poll(() => page.commands()).toBe(2);
+    await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
+    for (let frame = 0; frame < 20; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    // The open Chapter A can read itself again.
+    expect({ opens: page.sent.filter((entry) => entry.startsWith("PUT ") || (/^GET [^ ]*\/chapters\//.test(entry) && !entry.includes(CHAPTER))),
+      alerts: [...page.root.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent) }).toEqual({ opens: [], alerts: [] });
+  });
+  it.each(ON_NEW)("sends nothing for $name after a refused create, and shows only the sentence of the create", async ({ create, act, refused }) => {
     const page = await open("applied", { ends: ["refused"] });
     await action(`a create of a ${create}`).act(page);
     await page.gate.reached;
     await act(page);
     page.gate.release();
     await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
-    const refused = { Chapter: { sentence: "无法在此位置创建章，请检查目录。", outline: [["Volume A", ["A", "B", "C", "✎New"]], ["Volume B", []]] },
-      Volume: { sentence: "无法创建卷，请检查标题。", outline: [...BEFORE, ["✎New", []]] } }[create]!;
     expect({ sentences: page.sentences(), outline: page.outline(), commands: page.commands() })
-      .toEqual({ sentences: [refused.sentence], outline: refused.outline, commands: 1 });
+      .toEqual({ ...refused, commands: 1 });
+  });
+
+  it("creates a Chapter at the end of its Volume at an Enter after the Chapter above it was refused", async () => {
+    const page = await open("applied", { ends: ["refused"] });
+    await action("a create of a Chapter").act(page);
+    await page.gate.reached;
+    await menu(page, NEW_ROW, '[data-chapter-placement="before"]');
+    await type(page, "Next");
+    page.gate.release();
+    await expect.poll(() => page.sentences()).toEqual(["无法在此位置创建章，请检查目录。"]);
+    const form = [...page.tree().querySelectorAll<HTMLInputElement>("form[data-create-chapter] input")].find((input) => input.value === "Next")!;
+    form.form!.requestSubmit();
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "B", "C2", "Next", "✎New"]], ["Volume B", []]]);
   });
 
   // The create gives the Chapter C another number before the move goes.

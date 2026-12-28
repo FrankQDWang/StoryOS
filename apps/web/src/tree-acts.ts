@@ -1,6 +1,6 @@
 import type { CreateChapterPlacement, GetManuscriptTreeResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { TreeEffect, TreeRequest } from "./tree-command.ts";
+import type { TreeRequest } from "./tree-command.ts";
 
 export type Tree = GetManuscriptTreeResponse;
 export type TreeItem = "chapter" | "volume";

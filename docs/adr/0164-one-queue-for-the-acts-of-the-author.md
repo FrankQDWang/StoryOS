@@ -6,7 +6,7 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 
 1. One request is in flight at a time. A kind of act of the tree (`apps/web/src/tree-acts.ts`) gives four functions: `apply`, `done`, `fits`, and `request`. The state after an answer is `apply` with the tree revision of that answer. `apply` on a state that has the act changes nothing.
 2. A request gets the revision that `confirmed` has directly before its send. An act whose target is not as the author saw it (`fits`) sends nothing and ends with a sentence.
-3. When an entry fails, each entry that was made on its result ends too, and each other entry goes on. A rename needs the earlier renames of its target. An act that names the item of a create that waits needs that create. When the create fails, only the create has a sentence.
+3. When an entry fails, each entry that was made on its result ends too, and each other entry goes on. A rename needs the earlier renames of its target. An act that names the item of a create that waits needs that create. When the create fails, only the create has a sentence. A create of a Chapter that ends so gets its form back with the title, at the end of its Volume. A create whose item the author deleted already ends with no form and no sentence.
 4. After a refusal, a conflict, or an act that got no answer, the page reads the Server state, and then the act ends. Each later entry that does not fit that state ends at the same moment, before the page shows it.
 5. After no answer, the same request goes again with the same key and a time limit of 60 s in place of 10 s. After that, an act that is not text leaves the queue. When the read of rule 4 comes, the same request goes one more time, because only its answer has the Author Action. With no answer again, the read tells whether the Server has the act (`done`). After a failed read, the act ends as not done. Each command is one request ([ADR 0165](0165-admit-each-command-with-no-command-challenge.md)), so one act holds the queue for 130 s and the read at most: 10 s, 60 s, the read, and 60 s. The read has three tries of 10 s, so it takes 31.5 s at most.
 6. An act that the new state has already leaves with no sentence, also when an entry that it needs failed, because each sentence would then be false.
@@ -37,7 +37,12 @@ A request can give the id of a new Volume, or one object with the ids of a new C
   - A command that the Server applies after the read of rule 5 shows only at the next read.
   - An act that is not done is lost at a reload, as before.
   - A new Chapter opens at its answer, also after a click on its row.
-  - The title of a new Chapter in a new Volume is lost when the create of that Volume fails.
+  - The title of a new Chapter in a new Volume is lost when the create of that Volume fails, and so is the new name of an item whose create fails.
+  - A new Chapter that the author deleted before its create got no answer and no read can come back at the next read.
+  - After 上移 or 下移 in the menu of a new row, the focus stays on its ⋯, so the new Chapter opens with no caret.
+  - An open rename field of the first Chapter is lost at the change between the view with no Chapter and the workspace.
+  - When the second of two new Chapters fails or is deleted, the first one does not open by itself.
+  - A new Chapter does not open by itself after a click on its row during a switch that has letters already.
   - In a Project with no Chapter, no form of a new Chapter opens during the create of the first one, and the tree takes no command during an Undo.
   - A delete reads no tree before its command. When another browser changed the tree, the delete fails with its sentence, and the next one goes on the new tree.
   - The sentence of a command that fails after the change between the workspace and the view with no Chapter is lost, and with it the title of a create. The tree shows the state of the Server.

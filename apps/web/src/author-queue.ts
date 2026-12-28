@@ -44,9 +44,10 @@ export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical"
 /**
  * `action` is the Author Action, or null when the page does not know it or when nothing changed. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
- * answer. `dropped`: the create of its item failed, and only that create has a sentence.
+ * answer. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * failed, and the author deleted its item already.
  */
-export type ActEnd = { kind: "applied"; action: string | null } | { kind: "dropped" }
+export type ActEnd = { kind: "applied"; action: string | null } | { kind: "dropped" | "deleted" }
   | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined };
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
@@ -135,8 +136,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     const ends = (entry: QueueEntry, each: ActEnd) => {
       results.set(entry, each);
       if (each.kind === "applied") return;
-      failures.set(entry.key, each.kind === "dropped" || isCreate(entry.act) ? { kind: "dropped" }
-        : { kind: each.kind, treeRead: each.treeRead });
+      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) ? { kind: each.kind, treeRead: each.treeRead }
+        : { kind: "dropped" });
     };
     ends(head, result);
     let shown = confirmed;
@@ -149,12 +150,13 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = kind.apply(shown, entry.act);
     }
+    const deletes = state.entries.flatMap((entry) => !isDecision(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
     state = { ...state, confirmed, entries: state.entries.filter((entry) => isDecision(entry) || !results.has(entry)) };
     for (const [entry, each] of results) {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
       view?.ended(entry, each);
-      ended(each);
+      ended(each.kind !== "applied" && isCreate(entry.act) && deletes.includes(entry.act.target) ? { kind: "deleted" } : each);
     }
     tell();
     return result;

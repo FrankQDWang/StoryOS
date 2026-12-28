@@ -87,7 +87,7 @@ export function TreeItemActions({
     const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
     if (changes.add(act, (end) => {
       if (end.kind === "applied") onUpdated();
-      else if (end.kind !== "dropped" && last.current[act.kind] === own) {
+      else if ("treeRead" in end && last.current[act.kind] === own) {
         setFailure({ sentence: failureSentence(act.kind, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
           ...typed === undefined ? {} : { title: typed } });
         if (typed !== undefined) setEditing(true);
@@ -124,9 +124,9 @@ export function TreeItemActions({
             }} />
         </label>
       </form>
-    ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, "")} title={title}>{title}</span> : (
+    ) : kind === "volume" ? <span {...data(`${kind}-title`, "")} title={title}>{title}</span> : (
       <button type="button" data-chapter-id={itemId} data-chapter-title title={title}
-        aria-current={itemId === selectedChapterId} onClick={() => onSelectChapter(itemId)}
+        aria-current={itemId === selectedChapterId} onClick={() => onSelectChapter?.(itemId)}
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
         onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>
     )}
