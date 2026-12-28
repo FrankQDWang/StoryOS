@@ -202,10 +202,12 @@ export async function openProjectWithChapters(
     if (effect.kind !== "authoritative_applied" || !("volume_id" in effect)) throw new Error(`no ${request.kind}`);
     return effect;
   };
-  const volume = await create({ kind: "create-volume", projectId, title: "Volume A", expectedTreeRevision: tree.tree_revision });
+  const volume = await create({ kind: "create-volume", projectId, volumeId: uuidV7(options.cryptoImpl), title: "Volume A",
+    expectedTreeRevision: tree.tree_revision });
   let revision = volume.tree_revision;
   for (const title of chapterTitles) {
     ({ tree_revision: revision } = await create({ kind: "create-chapter", projectId, volumeId: volume.volume_id, title,
+      chapterId: uuidV7(options.cryptoImpl), firstBlockId: uuidV7(options.cryptoImpl),
       expectedTreeRevision: revision }));
   }
   await reloadProject(frame, projectId);

@@ -40,9 +40,6 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
-/** The Chapters of the first and the second create in Volume A. */
-export const CHAPTER_D = "018f0000-0000-7001-8000-000000230801";
-export const CHAPTER_E = "018f0000-0000-7001-8000-000000230811";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -105,9 +102,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of a Chapter applies as `deleteElsewhere` does, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * removal of a Chapter applies as `deleteElsewhere` does, and a create of a Chapter applies with the ids of its request. As on the Server
  * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
- * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
+ * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create, and `created` the id of each new Chapter. Each applied
  * tree command gives the next tree revision.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
@@ -195,7 +192,7 @@ export function arrivalServer() {
     stateOf: (id: string) => stateFor(id),
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostUndo: 0, undoKeys: [] as string[], undoInputs: [] as Record<string, unknown>[],
-    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
+    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[], created: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
     // The other Projects of the list read, and the list reads that `refuse` refused.
@@ -820,25 +817,25 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.deleteChapter) {
-      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
-        create_chapter_input: { title: string; expected_tree_revision: string } }).create_chapter_input;
+      const { title, identity: { chapter_id: created, first_block_id }, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        create_chapter_input: { title: string; identity: { chapter_id: string; first_block_id: string }; expected_tree_revision: string } }).create_chapter_input;
       server.createRevisions.push(expected);
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const author_action_sequence = treeAction();
-      const created = texts[CHAPTER_D] === undefined ? CHAPTER_D : CHAPTER_E;
+      server.created.push(created);
       // The first Chapter of a Project becomes its Current Chapter.
       if (open().kind === "empty") current = created;
-      texts[created] = { revision: uuidV7(crypto), title, body: "" };
+      texts[created] = { revision: uuidV7(crypto), title, body: "", blocks: [{ manuscript_block_id: first_block_id, text: "" }] };
       treeRevision += 1;
       return jsonResponse({ receipt: { ...createChapterFixture.receipt, author_action_sequence },
         effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
         order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `POST ${P}/volumes` && server.undoEdits) {
-      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
-        create_volume_input: { title: string; expected_tree_revision: string } }).create_volume_input;
+      const { title, volume_id: id, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        create_volume_input: { title: string; volume_id: string; expected_tree_revision: string } }).create_volume_input;
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
-      const created = { id: uuidV7(crypto), title };
+      const created = { id, title };
       const author_action_sequence = treeAction(() => { server.laterVolumes.splice(server.laterVolumes.indexOf(created), 1); });
       server.laterVolumes.push(created);
       treeRevision += 1;

@@ -296,6 +296,26 @@ it("goes on with the second press when the Undo in the editor leaves the Project
   expect(undos(workspace)).toBe(2);
 });
 
+it("opens no second form of a new Chapter while the create and the delete of the first one wait", async () => {
+  const workspace = await emptied();
+  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+  workspace.server.hold(create);
+  const form = async () => { await click("[data-add-chapter]"); await click('[data-chapter-placement="append"]'); };
+  await form();
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => workspace.server.isHeld(create)).toBe(true);
+  await click("[data-chapter-menu]");
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await shows({});
+  await form();
+  const second = element("form[data-create-chapter]");
+  workspace.server.release(create);
+  await rests();
+  await shows({});
+  expect({ second, created: workspace.server.created.length }).toEqual({ second: null, created: 1 });
+});
+
 it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {
   const workspace = await emptied();
   await createVolume("Later");

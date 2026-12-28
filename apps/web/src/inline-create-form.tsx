@@ -8,7 +8,7 @@ import { leftField } from "./tree-change.ts";
 export function InlineCreateForm({ place, projectId, failure, refuses, onSubmit, onCancel }: {
   place: { kind: "create-chapter"; volumeId: string; placement?: CreateChapterPlacement } | { kind: "create-volume" };
   projectId: string;
-  failure?: { sentence: string; title: string; focus: boolean } | undefined;
+  failure?: { sentence: string | undefined; title: string; focus: boolean } | undefined;
   refuses: () => boolean;
   onSubmit: (title: string) => void;
   onCancel: () => void;
@@ -34,7 +34,7 @@ export function InlineCreateForm({ place, projectId, failure, refuses, onSubmit,
           if (givesKeyToComposition(event)) return;
           if (event.key === "Escape") { closed.current = true; onCancel(); }
         }} />
-      {failure === undefined ? null : place.kind === "create-chapter"
+      {failure?.sentence === undefined ? null : place.kind === "create-chapter"
         ? <p data-create-chapter-error role="alert">{failure.sentence}</p> : <p data-create-volume-error>{failure.sentence}</p>}
     </form>
   </li>;

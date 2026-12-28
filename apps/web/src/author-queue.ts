@@ -2,7 +2,7 @@ import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
-import { type AuthorAct, kindOf, type Tree } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, type Tree, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
 /** A request that the page sent, with its idempotency key. */
@@ -42,13 +42,17 @@ export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in e
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
 /**
- * `action` is the Author Action, or null when the page does not know it or when nothing changed. `id` is the id of a
- * created item. `treeRead` is false when the tree read after the failure failed, so the page does not know the tree.
- * `lost` is the request that got no answer.
+ * `action` is the Author Action, or null when the page does not know it or when nothing changed. `treeRead` is false
+ * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
+ * answer. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * failed, and the author deleted its item already.
  */
-export type ActEnd = { kind: "applied"; action: string | null; id?: string | undefined }
+export type ActEnd = { kind: "applied"; action: string | null } | { kind: "dropped" | "deleted" }
   | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined };
 const APPLIED: ActEnd = { kind: "applied", action: null };
+/** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
+const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
+  : act.kind === "rename" && earlier.kind === "rename" && act.target === earlier.target;
 
 /** What the page shows: `state` with the acts that the Server did not confirm. */
 export const shownWith = (state: Tree, entries: readonly Entry[]): Tree =>
@@ -131,7 +135,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     const failures = new Map<string, ActEnd>();
     const ends = (entry: QueueEntry, each: ActEnd) => {
       results.set(entry, each);
-      if (each.kind !== "applied") failures.set(entry.key, { kind: each.kind, treeRead: each.treeRead });
+      if (each.kind === "applied") return;
+      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) ? { kind: each.kind, treeRead: each.treeRead }
+        : { kind: "dropped" });
     };
     ends(head, result);
     let shown = confirmed;
@@ -144,12 +150,13 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = kind.apply(shown, entry.act);
     }
+    const deletes = state.entries.flatMap((entry) => !isDecision(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
     state = { ...state, confirmed, entries: state.entries.filter((entry) => isDecision(entry) || !results.has(entry)) };
     for (const [entry, each] of results) {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
       view?.ended(entry, each);
-      ended(each);
+      ended(each.kind !== "applied" && isCreate(entry.act) && deletes.includes(entry.act.target) ? { kind: "deleted" } : each);
     }
     tell();
     return result;
@@ -196,11 +203,10 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     if (failure === undefined) {
       const effect = answer!.effect.kind === "authoritative_applied" ? answer!.effect : undefined;
       const action = effect === undefined ? null : answer!.receipt.author_action_sequence;
-      const id = act.kind === "create-chapter" && effect !== undefined && "chapter_id" in effect ? effect.chapter_id
-        : act.kind === "create-volume" && effect !== undefined && "volume_id" in effect ? effect.volume_id : undefined;
       // The tree can have the act already, from the read or from later acts when the answer is a stored one.
-      return end(head, { kind: "applied", action, id }, effect === undefined ? kind.apply(now, act)
-        : BigInt(effect.tree_revision) > BigInt(now.tree_revision) ? kind.land(now, act, effect) : now);
+      return end(head, { kind: "applied", action }, effect === undefined ? kind.apply(now, act)
+        : BigInt(effect.tree_revision) > BigInt(now.tree_revision)
+          ? { ...kind.apply(now, act), tree_revision: effect.tree_revision } : now);
     }
     // An act that the read shows as done leaves with no sentence.
     return end(head, kind.done(now, act) ? APPLIED
@@ -253,9 +259,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       if (lost === undefined && kind.done(shownWith(state.confirmed, state.entries), act)) return false;
       const key = lost?.key ?? newKey();
       presses.set(key, ended);
-      const needs = lost !== undefined ? [] : state.entries.filter((entry) => !isDecision(entry) && kind.needs(act, entry.act))
+      const needed = lost !== undefined ? [] : state.entries.filter((entry) => !isDecision(entry) && needs(act, entry.act))
         .map((entry) => entry.key);
-      enter({ act, key, needs, request: lost?.request });
+      enter({ act, key, needs: needed, request: lost?.request });
       return true;
     },
     around: (next) => {
