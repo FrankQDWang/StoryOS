@@ -38,7 +38,11 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   }, MESSAGE],
   ["a click on another Chapter", ({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH],
   ["the return to a candidate in another Chapter", () => click("[data-proposal-return]"), SWITCH],
-  ["a command of the tree", () => rename("{End}?"), RENAME_B],
+  ["a command of the tree", async () => {
+    await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+    await click('[data-menu-row="rename"]');
+    await userEvent.keyboard("{End}?{Enter}");
+  }, `PATCH ${P}/chapters/${CHAPTER_C}`],
 ])("does %s after an Author Undo and the letter after it", async (_name, act, command) => {
   const workspace = await start(ONE, withReturn);
   await rename();
@@ -55,10 +59,10 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   await act(workspace);
   await frames(10);
   expect([count(workspace, command) - before, title(workspace), workspace.shown().alert])
-    .toEqual([0, command === RENAME_B ? "Chapter B!?" : "Chapter B!", undefined]);
+    .toEqual([0, "Chapter B!", undefined]);
   workspace.server.release(UNDO);
   await expect.poll(() => count(workspace, command) - before).toBeGreaterThan(0);
-  await expect.poll(() => title(workspace)).toBe(command === RENAME_B ? "Chapter B!?" : "Chapter B");
+  await expect.poll(() => title(workspace)).toBe("Chapter B");
   expect(serverText(workspace)).toBe(`${OLD}q`);
 });
 

@@ -136,6 +136,18 @@ it.each([["old text", oldLetter], ["a rename", renamed]] as const)(
   await expect.poll(() => [workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual(["saved", "Basez"]);
 });
 
+it("shows the result of an Undo that applied when no answer comes, and keeps the letter after it", async () => {
+  const workspace = await renamed();
+  workspace.server.lostUndo = 3;
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await workspace.typeAtEnd("q");
+  workspace.server.release(UNDO);
+  await shows(workspace, { body: "Baseq" });
+  await expect.poll(() => [workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual(["saved", "Baseq"]);
+});
+
 it("finds the result at the next press when the Undo applied, and the network was away for each request after it", async () => {
   const workspace = await oldLetter();
   const { server } = workspace;
