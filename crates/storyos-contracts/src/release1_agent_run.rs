@@ -102,7 +102,7 @@ pub enum ConversationSelection {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "crate::release1_agent_run_form::present"
+            deserialize_with = "crate::optional_field::present"
         )]
         #[schemars(with = "String")]
         #[ts(optional)]
@@ -183,7 +183,7 @@ pub struct CreateAgentRunInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::release1_agent_run_form::present"
+        deserialize_with = "crate::optional_field::present"
     )]
     #[schemars(with = "AuthorMessage")]
     #[ts(optional)]
@@ -191,7 +191,7 @@ pub struct CreateAgentRunInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::release1_agent_run_form::present"
+        deserialize_with = "crate::optional_field::present"
     )]
     #[schemars(with = "AssistanceWorkingTarget")]
     #[ts(optional)]

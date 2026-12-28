@@ -40,6 +40,7 @@ async fn settle_volume(
     expected_tree_revision: u64,
 ) -> CreateVolumeSettlement {
     let input = CreateVolumeInput {
+        volume_id: None,
         title: title.to_owned(),
         expected_tree_revision,
     };
@@ -56,6 +57,7 @@ async fn settle_chapter(
     expected_tree_revision: u64,
 ) -> CreateChapterSettlement {
     let input = CreateChapterInput {
+        identity: None,
         volume_id: volume_id.to_owned(),
         title: title.to_owned(),
         placement: CreateChapterPlacement::Append,

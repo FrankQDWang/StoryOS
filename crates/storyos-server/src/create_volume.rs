@@ -6,6 +6,7 @@ use super::command_admission::{
     controlled_project, positive, structure_title,
 };
 use super::contract_reason::contract_reason;
+use super::page_identity::{create_problem, page_identity};
 use super::*;
 
 const CREATE_VOLUME: ProjectCommandRoute = ProjectCommandRoute {
@@ -35,6 +36,7 @@ pub(super) async fn create_volume(
             Ok(CreateVolumeInput {
                 expected_tree_revision: positive(&input.expected_tree_revision)?,
                 title: structure_title(&input.title)?,
+                volume_id: input.volume_id.as_deref().map(page_identity).transpose()?,
             })
         },
     )
@@ -43,7 +45,7 @@ pub(super) async fn create_volume(
         .store
         .create_volume(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| CREATE_VOLUME.problem(error))?;
+        .map_err(|error| create_problem(&CREATE_VOLUME, error))?;
     admitted.hold_first_acknowledgement().await;
     let mut authority = None;
     let result = settlement.outcome.receipt_result();

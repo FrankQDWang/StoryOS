@@ -271,7 +271,10 @@ pub(super) const DELETE_VOLUME_ROW: OperationRow = OperationRow {
 const CREATE_VOLUME_REQUEST: &[Patch] = &[
     Patch(
         UUID,
-        &["/$defs/CreateVolumeInput/properties/correlation_id"],
+        &[
+            "/$defs/CreateVolumeInput/properties/correlation_id",
+            "/$defs/CreateVolumeInput/properties/volume_id",
+        ],
     ),
     Patch(
         U64,

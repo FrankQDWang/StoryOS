@@ -109,6 +109,9 @@ mod wait;
 #[path = "command_sequence_tests/kind_wait_tests.rs"]
 mod kind_wait;
 
+#[path = "command_sequence_tests/create_identity_tests.rs"]
+mod create_identity;
+
 #[path = "command_sequence_tests/settings_wait_tests.rs"]
 mod settings_wait;
 

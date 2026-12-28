@@ -7,8 +7,8 @@ use super::{
     raw_schema,
 };
 use crate::release1_create_chapter::{
-    CREATE_CHAPTER, CreateChapterConflictReason, CreateChapterEffect, CreateChapterInput,
-    CreateChapterPlacement, CreateChapterRefusalReason, CreateChapterRequest,
+    CREATE_CHAPTER, CreateChapterConflictReason, CreateChapterEffect, CreateChapterIdentity,
+    CreateChapterInput, CreateChapterPlacement, CreateChapterRefusalReason, CreateChapterRequest,
     CreateChapterResponse,
 };
 use crate::release1_delete_chapter::{
@@ -43,6 +43,7 @@ pub(super) const CREATE_CHAPTER_ROW: OperationRow = OperationRow {
     ),
     typescript: &[
         CreateChapterPlacement::decl,
+        CreateChapterIdentity::decl,
         CreateChapterInput::decl,
         CreateChapterRequest::decl,
         CreateChapterConflictReason::decl,
@@ -280,6 +281,8 @@ const CREATE_CHAPTER_REQUEST: &[Patch] = &[
     Patch(
         UUID,
         &[
+            "/$defs/CreateChapterIdentity/properties/chapter_id",
+            "/$defs/CreateChapterIdentity/properties/first_block_id",
             "/$defs/CreateChapterInput/properties/correlation_id",
             "/$defs/CreateChapterPlacement/oneOf/0/properties/chapter_id",
             "/$defs/CreateChapterPlacement/oneOf/1/properties/chapter_id",
@@ -291,7 +294,10 @@ const CREATE_CHAPTER_REQUEST: &[Patch] = &[
     ),
     Patch(
         Edit::NotNull,
-        &["/$defs/CreateChapterInput/properties/placement"],
+        &[
+            "/$defs/CreateChapterInput/properties/identity",
+            "/$defs/CreateChapterInput/properties/placement",
+        ],
     ),
     Patch(
         Edit::MinLength(1),

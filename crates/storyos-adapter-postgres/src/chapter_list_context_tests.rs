@@ -209,6 +209,7 @@ async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a
         .unwrap()
         .get(/*idx*/ 0);
     let input = CreateChapterInput {
+        identity: None,
         volume_id,
         title: "Fog".to_owned(),
         placement: CreateChapterPlacement::Append,
@@ -264,6 +265,7 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
         .unwrap()
         .get(/*idx*/ 0);
     let input = CreateChapterInput {
+        identity: None,
         volume_id,
         title: "Fog".to_owned(),
         placement: CreateChapterPlacement::Append,

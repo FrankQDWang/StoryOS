@@ -213,6 +213,7 @@ async fn three_due_chapters_start_in_chapter_order_at_the_rate_of_the_project() 
     let parent = "SELECT parent_volume_id::text FROM storyos.manuscript_objects
                    WHERE manuscript_object_id = $1::text::uuid";
     let input = CreateChapterInput {
+        identity: None,
         volume_id: admin
             .query_one(parent, &[&chapter_a])
             .await
