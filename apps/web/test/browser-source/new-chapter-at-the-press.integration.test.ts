@@ -307,6 +307,32 @@ it("takes letters and ⌘Z in the first Chapter of a Project before its answer, 
   }
 });
 
+it("does one ⌘Z for each press in the first Chapter of a Project, also with the focus out of the text", async () => {
+  const workspace = await openEmpty();
+  await creates(workspace);
+  await userEvent.keyboard("ab");
+  authorWaits();
+  await userEvent.keyboard("c");
+  element("[data-manuscript-more]")!.focus();
+  await undo();
+  expect(workspace.shown()).toMatchObject({ title: "New", body: "ab" });
+  workspace.server.release(CREATE);
+  await opens(workspace, "ab");
+  await frames(20);
+  expect([count(workspace, UNDO), workspace.shown().body]).toEqual([0, "ab"]);
+});
+
+it("takes the first Chapter of a Project back after its answer when no letter is left in it", async () => {
+  const workspace = await openEmpty();
+  await creates(workspace);
+  await userEvent.keyboard("a");
+  await undo();
+  await undo();
+  workspace.server.release(CREATE);
+  await expect.poll(() => [element(".no-chapter-line") !== null, chapters(), count(workspace, UNDO)], { timeout: 5_000 }).toEqual([true, [], 1]);
+  expect(recovery()).toEqual(NONE);
+});
+
 it.each(["a Project with no Chapter", "a Project with Chapters"])("has the letters in the list after a reload before the answer: %s", async (project) => {
   const workspace = await (project === "a Project with no Chapter" ? openEmpty() : open());
   await creates(workspace);
