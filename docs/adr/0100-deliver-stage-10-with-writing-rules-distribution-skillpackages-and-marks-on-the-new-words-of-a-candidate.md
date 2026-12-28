@@ -1,6 +1,6 @@
 # Deliver Stage 10 with Writing Rules, SkillPackages of the Distribution, and Marks on the New Words of a Candidate
 
-Stage 10 works on the first problem of the author, prose that reads as machine-written (ADR 0096). It adds default writing rules to the Host instructions, standard SkillPackages that the release package copies, and marks on the new words of a candidate. The author refused a larger scope with a trial of models, the origin of the text, and the learning of preferences from the edits, because it is too complicated and hard to control. So no function takes a preference from an edit, a rejection, or the text of the author with no request of the author.
+The first problem of the author is prose that reads as machine-written (ADR 0096). Stage 10 adds default writing rules to the Host instructions, standard SkillPackages that the release package copies, and marks on the new words of a candidate. The author refused a larger scope with a trial of models, the origin of the text, and the learning of preferences from the edits, because it is too complicated and hard to control. So no function of Stage 10 takes a preference from an edit, a rejection, or the text of the author with no request of the author. The capture of a preference that the author states in a message stays (ADR 0094).
 
 ## Considered options
 

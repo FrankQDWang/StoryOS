@@ -4,11 +4,11 @@ The page saves the result of its own undo as an Author Edit, so a letter and its
 
 ## Considered options
 
-- Author Undo names an earlier action than the latest open one. Rejected: after a reload no page knows which one, and the Undo then goes past a Barrier.
+- Author Undo names an earlier action. Rejected: after a reload no page knows which one, and the Undo then goes past a Barrier.
 - The Server compares each save with the earlier texts, with no name. Rejected: a Backspace is then an undo, and after a reload ⌘Z does not give the letter back.
-- One Compensation for each action that goes back. Rejected: a run of 40 saves needs 40 Author Actions.
-- Refuse a save whose name is not correct. Rejected: the text of the author is correct in each case.
-- One save for a range with edits of the Chapter and of a candidate. Rejected: one save has one text.
+- One Compensation for each action that goes back. Rejected: 40 saves need 40 Author Actions.
+- Compare the Proposal Head of a candidate too. Rejected: the Agent can revise the candidate between the letter and its undo, and the saved text is still correct.
+- The two Revision IDs in the Receipt. Rejected: the Receipt already binds the Revision, and a new payload needs a migration.
 
 ## Consequences
 

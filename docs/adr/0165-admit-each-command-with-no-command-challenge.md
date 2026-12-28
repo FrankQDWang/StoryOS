@@ -7,7 +7,7 @@ Three checks stay against a request of another site: the exact Origin, the `Http
 ## Considered options
 
 - Two round trips, with the `COMMIT` in the group of the writes. Rejected: a write that changes no row is no error of the database, so the Server would commit it before it reads the count.
-- Another rate limit. Rejected: StoryOS has one author for each instance, and a refused save helps no one.
+- A database function, or one large statement. Rejected: the rules of a save stay in Rust.
 - Refuse an old key by the time in its UUIDv7. Rejected: a wrong clock of the browser would stop each save.
 
 ## What a command loses
@@ -15,6 +15,6 @@ Three checks stay against a request of another site: the exact Origin, the `Http
 These losses are accepted, with no replacement:
 
 - The checks above are the only layer against a forged request.
-- No command has a rate limit.
+- No command has a rate limit. StoryOS has one author for each instance.
 - A request that arrives late applies when its expected Revision is still current. A message, a steering input, a pause, a cancel, an export, and `createProject` have no such field.
 - An ID of a new Project that any User has gives `409 project_exists`, so a User can learn that an ID is in use.

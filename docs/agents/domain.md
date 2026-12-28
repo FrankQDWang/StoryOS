@@ -25,7 +25,7 @@ In a definition, write another glossary term with its capital letters and withou
 
 `docs/adr/` contains only decisions that are hard to reverse, surprising without context, and the result of a real trade-off. Delete an ADR that does not meet these three conditions. Before the deletion, move each constraint of the ADR that no code, no test, and no other document gives into the document that owns its subject.
 
-The code says what StoryOS does, and an ADR gives why. An ADR is a title and one short paragraph of one to three sentences: the context, the decision, and the reason. Add a Considered Options section only when the rejected options are worth keeping. Add a Consequences section only when it gives an effect that is not obvious. An ADR has at most 250 words, and the behaviour of the code, the rules of a surface, and the Limits of a pull request do not go into it.
+The code says what StoryOS does, and an ADR gives why. An ADR is a title and a short text of at most 250 words: the context, the decision, and the reason. Add a Considered Options section only when the rejected options are worth keeping. Add a Consequences section only when it gives an effect that is not obvious. The behaviour of the code and the rules of a surface do not go into an ADR.
 
 Each ADR in `docs/adr/` is a current decision. A new ADR has no `status` field. When a decision changes, do these steps in one change:
 

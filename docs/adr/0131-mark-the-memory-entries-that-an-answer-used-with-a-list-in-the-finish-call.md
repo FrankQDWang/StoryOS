@@ -6,5 +6,5 @@ The author wants to see which Memory Entries an answer used, with the sentence o
 
 - The Host finds the entries in the answer text. Rejected: an answer can use an entry without its words.
 - A check at the end of the call, with a stored result. Rejected: it needs a migration, and the facts of a Run do not change later, so a check at the read gives the same answer.
-- A check against the search results and the cut Memory Index. Rejected: the model can name an entry that it saw and did not use, so the list is not more true.
+- A check that the Memory Index or a search result showed the entry to the model. Rejected: the model can name an entry that it saw and did not use, so the list is not more true.
 - The Web Client finds the sentences. Rejected: two rules of a sentence can disagree, so the Host is the one owner.

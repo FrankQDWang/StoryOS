@@ -11,4 +11,4 @@ The prior response and its recovery use the path only in the same Conversation, 
 
 ## Consequences
 
-- The order of `run_id` is the order of admission in a Conversation. The admission refuses a Run with a smaller `run_id` as `conversation_busy`, and the page sends the message again with a new one. So no path has a cycle.
+- The order of `run_id` is the order of admission in a Conversation. The admission refuses a Run with a smaller `run_id` as `conversation_busy`. The page then puts the message back in the composer, and the next send has a new `run_id`. So no path has a cycle.

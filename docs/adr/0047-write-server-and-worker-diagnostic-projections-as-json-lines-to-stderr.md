@@ -1,6 +1,6 @@
 # Write Server and Worker Diagnostic Projections as JSON Lines to Stderr
 
-The Server and the Worker kept no record of a failure, and the `Debug` form of many domain types holds author text, which the default capture of `#[tracing::instrument]` records. The two processes now write their diagnostics as JSON lines to stderr, with spans only on the boundary functions. Each field value is a literal or a `DiagnosticField` value that a static guard checks, so no field records author text. An exporter to a collector is a Telemetry Disclosure that needs its own ADR.
+The Server and the Worker kept no record of a failure, and the `Debug` form of many domain types holds author text, which the default capture of `#[tracing::instrument]` records. The two processes now write their diagnostics as JSON lines to stderr, with spans only on the boundary functions. Each field value is a literal or a `DiagnosticField` value that a static guard checks, so no field records author text. An exporter to a collector, also on the same machine, is a Telemetry Disclosure that needs its own ADR, and one author does not need it now.
 
 ## Considered options
 
