@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
 import { ONE, cards, click, useDecisionPage, withReturn, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -156,22 +156,27 @@ it.each(Object.keys(COMMANDS).flatMap((name) => [[name, "waits"], [name, "never 
   });
 
 // The Server took the 接受 back, and no answer came. The acts go after the page opened again and read the tree.
-const MOVED: Record<string, [(workspace: Workspace) => Promise<unknown>, (workspace: Workspace) => unknown, unknown]> = {
+const MOVED: Record<string, [act: (workspace: Workspace) => Promise<unknown>, command: string, seen: (workspace: Workspace) => unknown, unknown]> = {
   "a move": [async () => {
     await click(`[data-chapter-menu="${CHAPTER_B}"]`);
     await click('[data-menu-row="up"]');
-  }, titles, ["Chapter B!", "Chapter A", "Chapter C"]],
-  "a delete": [deletesC, titles, ["Chapter A", "Chapter B!"]],
+  }, RENAME_B, titles, ["Chapter B!", "Chapter A", "Chapter C"]],
+  "a delete": [deletesC, REMOVE, titles, ["Chapter A", "Chapter B!"]],
   "导出": [async () => {
     await click("[data-export-entry]");
     await click("[data-export-start]");
-  }, (workspace) => count(workspace, EXPORT) > 0, true],
-  "the return to a candidate": [() => click("[data-proposal-return]"), ({ ready }) => [ready().title, "arriving" in ready()], ["Chapter C", false]],
-  "a click on another Chapter": [({ button }) => userEvent.click(button(CHAPTER_B)), ({ ready }) => [ready().title, "arriving" in ready()],
+  }, EXPORT, (workspace) => count(workspace, EXPORT) > 0, true],
+  "a message": [async () => {
+    await click('textarea[name="assistant-message"]');
+    await userEvent.keyboard("Help.{Enter}");
+  }, MESSAGE, (workspace) => count(workspace, MESSAGE) > 0, true],
+  "the return to a candidate": [() => click("[data-proposal-return]"), SWITCH, ({ ready }) => [ready().title, "arriving" in ready()],
+    ["Chapter C", false]],
+  "a click on another Chapter": [({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH, ({ ready }) => [ready().title, "arriving" in ready()],
     ["Chapter B!", false]],
 };
 it.each(Object.keys(MOVED))("does %s after an Undo that applied with no answer", async (name) => {
-  const [act, seen, expected] = MOVED[name]!;
+  const [act, command, seen, expected] = MOVED[name]!;
   const workspace = await start(ONE, (server) => {
     withExport(server);
     server.deleteChapter = true;
@@ -186,8 +191,14 @@ it.each(Object.keys(MOVED))("does %s after an Undo that applied with no answer",
   await heldUndo(workspace);
   const texts = eachFrame(() => workspace.shown().title === "Chapter A" ? body(workspace) : OLD);
   await act(workspace);
-  await frames(5);
+  const [reopen, sent] = [`GET ${P}`, count(workspace, command)];
+  server.hold(reopen);
   server.release(UNDO);
+  await expect.poll(() => server.isHeld(reopen)).toBe(true);
+  await frames(20);
+  expect(count(workspace, command)).toBe(sent);
+  server.release(reopen);
+  await expect.poll(() => count(workspace, command)).toBeGreaterThan(sent);
   await expect.poll(() => seen(workspace)).toEqual(expected);
   await expect.poll(() => [workspace.shown().alert, serverText(workspace), workspace.saveState()]).toEqual([undefined, OLD, "saved"]);
   // The accepted text never shows again.
@@ -260,17 +271,23 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   ["a delete", deletesC, REMOVE],
 ])("stays in the Chapter at %s while the disk is full and has no place for a letter", async (_name, act, command) => {
   const workspace = await start(ONE, (server) => { server.deleteChapter = true; });
-  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
-    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  const { server } = workspace;
+  server.editConflict = "ownership_changed";
+  server.hold(AUTHOR_EDITS);
   await end(2);
   await userEvent.keyboard("z");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
+    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  // The Server refuses the letter, so its text is for 本地恢复内容 and no text of the Chapter waits.
+  server.release(AUTHOR_EDITS);
   await expect.poll(() => workspace.saveState()).toBe("needs_attention");
   await act(workspace);
   await frames(20);
-  expect([count(workspace, command), body(workspace)]).toEqual([0, `${OLD}z`]);
+  expect([count(workspace, command), workspace.ready().title]).toEqual([0, "Chapter A"]);
   for (const spy of spies) spy.mockRestore();
   document.dispatchEvent(new Event("visibilitychange"));
-  await expect.poll(() => [serverText(workspace), workspace.saveState()]).toEqual([`${OLD}z`, "saved"]);
+  await expect.poll(() => document.querySelector("[data-local-recovery]")?.textContent).toContain("Thirdz");
 });
 
 it("switches from the Chapter that the Undo opens when a press that shows goes on and takes the open Chapter away", async () => {

@@ -896,7 +896,6 @@ function ProjectEditorView({
   // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
   // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
   const catchUpWaitsRef = useRef(false);
-  const structureEndsRef = useRef<() => void>(undefined);
   onEarlierBaseRef.current = () => {
     if (structureRuns()) catchUpWaitsRef.current = true;
     else void catchUp();
@@ -906,19 +905,14 @@ function ProjectEditorView({
     deleteRunsRef.current = false;
     const caughtUp = catchUpWaitsRef.current && !replaced ? catchUp() : undefined;
     catchUpWaitsRef.current = false;
-    structureEndsRef.current?.();
     histories.waiting.wake();
     return caughtUp;
   };
   // An Author Undo with no answer applied. The next act of the queue goes after the open and the read of the tree. A switch
-  // that waits for the Undo ends first, and the next editor part runs its selection.
+  // that waits for the Undo gets `earlier_base` before the open ends, and the next editor part runs its selection.
   onMovedRef.current = async (late) => {
     if (late) endUndoSentence();
     const tree = onUndoTree();
-    if (structureInFlightRef.current) {
-      catchUpWaitsRef.current = true;
-      await new Promise<void>((resolve) => { structureEndsRef.current = resolve; });
-    }
     void catchUp();
     await catchUpRef.current;
     await tree;
