@@ -245,6 +245,16 @@ it("a Chapter created during a Chapter switch takes letters at once, and opens a
   const shown = () => ({ heading: root.querySelector("h2")?.textContent,
     body: manuscriptBody(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!) });
   await expect.poll(shown).toEqual({ heading: "Chapter C", body: "" });
+  // The page made the first Block of the Server itself: its identity, its kind, no text, and no setting of its first line.
+  const editor = root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!;
+  const { chapter: created } = await getChapter({ baseUrl: realm.location.origin, fetchImpl: realm.fetch.bind(realm),
+    projectId: root.querySelector("[data-project-id]")!.getAttribute("data-project-id")!,
+    chapterId: chapterButton(root, "Chapter C")!.getAttribute("data-chapter-id")! });
+  const { blocks } = created.current_revision;
+  expect([editor.getAttribute("data-manuscript-block-ids"), editor.getAttribute("data-manuscript-block-kinds"),
+    ...[...editor.querySelectorAll("p")].map((paragraph) => [paragraph.textContent, paragraph.getAttribute("data-first-line")])])
+    .toEqual([blocks.map((block) => block.manuscript_block_id).join(" "), blocks.map((block) => block.block_kind).join(" "),
+      ...blocks.map((block) => [block.text, block.first_line ?? null])]);
   await applyTrustedInput({ operation: "insert_text", text: "Char" });
   await expect.poll(shown).toEqual({ heading: "Chapter C", body: "Char" });
   expect(realm.document.documentElement.dataset.storyosHeldRequests).toBe("1");

@@ -1081,6 +1081,8 @@ export function ManuscriptEditor({
       dom.removeEventListener("beforeinput", onBeforeInput, true);
       dom.removeEventListener("compositionstart", onCompositionStart, true);
       dom.removeEventListener("compositionend", onCompositionEnd);
+      // The browser drops the composition of a closed editor with no event.
+      if (arrival !== undefined && composingRef.current) sink.setComposing(false);
       // A closed editor abandons its Author Undo. The next editor does a press whose command did not go out.
       sink.abandonUndo();
     };

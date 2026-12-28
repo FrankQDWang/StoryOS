@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ControlledProjectState } from "./editor-types.ts";
@@ -16,7 +15,7 @@ import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 export interface ProjectOpen {
   read: () => Promise<ControlledProjectState>;
   /** `pressed` had the focus at the press. */
-  show: (state: ControlledProjectState, pressed: Element | null) => void;
+  show: (state: ControlledProjectState, pressed: Element | null) => Promise<unknown>;
 }
 
 /**
@@ -82,7 +81,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on,
     // also not in the view that shows now.
     if (!answered) waiting.end();
-    if (read) flushSync(() => { open.show(next, pressed); });
+    if (read) await open.show(next, pressed);
     return answered || !read || frontier.current === source ? told : undefined;
   };
   const undo = async () => {

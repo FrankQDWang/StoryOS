@@ -35,6 +35,9 @@ export interface MadeChapter {
   readonly history: ChapterHistory;
 }
 
+/** The Server never had it (`refused`), it is gone (`deleted`), or the page went to another Chapter (`left`). */
+export type MadeEnd = "refused" | "deleted" | "left";
+
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
 
 /** One owner of the unsaved texts of one Project. `openUnsavedTexts` gives the one of the page. */
@@ -430,15 +433,15 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
 
     /**
      * The page shows a Chapter that the author made, and `join` takes its text until its Session. The returned function ends
-     * this: the text goes into 本地恢复内容, with `refused` as the text of a Chapter that never was at the Server. It gives
-     * false when the Chapter opened.
+     * this: the text goes into 本地恢复内容 with the reason of `end`. It gives false when the Chapter opened.
      */
-    makes(next: MadeChapter): (refused: boolean) => boolean {
+    makes(next: MadeChapter): (end: MadeEnd) => boolean {
       made = next;
-      return (refused) => {
+      view = undefined;
+      return (end) => {
         if (made === next) made = undefined;
         if (chapterId === next.chapterId) return false;
-        if (refused) void change(toList(textsOf(next.chapterId), place));
+        if (end !== "left") void change(toList(textsOf(next.chapterId), place, { chapterRemoved: end === "deleted" }));
         publish();
         others.wake();
         return true;

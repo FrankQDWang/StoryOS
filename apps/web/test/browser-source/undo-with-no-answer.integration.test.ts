@@ -209,12 +209,12 @@ const CHAPTER_WAITS = "现在不能打开这个章节，请等当前的章节操
 const opensOf = (chapter: string) => ({ button }: Workspace) => userEvent.click(button(chapter));
 const [opensA, opensB, opensC] = [CHAPTER, CHAPTER_B, CHAPTER_C].map(opensOf) as [Act, Act, Act];
 type Act = (workspace: Workspace) => Promise<unknown>;
-it.each<[string, Act, Act, string | undefined, string]>([
-  ["refuses a deletion while a switch waits", opensB, deletesC, DELETE_WAITS, SWITCH],
-  ["drops the click on another Chapter while a deletion waits", deletesC, opensB, CHAPTER_WAITS, REMOVE],
-  ["drops the click on another Chapter while a switch waits", opensB, opensC, CHAPTER_WAITS, SWITCH],
-  ["shows no sentence at the open Chapter while a deletion waits", deletesC, opensA, undefined, REMOVE],
-  ["shows no sentence at a second click on the Chapter of a switch that waits", opensB, opensB, undefined, SWITCH],
+it.each<[string, Act, Act, string | undefined, string[]]>([
+  ["refuses a deletion while a switch waits", opensB, deletesC, DELETE_WAITS, [SWITCH]],
+  ["opens the clicked Chapter after a deletion that waits", deletesC, opensB, undefined, [REMOVE, SWITCH]],
+  ["drops the click on another Chapter while a switch waits", opensB, opensC, CHAPTER_WAITS, [SWITCH]],
+  ["shows no sentence at the open Chapter while a deletion waits", deletesC, opensA, undefined, [REMOVE]],
+  ["shows no sentence at a second click on the Chapter of a switch that waits", opensB, opensB, undefined, [SWITCH]],
 ])("%s for a lost Undo", async (_name, first, later, sentence, sent) => {
   const workspace = await renamed();
   const { server } = workspace;
@@ -228,9 +228,9 @@ it.each<[string, Act, Act, string | undefined, string]>([
   expect(workspace.shown().alert).toBe(sentence);
   comesBack(workspace);
   const commands = () => server.requests.filter((name) => [UNDO, SWITCH, REMOVE].includes(name));
-  await expect.poll(commands).toContain(sent);
+  await expect.poll(commands).toEqual([UNDO, UNDO, ...sent]);
   await moment();
-  expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, sent], sent === SWITCH ? [CHAPTER_B] : []]);
+  expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, ...sent], sent.includes(SWITCH) ? [CHAPTER_B] : []]);
 });
 
 it("goes on after an Undo whose tree read never answers", async () => {

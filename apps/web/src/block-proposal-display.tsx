@@ -70,18 +70,21 @@ const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 export type SuggestionReadPart = "list" | "proposals";
 
 /** The text of a Chapter with no Editor Session, and the place of its input. */
-export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "initialSelection" | "history" | "commandRuns"> {
+export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "initialSelection" | "keptCaret" | "history" | "commandRuns"> {
   key: string;
   editable?: boolean;
   input?: ArrivalSink;
   place?: ManuscriptEditorProps["focusPlace"];
+  /** Its own ones in the place of the ones of the view. */
+  controls?: ManuscriptEditorProps["historyControls"];
 }
 
-export function ArrivingEditor({ arriving, ...props }: { arriving: ArrivingView }
+export function ArrivingEditor({ arriving, historyControls, ...props }: { arriving: ArrivingView }
   & Pick<ManuscriptEditorProps, "onEditLimit" | "historyControls" | "waitingPresses" | "onFailure" | "heldBlocks">) {
   return <ManuscriptEditor {...props} blocks={arriving.blocks} editable={arriving.editable === true} arrival={arriving.input}
-    initialSelection={arriving.initialSelection} focusPlace={arriving.place} marksLanding={false} history={arriving.history}
-    commandRuns={arriving.commandRuns} pressChapter={() => arriving.history?.chapterId} />;
+    historyControls={arriving.controls ?? historyControls} initialSelection={arriving.initialSelection}
+    keptCaret={arriving.keptCaret} focusPlace={arriving.place} marksLanding={false}
+    history={arriving.history} commandRuns={arriving.commandRuns} pressChapter={() => arriving.history?.chapterId} />;
 }
 
 export function BlockProposalDisplay({

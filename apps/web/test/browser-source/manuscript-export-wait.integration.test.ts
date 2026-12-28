@@ -459,9 +459,7 @@ it("exports a selected new Chapter after the wait for its create", async () => {
   await removeChapterC();
   await createChapterD();
   await selectInCard();
-  await expect.poll(exportRows).toEqual(["☑ Chapter A", "☐ Chapter B", "☐ Chapter D"]);
-  exportRow("Chapter D").querySelector("input")!.click();
-  exportRow("Chapter A").querySelector("input")!.click();
+  await expect.poll(exportRows).toEqual(["☐ Chapter A", "☐ Chapter B", "☑ Chapter D"]);
   click("[data-export-start]");
   await expect.poll(outcome).toBe("waiting");
   await expect.poll(() => workspace.server.isHeld(DELETE_C)).toBe(true);
@@ -482,8 +480,6 @@ it("keeps the check of a selected new Chapter when its create lands before the p
   workspace.server.holdAnswer(CREATE);
   await createChapterD();
   await selectInCard();
-  exportRow("Chapter D").querySelector("input")!.click();
-  exportRow("Chapter A").querySelector("input")!.click();
   const before = { key: exportRow("Chapter D").getAttribute("data-export-chapter") };
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
   workspace.server.release(CREATE);

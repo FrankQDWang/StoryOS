@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, authorWaits, CHAPTER_B, CHAPTER_C, openWorkspace, P, RETURN_C, seedRun, SWITCH, UNDO, VOLUME }
+import { asksToStay, AUTHOR_EDITS, authorWaits, CHAPTER_B, CHAPTER_C, openWorkspace, P, RETURN_C, seedRun, SWITCH, UNDO, VOLUME }
   from "./chapter-arrival-harness.ts";
 import { answer, decide, element, ONE, open as openDecision, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
@@ -54,6 +54,17 @@ const opens = async (workspace: Workspace, body: string) => {
   await expect.poll(() => [workspace.ready(), newText(workspace), workspace.saveState()], { timeout: 5_000 })
     .toEqual([{ title: "New", body, editable: true, alert: undefined }, body, "saved"]);
   expect(recovery()).toEqual(NONE);
+};
+
+/** The composition is open, and the page goes on. */
+const composes = async () => {
+  await applyImeComposition({ text: "zhong", selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(() => element("[data-manuscript-editor]")!.innerText).toContain("zhong");
+};
+const confirms = (text: string) => applyTrustedInput({ operation: "insert_text", text });
+const lastRow = () => element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
+const deletes = async (chapterId: string) => {
+  for (const row of [`[data-chapter-menu="${chapterId}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
 };
 
 it("saves the letters of the open Chapter during the wait, and the ones of the new Chapter after its open", async () => {
@@ -230,8 +241,7 @@ it("puts the letters into the list, and shows the open Chapter at once, when the
   const workspace = await open();
   await creates(workspace);
   await userEvent.keyboard("new");
-  const id = element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
-  for (const row of [`[data-chapter-menu="${id}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
+  await deletes(lastRow());
   expect([workspace.shown().title, chapters()]).toEqual(["Chapter A", TREE]);
   workspace.server.release(CREATE);
   await expect.poll(recovery).toEqual({ texts: ["new"], removed: true });
@@ -256,7 +266,7 @@ it("opens the new Chapter after a delete that the author pressed after it", asyn
   const workspace = await open();
   await creates(workspace);
   await userEvent.keyboard("ne");
-  for (const row of [`[data-chapter-menu="${CHAPTER_C}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
+  await deletes(CHAPTER_C);
   await workspace.typeAtEnd("w");
   workspace.server.release(CREATE);
   await opens(workspace, "new");
@@ -273,13 +283,198 @@ it("does not leave the letters of the new Chapter for a candidate in another Cha
   await expect.poll(() => [workspace.ready().title, newText(workspace), workspace.saveState()], { timeout: 5_000 }).toEqual(["New", "new", "saved"]);
 });
 
+it.each(["a clicked Chapter", "an earlier new Chapter"])("cuts no composition of a new Chapter at the open of %s", async (first) => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.hold(SWITCH);
+  if (first === "a clicked Chapter") await userEvent.click(workspace.button(CHAPTER_B));
+  else await presses("First");
+  await held(workspace, SWITCH);
+  await presses();
+  await userEvent.keyboard("a");
+  const editor = workspace.editor();
+  await composes();
+  const before = count(workspace, `GET ${P}`);
+  server.release(SWITCH);
+  await expect.poll(() => count(workspace, `GET ${P}`)).toBe(before + 1);
+  await frames(40);
+  expect([workspace.editor() === editor, workspace.shown().body]).toEqual([true, "azhong"]);
+  await confirms("中文");
+  await opens(workspace, "a中文");
+});
+
+it("puts a composition over a refused create into the list, and not a part of it", async () => {
+  const workspace = await open();
+  await creates(workspace);
+  await userEvent.keyboard("a");
+  const editor = workspace.editor();
+  await composes();
+  workspace.server.treeElsewhere();
+  workspace.server.release(CREATE);
+  await expect.poll(field).not.toBeNull();
+  await frames(20);
+  expect([workspace.editor() === editor, workspace.shown().title]).toEqual([true, "New"]);
+  await confirms("中文");
+  await expect.poll(recovery).toEqual({ texts: ["a中文"], removed: false });
+  expect(workspace.shown()).toMatchObject({ title: "Chapter A", body: "Base" });
+});
+
+it.each(["a Project with no Chapter", "a Project with Chapters"])("keeps the caret when the author is at another window: %s", async (project) => {
+  const workspace = await (project === "a Project with no Chapter" ? openEmpty() : open());
+  await creates(workspace);
+  await userEvent.keyboard("ac{ArrowLeft}");
+  // The browser gives the blur, and the editor stays the active element of the page.
+  workspace.editor().dispatchEvent(new FocusEvent("blur"));
+  workspace.server.release(CREATE);
+  await opens(workspace, "ac");
+  expect(document.activeElement).toBe(workspace.editor());
+  await userEvent.keyboard("b");
+  await opens(workspace, "abc");
+});
+
+it("keeps the caret when the delete of the open Chapter opens the new one", async () => {
+  const workspace = await open((server) => { server.moveTo(CHAPTER_C); });
+  await creates(workspace);
+  await userEvent.keyboard("ac{ArrowLeft}");
+  await deletes(CHAPTER_C);
+  workspace.server.release(CREATE);
+  await opens(workspace, "ac");
+  await expect.poll(() => document.activeElement === workspace.editor()).toBe(true);
+  await userEvent.keyboard("b");
+  await opens(workspace, "abc");
+  expect(workspace.server.switches).toEqual([]);
+});
+
+const message = () => element<HTMLTextAreaElement>('[name="assistant-message"]')!;
+it("leaves the focus in the message field that the author clicks from the title of a new Chapter", async () => {
+  const workspace = await open((server) => { server.assistance = true; });
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await expect.poll(field).not.toBeNull();
+  await userEvent.keyboard("New");
+  await userEvent.click(message());
+  await userEvent.keyboard("hi");
+  await expect.poll(() => [workspace.ready().title, workspace.saveState()], { timeout: 5_000 }).toEqual(["New", "saved"]);
+  await userEvent.keyboard("!");
+  expect([message().value, document.activeElement === message(), workspace.shown().body]).toEqual(["hi!", true, ""]);
+});
+
+it("leaves the focus in the message field when a new Chapter that waited shows", async () => {
+  const workspace = await open((server) => { server.assistance = true; });
+  await creates(workspace);
+  await userEvent.keyboard("new");
+  await presses("Second");
+  await userEvent.click(message());
+  await userEvent.keyboard("hi");
+  workspace.server.release(CREATE);
+  await expect.poll(() => [workspace.ready().title, workspace.saveState()], { timeout: 5_000 }).toEqual(["Second", "saved"]);
+  await userEvent.keyboard("!");
+  expect([message().value, document.activeElement === message(), workspace.shown().body]).toEqual(["hi!", true, ""]);
+});
+
+it.each(["before the answer", "after the open"])("gives the text back with ⌘Z when the author deleted all of it, %s", async (when) => {
+  const workspace = await open();
+  await creates(workspace);
+  await userEvent.keyboard("ab");
+  authorWaits();
+  await userEvent.keyboard("{Meta>}a{/Meta}{Backspace}");
+  expect(workspace.shown().body).toBe("");
+  if (when === "after the open") {
+    workspace.server.release(CREATE);
+    await opens(workspace, "");
+  }
+  await undo();
+  expect(seen(workspace)).toEqual(["New", "ab", true, true]);
+  workspace.server.release(CREATE);
+  await opens(workspace, "ab");
+  expect(count(workspace, UNDO)).toBe(0);
+});
+
+it("gives a deleted letter back with ⌘Z, and not the 接受 before it", async () => {
+  const workspace = await openDecision(ONE, (server) => { all(server); });
+  await decide(workspace, "accept");
+  await answer(workspace, "accept");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["First new.\nSecond\nThird", "saved"]);
+  workspace.stopIdle();
+  await workspace.typeAtEnd("x");
+  authorWaits();
+  await userEvent.keyboard("{Backspace}");
+  await undo();
+  await frames(10);
+  expect([workspace.shown().body, count(workspace, UNDO)]).toEqual(["First new.\nSecond\nThirdx", 0]);
+});
+
+it.each(["the switch", "the read of the Project"])("keeps the letters on the page, and opens the new Chapter later, after no answer to %s", async (lost) => {
+  const workspace = await open();
+  const { server } = workspace;
+  await creates(workspace);
+  await userEvent.keyboard("new");
+  if (lost === "the switch") server.conflicts.add(lastRow());
+  else server.refuse.add(`GET ${P}`);
+  const tries = () => count(workspace, lost === "the switch" ? SWITCH : `GET ${P}`);
+  const before = tries();
+  server.release(CREATE);
+  await expect.poll(tries, { timeout: 5_000 }).toBeGreaterThan(before + 1);
+  expect([seen(workspace), workspace.shown().alert, workspace.saveState(), recovery()])
+    .toEqual([["New", "new", true, true], undefined, "saving", NONE]);
+  server.conflicts.clear();
+  server.refuse.clear();
+  await userEvent.keyboard("er");
+  await opens(workspace, "newer");
+});
+
+it("puts the letters into the list when another tab deleted the new Chapter before its open", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  await creates(workspace);
+  await userEvent.keyboard("new");
+  const read = `GET ${P}/chapters/${lastRow()}`;
+  server.hold(read);
+  server.release(CREATE);
+  await held(workspace, read);
+  server.deleteElsewhere(lastRow());
+  server.release(read);
+  await expect.poll(() => workspace.shown().title, { timeout: 5_000 }).toBe("Chapter A");
+  await expect.poll(recovery).toEqual({ texts: ["new"], removed: true });
+});
+
+it.each([["with no new Chapter", false], ["with a new Chapter", true]])("goes to a clicked Chapter at the end of a delete, %s", async (_name, isNew) => {
+  const workspace = await open();
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  workspace.server.hold(remove);
+  await deletes(CHAPTER_C);
+  await held(workspace, remove);
+  if (isNew) await presses();
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await frames(5);
+  expect(workspace.shown().title).toBe(isNew ? "New" : "Chapter A");
+  workspace.server.release(remove);
+  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  await frames(10);
+  expect([workspace.shown().title, chapters()]).toEqual(["Chapter B", isNew ? ["Chapter A", "Chapter B", "New"] : ["Chapter A", "Chapter B"]]);
+});
+
+it("counts a letter that ⌘Z took back as no letter", async () => {
+  const workspace = await open();
+  await creates(workspace);
+  await userEvent.keyboard("a");
+  await undo();
+  await userEvent.click(workspace.button(CHAPTER));
+  expect(workspace.shown()).toMatchObject({ title: "Chapter A", body: "Base" });
+  workspace.server.release(CREATE);
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  await frames(20);
+  expect([workspace.shown().title, workspace.server.switches, recovery()]).toEqual(["Chapter A", [], NONE]);
+});
+
 /** A Project with no Chapter. */
 const openEmpty = async () => {
   const workspace = await open((server) => {
     for (const id of [CHAPTER, CHAPTER_B]) Reflect.deleteProperty(server.texts, id);
     server.moveTo(CHAPTER_C);
   });
-  for (const row of [`[data-chapter-menu="${CHAPTER_C}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
+  await deletes(CHAPTER_C);
   await expect.poll(() => element(".no-chapter-line")).not.toBeNull();
   await expect.poll(() => element("[aria-busy]")).toBeNull();
   return workspace;
@@ -305,6 +500,21 @@ it("takes letters and ⌘Z in the first Chapter of a Project before its answer, 
     await undo();
     await opens(workspace, body);
   }
+});
+
+it("keeps the letters of the first Chapter of a Project after no answer to its open", async () => {
+  const workspace = await openEmpty();
+  const { server } = workspace;
+  await creates(workspace);
+  await userEvent.keyboard("new");
+  server.refuse.add(`GET ${P}`);
+  const before = count(workspace, `GET ${P}`);
+  server.release(CREATE);
+  await expect.poll(() => count(workspace, `GET ${P}`), { timeout: 5_000 }).toBeGreaterThan(before + 2);
+  expect([seen(workspace), recovery()]).toEqual([["New", "new", true, true], NONE]);
+  server.refuse.clear();
+  await userEvent.keyboard("er");
+  await opens(workspace, "newer");
 });
 
 it("does one ⌘Z for each press in the first Chapter of a Project, also with the focus out of the text", async () => {
@@ -353,13 +563,51 @@ it("shows the form and the line of no Chapter again when the Server refuses the 
   expect([element(".no-chapter-line") !== null, field()!.value, document.activeElement === field()]).toEqual([true, "New", false]);
 });
 
-it("keeps the new Chapter when its open fails as each other Chapter: the open one shows with the sentence, and the letters are in the list", async () => {
+it("shows the open Chapter with a sentence when the open of a new Chapter with no letter fails", async () => {
   const workspace = await open();
   await creates(workspace);
-  await userEvent.keyboard("new");
-  workspace.server.conflicts.add(element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!);
+  workspace.server.conflicts.add(lastRow());
   workspace.server.release(CREATE);
   await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章。" });
-  await expect.poll(recovery).toEqual({ texts: ["new"], removed: false });
-  expect([count(workspace, SWITCH), chapters()]).toEqual([1, [...TREE, "New"]]);
+  expect([count(workspace, SWITCH), chapters(), recovery()]).toEqual([1, [...TREE, "New"], NONE]);
+});
+
+it("keeps the letters of the new Chapter when the delete before it takes the only Chapter away", async () => {
+  const workspace = await open((server) => {
+    for (const id of [CHAPTER, CHAPTER_B]) Reflect.deleteProperty(server.texts, id);
+    server.moveTo(CHAPTER_C);
+  });
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  workspace.server.hold(remove);
+  // No form opens during this delete, and an open one stays.
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await deletes(CHAPTER_C);
+  await held(workspace, remove);
+  workspace.server.hold(CREATE);
+  await userEvent.click(field()!);
+  await userEvent.keyboard("New{Enter}");
+  await userEvent.keyboard("ac{ArrowLeft}");
+  workspace.server.release(remove);
+  await held(workspace, CREATE);
+  await userEvent.keyboard("b");
+  expect([seen(workspace), recovery()]).toEqual([["New", "abc", true, true], NONE]);
+  workspace.server.release(CREATE);
+  await opens(workspace, "abc");
+});
+
+it("asks before the page closes, names the tab, and says 需要处理 in the first Chapter of a Project", async () => {
+  const workspace = await openEmpty();
+  await creates(workspace);
+  expect([document.title.includes("New"), asksToStay()]).toEqual([true, false]);
+  await composes();
+  expect(asksToStay()).toBe(true);
+  await confirms("中");
+  await expect.poll(asksToStay).toBe(false);
+  const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  await userEvent.keyboard("a");
+  await expect.poll(() => [workspace.saveState(), asksToStay()]).toEqual(["needs_attention", true]);
+  full.mockRestore();
+  workspace.server.release(CREATE);
+  await opens(workspace, "中a");
 });
