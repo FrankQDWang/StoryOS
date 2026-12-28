@@ -1,5 +1,6 @@
 import { listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import { failureOf } from "./run-watch.ts";
 
@@ -15,7 +16,8 @@ export type OpenProposalList = { kind: "reading" } | { kind: "failed"; again: bo
 export async function readOpenProposalList(scope: ProjectScope, chapterId: string, baseUrl: string,
   fetchImpl: typeof fetch): Promise<OpenProposalList> {
   try {
-    const response = await listChapterOpenProposals({ baseUrl, fetchImpl, projectId: scope.project_id, chapterId });
+    const response = await listChapterOpenProposals({ baseUrl,
+      fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}), projectId: scope.project_id, chapterId });
     if (response.project_scope.owner_user_id !== scope.owner_user_id
       || response.project_scope.project_id !== scope.project_id || response.chapter_id !== chapterId) {
       return { kind: "failed", again: false };

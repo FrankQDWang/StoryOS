@@ -132,15 +132,19 @@ it("takes input after an Undo that waits for a save with no known result", async
   await expect.poll(() => page(workspace)).toMatchObject({ body: "Basexy", save: "saving" });
 });
 
-const STOPS: Record<string, (server: Server) => void> = {
+const UNKNOWN: Record<string, (server: Server) => void> = {
   "an answer with no effect": answers(proxy(200, '{"status":"ok"}')),
   // Each later request of the key gets a refusal too, so no answer tells what the lost one did.
   "a lost answer, and then a refusal of StoryOS": answers(lost, problem(404, "resource_unavailable")),
   "a lost answer, and then a binding conflict": answers(lost, problem(409, "idempotency_binding_conflict")),
-  "an effect that the page does not know": answers(() => jsonResponse({ ...undoFixture, effect: { kind: "later" } })),
 };
-it.each(Object.keys(STOPS))("stops after an Undo whose result the page cannot know: %s", async (name) => {
-  const workspace = await withLetter(STOPS[name]!);
+it.each(Object.keys(UNKNOWN))("tells that the Undo changed nothing when only the Author Undo Frontier can tell it: %s", async (name) => {
+  const workspace = await withLetter(UNKNOWN[name]!);
+  await press();
+  await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
+});
+it("stops after an Undo with an effect that the page does not know", async () => {
+  const workspace = await withLetter(answers(() => jsonResponse({ ...undoFixture, effect: { kind: "later" } })));
   await press();
   await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: false, alert: undefined, save: "needs_attention",
     footer: "需要处理" });

@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
+import { losesFirst } from "./undo-decision-page.ts";
 
 // Issue 2589 (ADR 0155): ⌘Z and the ⋯ in a Project with no Chapter take the commands of the tree back.
 useArrivalWorkspace();
@@ -105,10 +106,7 @@ it("deletes the only Chapter after the result of a lost Undo", async () => {
   await createVolume("Later");
   await shows({ volumes: ["Volume A", "Later"], chapters: ["Chapter C"], empty: false });
   await rests();
-  workspace.stopIdle();
-  workspace.server.refuse.add(UNDO);
-  await key();
-  await expect.poll(() => undos(workspace)).toBe(1);
+  const goesOn = await losesFirst(workspace, false, key);
   await click(`[data-chapter-menu="${CHAPTER_C}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
@@ -117,8 +115,7 @@ it("deletes the only Chapter after the result of a lost Undo", async () => {
   const removal = `DELETE ${P}/chapters/${CHAPTER_C}`;
   const order = () => workspace.server.requests.filter((name) => name === UNDO || name === removal);
   expect(order()).toEqual([UNDO]);
-  workspace.server.refuse.clear();
-  dispatchEvent(new Event("online"));
+  await goesOn();
   await shows({});
   await rests();
   expect([order(), new Set(workspace.server.undoKeys).size]).toEqual([[UNDO, UNDO, removal], 1]);
@@ -378,7 +375,7 @@ it("does no waiting press after an Undo with no answer, because the new frontier
   const workspace = await emptied();
   await createVolume("One");
   await rests();
-  workspace.server.lostUndo = 2;
+  workspace.server.lostUndo = 3;
   workspace.server.hold(UNDO);
   await key();
   await key();
@@ -386,8 +383,8 @@ it("does no waiting press after an Undo with no answer, because the new frontier
   workspace.server.release(UNDO);
   await shows({ sentence: UNCHANGED });
   await rests();
-  // The two requests are the one Undo and its repeat. The delete of the Chapter stays.
-  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
+  // The three requests are the one Undo and its repeats. The delete of the Chapter stays.
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([3, 1]);
 });
 
 it("gives no waiting press to the editor that shows after an Undo with no answer", async () => {
@@ -395,7 +392,7 @@ it("gives no waiting press to the editor that shows after an Undo with no answer
   await createVolume("One");
   await rests();
   await deleteOnly(["Volume A", "One"]);
-  workspace.server.lostUndo = 2;
+  workspace.server.lostUndo = 3;
   workspace.server.hold(UNDO);
   await key();
   await key();
@@ -494,12 +491,12 @@ it("repeats the same Undo when its answer does not come", async () => {
   expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
 });
 
-it("shows no sentence when the read has the Undo whose two answers did not come", async () => {
+it("shows no sentence when the read has the Undo whose answers did not come", async () => {
   const workspace = await emptied();
   await createVolume("Later");
   await shows({ volumes: ["Volume A", "Later"] });
   await rests();
-  workspace.server.lostUndo = 2;
+  workspace.server.lostUndo = 3;
   await key();
   await shows({});
   await rests();
@@ -516,5 +513,5 @@ it.each([["the Undo", [UNDO]], ["the Undo and the reads", [UNDO, `GET ${P}`]]] a
   workspace.server.refuse.clear();
   await key();
   await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
-  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([3, 1]);
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([4, 1]);
 });

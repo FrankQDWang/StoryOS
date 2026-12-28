@@ -504,10 +504,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         end: own.end,
       };
     },
-    /** True when each text of the Chapter with no end is from after the press of a decision that waits or runs. */
+    /** True when the Chapter has texts with no end, and each one is from after the press of a decision that waits or runs. */
     get waitsForDecision(): boolean {
       const pressed = [...holds.values()].flatMap(({ last, chapter }) => chapter === chapterId ? [last] : []);
-      return !server.isBehind && ofChapter().every(({ sequence }) => sequence > Math.min(texts.last, ...pressed));
+      return !server.isBehind && ofChapter().length > 0 && ofChapter().every(({ sequence }) => sequence > Math.min(texts.last, ...pressed));
     },
     /** True when the last state is in the store, or in the list when another page has the edit. */
     written: () => writes.write(),

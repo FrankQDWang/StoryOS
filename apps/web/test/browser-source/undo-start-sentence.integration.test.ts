@@ -145,8 +145,8 @@ it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and sh
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-  expect(pages.stop()).toEqual([{ title: "Chapter A", line: UNDOING }, { title: "Chapter A", line: "" },
-    { title: "Chapter B", line: "" }]);
+  expect(pages.stop()).toEqual([{ title: "Chapter A", line: UNDOING },
+    { title: "Chapter A", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
 });
 
 it("shows 正在撤销… for the key in an Arriving Chapter, and sends one Undo after the arrival", async () => {

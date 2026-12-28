@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { BrowserContext, Cookie, Page } from "playwright";
+import { expect } from "playwright/test";
 
 import { manuscriptBody as visibleChapterBody } from "./manuscript-surface.ts";
 import { queryStoryOSPostgres as queryPostgres } from "./node-integration";
@@ -68,14 +69,23 @@ async function typeAndSave(page: Page, place: "start" | "end", text: string): Pr
     response.url().endsWith("/manuscript/author-edits") && response.request().method() === "POST");
   const editor = page.locator(MANUSCRIPT_EDITABLE);
   await editor.focus();
-  // A DOM selection puts the caret at the start or the end of the text, with no key that differs by platform.
-  await editor.evaluate((element, atStart) => {
+  // A DOM selection puts the caret at the start or the end of the text, with no key that differs by platform. An editor that
+  // opened just now can put its own caret back, so the caret must stay for two frames.
+  await expect.poll(() => editor.evaluate(async (element, atStart) => {
     const range = document.createRange();
     range.selectNodeContents(element);
     range.collapse(atStart);
-    window.getSelection()?.removeAllRanges();
-    window.getSelection()?.addRange(range);
-  }, place === "start");
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    const block = atStart ? element.firstElementChild : element.lastElementChild;
+    const before = document.createRange();
+    before.selectNodeContents(element);
+    before.setEnd(selection.anchorNode!, selection.anchorOffset);
+    return before.toString() === (atStart ? "" : element.textContent) && block !== null
+      && (selection.anchorNode === element || block.contains(selection.anchorNode));
+  }, place === "start")).toBe(true);
   const [first, ...rest] = text.split("\n");
   if (first) await page.keyboard.insertText(first);
   for (const line of rest) {
@@ -147,7 +157,8 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     await writer.locator('[data-chapter-placement="append"]').click();
     await writer.locator('input[name="chapter-title"]').fill("Production Chapter");
     await writer.locator('input[name="chapter-title"]').press("Enter");
-    await writer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    // A new Chapter takes letters before the Server has it, and a load needs it there. This line shows after its open.
+    await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     const projectUrl = `${origin}/projects/${projectId}`;
     assert.equal((await writer.goto(projectUrl))?.status(), 200);
     await writer.locator(MANUSCRIPT_EDITABLE).waitFor();

@@ -32,9 +32,6 @@ async function openUndoEditor() {
   const undoResponse = gate();
   undoResponse.open();
   const lostUndos = new Set<number>();
-  // The reads of the Editor Session, and the gates of the Undo requests, by their number.
-  const lostReads = new Set<number>();
-  const undoGates = new Map<number, ReturnType<typeof gate>>();
   const gates = { undoResponse };
   const responses: { undo: unknown } = { undo: { ...undoFixture, project: { ...undoFixture.project,
     open: { kind: "current_chapter", current_chapter_id: CHAPTER } } } };
@@ -48,21 +45,18 @@ async function openUndoEditor() {
     if (name === `POST ${project}/manuscript/author-edits`) return new Promise<Response>(() => {});
     if (name === `GET ${project}/editor-sessions/${SESSION}`) {
       sessionReads += 1;
-      if (lostReads.has(sessionReads)) throw new TypeError("Failed to fetch");
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         author_undo_frontier_sequence: "1" });
     }
     if (name === `POST ${project}/author-actions/undo`) {
       const attempt = undoKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
-      await undoGates.get(attempt)?.opened;
-      if (lostUndos.has(attempt)) throw new TypeError("Failed to fetch");
       await gates.undoResponse.opened;
+      if (lostUndos.has(attempt)) throw new TypeError("Failed to fetch");
       return jsonResponse(responses.undo);
     }
     unexpected.push(name);
     throw new Error(`unexpected request: ${name}`);
   };
-  const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   const projections: PendingEditProjection[] = [];
   const failures: unknown[] = [];
   // The work of a test in the task of an answer that leaves the Chapter, and each end of an Undo that the editor gives.
@@ -76,9 +70,7 @@ async function openUndoEditor() {
   const open = (workspace: EditorReadyState) => {
     const controller = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
       onFailure: (error) => { failures.push(error); },
-      onUndoLeaves: () => { leaves.now(); },
-      setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
-      clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
+      onUndoLeaves: () => { leaves.now(); } });
     controller.subscribe(() => { projections.push(controller.snapshot().projection); });
     return controller;
   };
@@ -89,17 +81,8 @@ async function openUndoEditor() {
   const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   surface.focus();
   return {
-    lostReads, undoGates,
-    /** Runs the one timer of the length `timeout` that waits. */
-    async runTimer(timeout: number) {
-      const waiting = () => timers.filter((timer) => timer.timeout === timeout && !timer.cleared);
-      await expect.poll(() => waiting().length).toBe(1);
-      const [timer] = waiting();
-      timer!.cleared = true;
-      timer!.callback();
-    },
     leaves, ends, abandonUndo: () => { writing.abandonUndo(); },
-    gates, responses, sessionReads: () => sessionReads, lostUndos, surface, timers, projections, failures, undoKeys,
+    gates, responses, sessionReads: () => sessionReads, lostUndos, surface, projections, failures, undoKeys,
     pressUndo() { void writing.undo(); },
     controller: () => writing,
     // Composition input abandons an Undo and does not submit an Author Edit.
@@ -149,43 +132,18 @@ it("shows the saved state again when an Author Undo is unavailable", async () =>
   }
 });
 
-it("starts the pauses of a lost Author Undo again when the network comes back during a request, and for the read after it", async () => {
+it("sends no other request after the close of the editor part at a lost request", async () => {
   const undo = await openUndoEditor();
   try {
-    for (const attempt of [1, 2, 3, 4]) undo.lostUndos.add(attempt);
-    undo.lostReads.add(1);
-    const third = gate();
-    undo.undoGates.set(3, third);
+    undo.gates.undoResponse = gate();
+    undo.lostUndos.add(1);
     undo.pressUndo();
-    for (const pause of [250, 500]) await undo.runTimer(pause);
-    await expect.poll(() => undo.undoKeys.length).toBe(3);
-    dispatchEvent(new Event("online"));
-    third.open();
-    for (const pause of [250, 500]) await undo.runTimer(pause);
-    await expect.poll(() => undo.undoKeys.length).toBe(5);
-    // The answer came, and the read after it is lost.
-    await undo.runTimer(250);
-    await expect.poll(() => undo.projections.at(-1)?.save_state).toBe("saved");
-    expect([undo.undoKeys.length, new Set(undo.undoKeys).size, undo.failures]).toEqual([5, 1, []]);
-  } finally {
-    await undo.close();
-  }
-});
-
-it("starts no pause after the close of the editor part at a lost request", async () => {
-  const undo = await openUndoEditor();
-  try {
-    undo.lostUndos.add(1).add(2);
-    const second = gate();
-    undo.undoGates.set(2, second);
-    undo.pressUndo();
-    await undo.runTimer(250);
-    await expect.poll(() => undo.undoKeys.length).toBe(2);
+    await expect.poll(() => undo.undoKeys.length).toBe(1);
     undo.closeController();
-    second.open();
+    undo.gates.undoResponse.open();
     await drain();
     await drain();
-    expect([undo.timers.filter(({ cleared }) => !cleared), undo.undoKeys.length, undo.failures]).toEqual([[], 2, []]);
+    expect([undo.undoKeys.length, undo.sessionReads(), undo.failures]).toEqual([1, 0, []]);
   } finally {
     await undo.close();
   }
