@@ -194,7 +194,7 @@ fn a_drifted_acceptance_head_after_a_split_is_unavailable() {
     );
 }
 
-/// ADR 0116, decision 8: an Acceptance that removed a Block compensates on the Revision of the
+/// ADR 0116: an Acceptance that removed a Block compensates on the Revision of the
 /// Acceptance when the members of the prior Revision agree with its payload, and a Reversal
 /// Proposal is not available for it.
 #[test]
