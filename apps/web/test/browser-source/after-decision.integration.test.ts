@@ -85,7 +85,8 @@ it("shows the accepted text when the tab comes to the front during 接受 on a l
   const before = workspace.server.requests.length;
   document.dispatchEvent(new Event("visibilitychange"));
   await frames(20);
-  expect([workspace.shown().body, workspace.server.requests.slice(before)]).toEqual([body, []]);
+  // The page reads only the list of the Projects.
+  expect([workspace.shown().body, workspace.server.requests.slice(before)]).toEqual([body, ["GET /api/v1/projects"]]);
   await answer(workspace, "accept");
   await expect.poll(() => page(workspace)).toEqual(READY);
 });

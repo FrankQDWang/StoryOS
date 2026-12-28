@@ -112,7 +112,7 @@ it("shows the result of an Undo that applied when the Server refuses the request
 const shortLimits = () => {
   const timeout = window.setTimeout.bind(window);
   vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
-    timeout(run, ms === DECISION_SEND_LIMIT_MS ? 200 : ms === DECISION_RETRY_LIMIT_MS ? 400 : ms)) as typeof window.setTimeout);
+    timeout(run, ms === DECISION_SEND_LIMIT_MS ? 100 : ms === DECISION_RETRY_LIMIT_MS ? 150 : ms)) as typeof window.setTimeout);
 };
 afterEach(() => { vi.restoreAllMocks(); });
 
