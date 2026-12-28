@@ -35,6 +35,8 @@ it.each<[string, readonly [Decision, Decision], string]>([
   const kinds = eachFrame(() => seen(workspace));
   await nextUndo(workspace);
   expect(serverText(workspace)).toBe(between);
+  // The card of the first Undo has its read, and the second Undo starts a new one.
+  await expect.poll(() => buttons().slice(-READY.length)).toEqual(READY);
   workspace.server.release(UNDO);
   await expect.poll(() => [...page(workspace), buttons()]).toEqual([...RESTS(OLD, TWO_PARTS), [...READY, ...READY]]);
   expect([kinds(), count(workspace, UNDO), count(workspace, AUTHOR_EDITS)]).toEqual([[[OLD, TWO_PARTS]], 2, 0]);

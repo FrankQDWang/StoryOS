@@ -119,7 +119,8 @@ const tree = () => [...document.querySelectorAll(".tree-panel button[data-chapte
 export const state = (workspace: Workspace) => {
   const { server } = workspace;
   const { title, body, editable, alert } = workspace.shown();
-  return { title, body, editable, alert, cards: cards().map((id) => PARTS.findIndex((part) => part.operation_id === id)), tree: tree(), save: workspace.saveState(), footer: workspace.footer(),
+  const candidates = [...document.querySelectorAll(".block-proposal-text")].map((item) => item.textContent);
+  return { title, body, editable, alert, candidates, cards: cards().map((id) => PARTS.findIndex((part) => part.operation_id === id)), tree: tree(), save: workspace.saveState(), footer: workspace.footer(),
     server: Object.values(server.texts).map((text) => [text.title, text.body]) };
 };
 const waits = ({ server }: Workspace) => server.requests.filter((name) => name.startsWith("POST") || name.startsWith("PATCH") || name.startsWith("DELETE")).length;

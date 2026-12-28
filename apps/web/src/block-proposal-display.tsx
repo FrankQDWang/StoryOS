@@ -900,7 +900,7 @@ export function BlockProposalDisplay({
     clickControl(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: undefined }));
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
-    setKeptCards(cardsToKeep().filter((card) => !givenCards.some(samePart(card))));
+    setKeptCards(cardsToKeep().filter((card) => !undoneCards.some(samePart(card))));
     histories?.proposalChapters.set(proposalId, proposal.chapter_id);
     holdCandidateReferences(scope, proposalId, operationIds);
     onDecisionPress?.();
@@ -1040,8 +1040,8 @@ export function BlockProposalDisplay({
       // The effects of the next draw start these reads, and a step that waits looks before that.
       listReadStarts.current += 1;
       proposalReadStarts.current += 1;
-      // The other cards stay until the reads of after this Undo.
-      setKeptCards(cardsToKeep().filter((card) => !givenCards.some(samePart(card))));
+      // The other cards stay until the reads of after this Undo, also one that an earlier Undo gave back.
+      setKeptCards(cardsToKeep().filter((card) => !undoneCards.some(samePart(card))));
       dropReads(cards.map(({ proposalId }) => proposalId));
       if (!noCard && change?.hidden !== true) setReturned((current) => [...current, ...cards]);
       setUndidCards(true);
