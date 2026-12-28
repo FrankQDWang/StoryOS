@@ -607,22 +607,20 @@ export function BlockProposalDisplay({
   useEffect(() => () => { for (const show of showWaits.current) show(false); }, []);
 
   // After a decision with no answer and no read, the Server can have a later text. The next good list starts one check of
-  // it, and the card stays until its end, so no input goes into an earlier text. The number is the last list before that.
-  const [unknownText, setUnknownText] = useState<number | "checks">();
+  // it, and the card stays until its end, so no input goes into an earlier text. `list` is the last list before that, and none during the
+  // check. `undo` is the action of an Author Undo with no known result, and the check asks for it.
+  const [unknownText, setUnknownText] = useState<{ readonly list?: number; readonly undo?: string | undefined }>();
   const checkTextRef = useRef(checkText);
   checkTextRef.current = checkText;
   /** The Project opens again only on a later text of the Server, and never after the page left this display. */
   const checksText = async () => { if (!displayEnded.current) await checkTextRef.current?.().catch(() => {}); };
   useEffect(() => {
-    if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
-    setUnknownText("checks");
-    const asked = unknownUndo.current;
-    unknownUndo.current = undefined;
+    if (unknownText?.list === undefined || listFailed || (suggestionList?.start ?? 0) <= unknownText.list) return;
+    const { undo: asked } = unknownText;
+    setUnknownText({});
     void Promise.resolve(asked === undefined ? undefined : undo.asks(asked)).then(checksText).catch(() => {})
-      .then(() => { setUnknownText((now) => now === "checks" ? undefined : now); });
+      .then(() => { setUnknownText((now) => now?.list === undefined ? undefined : now); });
   }, [suggestionList]);
-  // The action of the last Author Undo whose result the page could not learn.
-  const unknownUndo = useRef<string>(undefined);
 
   const blockCounts = new Map<string, number>();
   for (const block of editorProps.blocks) {
@@ -874,7 +872,7 @@ export function BlockProposalDisplay({
       await opensAgain(false).catch(() => {});
       return;
     }
-    setUnknownText(listReadStarts.current);
+    setUnknownText((now) => ({ list: listReadStarts.current, undo: now?.undo }));
     decisions.dropDecisions();
   };
 
@@ -1044,8 +1042,7 @@ export function BlockProposalDisplay({
       setSettlementRefresh((value) => value + 1);
     },
     onUnknown: (action) => {
-      unknownUndo.current = action;
-      setUnknownText(listReadStarts.current);
+      setUnknownText({ list: listReadStarts.current, undo: action });
       setSettlementRefresh((value) => value + 1);
     },
     onPress: () => { onUndoPress?.(); }, onTree: async () => { await onUndoTree?.(); },
