@@ -33,9 +33,6 @@ test("a waiting card shows what it showed at the click", () => {
   assert.equal(waitingCard(NO_BUTTON, undefined, true, true), NO_BUTTON);
   // During a press of ⌘Z that waits, it shows no button, and the page can still take a letter in it back.
   assert.deepEqual(waitingCard(CARD, shown, false, true), { ...CARD, ...waits, waits: { ...shown, pressOnly: true } });
-  for (const retry of [{ ...NO_BUTTON, retryPending: true }, { ...NO_BUTTON, retryRejection: true }]) {
-    assert.equal(waitingCard(retry, shown, true, true), retry);
-  }
 });
 
 test("a kept card takes no input and no decision, and in 需要处理 it has no button of a decision", () => {
@@ -55,7 +52,7 @@ test("a decision leaves the other cards, with no decided Operation in their list
 });
 
 test("a card that ⌘Z gives back has its two buttons and no note", () => {
-  assert.deepEqual(cardAtClick(undoneCard({ ...NO_BUTTON, retryPending: true, earlierBase: true })), BOTH);
+  assert.deepEqual(cardAtClick(undoneCard({ ...NO_BUTTON, earlierBase: true })), BOTH);
 });
 
 test("adds each kept card that no read gives one time, and none on a Block with another open candidate", () => {

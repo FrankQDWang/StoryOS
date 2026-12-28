@@ -26,7 +26,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
-import { acceptedProjectState, hasStoredDecision, nameEditorSession } from "./editor-session.ts";
+import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
 import {
@@ -38,7 +38,7 @@ import {
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
-import type { PageDecisionCall } from "./proposal-decision-flow.ts";
+import type { PageDecisionCall } from "./proposal-decision.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
@@ -190,6 +190,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
   handle: { current: ProjectEditorHandle | undefined };
+  /** The Chapter that the page shows now. */
+  shownChapterRef: { readonly current: string };
   /** What the editor gives to the ⋯. */
   historyControls: { current: HistoryControls | null };
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
@@ -309,6 +311,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
   const [shownWork] = useState(createShownWork);
+  // The Chapter that the page shows now, also for an earlier editor part.
+  const shownChapterRef = useRef(status.selectedChapterId);
+  shownChapterRef.current = status.selectedChapterId;
   const [histories] = useState(() => createChapterHistories(props.heldPresses));
   useLayoutEffect(() => { histories.waiting.shownWork = shownWork; }, [histories, shownWork]);
   // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
@@ -371,7 +376,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         : taken || (first && now?.index !== index) ? { open, first: first && taken, index } : now);
     }).catch(() => { changes.readFailed(sequence); });
   };
-  const readTree = () => showTree(startTreeRead({ baseUrl, projectId, fetchImpl }));
+  const readTree = () => showTree(startTreeRead({ baseUrl, projectId,
+    fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }));
   // Until the new tree arrives, the list shows the last tree. The first tree read of a state can be a read of its open.
   useEffect(() => {
     opens.current.of.set(state, opens.current.count += 1);
@@ -497,6 +503,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           treeOpen={treeOpen}
           historyControls={historyControls}
           handle={editor}
+          shownChapterRef={shownChapterRef}
           shownWork={shownWork}
           histories={histories}
           decisionCall={decisionCall}
@@ -521,7 +528,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, historyControls, shownWork, histories, decisionCall,
+  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, decisionCall,
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
@@ -716,9 +723,7 @@ function ProjectEditorView({
   // A decision can start in an earlier editor part. While it waits for its answer, this part refuses a switch too.
   const decisionWaits = decisionCalls.some((call) => call.phase === "waits");
   useLayoutEffect(() => decisionWaits ? writing?.startDecision() : undefined, [writing, decisionWaits]);
-  // Also for an end between the read of the Journal by the open and the start of this part.
-  const decisionEnds = decisionCalls.filter((call) => call.phase === "ended").length;
-  useLayoutEffect(() => { if (decisionEnds > 0) writing?.decisionEnded(); }, [writing, decisionEnds]);
+  const decisionUnanswered = decisionCalls.some((call) => call.phase === "waits" || call.phase === "released");
   const handsOverRef = useRef(false);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
@@ -735,7 +740,7 @@ function ProjectEditorView({
   };
   // The answer of the read of the open suggestions of this editor decides the hand-over, after an open IME
   // composition ended. A complete list with no Proposal gives the input to the writing controller. A Proposal, an
-  // incomplete list, a failed read, a Local Edit Journal that stops input, an editor that accepts no input, or a refusal
+  // incomplete list, a failed read, a decision that waits, an editor that accepts no input, or a refusal
   // sends the input to the notice.
   // The report of a Proposal starts a new read of the list, and an answer of an earlier read does not decide.
   const reportedRef = useRef(0);
@@ -867,9 +872,6 @@ function ProjectEditorView({
     editorState.database.close();
     return true;
   };
-  /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
-  const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
-    && !await hasStoredDecision(state.editor);
   // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
   // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
   const catchUpWaitsRef = useRef(false);
@@ -885,14 +887,14 @@ function ProjectEditorView({
     histories.waiting.wake();
     return caughtUp;
   };
-  const checkFrontRef = useRef<() => void>(() => {});
+  const checkFrontRef = useRef<(fetchRead?: typeof fetch) => Promise<void>>(async () => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
   // Chapter one time. At a later Revision, the reopen uses that read. A save that finds a later Revision during the
   // check also uses it.
   useEffect(() => {
     if (writing === undefined) return undefined;
     let open = true;
-    const front = () => {
+    const front = async (fetchRead = fetchImpl) => {
       if (document.visibilityState === "visible" && editorState.kind === "editor-ready") editorState.texts.tryNow();
       if (document.visibilityState === "visible" && staysRef.current) {
         staysRef.current = false;
@@ -914,7 +916,7 @@ function ProjectEditorView({
           let installed: string | undefined;
           const quiet = await writing.runAfterQuiesce(() => {
             installed = writing.snapshot().projection.authoritative_revision_id;
-            return readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
+            return readCurrentChapter({ baseUrl, fetchImpl: fetchRead } as StoryOSQueryOptions, state.project.project.project_id,
               currentChapterId, state.project.project_scope.owner_user_id);
           });
           if (quiet.kind === "ran") {
@@ -928,16 +930,16 @@ function ProjectEditorView({
       };
       const read = check().catch(() => undefined);
       frontReadRef.current = read;
-      void read.then((chapter) => {
-        frontReadRef.current = undefined;
-        if (chapter !== undefined && open && !structureRuns()) void catchUp(chapter);
-      });
+      const chapter = await read;
+      frontReadRef.current = undefined;
+      if (chapter !== undefined && open && !structureRuns()) await catchUp(chapter);
     };
     checkFrontRef.current = front;
-    document.addEventListener("visibilitychange", front);
+    const atFront = () => { void front(); };
+    document.addEventListener("visibilitychange", atFront);
     return () => {
       open = false;
-      document.removeEventListener("visibilitychange", front);
+      document.removeEventListener("visibilitychange", atFront);
     };
   }, [writing]);
 
@@ -1191,8 +1193,9 @@ function ProjectEditorView({
                 target = opened.chapter;
                 targets.set(chapter, target);
               }
-              // After the wait for a navigation command, or a result that is not known, the step starts again.
-              if (await waitForNavigation() || resultUnknownRef.current) {
+              // After the wait for a navigation command, or a result that is not known, the step starts again. A navigation
+              // command that ended during the read can be on this Chapter now.
+              if (await waitForNavigation() || resultUnknownRef.current || chapter === serverChapterRef.current) {
                 if (generation !== switchGenerationRef.current) return;
                 continue;
               }
@@ -1458,7 +1461,7 @@ function ProjectEditorView({
     if (error instanceof AuthorUndoUnchangedError) {
       if (saveStateRef.current === "needs_attention") return;
       showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE);
-      if (error.earlierBase) checkFrontRef.current();
+      if (error.earlierBase) void checkFrontRef.current();
       return;
     }
     setReadOnly(true);
@@ -1674,16 +1677,12 @@ function ProjectEditorView({
           sentenceStore={decisionSentenceStore}
           onDecisionEnd={() => {
             copies.proposalsChanged();
-            // The author stays in this Chapter, and the text that is not saved goes to the later Revision (ADR 0107).
-            void decisionSettled().then((settled) => { if (settled) catchUp(); }, () => {});
           }}
           shownWork={shownWork}
           decisionCall={decisionCall}
           onDecisionPhase={onDecisionPhase}
           decisionCalls={decisionCalls}
           onAccepted={async (settled, accepted, removed, limit) => {
-            // The end of the decision opens this page again.
-            if (await decisionSettled()) return;
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
             // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
             // first open.
@@ -1702,6 +1701,8 @@ function ProjectEditorView({
               onReopened(next);
             });
           }}
+          pageLeft={() => shownChapterRef.current !== selectedChapter.chapter.chapter_id}
+          checkText={() => checkFrontRef.current(limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}))}
           onUndoCurrentChapter={(chapterId, pressed) => {
             const ended = () => {
               // A new editor part ended this one. When this part stays, it goes on with its base.
@@ -1791,7 +1792,8 @@ function ProjectEditorView({
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
-        <SaveStateText state={shownSaveState} revision={authoritativeRevision} settlements={settlements}
+        <SaveStateText state={decisionUnanswered && shownSaveState === "saved" ? "saving" : shownSaveState}
+          revision={authoritativeRevision} settlements={settlements}
           opening={arrival !== undefined && !accepting && !hasArrivalInput}
           undoing={undoing || histories.waiting.hiddenWaits} />
       </small>
@@ -2262,7 +2264,7 @@ function Stage1View({
     started: lastTreeRead,
     read: (projectId) => startTreeRead({ baseUrl, projectId,
       fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }),
-    send: (request, key, tries) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, tries),
+    send: (request, key, limitMs) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, limitMs),
     newKey: () => uuidV7(cryptoImpl),
   }));
   // The next workspace of this Project starts with the caret at the start of its Chapter.

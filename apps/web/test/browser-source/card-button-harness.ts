@@ -5,7 +5,7 @@ import type { createEditorSessionWritingController } from "../../src/editor-sess
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";
-import { SECOND_BLOCK, THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,
+import { SECOND_BLOCK, THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
@@ -34,7 +34,7 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
   options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
-    holdFirstReads?: true; revisions?: string[]; onAccepted?: () => Promise<void> } = {}) {
+    revisions?: string[]; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
   const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
@@ -50,7 +50,6 @@ export async function withCards(control: Control, check: (view: View) => Promise
   bundle === undefined ? [other] : [],
   { holdAnswers: true, holdEdits: true, revisions: options.revisions ?? [R2], ...options.holdDecisions ? { holdDecisions: true } : {},
     ...options.refuseEdits ? { refuseEdits: true } : {} });
-  if (options.holdFirstReads) fake.holdProposalRead();
   // The Proposal Revision of each decision command.
   const decided: string[] = [];
   // The Operations that each 接受 and 拒绝 selected.
@@ -87,9 +86,9 @@ export async function withCards(control: Control, check: (view: View) => Promise
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {
         props.reportedAt = new Map([[id, props.refreshKey += 1]]);
         await tab.rerender();
-      }, other, ends, list, running, () => stored(test.workspace), selected);
-      if (!options.holdFirstReads) await decisionControlsReady(view.card);
-      if (bundle === undefined && !options.holdFirstReads) await decisionControlsReady(() => view.card(OTHER));
+      }, other, ends, list, running, selected);
+      await decisionControlsReady(view.card);
+      if (bundle === undefined) await decisionControlsReady(() => view.card(OTHER));
       await check(view);
       expect({ unexpected: fake.unexpected, failures: tab.failures.map(String) }).toEqual({ unexpected: [],
         failures: options.refuseEdits ? ["Error: Author Edit requires attention"] : [] });
@@ -105,7 +104,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
   decided: string[], writing: Writing,
   report: (id: string) => Promise<void>, other: Proposal, ends: string[],
   list: { readonly heads: readonly string[] | undefined }, running: { readonly decisions: number },
-  storedRecords: () => Promise<string[]>, selected: string[][]) {
+  selected: string[][]) {
   const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
   const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
@@ -123,7 +122,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     await expect.poll(() => ends).toEqual(expect.arrayContaining(["list", "proposals"]));
     await tab.rerender();
   };
-  return { tab, dom, fake, card, button, decided, selected, report, listed, stored: storedRecords,
+  return { tab, dom, fake, card, button, decided, selected, report, listed,
     /** The number of decision calls that did not end. */
     running: () => running.decisions,
     /** What a structural command, for example a switch of the Chapter, gets now. */

@@ -372,43 +372,23 @@ it("ends the press when the Server does not apply the 拒绝", async () => {
   expect([body(workspace), count(workspace, UNDO)]).toEqual([`${OLD}p`, 0]);
 });
 
-it("ends the press when 拒绝 has no known result, and ⌘Z after 重试拒绝 gives the card back", async () => {
+it("ends the press when 拒绝 has no answer, and ⌘Z after the next 拒绝 gives the card back", async () => {
   const workspace = await start();
   let lost = true;
   reroute(workspace.server, ROUTES.reject, (before, init) => lost ? lostAnswer() : before(init));
   await heldReject(workspace, false);
   await undo();
   workspace.server.release(ROUTES.reject);
-  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试拒绝");
-  await expect.poll(retry).toBeDefined();
+  await expect.poll(() => document.body.textContent).toContain("本次请求未能执行。");
   expect(count(workspace, UNDO)).toBe(0);
   lost = false;
-  await userEvent.click(retry()!);
+  await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   workspace.server.hold(UNDO);
   expect(await frameOfUndo(() => [cards(), buttons()])).toEqual([PART, WAITING]);
   await heldUndo(workspace);
   workspace.server.release(UNDO);
   await expect.poll(() => [cards(), buttons()]).toEqual([PART, READY]);
-});
-
-it("gives a card with 撤回 back with no 接受 after 重试拒绝", async () => {
-  const workspace = await start({ ...ONE, ...RECOVERY });
-  const before = [["拒绝", false], ["撤回", false], ["复制", false]];
-  await expect.poll(buttons).toEqual(before);
-  let lost = true;
-  reroute(workspace.server, ROUTES.reject, (answer, init) => lost ? lostAnswer() : answer(init));
-  await click("[data-proposal-reject]");
-  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试拒绝");
-  await expect.poll(retry).toBeDefined();
-  lost = false;
-  await userEvent.click(retry()!);
-  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
-  workspace.server.hold(UNDO);
-  expect(await frameOfUndo(buttons)).toEqual([["拒绝", true], ["撤回", true], ["复制", false]]);
-  await heldUndo(workspace);
-  workspace.server.release(UNDO);
-  await expect.poll(buttons).toEqual(before);
 });
 
 it("takes the card away again when the undo changes nothing", async () => {
@@ -460,12 +440,10 @@ it("does a 拒绝 of the card that ⌘Z gave back again after a reload with no a
   let lost = true;
   reroute(workspace.server, ROUTES.reject, (before, init) => lost ? lostAnswer() : before(init));
   await click("[data-proposal-reject]");
-  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试拒绝");
-  await expect.poll(retry).toBeDefined();
+  await expect.poll(() => document.body.textContent).toContain("本次请求未能执行。");
   await workspace.reload();
   lost = false;
-  await expect.poll(retry).toBeDefined();
-  await userEvent.click(retry()!);
+  await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undo();
   await expect.poll(() => [cards(), buttons()]).toEqual([PART, READY]);

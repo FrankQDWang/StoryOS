@@ -5,9 +5,11 @@ import deleteChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import { type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { tryCommand } from "../../src/command-tries.ts";
+import { DECISION_RETRY_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { type ActEnd, createAuthorQueue, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
 import type { Tree } from "../../src/tree-acts.ts";
-import { type SendTries, sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
+import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
 
 // The queue of the acts of the author (ADR 0164): each state of an entry against each answer of the Server.
 
@@ -47,7 +49,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
   /** The titles whose end says that no tree came after the failure. */
   const unread: string[] = [];
   const gates: (() => void)[] = [];
-  const send = async (request: TreeRequest, key: string, tries: SendTries): Promise<TreeResponse> => {
+  const send = async (request: TreeRequest, key: string, limitMs: number): Promise<TreeResponse> => {
     if (request.kind === "delete-chapter") {
       sent.push(`${key} delete ${request.chapterId} at ${request.expectedTreeRevision}`);
       await new Promise<void>((resolve) => { gates.push(resolve); });
@@ -55,7 +57,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     }
     if (request.kind !== "update-chapter" && request.kind !== "create-chapter") throw new Error(`unexpected ${request.kind}`);
     const target = request.kind === "update-chapter" ? request.chapterId : "c";
-    sent.push(`${key} ${target}=${request.title} at ${request.expectedTreeRevision}${tries === "once" ? " again" : ""}`);
+    sent.push(`${key} ${target}=${request.title} at ${request.expectedTreeRevision}${limitMs === DECISION_RETRY_LIMIT_MS ? " again" : ""}`);
     if (holds) await new Promise<void>((resolve) => { gates.push(resolve); });
     const answer = answers.shift() ?? (stored.has(key) || request.expectedTreeRevision === String(revision) ? "applied" : "conflicted");
     if (answer === "4xx") throw problem(400, "invalid_request");
@@ -119,21 +121,22 @@ const ROWS: { name: string; setup: Parameters<typeof page>[0]; first: string;
   { name: "conflicted, and the later tree has another title at the second target", setup: { other: { b: "X" } }, first: "conflicted",
     needs: { second: "conflicted", shown: "a X", sent: ["k1 a=A at 3"] },
     free: { second: "conflicted", shown: "a X", sent: ["k1 a=A at 3"] } },
-  { name: "with no answer, and the Server does not have it", setup: { answers: ["no answer", "no answer"] }, first: "unconfirmed",
+  { name: "with no answer, and the Server does not have it", setup: { answers: ["no answer", "no answer", "no answer"] }, first: "unconfirmed",
+    needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again"] },
+    free: { second: "applied 41", shown: "a B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 b=B at 3"] } },
+  { name: "with no answer, and applied by the request after the tree read", setup: { answers: ["no answer", "no answer"] }, first: "applied 41",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 b=B at 4"] } },
+  // The request after the tree read gives the Author Action.
+  { name: "with a lost answer", setup: { answers: ["lost", "no answer"] }, first: "applied 41",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 b=B at 4"] } },
+  { name: "with no answer three times, and the read shows it", setup: { answers: ["lost", "no answer", "no answer"] }, first: "applied null",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k1 a=A at 3 again", "k2 b=B at 4"] } },
+  { name: "with no answer, and the read of the tree fails", setup: { answers: ["no answer", "no answer"], readFails: true }, first: "unconfirmed",
     needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3", "k1 a=A at 3 again"] },
     free: { second: "applied 41", shown: "a B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 3"] } },
-  { name: "with no answer, and applied by the request after the tree read", setup: { answers: ["no answer"] }, first: "applied 41",
-    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
-    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
-  // The request after the tree read gives the Author Action.
-  { name: "with a lost answer", setup: { answers: ["lost"] }, first: "applied 41",
-    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
-    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
-  { name: "with no answer three times, and the read shows it", setup: { answers: ["lost", "no answer"] }, first: "applied null",
-    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
-    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
-  { name: "with no answer, and the read of the tree fails", setup: { answers: ["no answer"], readFails: true }, first: "unconfirmed",
-    needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3"] }, free: { second: "applied 41", shown: "a B", sent: GOES_AT(3) } },
   { name: "settled before, with an answer that the Server cannot give again", setup: { answers: ["historical"] }, first: "historical",
     needs: { second: "historical", shown: "a b", sent: ["k1 a=A at 3"] }, free: { second: "applied 41", shown: "a B", sent: GOES_AT(3) } },
 ];
@@ -333,7 +336,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   });
 
   it("gives the request of a create with no answer to its end, and sends the same request again for it", async () => {
-    const at = page({ answers: ["lost", "no answer"] });
+    const at = page({ answers: ["lost", "no answer", "no answer"] });
     const create = { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const;
     const ends: ActEnd[] = [];
     at.queue.add(create, (end) => { ends.push(end); });
@@ -351,7 +354,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
       .toEqual({ end: { kind: "applied", action: "41", id: "c" }, shown: "A b New", revision: "5" });
     at.rename("b", "b", "B");
     await at.rest();
-    expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k2 a=A at 4", "k1 c=New at 3",
+    expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k1 c=New at 3 again", "k2 a=A at 4", "k1 c=New at 3",
       "k3 b=B at 5"], ends: { A: "applied 42", B: "applied 43" } });
   });
 
@@ -367,7 +370,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   });
 
   it("keeps the lost request of a rename out of the end of the rename that needs it", async () => {
-    const at = page({ answers: ["no answer"], readFails: true });
+    const at = page({ answers: ["no answer", "no answer"], readFails: true });
     const ends: ActEnd[] = [];
     for (const [before, after] of [["a", "A"], ["A", "AA"]] as const) {
       at.queue.add({ kind: "rename", item: "chapter", target: "a", before, after }, (end) => { ends.push(end); });
@@ -392,7 +395,7 @@ describe("the requests of one entry", () => {
   /**
    * Sends the entry. The command requests get `answers` in their order, and "hangs" gets no answer until its limit.
    */
-  const sends = (answers: (Response | "hangs")[], { tries = "twice" }: { tries?: SendTries } = {}) => {
+  const sends = (answers: (Response | "hangs")[], { reads = false }: { reads?: boolean } = {}) => {
     const commands: { key: string | null; body: string; at: number }[] = [];
     const fetchImpl: typeof fetch = (input, init) => {
       const name = `${init?.method} ${new URL(String(input)).pathname}`;
@@ -404,8 +407,9 @@ describe("the requests of one entry", () => {
       const answer = answers.shift()!;
       return answer === "hangs" ? new Promise(() => {}) : Promise.resolve(answer);
     };
-    const result = sendTreeCommand({ baseUrl: "https://storyos.test", fetchImpl, cryptoImpl: crypto }, REQUEST, "key", tries)
-      .then((response) => response.effect.kind, () => "failed");
+    const result = tryCommand((limitMs) =>
+      sendTreeCommand({ baseUrl: "https://storyos.test", fetchImpl, cryptoImpl: crypto }, REQUEST, "key", limitMs),
+    () => Promise.resolve(reads)).then((end) => "answer" in end ? end.answer.effect.kind : end.lost ? "lost" : "failed");
     return { commands, result };
   };
 
@@ -425,19 +429,19 @@ describe("the requests of one entry", () => {
     await vi.advanceTimersByTimeAsync(59_999);
     expect([seconds(commands), ended]).toEqual([[0, 10], false]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await result).toBe("failed");
+    expect(await result).toBe("lost");
     expect(commands.map(({ key, body }) => [key, body])).toEqual([["key", commands[0]!.body], ["key", commands[0]!.body]]);
   });
 
-  it("sends the request after the tree read one time, with 60 s", async () => {
-    const { commands, result } = sends(["hangs"], { tries: "once" });
-    await until(() => commands.length === 1);
+  it("sends the request one more time after the read, with 60 s", async () => {
+    const { commands, result } = sends([json({}, 503), json({}, 503), "hangs"], { reads: true });
+    await until(() => commands.length === 3);
     let ended = false;
     void result.then(() => { ended = true; });
     await vi.advanceTimersByTimeAsync(59_999);
     expect(ended).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect([await result, commands.length]).toEqual(["failed", 1]);
+    expect([await result, commands.length]).toEqual(["lost", 3]);
   });
 
   it.each([

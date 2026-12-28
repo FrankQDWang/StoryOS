@@ -396,15 +396,6 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
   if (changed) write(scope, { ...draft, entries });
 }
 
-/** The Proposal of a read response, or undefined when the response is of another Project or another Proposal. */
-export function proposalOfRead<P extends { proposal_id: string }>(
-  response: { project_scope: ProjectScope; proposal: P } | undefined, scope: ProjectScope, proposalId: string,
-): P | undefined {
-  return response?.project_scope.owner_user_id === scope.owner_user_id
-    && response.project_scope.project_id === scope.project_id && response.proposal.proposal_id === proposalId
-    ? response.proposal : undefined;
-}
-
 /**
  * The candidate text of each accepted Operation, from a read of the accepted Proposal Revision. A read of another
  * Proposal Revision gives no text (`undefined`), because its candidates can differ from the accepted candidates.

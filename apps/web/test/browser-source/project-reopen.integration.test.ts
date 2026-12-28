@@ -134,8 +134,7 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
  * the next request of each given name after the trigger request ends, until `release`. After
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
- * requests and then loses their response. After `applyLate`, a `late`
- * Acceptance that came applies at the first Proposal read after the next Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
+ * requests and then loses their response. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
  * rejection of its Operation. As on the Server (`reject_proposal_operations.rs`), a Rejection of an earlier Proposal
@@ -162,7 +161,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
-  acceptance?: "refused" | "applied" | "late"; switchAfterAcceptance?: boolean;
+  acceptance?: "refused" | "applied"; switchAfterAcceptance?: boolean;
   /** The Editor Session of each creation, in order. A creation after the last one gets the last one. */
   sessions?: string[];
   /** The statistics read gives the counts of the Current Chapter at the time of the read. */
@@ -178,7 +177,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const state = { current: CHAPTER, snapshot: { id: EDITOR_SNAPSHOT, position: "0" }, accepted: false,
     rejected: false, revised: false, edited: false, switches: 0, title: "Chapter A", treeRevision: 3,
     projectTitle: "Project A", projectRevision: 1, projectRenames: [] as string[],
-    late: undefined as { chapter: boolean; session: boolean } | undefined, lateSent: false, earlierB: false,
+    earlierB: false,
     storedBase: undefined as GetEditorSessionResponse | undefined,
     events: [] as Promise<ProjectActivityEvent>[] };
   const project = () => ({ ...scenario.project.project, title: state.projectTitle, open: open() });
@@ -263,10 +262,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     if (name === PROJECT_READ) {
       return jsonResponse({ ...scenario.project, project: project(), revision: String(state.projectRevision) });
     }
-    if (name === chapterRead(CHAPTER)) {
-      if (state.late !== undefined) state.late.chapter = true;
-      return jsonResponse(chapter(CHAPTER));
-    }
+    if (name === chapterRead(CHAPTER)) return jsonResponse(chapter(CHAPTER));
     if (name === chapterRead(CHAPTER_B) && state.earlierB) {
       return jsonResponse({ ...chapter(CHAPTER_B), chapter: { chapter_id: CHAPTER_B, title: "Chapter B",
         current_revision: chapterRevision(EARLIER_REVISION_B, "Earlier text of Chapter B", BLOCK_B) } });
@@ -283,10 +279,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       return jsonResponse({ ...session(), schema_id: scenario.session.schema_id, editor_session:
         { ...scenario.session.editor_session, editor_session_id: state.storedBase ? LATER_SESSION : created } });
     }
-    if (name === SESSION_READ) {
-      if (state.late !== undefined) state.late.session = true;
-      return jsonResponse(state.storedBase ?? session());
-    }
+    if (name === SESSION_READ) return jsonResponse(state.storedBase ?? session());
     if (name === TREE) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope,
@@ -360,11 +353,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         correlation_id: "018f0000-0000-7001-8000-000000000c72", project_scope: scope, chapter_id: listed,
         completeness: "complete", proposals: [] });
     }
-    if (name === PROPOSAL_READ && state.late?.chapter === true && state.late.session) {
-      state.late = undefined;
-      state.accepted = true;
-      settle(ACCEPTANCE_SNAPSHOT);
-    }
     if (name === OTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: at(OTHER, 0) });
     if (name === ANOTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: at(ANOTHER, 1) });
     if (name === RENAME) {
@@ -419,7 +407,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       // A refused Acceptance changes no head, so the Server keeps its Snapshot. An applied one settles a Snapshot.
       const request = JSON.parse(String(init?.body)) as AcceptProposalRequest;
       const input = request.accept_proposal_input;
-      if (acceptance === "late") state.lateSent = true;
       const applied = acceptance === "applied";
       const earlierBase = session().base_snapshot;
       if (applied) {
@@ -546,10 +533,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     changeTreeElsewhere() { state.treeRevision += 1; },
     failNext(names: string[]) { for (const name of names) failing.add(name); },
     earlierChapterB(on: boolean) { state.earlierB = on; },
-    applyLate() {
-      if (!state.lateSent) throw new Error("The fake got no Acceptance command to apply late.");
-      if (!state.accepted) state.late = { chapter: false, session: false };
-    },
     holdAfter(trigger: string, names: string[]) { armed = { trigger, names }; },
     hold(names: string[]) { holding = new Set(names); },
     holdEach(on: boolean) { holdEach = on; },
@@ -627,18 +610,6 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
   await expect.poll(() => ({ kind: loaded.state.kind, title: shown().title }))
     .toEqual({ kind: "project-ready", title: "Chapter A" });
   return { root: loaded.root, shown, state: loaded.state };
-}
-
-/** Loads the page again with the Local Edit Journal and the session storage of the tab. */
-async function reloadWorkspace(server: ReturnType<typeof fakeServer>) {
-  for (const unmount of unmounts.splice(0)) unmount();
-  document.body.innerHTML = '<main id="app"></main>';
-  const loaded = await loadStoryOSWebState({ documentImpl: document,
-    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
-    fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-  const view = mountStage1View(loaded.root, loaded);
-  unmounts.push(() => view.unmount());
-  return loaded.root;
 }
 
 /** The reads of the open that a reopen after a command sends again (the Project and the list), and the protocol read. */
@@ -1706,15 +1677,13 @@ it.each([
 });
 
 const REFUSED_REJECTION = "此次拒绝未生效，请检查当前候选文字。";
-/** The requests of a refused rejection: the read of the list and the Proposal before the reopen, the reopen, and the
- * read of the list at the end of the decision (decision 6 of #1900), as after a refused acceptance. */
+/** The requests of a refused rejection: the read of the list and the Proposal, and the reopen. */
 const REFUSED_LATER = [REJECTION, openProposalsRead(CHAPTER), PROPOSAL_READ, ...REOPEN_AFTER_DECISION,
-  SESSION_READ, openProposalsRead(CHAPTER)];
+  SESSION_READ];
 
 /**
  * Holds the reopen after a refused rejection until the list read and the Proposal read of the decision started, and then
- * releases it. So the refresh of the decision and its end are two renders, as on a quiet host, also when each task
- * starts late (issue 2313). On a slow host the two can be one render with one list read; no test covers that order.
+ * releases it.
  */
 async function reopenAfterDecisionReads(server: ReturnType<typeof fakeServer>, from: number) {
   try {
@@ -1809,19 +1778,6 @@ it("shows no card and no sentence after a refused rejection when another tab rej
     .toEqual({ ...expected, later: sorted(REFUSED_LATER), unexpected: [] });
 });
 
-/** The status of an accepted Proposal whose Acceptance record the Local Edit Journal keeps. */
-const UNCONFIRMED_APPLIED = "正文已变化；此次接受结果尚未确认。请重试同一操作。";
-
-/**
- * Waits until the editor part checked the Acceptance records of the Local Edit Journal and no request is in flight. A
- * second open starts before the end of that check, and the status shows only after it.
- */
-async function journalChecked(root: HTMLElement, server: ReturnType<typeof fakeServer>) {
-  await expect.poll(() => root.querySelector(`[data-proposal-decision="${PROPOSAL.proposal_id}"]`)?.textContent)
-    .toBe(`${UNCONFIRMED_APPLIED}重试接受`);
-  await expect.poll(server.inFlight).toEqual([]);
-}
-
 it("opens the Project again one time after an applied acceptance", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied" });
@@ -1838,7 +1794,6 @@ it("opens the Project again one time after an applied acceptance", async () => {
   const revision = () => workspace.root.querySelector("[data-authoritative-revision-id]")
     ?.getAttribute("data-authoritative-revision-id");
   await expect.poll(revision).toBe(ACCEPTED_REVISION);
-  // The settled Acceptance removed its record, so the editor opens for input after the check of the Journal.
   await expect.poll(() => workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable"))
     .toBe("true");
   await expect.poll(server.inFlight).toEqual([]);
@@ -2074,42 +2029,10 @@ it("opens the Project one time after an applied acceptance whose response was lo
   const revision = () => workspace.root.querySelector("[data-authoritative-revision-id]")
     ?.getAttribute("data-authoritative-revision-id");
   await expect.poll(revision).toBe(ACCEPTED_REVISION);
-  await journalChecked(workspace.root, server);
   const open = () => openReads(server.log.started.slice(before)).sort();
   await settledRequests(server, open, [PROTOCOL, LIST, PROJECT_READ].sort());
   expect({ open: open(), revision: revision(),
     unexpected: server.log.unexpected }).toEqual({ open: [PROTOCOL, LIST, PROJECT_READ].sort(),
-    revision: ACCEPTED_REVISION, unexpected: [] });
-});
-
-it("opens the Project again when a reload read the Chapter before the Server applied a lost acceptance", async () => {
-  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
-    proposals: true, acceptance: "late", lost: [ACCEPTANCE] });
-  const workspace = await openWorkspace(server);
-  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-  await expect.poll(() => accept()?.disabled).toBe(false);
-  accept()!.click();
-  // The page cannot know the result, so it opens the Project again and offers the same Acceptance again.
-  await expect.poll(() => workspace.root.querySelector(`[data-proposal-decision="${PROPOSAL.proposal_id}"]`)
-    ?.textContent).toBe("接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受");
-  await expect.poll(server.inFlight).toEqual([]);
-  const before = server.log.started.length;
-
-  // The author reloads the page. The Server applies the Acceptance after the reload read the Chapter.
-  server.applyLate(); // The test names the moment, not the order of the requests of the first view (issue 2313).
-  const reloaded = await reloadWorkspace(server);
-
-  const revision = () => reloaded.querySelector("[data-authoritative-revision-id]")
-    ?.getAttribute("data-authoritative-revision-id");
-  await expect.poll(revision).toBe(ACCEPTED_REVISION);
-  await journalChecked(reloaded, server);
-  const open = () => openReads(server.log.started.slice(before)).sort();
-  await settledRequests(server, open, [PROTOCOL, LIST, LIST, PROJECT_READ, PROJECT_READ].sort());
-  expect({ open: open(), revision: revision(),
-    // The reload opens the Project with each check of the first open. The Journal finds the applied Acceptance, which
-    // the editor does not show, so the page reopens the Project after it.
-    unexpected: server.log.unexpected }).toEqual({ open: [PROTOCOL, LIST, LIST, PROJECT_READ, PROJECT_READ].sort(),
     revision: ACCEPTED_REVISION, unexpected: [] });
 });
 
@@ -2181,59 +2104,6 @@ it.each([
   await expect.poll(() => server.count(ACTIVITY_READ) > activityReads && server.inFlight().length === 0).toBe(true);
   expect(server.log.unexpected).toEqual([]);
 });
-
-it("removes the fact of no open suggestion when a reload finds an applied Acceptance that the editor does not show",
-  async () => {
-    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ, chapterRead(CHAPTER_B),
-      openProposalsRead(CHAPTER_B)], commands: [SESSION_CREATE, ACCEPTANCE], proposals: true,
-    acceptance: "late", lost: [ACCEPTANCE] });
-    const workspace = await openWorkspace(server);
-    const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-    await expect.poll(() => accept()?.disabled).toBe(false);
-    accept()!.click();
-    await expect.poll(() => workspace.root.querySelector(`[data-proposal-decision="${PROPOSAL.proposal_id}"]`)
-      ?.textContent).toBe("接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受");
-    await expect.poll(server.inFlight).toEqual([]);
-    // The reload waits for its Proposal read until the copy of Chapter B has the fact. The Server applies the
-    // Acceptance at that read, and the list of Chapter A answers after it: the list is empty before and after the
-    // reopen, so only the recovery of the Acceptance can remove the fact.
-    server.hold([PROPOSAL_READ, openProposalsRead(CHAPTER)]);
-    // The test names the moment of the late Acceptance, not the order of the requests of the first view (issue 2313).
-    server.applyLate();
-    const reloaded = await reloadWorkspace(server);
-    const button = () => reloaded.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${CHAPTER_B}"]`);
-    await expect.poll(() => [button()?.disabled, server.inFlight()])
-      .toEqual([false, [PROPOSAL_READ, openProposalsRead(CHAPTER)].sort()]);
-    // The stay timer of the pointer is a real timer here.
-    button()!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-    await expect.poll(() => server.log.consumed.includes(openProposalsRead(CHAPTER_B))
-      && server.log.consumed.includes(chapterRead(CHAPTER_B))).toBe(true);
-    button()!.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
-    server.releaseOnly([PROPOSAL_READ]);
-    const revision = () => reloaded.querySelector("[data-authoritative-revision-id]")
-      ?.getAttribute("data-authoritative-revision-id");
-    await expect.poll(revision).toBe(ACCEPTED_REVISION);
-    server.release();
-    await journalChecked(reloaded, server);
-    // The Acceptance waits for a retry, so the quiet step of a selection refuses. Until then the screen shows the
-    // Arriving Chapter B and its fact.
-    const facts: string[] = [];
-    const observer = new MutationObserver(() => {
-      const fact = reloaded.querySelector("[data-arrival-no-open-suggestion]")
-        ?.getAttribute("data-arrival-no-open-suggestion") ?? "";
-      if (fact !== "" && facts.at(-1) !== fact) facts.push(fact);
-    });
-    observer.observe(reloaded, { subtree: true, childList: true, attributes: true });
-
-    button()!.click();
-
-    await expect.poll(() => reloaded.querySelector('.editor-panel [role="alert"]')?.textContent)
-      .toBe("无法切换章节：请先重试未确认的操作。");
-    observer.disconnect();
-    expect({ facts, inFlight: server.inFlight() }).toEqual({ facts: ["false"], inFlight: [] });
-    expect(server.log.unexpected).toEqual([]);
-  });
 
 // Fewer steps in series for the open, an Acceptance, and a Rejection (#1937).
 
@@ -2627,43 +2497,6 @@ it.each([
   expect({ held, pages: record.pages, unexpected: server.log.unexpected }).toEqual({
     held: { text: PROPOSAL.candidate_text, top: held!.top, height: held!.height, card: false },
     pages: [held], unexpected: [] });
-});
-
-// #2296: after an applied Acceptance whose response was lost, the page shows the new Revision with the retry of the
-// status line and no card. So the retry holds no Block, and no page shows the held form. The held form of a card at the
-// Revision of the answer ends at that answer (`proposal-decision-at-click.integration.test.ts`). This fake applies the
-// retry again and settles a second Snapshot, so the save state needs attention after it, as on `main`.
-it("shows no held form at the retry of an applied acceptance whose response was lost", async () => {
-  const lost = [ACCEPTANCE];
-  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
-    proposals: true, acceptance: "applied", lost });
-  const workspace = await openWorkspace(server);
-  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-  await expect.poll(() => accept()?.disabled).toBe(false);
-  accept()!.click();
-  const revision = () => workspace.root.querySelector("[data-authoritative-revision-id]")
-    ?.getAttribute("data-authoritative-revision-id");
-  await expect.poll(revision).toBe(ACCEPTED_REVISION);
-  await journalChecked(workspace.root, server);
-  await expect.poll(server.inFlight).toEqual([]);
-  const retries = () => [...workspace.root.querySelectorAll<HTMLButtonElement>("button")]
-    .filter((button) => button.textContent === "重试接受")
-    .map((button) => button.closest("[data-proposal-decision]") === null ? "card" : "status");
-  expect({ retries: retries(), cards: workspace.root.querySelectorAll(".block-proposal").length })
-    .toEqual({ retries: ["status"], cards: 0 });
-  let form = false;
-  const observer = new MutationObserver(() => {
-    form ||= workspace.root.querySelector("[data-accepted-text]") !== null;
-  });
-  observer.observe(workspace.root, { subtree: true, childList: true, attributes: true, characterData: true });
-  lost.length = 0;
-  workspace.root.querySelector<HTMLButtonElement>(`[data-proposal-decision="${PROPOSAL.proposal_id}"] button`)!.click();
-  await expect.poll(retries).toEqual([]);
-  await expect.poll(server.inFlight).toEqual([]);
-  observer.disconnect();
-  expect({ form, revision: revision(), unexpected: server.log.unexpected })
-    .toEqual({ form: false, revision: ACCEPTED_REVISION, unexpected: [] });
 });
 
 // #2296: a switch to a Chapter with no local copy after the applied answer of an Accept, while the reopen waits, shows

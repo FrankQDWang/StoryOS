@@ -8,8 +8,6 @@ import type { ApplyAuthorEditRequest, AuthorEditPrimitive }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
-import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { refusedSave, sha256 } from "./chapter-arrival-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -38,12 +36,11 @@ const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JS
   }[PROBLEMS[answer][1]] }), { status: PROBLEMS[answer][0], headers: { "content-type": "application/json" } });
 
 /**
- * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, `revoked` is a
- * fetch that rejects with a revoked `Proxy` (#2188), a key of `PROBLEMS` is that typed problem, and an effect is a
+ * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, a key of `PROBLEMS` is that typed problem, and an effect is a
  * settled answer with that effect. `applies`: at this answer, the Server state has the Operation as applied, by this
  * command or by another browser.
  */
-export type Answer = "lost" | "revoked" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
+export type Answer = "lost" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
 export type Route = "acceptances" | "rejections" | "withdrawals";
 /** One planned command: the route that it must have, and the answer of the Server. */
 export type Planned = [Route, Answer];
@@ -129,7 +126,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const revisions = [...options.revisions ?? []];
   const otherChapters = options.otherChapters ?? [];
   const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
-    answers: [] as (() => void)[], nextAnswer: false, holdReads: false, list: [] as (() => void)[],
+    answers: [] as (() => void)[], holdReads: false, list: [] as (() => void)[],
     read: [] as ((earlier?: Proposal) => void)[], holdList: false, holdRead: false };
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
@@ -143,32 +140,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const keys: string[] = [];
   /** Each request that the fake gets. */
   const requests: string[] = [];
-  /** The value of the last planned rejection that is not `lost`. */
-  let rejected: unknown;
-  const rejectRevoked = (): never => {
-    const { proxy, revoke } = Proxy.revocable({}, {});
-    revoke();
-    rejected = proxy;
-    throw proxy;
-  };
-  // `refusal`: a Server before ADR 0165 recorded a refusal of the first Acceptance command, and the read of the Proposal
-  // gives it. The Server of today records none.
-  const state: { resolution?: "applied" | "rejected" | "withdrawn"; refusal?: true;
-    rejectedIds: string[]; superseded?: true } = { rejectedIds: [] };
+  const state: { resolution?: "applied" | "rejected" | "withdrawn"; rejectedIds: string[]; superseded?: true }
+    = { rejectedIds: [] };
   const resolve = (resolution: "applied" | "rejected" | "withdrawn") => {
     state.resolution = resolution;
     list.proposals = open;
-  };
-  const refusal = () => {
-    const first = commands.find((command) => command.route === "acceptances");
-    return state.refusal !== true || first === undefined ? proposal.latest_acceptance_refusal : { kind: "present" as const,
-      refusal_id: "018f0000-0000-7001-8000-000000218201", correlation_id: first.correlation,
-      reason: "invalid_challenge" as const, boundary: "challenge" as const, command_schema: "storyos.command.accept-proposal.request.v1",
-      refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
-      client_contract_revision: workspace.partition.client_contract_revision,
-      security_policy_revision: workspace.partition.security_policy_revision,
-      limit_profile_revision: workspace.partition.limit_profile_revision,
-      challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
   };
   // A resolved Withdrawal closes the Proposal and keeps its Operations
   // (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:143-146).
@@ -177,12 +153,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // (crates/storyos-adapter-postgres/src/create_agent_run_supersession.rs:100-110).
   const read = () => state.superseded === true ? { ...current, closure: "superseded", reservation_state: "resolved",
     operations: current.operations.map((operation) => ({ ...operation, reservation_state: "resolved" })) }
-    : state.resolution === undefined ? { ...current, latest_acceptance_refusal: refusal(),
+    : state.resolution === undefined ? { ...current,
     operations: current.operations.map((operation) => state.rejectedIds.includes(operation.operation_id)
       ? { ...operation, resolution: "rejected", reservation_state: "resolved" } : operation) }
-    : state.resolution === "withdrawn" ? { ...current, closure: "withdrawn", latest_acceptance_refusal: refusal() }
+    : state.resolution === "withdrawn" ? { ...current, closure: "withdrawn" }
     : { ...current, operation_resolution: state.resolution, reservation_state: "resolved",
-      latest_acceptance_refusal: refusal(),
       operations: current.operations.map((operation) => ({ ...operation,
         resolution: state.rejectedIds.includes(operation.operation_id) ? "rejected" : state.resolution!,
         reservation_state: "resolved" })) };
@@ -351,15 +326,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const answer = planned[1];
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
     if (answer === "lost") throw new LostConnection("Failed to fetch");
-    if (answer === "revoked") return rejectRevoked();
-    // The answer that the test named with `holdNextAnswer` waits until `releaseAnswers`, also a problem answer.
-    const named = async () => {
-      if (!holds.nextAnswer) return;
-      holds.nextAnswer = false;
-      await new Promise<void>((resolve) => { holds.answers.push(resolve); });
-    };
     if (typeof answer === "string") {
-      await named();
       return problem(route, answer);
     }
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
@@ -373,7 +340,6 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     } else if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
     if (options.holdAnswers === true) await new Promise<void>((resolve) => { holds.answers.push(resolve); });
-    else await named();
     // The Revision of an open Proposal stores `valid` (crates/storyos-adapter-postgres/src/open_block_proposal.rs:258).
     // The read gives the validation of a failure over it (crates/storyos-adapter-postgres/src/get_proposal.rs:22), and
     // the Withdrawal keeps the stored value.
@@ -391,26 +357,19 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const handle = async (request: Request): Promise<Response> => {
     requests.push(`${request.method} ${new URL(request.url).pathname}`);
     try { return await serve(request); } catch (error) {
-      // A planned rejection can be a revoked Proxy: the test of identity comes first.
-      if (rejected !== undefined && error === rejected) throw error;
       if (error instanceof LostConnection || error instanceof UnexpectedRequest) throw error;
       return refuse(request, `unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, edits, events, state, keys, requests, rejected: () => rejected,
+  return { fetchImpl, unexpected, commands, edits, events, state, keys, requests,
     /** The number of decision commands that wait for `release`. */
     held: () => holds.decisions.length,
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
     heldEdits: () => holds.edits.length,
     /** The number of decision answers that wait for `releaseAnswers`. */
     heldAnswers: () => holds.answers.length,
-    releaseAnswers: () => { holds.nextAnswer = false; for (const resolve of holds.answers.splice(0)) resolve(); },
-    /**
-     * The answer of the next decision command that has an answer waits until `releaseAnswers`. The fake holds only the
-     * first request of a command, so a test holds the answer of a retry with this (issue 2313).
-     */
-    holdNextAnswer: () => { holds.nextAnswer = true; },
+    releaseAnswers: () => { for (const resolve of holds.answers.splice(0)) resolve(); },
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
     /** From now, each read of the Proposal and of the list waits until `releaseReads`. */
     holdReads: () => { holds.holdReads = true; },
@@ -471,98 +430,4 @@ export async function mounted(workspace: EditorReadyState, proposal: Proposal, f
     };
     try { await check(tab, click); } finally { await tab.unmount(); }
   });
-}
-
-export const acceptCall = (workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) => ({
-  baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId: proposal.proposal_id,
-  operationId: proposal.operations[0]!.operation_id, proposalRevisionId: proposal.revision_id,
-  validationReceiptId: proposalFixture.proposal.validation_receipt.validation_receipt_id,
-  authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id });
-
-export const rejectCall = (workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) => ({
-  baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId: proposal.proposal_id,
-  operationId: proposal.operations[0]!.operation_id, proposalRevisionId: proposal.revision_id,
-  targetRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id });
-
-// Each row is a request that the Server or a native `fetch` refuses. A native `fetch` refuses the `native` rows before
-// delivery: they reject, and the fake does not see them. Each other row rejects and goes to `unexpected` one time. No
-// row uses a planned answer or changes the Proposal. The last row is a click of the flow: it sends the command two times,
-// because the flow sends a command again one time after a send with no answer.
-export const REFUSED: [string, true | undefined, (fetchImpl: typeof fetch, urls: Record<string, string>,
-  workspace: EditorReadyState, proposal: Proposal) => Promise<unknown>][] = [
-  ["a call with another `this`", true, (fetchImpl, urls) => fetchImpl.call({}, urls.list!)],
-  ["an aborted signal", true, (fetchImpl, urls) => fetchImpl(urls.list!, { signal: AbortSignal.abort() })],
-  ["a GET with a body", true, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "GET", body: "{}" })],
-  ["a command with `application/json; charset`", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
-    { method: "POST", headers: { ...KEYED, "content-type": "application/json; charset" }, body: "{}" })],
-  ["a command with `text/plain`", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
-    { method: "POST", headers: { ...KEYED, "content-type": "text/plain" }, body: "{}" })],
-  ["a command whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
-    { method: "POST", headers: KEYED, body: "{" })],
-  ["a POST of the list", undefined, (fetchImpl, urls) => fetchImpl(urls.list!, { method: "POST" })],
-  ["a POST of the read", undefined, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "POST" })],
-  ["a command on the route that is not planned", undefined, (fetchImpl, urls) => fetchImpl(urls.rejections!,
-    { method: "POST", headers: KEYED, body: "{}" })],
-  ["a command with no key", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
-  ["an Acceptance that selects an Operation that is not of the Proposal", undefined,
-    (fetchImpl, _, workspace, proposal) => acceptDisplayedBlockProposal({ ...acceptCall(workspace, proposal, fetchImpl),
-      operationId: "018f0000-0000-7001-8000-0000000000ee" })],
-];
-const KEYED = { "content-type": "application/json", "idempotency-key": "018f0000-0000-7001-8000-000000000999" };
-
-/** A Withdrawal of the flow, as a click sends it. */
-const withdrawal = (fetchImpl: typeof fetch, workspace: EditorReadyState, proposal: Proposal, proposalId: string) =>
-  withdrawDisplayedBlockProposal({ baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId,
-    proposalRevisionId: proposal.revision_id,
-    targetRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id });
-
-/**
- * The rows of the Withdrawal route (#2188), for a fake with a planned Withdrawal. Each is a click of the flow with one
- * change: a Withdrawal command that the fake refuses.
- */
-export const WITHDRAWAL_REFUSED: typeof REFUSED = [
-  ["a Withdrawal command with a nonce", undefined, (fetchImpl, _, workspace, proposal) => {
-    const send = fetchImpl;
-    return withdrawal((input, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("x-storyos-anti-forgery", "a".repeat(64));
-      return send(input, { ...init, headers });
-    }, workspace, proposal, proposal.proposal_id);
-  }],
-  ["a Withdrawal of another Proposal", undefined, (fetchImpl, _, workspace, proposal) =>
-    withdrawal(fetchImpl, workspace, proposal, "018f0000-0000-7001-8000-0000000000ef")],
-];
-
-/**
- * Sends one row of `REFUSED` to a new fake, and expects that the fake refuses it and changes nothing. `others` are the
- * other Proposals that the fake serves, and `planned` is its planned command.
- */
-export async function refusedByTheFake(name: string, native: true | undefined, call: (typeof REFUSED)[number][2],
-  others: (workspace: EditorReadyState) => Proposal[] = () => [],
-  planned: Planned[] = [accepted({ kind: "applied" })]) {
-  const test = await openJournalAppendTestWorkspace();
-  const proposal = candidateFor(test.workspace);
-  const transport = server(test.workspace, proposal, planned, others(test.workspace));
-  const project = `${location.origin}/api/v1/projects/${test.workspace.partition.project_scope.project_id}`;
-  const urls = { list: `${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,
-    read: `${project}/proposals/${proposal.proposal_id}`,
-    other: `${project}/proposals/${others(test.workspace)[0]?.proposal_id ?? "none"}`,
-    acceptances: `${project}/proposals/${proposal.proposal_id}/acceptances`,
-    rejections: `${project}/proposals/${proposal.proposal_id}/rejections`,
-    withdrawals: `${project}/proposals/${proposal.proposal_id}/withdrawals` };
-  const fake = () => ({ planned: planned.length, resolution: transport.state.resolution,
-    commands: transport.commands.length, events: [...transport.events] });
-  try {
-    const before = fake();
-    const result = await Promise.resolve().then(() => call(transport.fetchImpl, urls, test.workspace, proposal))
-      .then(() => "returns", () => "rejects");
-    // A click of the Acceptance flow sends the command two times, and a click of the Withdrawal flow one time.
-    const sends = name.startsWith("an Acceptance") ? 2 : name.startsWith("a Withdrawal") ? 1 : 0;
-    expect({ result, unexpected: transport.unexpected.length, reasons: new Set(transport.unexpected).size,
-      fake: fake() }).toEqual({ result: "rejects", unexpected: native ? 0 : sends > 0 ? sends : 1,
-      reasons: native ? 0 : 1, fake: before });
-  } finally {
-    await test.close();
-  }
 }

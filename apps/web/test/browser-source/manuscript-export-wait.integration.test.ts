@@ -111,8 +111,7 @@ const WAITING = { outcome: "waiting", button: "正在导出…", sentence: "" };
 const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
 function suggest(server: Server) {
   suggestBlockEdit(server);
-  // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so the tab does not know
-  // the result.
+  // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so no request gets an answer.
   server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
     message: "The Project store is unavailable." }, 503));
 }
@@ -128,7 +127,8 @@ function suggestAndApply(server: Server) {
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, revision, body: CANDIDATE };
     Reflect.deleteProperty(server.lists, CHAPTER);
     return jsonResponse(await acceptanceAnswer(String(init?.body), new Headers(init?.headers).get("idempotency-key") ?? "",
-      SCOPE, PROPOSAL, { kind: "applied", authoritative_revision: { revision_id: revision },
+      SCOPE, PROPOSAL, { kind: "applied", authoritative_revision: { revision_id: revision,
+        body: CANDIDATE, blocks: [{ ...proposalFixture.proposal.operations[0]!, text: CANDIDATE }] },
         authoritative_commit_id: "018f0000-0000-7001-8000-000000000476" }));
   });
 }
@@ -354,12 +354,9 @@ it.each([
       .toEqual({ notice: "Beta?", made: [], unexpected: [] });
   });
 
-// A 接受 or 撤销 that works at the click is a part of the state that the click shows. With no known result, the
-// Server can have the earlier text.
+// A 撤销 that works at the click is a part of the state that the click shows. With no known result, the Server can have
+// the earlier text.
 it.each([
-  { name: "an Accept with no known result", held: ACCEPT,
-    prepare: suggest,
-    start: clickAccept },
   { name: "an Author Undo whose answer the page does not know", held: UNDO,
     prepare: (server: Server) => {
       Object.assign(server, { undo: true, undoAnswer: { status: "ok" } });
@@ -392,9 +389,10 @@ it.each([
 });
 
 const REJECT = `POST ${P}/proposals/${PROPOSAL}/rejections`;
-// A 拒绝 that the Server refuses, or a 撤销 that is not available, changes nothing of the text. The click showed another
+// A 接受 with no answer, a 拒绝 that the Server refuses, or a 撤销 that is not available, changes nothing of the text. The click showed another
 // state, so the sentence shows one time, and 重试 then exports the text of the Server.
 it.each([
+  { name: "an Accept with no answer", held: ACCEPT, prepare: suggest, start: clickAccept },
   { name: "a refused Reject", held: REJECT,
     prepare: (server: Server) => {
       suggest(server);

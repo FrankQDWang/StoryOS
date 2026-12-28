@@ -609,6 +609,14 @@ async function expectRequests(server: { requests: string[] }, before: number, st
 const SAVE_B: (string[] | AnyOrder)[] = [[AUTHOR_EDITS],
   { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
 
+/**
+ * That save, and a switch to another Chapter directly after it. The first read of the switch has no order with the reads of
+ * the save, and the statistics read can start at each step of the switch.
+ */
+const saveAndSwitch = (chapterId: string, panels: string[]): (string[] | AnyOrder)[] => [[AUTHOR_EDITS],
+  { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/chapters/${chapterId}`] },
+  { anyOrder: [`GET ${P}/manuscript/statistics`, SWITCH, ...reopenSteps(chapterId)] }, { anyOrder: panels }];
+
 const READY = { title: "Chapter B", body: "Beta", editable: true, alert: undefined };
 // The footer while an Arriving Chapter accepts no input (#1934).
 const OPENING = "正在打开本章…";
@@ -1052,10 +1060,7 @@ it.each([
   // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, proposal], [AUTHOR_EDITS],
-    { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
-    [`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
-    { anyOrder: [...panelReads(CHAPTER), proposal] });
+    [...PANEL_READS, ACTIVITY, proposal], ...saveAndSwitch(CHAPTER, [...panelReads(CHAPTER), proposal]));
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
     stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
 });
@@ -1090,10 +1095,8 @@ it("sends no command of a Proposal navigation whose Chapter read answers after a
   // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
   // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [AUTHOR_EDITS],
-    { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
-    [`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
-    { anyOrder: [...panelReads(CHAPTER), proposal] });
+  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal],
+    ...saveAndSwitch(CHAPTER, [...panelReads(CHAPTER), proposal]));
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
     stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
 });
@@ -1244,7 +1247,7 @@ it.each([
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B, [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
+      ...saveAndSwitch(CHAPTER_C, panelReads(CHAPTER_C)));
     expect({ waiting, stored: [workspace.server.texts[CHAPTER_B]!.body, workspace.server.texts[CHAPTER_C]!.body],
       switches: workspace.server.switches }).toEqual({
       waiting: { ...READY, body: `Beta?${key}`, arriving: "true", save: "saving", notice: undefined },
@@ -1253,10 +1256,9 @@ it.each([
 
 it.each([
   { later: "Chapter A", chapter: CHAPTER, shown: { title: "Chapter A", body: "Base", editable: true, alert: undefined },
-    idle: false, after: [[`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
-      { anyOrder: panelReads(CHAPTER) }], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
+    idle: false, after: saveAndSwitch(CHAPTER, panelReads(CHAPTER)), switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
   // A selection of the Chapter of the hand-over ends the waiting selection. Then the idle timer sends the Author Edit.
-  { later: "Chapter B", chapter: CHAPTER_B, shown: { ...READY, body: "Beta?" }, idle: true, after: [],
+  { later: "Chapter B", chapter: CHAPTER_B, shown: { ...READY, body: "Beta?" }, idle: true, after: SAVE_B,
     switches: [[CHAPTER, CHAPTER_B]] },
 ])("replaces a waiting selection of Chapter C with a later selection of $later while the hand-over waits",
   async ({ chapter, shown, idle, after, switches }) => {
@@ -1276,7 +1278,7 @@ it.each([
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...shown, save: "saved", notice: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B, ...after);
+      ...after);
     expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
       stored: "Beta?", switches });
   });
@@ -1312,29 +1314,6 @@ it.each([
   expect({ waiting, switches: workspace.server.switches }).toEqual({
     waiting: { ...READY, body: "Beta?", arriving: "true", notice: undefined }, switches });
 });
-
-it("sends no Author Edit of the Arrival Input when the Local Edit Journal cannot give the input check of the editor",
-  async () => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.server.hold(READ_B);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd("?");
-    workspace.server.hold(SESSION_READ);
-    workspace.server.release(READ_B);
-    await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
-
-    // The read of the Acceptance records fails when the editor of Chapter B starts.
-    journalFaults.acceptanceRead = true;
-    workspace.server.release(SESSION_READ);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-      .toEqual({ ...READY, editable: false, alert: "接受记录暂不可读取，请检查本地数据。", save: "saved",
-        notice: "Beta?" });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  });
 
 it("sends no Author Edit of the Arrival Input when another tab changes the Current Chapter before the reopen", async () => {
   const workspace = await openWorkspace();

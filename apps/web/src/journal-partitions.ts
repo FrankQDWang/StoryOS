@@ -1,5 +1,5 @@
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { requestResult, transactionResult } from "./indexed-db-request.ts";
+import { transactionResult } from "./indexed-db-request.ts";
 import { recoveryRowKey, type RecoveryRow } from "./local-recovery-record.ts";
 
 // The Local Edit Journal has a partition for each Editor Session. The tab that edits a Project goes on in the one
@@ -37,22 +37,6 @@ export function endRepeats(error: unknown): boolean {
     }
   }
   return error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
-}
-
-/** A decision with no result. A record of before #2689 does not name its Chapter. */
-export interface OpenDecision { readonly chapter_id?: string }
-
-/**
- * The Acceptances and Rejections of the partition with no result, which a load can send. With `withdrawals`, the Withdrawals
- * with no result too.
- */
-export async function openDecisionsOf(database: IDBDatabase, partitionId: string, withdrawals: boolean): Promise<readonly OpenDecision[]> {
-  const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
-  const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
-    `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
-  const [acceptances, rejections, others] = await Promise.all([rows("acceptance:"), rows("rejection:"),
-    withdrawals ? rows("withdraw:") : []]) as [OpenDecision[], OpenDecision[], (OpenDecision & { settlement?: unknown })[]];
-  return [...acceptances, ...rejections, ...others.filter((row) => row.settlement === "unresolved")];
 }
 
 /** Writes rows of 本地恢复内容 with a text that no page sends. They stay after a crash of the browser. */

@@ -33,7 +33,6 @@ const STATES: Record<State, End> = {
   "a decision has no answer": ["Second", "Third new.", []],
   "two Editor Sessions have text": ["Second", "Third new.", [A, [CANDIDATE, "Third new.c"]]],
 };
-const accepted = (state: State, named: boolean) => named && state === "a decision has no answer";
 const UNREAD = "无法读取本地恢复内容";
 const unread = () => document.querySelector("[data-local-recovery] [role=alert]")?.textContent;
 const list = () => [...document.querySelectorAll("[data-local-recovery] article")].map((row) =>
@@ -87,16 +86,16 @@ it.each((Object.keys(STATES) as State[]).flatMap((state) => [true, false].map((n
     const [second, candidate, all] = STATES[state];
     const rows = named && state === "two Editor Sessions have text" ? all.slice(1) : all;
     const shows = (typed: string) => {
-      const body = `${accepted(state, named) ? "First new." : "Base"}\n${second}${typed}\nThird`;
+      const body = `Base\n${second}${typed}\nThird`;
       return expect.poll(async () => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), server.texts[CHAPTER]!.body,
         [...document.querySelectorAll(".block-proposal-text")].at(-1)?.textContent,
         (await server.candidateEdit!(THIRD_PART.operation_id, [])).before, list().sort()])
         .toEqual([body, true, "saved", body, candidate, candidate, [...rows].sort()]);
     };
-    // A decision with no answer waits for the author.
-    if (accepted(state, named)) await userEvent.click(page.getByRole("button", { name: "重试接受" }).last());
     await shows("");
-    if (!named) expect([server.saveKeys, server.requests.includes(ROUTES.accept)]).toEqual([[], false]);
+    // No page sends a decision that an earlier page stored.
+    expect(server.requests.includes(ROUTES.accept)).toBe(false);
+    if (!named) expect(server.saveKeys).toEqual([]);
     // The page goes on, and one more load changes nothing.
     await applyTrustedInput({ operation: "click_block_end", block: second.split("\n").length });
     await applyTrustedInput({ operation: "insert_text", text: "n" });

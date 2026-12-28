@@ -14,7 +14,6 @@ export type CardAtClick = { readonly accept: boolean; readonly reject: boolean; 
 
 type Card = BlockProposalProjection;
 const decides = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible">) => card.eligible || card.rejectEligible === true || card.withdrawEligible === true;
-const retries = (card: Card) => card.retryPending === true || card.retryRejection === true;
 
 /** What `card` shows now, or `undefined` for a card with no button of a decision. */
 export const cardAtClick = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible" | "copyEligible"
@@ -24,23 +23,23 @@ export const cardAtClick = (card: Pick<Card, "eligible" | "rejectEligible" | "wi
 
 /**
  * `card` in its waiting form: during a decision or an Author Undo (`runs`), and after it until the card has a button of
- * its own again, or until no press of ⌘Z waits (`pressWaits`). A card with 重试接受 or 重试拒绝 does not change.
+ * its own again, or until no press of ⌘Z waits (`pressWaits`).
  */
 export const waitingCard = (card: Card, shown: CardAtClick | undefined, runs: boolean, pressWaits: boolean): Card => {
   const current = !runs && decides(card);
-  return shown === undefined || retries(card) || current && !pressWaits ? card
+  return shown === undefined || current && !pressWaits ? card
     : { ...card, eligible: false, rejectEligible: false, withdrawEligible: false, copyEligible: shown.copy,
       earlierBase: shown.note, waits: { ...shown, pressOnly: current } };
 };
 
 /** The card of an accepted Operation as its Author Undo gives it back. The Undo makes a new base, so it has no note. */
-export const undoneCard = (card: Card): Card => ({ ...card, retryPending: false, earlierBase: false,
+export const undoneCard = (card: Card): Card => ({ ...card, earlierBase: false,
   eligible: true, rejectEligible: true, withdrawEligible: false, copyEligible: false, waits: undefined });
 
-/** The card of a rejected Operation as its Author Undo gives it back: as at the click, or as before a 重试拒绝. */
+/** The card of a rejected Operation as its Author Undo gives it back, as at the click. */
 export const unrejectedCard = (card: Card): Card => {
-  const shown = card.beforeRetry ?? cardAtClick(card);
-  return { ...card, focused: false, retryRejection: false, beforeRetry: undefined, waits: undefined, rejectEligible: true,
+  const shown = cardAtClick(card);
+  return { ...card, focused: false, waits: undefined, rejectEligible: true,
     eligible: shown?.accept === true, withdrawEligible: shown?.withdraw === true, copyEligible: shown?.copy === true,
     earlierBase: shown?.note === true };
 };

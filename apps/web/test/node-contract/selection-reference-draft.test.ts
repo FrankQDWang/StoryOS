@@ -7,7 +7,7 @@ import { readManuscriptParagraphs } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
-  acceptDraftCandidates, acceptedCandidateTexts, addDraftReferences, holdCandidateReferences, proposalOfRead,
+  acceptDraftCandidates, acceptedCandidateTexts, addDraftReferences, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences, sentDraftEntries,
   showAcceptedSplits, clearDraftReferences, copiedReferences, pasteReferences, draftCanAdd, draftEntries, rebaseDraftReferences, removeDraftReference, setRunReferences,
   trackableDraftReferences, trackDraftReferences, type DraftReference,
@@ -280,15 +280,6 @@ test("a reference of another Proposal Revision than the Receipt leaves the draft
   addDraftReferences(project, [candidateEntry(1, 3)]);
   acceptDraftCandidates(project, receiptOf(NEXT_CANDIDATE), new Map([[OPERATION!, "雨停了。"]]), NEXT);
   assert.deepEqual(draftEntries(project), []);
-});
-
-test("a Proposal read of another Project or of another Proposal gives no Proposal", () => {
-  const project = scope();
-  const response = (projectScope: ReturnType<typeof scope>, proposalId: string) =>
-    ({ project_scope: projectScope, proposal: { proposal_id: proposalId } });
-  assert.deepEqual(proposalOfRead(response(project, PROPOSAL!), project, PROPOSAL!), { proposal_id: PROPOSAL });
-  assert.equal(proposalOfRead(response(scope(), PROPOSAL!), project, PROPOSAL!), undefined);
-  assert.equal(proposalOfRead(response(project, OPERATION!), project, PROPOSAL!), undefined);
 });
 
 test("a candidate reference stays while a replaced document keeps its text, and goes with its candidate", () => {

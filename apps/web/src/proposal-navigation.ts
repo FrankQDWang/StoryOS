@@ -73,7 +73,7 @@ export function navigateProposal(options: {
         ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
         : await options.writing?.runAfterQuiesce(async () => { options.writing!.abandonUndo("command"); });
       if (!options.goesOn() || !latest()) return;
-      if (quiet?.kind === "refused" && (quiet.reason === "decision_runs" || quiet.reason === "decision_unconfirmed")) {
+      if (quiet?.kind === "refused" && quiet.reason === "decision_runs") {
         throw new Error(chapterSwitchRecoveryMessage(quiet.reason));
       }
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");

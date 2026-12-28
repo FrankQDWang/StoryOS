@@ -160,8 +160,8 @@ it("marks a word that the author types into an editable candidate and captures t
       + "他听见抽屉被拉开【，又听见她在里面翻了很久。他低头去看自己的鞋尖，鞋带松了一边】。",
     captured: [{
       proposal: { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCK,
-        sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: resultingBody, eligible: true, retryPending: false,
-        rejectEligible: false, retryRejection: false, earlierBase: false, withdrawEligible: false,
+        sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: resultingBody, eligible: true,
+        rejectEligible: false, earlierBase: false, withdrawEligible: false,
         copyEligible: false, conditionKind: "absent", validity: "", sessionEligible: false,
         expectedHeads: [PROPOSAL] },
       priorText: ROW_1.new, from: 40, to: 40, text: "他", resultingBody,

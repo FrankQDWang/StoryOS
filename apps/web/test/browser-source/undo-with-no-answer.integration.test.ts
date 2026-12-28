@@ -1,7 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
+import { DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace, seedRun,
@@ -230,6 +231,21 @@ it.each<[string, Act, Act, string | undefined, string]>([
   await expect.poll(commands).toContain(sent);
   await moment();
   expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, sent], sent === SWITCH ? [CHAPTER_B] : []]);
+});
+
+it("goes on after an Undo whose tree read never answers", async () => {
+  const workspace = await renamed();
+  const { server } = workspace;
+  const timeout = window.setTimeout.bind(window);
+  vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+    timeout(run, ms === DECISION_SEND_LIMIT_MS ? 200 : ms)) as typeof window.setTimeout);
+  server.silent = (name) => name === `GET ${P}/manuscript/tree`;
+  await undo();
+  await expect.poll(() => count(workspace, UNDO)).toBe(1);
+  await deletesC();
+  await expect.poll(() => count(workspace, REMOVE), { timeout: 8_000 }).toBe(1);
+  await expect.poll(async () => { await opensB(workspace); return workspace.shown().title; }, { timeout: 8_000 }).toMatch(/^Chapter B/);
+  vi.restoreAllMocks();
 });
 
 it.each([["the selected Chapter", "Chapter B"], ["the Chapter that the author selects after the answer", "Chapter C"],

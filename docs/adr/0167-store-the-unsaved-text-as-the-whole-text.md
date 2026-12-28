@@ -15,7 +15,7 @@ The Local Edit Journal stored each input of the author as a record, with groups,
 9. **A row that the page cannot read stays in the store.** The page shows 无法读取本地恢复内容 above the rows of the list, and the editor takes input.
 10. **At the first load after the upgrade, the unsaved text of the earlier records goes into 本地恢复内容** with the line 未能保存 (`earlier-text.ts`), for a store of version 5 or 6. The page sends none of it. The earlier records stay in the store. For a text that this page cannot read, it shows 无法读取本地恢复内容 as in rule 9, and the other texts move.
 
-Decisions (接受, 拒绝, 撤回) keep their records in the earlier stores.
+A decision (接受, 拒绝, 撤回) has no record in the browser ([ADR 0123](0123-show-an-action-of-the-author-at-the-click.md)). The page does not read the records of decisions that an earlier page stored.
 
 ## Considered Options
 

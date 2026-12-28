@@ -255,8 +255,8 @@ describe("the card of the editor", () => {
     const editor = editors[0]!;
     const reject = dom.querySelector<HTMLButtonElement>("button[data-proposal-reject]")!;
     reject.focus();
-    for (const next of [{ inputRefused: "请先接受或拒绝。" }, { earlierBase: true, revisionId: R2 }, { retryPending: true, eligible: false },
-      { eligible: false, candidateEditable: false }, { retryRejection: true, conditionKind: "absent" },
+    for (const next of [{ inputRefused: "请先接受或拒绝。" }, { earlierBase: true, revisionId: R2 },
+      { eligible: false, candidateEditable: false }, { conditionKind: "absent" },
       { withdrawEligible: true, copyEligible: true, eligible: false }, { text: "Another text.", revisionId: R3 }, {}]) {
       projectBlockProposals(editor, [candidate(next)]);
       expect({ next, kept: document.activeElement === reject, drawing: drawing(dom) })
@@ -279,8 +279,6 @@ describe("the card of the editor", () => {
     // 拒绝 takes the place of 接受, so the pointer is then beside it.
     { name: "拒绝 while 接受 goes away", selector: "[data-proposal-reject]", next: { eligible: false }, clicked: [] },
     { name: "接受, which goes away", selector: "[data-proposal-accept]", next: { eligible: false }, clicked: [] },
-    { name: "the symbol of 接受, which becomes 重试接受", selector: "[data-proposal-accept]", symbol: true,
-      next: { eligible: false, retryPending: true }, clicked: ["重试接受"] },
     { name: "the symbol of 接受 at a new revision", selector: "[data-proposal-accept]", symbol: true,
       next: { revisionId: R2 }, clicked: ["接受"] },
   ])("gives the click of a press on $name", async ({ selector, symbol, next, clicked }) => {

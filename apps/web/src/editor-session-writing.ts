@@ -3,7 +3,6 @@ import { candidateText, type ChapterHistory, type InputMark } from "./chapter-ed
 import { HeldPresses, type HeldPress } from "./held-presses.ts";
 import type { PageTimers } from "./page-timers.ts";
 import type { CandidateSelectionEdit, EditorReadyState, InputOrigin, PendingEditProjection } from "./editor-types.ts";
-import { openDecisionsOf } from "./journal-partitions.ts";
 import { flattenChapterBody, originOfReplacement, paragraphsEqual, type CapturedManuscriptEdit, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
 import type { CandidateText } from "./server-texts.ts";
@@ -56,10 +55,9 @@ interface EditorWritingSnapshot {
  * Why the quiet entry did not run a structural command. `earlier_base`: a save found a later Revision or a removed
  * Chapter, and the editor waits for the catch-up (ADR 0107). `journal_unavailable`: the editor stopped, so its input
  * needs the author, or the store does not take it. `decision_runs`: a decision on a candidate waits for its answer.
- * `decision_unconfirmed`: the Journal has a decision with no known result (#2562).
  */
 export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base"
-  | "decision_runs" | "decision_unconfirmed";
+  | "decision_runs";
 
 /**
  * What one editor part of the page does with its input, ⌘Z, and the commands that need a quiet editor. The unsaved text is
@@ -130,10 +128,6 @@ export interface EditorSessionWritingController {
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /** A decision on a candidate starts. The quiet entry refuses until the caller calls the returned function (#2541). */
   startDecision(): () => void;
-  /** A decision ended, also one of an earlier editor part, so an open decision in the shown state can be settled (#2562). */
-  decisionEnded(): void;
-  /** A decision ended with no known result, and the page does not open again: the state becomes 需要处理 (#2562). */
-  decisionUnconfirmed(): void;
   /** True during an IME composition. */
   hasIncompleteInput(): boolean;
   /**
@@ -259,8 +253,6 @@ export function createEditorSessionWritingController({
     } });
   attached = true;
   let shownTexts = texts.snapshot();
-  // The store has a decision with no result.
-  let openDecision = workspace.openDecision;
   // The text that shows with an open composition.
   let composed: { readonly blocks: readonly ManuscriptParagraph[] | undefined } | undefined;
   let captured = 0;
@@ -281,9 +273,9 @@ export function createEditorSessionWritingController({
     }
     const frontier = session.author_undo_frontier_sequence;
     const projection: PendingEditProjection = { ...shownText(composed?.blocks ?? blocks),
-      save_state: earlierBase ? "saving" : failed || openDecision || saveState === "needs_attention" ? "needs_attention"
+      save_state: earlierBase ? "saving" : failed || saveState === "needs_attention" ? "needs_attention"
         : composed !== undefined ? "saving" : saveState,
-      unsettled_intent_count: own.length + (openDecision ? 1 : 0),
+      unsettled_intent_count: own.length,
       ...Object.keys(proposals).length > 0 ? { unsettled_proposals: proposals } : {},
       authoritative_revision_id: session.base_snapshot.authoritative_head_revision_id,
       ...frontier ? { author_undo_frontier_sequence: frontier } : {} };
@@ -682,15 +674,6 @@ export function createEditorSessionWritingController({
     }
     return key;
   };
-  let decisionReads = 0;
-  /** Reads if the store has a decision with no result. The read that started last counts. */
-  const readDecision = async (): Promise<void> => {
-    const read = decisionReads += 1;
-    const open = (await openDecisionsOf(workspace.database, workspace.partition.journal_partition_id, false)).length > 0;
-    if (stopped || read !== decisionReads || open === openDecision) return;
-    openDecision = open;
-    publish(textState());
-  };
   // A ⇧⌘Z takes a press that shows away, and the end of a press lets the next one start.
   const stopHeld = waiting.subscribe(() => {
     if (heldWays !== undefined && waiting.shown !== backs.length) publish({});
@@ -950,9 +933,14 @@ export function createEditorSessionWritingController({
         if (shown && undone?.answered === false && !stopped) land(goesNext ? "goes_on" : "stays");
         else if (goesNext && isCurrent()) putBack();
         if (failure !== undefined && !stopped) onFailure(failure.error);
-        run.end();
-        // With no owner, nothing else tells the views that the Undo ended.
-        if (abandoned && sent && !stopped) publish({});
+        const over = () => {
+          run.end();
+          // With no owner, nothing else tells the views that the Undo ended.
+          if (abandoned && sent && !stopped) publish({});
+        };
+        // A command of the tree waits for the run, and it goes with the tree revision that the read of the Undo gives.
+        if (treeRead === undefined) over();
+        else void treeRead.then(over, over);
       }).then((outcome) => {
         // Only the editor has the ways that such a press goes on with.
         const result = outcome === "passed" && alone ? undefined : outcome;
@@ -982,17 +970,9 @@ export function createEditorSessionWritingController({
       const capturedBefore = captured;
       await whenIdle();
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
-      if (decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
-      try {
-        await readDecision();
-      } catch {
-        return { kind: "refused", reason: "journal_unavailable" };
-      }
-      if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait is newer than the saved text, so the editor is not quiet.
       if (composing || captured !== capturedBefore) return incomplete();
       if (decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
-      if (openDecision) return { kind: "refused", reason: "decision_unconfirmed" };
       if (!allSaved()) {
         return { kind: "refused", reason: state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
       }
@@ -1008,8 +988,6 @@ export function createEditorSessionWritingController({
       decisions.add(decision);
       return () => { decisions.delete(decision); };
     },
-    decisionEnded() { if (openDecision) void readDecision().catch(fail); },
-    decisionUnconfirmed() { void readDecision().catch(fail); },
     hasIncompleteInput: () => composing,
     stopsDecision,
     undoAnswer: () => undoAnswer?.wait,
@@ -1019,7 +997,7 @@ export function createEditorSessionWritingController({
     proposalHeads: () => state.session.base_snapshot.proposal_head_revision_ids.length,
     // While a save of the Proposal has no result, a card at a Revision that the page does not know shows none of the unsaved
     // letters. A candidate also waits for the text of the Chapter (#2561).
-    canAcceptInput: ({ proposalId, revisionId }) => !(isOver() || openDecision || textWaits()
+    canAcceptInput: ({ proposalId, revisionId }) => !(isOver() || textWaits()
       || state.projection.unsettled_proposals?.[proposalId]?.has(revisionId) === false),
     endInput() {
       inputEnded = true;

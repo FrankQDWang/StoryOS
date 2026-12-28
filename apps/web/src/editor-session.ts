@@ -20,7 +20,7 @@ import { closeUnsavedTexts, openUnsavedTexts } from "./unsaved-texts.ts";
 import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { endRepeats, openDecisionsOf, partitionRevisions, type OpenDecision } from "./journal-partitions.ts";
+import { endRepeats, partitionRevisions } from "./journal-partitions.ts";
 import { announceProjectDeleted, isProjectDeleted } from "./project-deleted.ts";
 import { editsProject } from "./project-edit-lock.ts";
 
@@ -293,8 +293,6 @@ export interface OpenedEditorWorkspace {
   editor: EditorState;
   /** The Chapter of the editor: the Chapter read, or the later base of the Editor Session. */
   chapter: GetChapterResponse;
-  /** The Chapter is at the base of a decision with no known result, and the Server has a later Revision (#2562). */
-  atDecision?: true;
 }
 
 /**
@@ -399,7 +397,7 @@ export async function acceptedProjectState(state: ProjectReadyState, accepted: A
     const session = await validateSession(sessionWithState(current, served), state.project.project_scope,
       chapter, profile, editor.cryptoImpl);
     const { reads: _earlierReads, ...rest } = state;
-    return { ...rest, chapter, editor: { ...editor, session, openDecision: await stopsInput(editor) } };
+    return { ...rest, chapter, editor: { ...editor, session } };
   } catch {
     return undefined;
   }
@@ -412,13 +410,6 @@ const positionOf = (value: GetEditorSessionResponse) => BigInt(value.base_snapsh
 const chapterAtBase = (chapter: GetChapterResponse, { base_snapshot: base }: GetEditorSessionResponse): GetChapterResponse =>
   ({ ...chapter, project_activity_position: base.project_activity_position,
     chapter: { ...chapter.chapter, current_revision: base.materialized_revision } });
-
-/** True when the store has a decision with no known result, also a Withdrawal: only its retry settles it (#2562). */
-export const hasStoredDecision = async (workspace: Pick<EditorWorkspace, "database" | "partition">, withdrawals = true): Promise<boolean> =>
-  (await openDecisionsOf(workspace.database, workspace.partition.journal_partition_id, withdrawals)).length > 0;
-
-/** The editor of the open tells an Acceptance or a Rejection with no known result. A Withdrawal does not stop its input. */
-const stopsInput = (workspace: Pick<EditorWorkspace, "database" | "partition">) => hasStoredDecision(workspace, false);
 
 async function finishEditorWorkspace({ texts, database, read }: { texts: UnsavedTexts; database: IDBDatabase;
   read: GetEditorSessionResponse | undefined }, { project, chapter, ...options }: SessionCreationOptions & { chapter: GetChapterResponse })
@@ -437,20 +428,10 @@ async function finishEditorWorkspace({ texts, database, read }: { texts: Unsaved
     const own = read !== undefined && live?.editor_session.editor_session_id === read.editor_session?.editor_session_id
       && hasPlace(read) && positionOf(live!) > positionOf(read) ? live : read;
     if (own?.base_snapshot?.chapter_id !== chapter.chapter.chapter_id) return undefined;
-    const decisions = async (withdrawals: boolean) => own.editor_session === undefined ? []
-      : openDecisionsOf(database, partitionFrom(own, scope, profile).journal_partition_id, withdrawals);
-    const isHere = ({ chapter_id: id = own.base_snapshot.chapter_id }: OpenDecision) => id === own.base_snapshot.chapter_id;
-    // A decision of another Chapter has no card here for its retry: another tab deleted its Chapter, and the Server moved
-    // the Session (#2606), or the author left the Chapter. In a new Session, the card in its Chapter takes a new decision.
-    if (!(await decisions(true)).every(isHere)) return undefined;
     const same = own.base_snapshot.materialized_revision?.revision_id === chapter.chapter.current_revision.revision_id;
-    // An open decision keeps its base until its retry: the Chapter shows there (#2562). A Withdrawal does not when text
-    // waits: at the earlier base each save has a conflict and opens the page again.
-    const atDecision = !same && !laterBase(own)
-      && (await decisions(texts.snapshot().texts.length === 0)).some(isHere);
-    if (!same && !laterBase(own) && !atDecision) return undefined;
+    if (!same && !laterBase(own)) return undefined;
     const at = same && !laterBase(own) ? chapter : chapterAtBase(chapter, own);
-    return { session: await valid(own, at), chapter: at, ...atDecision ? { atDecision } : {} };
+    return { session: await valid(own, at), chapter: at };
   };
   // A Session that fails its check fails it at each load.
   let opened = await reuse().catch((error: unknown) => { if (!endRepeats(error)) throw error; });
@@ -464,7 +445,6 @@ async function finishEditorWorkspace({ texts, database, read }: { texts: Unsaved
   }
   const { session, ...place } = opened;
   const partition = partitionFrom(session, scope, profile);
-  // The decisions compare the row of the partition.
   const transaction = database.transaction("partitions", "readwrite");
   const partitions = transaction.objectStore("partitions");
   const existing = await requestResult(partitions.get(partition.journal_partition_id));
@@ -473,7 +453,6 @@ async function finishEditorWorkspace({ texts, database, read }: { texts: Unsaved
   if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(partition)) {
     throw new Error("Local Edit Journal partition is corrupt");
   }
-  const openDecision = await stopsInput({ database, partition });
   if (!editsProject(scope.project_id)) return taken();
-  return { ...place, editor: { kind: "editor-ready", database, partition, session, cryptoImpl, texts, openDecision } };
+  return { ...place, editor: { kind: "editor-ready", database, partition, session, cryptoImpl, texts } };
 }

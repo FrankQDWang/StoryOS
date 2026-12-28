@@ -204,7 +204,7 @@ it.each([
   });
 });
 
-it("keeps the refusal text of a refused Acceptance through a reload until the next decision", async () => {
+it("shows the refusal text of a refused Acceptance until a reload", async () => {
   const test = await openJournalAppendTestWorkspace();
   const workspace = test.workspace;
   const proposal = { ...candidateFor(workspace), base_authoritative_revision_id: EARLIER_BASE };
@@ -215,37 +215,20 @@ it("keeps the refusal text of a refused Acceptance through a reload until the ne
       try {
         await expect.poll(() => first.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
         await act(async () => { first.card()?.querySelector<HTMLButtonElement>("button[data-proposal-accept]")?.click(); });
-        // The controls come back only after the journal check of the next decision generation (#1505).
         await expect.poll(() => ({ status: first.status(), accept: first.controls().accept,
           reject: first.controls().reject }))
           .toEqual({ status: "此次接受已被拒绝，候选文字仍保留。", accept: 1, reject: 1 });
       } finally {
         await first.tab.unmount();
       }
-      // A reload: the Local Edit Journal keeps the refused Acceptance, getProposal does not.
-      const reloaded = await display(workspace, proposal, answerRejection(workspace, proposal));
+      // The page keeps no record of a decision, and getProposal does not give this refusal.
+      const reloaded = await display(workspace, proposal);
       try {
-        await expect.poll(() => ({ status: reloaded.status(), accept: reloaded.controls().accept,
-          reject: reloaded.controls().reject }))
-          .toEqual({ status: "上次接受已被拒绝，候选文字仍保留。", accept: 1, reject: 1 });
-        // The next decision: a Rejection that keeps the Proposal open, as a Rejection of some Operations does.
-        await act(async () => { reloaded.card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]")?.click(); });
-        // Reject comes back only after the journal check of the next decision generation.
-        await expect.poll(() => ({ rejections: reloaded.sent.filter(({ path }) => path.endsWith("/rejections")).length,
-          reject: reloaded.controls().reject, status: reloaded.status() }))
-          .toEqual({ rejections: 1, reject: 1, status: null });
+        await expect.poll(() => reloaded.controls().reject).toBe(1);
+        expect({ status: reloaded.status(), sent: reloaded.sent,
+          failures: [...first.tab.failures, ...reloaded.tab.failures] }).toEqual({ status: null, sent: [], failures: [] });
       } finally {
         await reloaded.tab.unmount();
-      }
-      // A second reload: the later Rejection replaces the refused Acceptance in the Local Edit Journal.
-      const again = await display(workspace, proposal);
-      try {
-        await expect.poll(() => again.controls().reject).toBe(1);
-        expect({ status: again.status(), sent: again.sent,
-          failures: [...first.tab.failures, ...reloaded.tab.failures, ...again.tab.failures] })
-          .toEqual({ status: null, sent: [], failures: [] });
-      } finally {
-        await again.tab.unmount();
       }
     });
   } finally {
@@ -484,26 +467,19 @@ it.each([
     condition: "proposal_recovery_conflict" as const, decided: withdrawnProposal,
     listAfter: "failed" as OpenProposalListAnswer, reopenFails: false, answer: answerWithdrawal,
     decide: clickControl("withdraw") },
-  // The first Acceptance and its one automatic resend get no response. The retry of the author applies it, and the
-  // reopen after it fails.
-  { decision: "an applied Acceptance retry with a failed reopen", command: "acceptances" as const,
+  // The first request gets no response. The next one applies the Acceptance, and the reopen after it fails.
+  { decision: "an applied Acceptance with a lost answer and a failed reopen", command: "acceptances" as const,
     condition: undefined, decided: appliedProposal, listAfter: NO_PROPOSAL, reopenFails: true,
     answer: (workspace: EditorReadyState, proposal: Proposal): typeof fetch => {
       const applied = answerAcceptance(workspace, proposal, [APPLIED]);
       let sent = 0;
       return async (input, init) => {
         const path = new URL(input instanceof Request ? input.url : input).pathname;
-        if (path.endsWith("/acceptances") && sent++ < 2) throw new TypeError("Failed to fetch");
+        if (path.endsWith("/acceptances") && sent++ < 1) throw new TypeError("Failed to fetch");
         return applied(input, init);
       };
     },
-    decide: async (card: () => HTMLElement | null, host: HTMLElement) => {
-      await clickControl("accept")(card);
-      const retry = () => host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
-await expect.poll(() => ({ text: retry()?.textContent, disabled: retry()?.disabled }))
-        .toEqual({ text: "重试接受", disabled: false });
-      await act(async () => { retry()?.click(); });
-    } },
+    decide: clickControl("accept") },
 ])("shows no card after $decision of a display that stays until the reads after it answer", async ({ command,
   condition, decided, listAfter, reopenFails, answer, decide }) => {
   const test = await openJournalAppendTestWorkspace();
@@ -535,7 +511,7 @@ await expect.poll(() => ({ text: retry()?.textContent, disabled: retry()?.disabl
     };
     try {
       observer.observe(tab.host, { subtree: true, childList: true, attributes: true });
-      await decide(card, tab.host);
+      await decide(card);
       await expect.poll(server.held).toBe(2);
       const between = { card: card() !== null, shown: [...shownAfter] };
       // The Proposal read answers before the list read, which still has the Proposal.
@@ -564,31 +540,21 @@ const partlyApplied = (proposal: Proposal) => ({ ...proposal, operations: propos
   ({ ...operation, resolution: index === 0 ? "applied" : "pending" })) }) as Proposal;
 const same = (item: Proposal) => item;
 it.each([
-  { acceptance: "a first Acceptance applied", effect: APPLIED, retry: false, open: same,
+  { acceptance: "a first Acceptance applied", effect: APPLIED, open: same,
     decided: (item: Proposal) => appliedProposal(item) as Proposal, listed: false, shown: { card: false, status: RELOAD } },
-  // The first Acceptance and its one automatic resend get no response, and the retry of the author applies it.
-  { acceptance: "a retry applied", effect: APPLIED, retry: true, open: same,
-    decided: (item: Proposal) => appliedProposal(item) as Proposal, listed: false, shown: { card: false, status: RELOAD } },
-  { acceptance: "an Acceptance of one of two Operations applied", effect: APPLIED, retry: false, open: twoOperations,
+  { acceptance: "an Acceptance of one of two Operations applied", effect: APPLIED, open: twoOperations,
     decided: partlyApplied, listed: true, shown: { card: true, status: RELOAD } },
   { acceptance: "a refused Acceptance", effect: { kind: "refused", reason: "not_eligible" } as AcceptProposalEffect,
-    retry: false, open: same, decided: same, listed: true,
+    open: same, decided: same, listed: true,
     shown: { card: true, status: "此次接受已被拒绝，候选文字仍保留。" } },
-  // A failed reopen after a retry that is not applied goes to the handler of `main`: it opens the Project again.
-  { acceptance: "a refused retry", effect: { kind: "refused", reason: "not_eligible" } as AcceptProposalEffect,
-    retry: true, open: same, decided: same, listed: true, shown: { card: true, status: "此次接受已被拒绝，候选文字仍保留。" } },
 ])("shows the message to reload only for an applied Acceptance after $acceptance and a failed reopen", async ({
-  acceptance, effect, retry, open, decided, listed, shown }) => {
+  effect, open, decided, listed, shown }) => {
   const test = await openJournalAppendTestWorkspace();
   const workspace = test.workspace;
   const proposal = open(candidateFor(workspace));
-  const answer = answerAcceptance(workspace, proposal, [effect]);
-  let sent = 0;
-  const server = decisionServer(workspace, proposal, decided(proposal), "acceptances", async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (retry && path.endsWith("/acceptances") && sent++ < 2) throw new TypeError("Failed to fetch");
-    return answer(input, init);
-  }, listed ? { proposals: [decided(proposal)], completeness: "complete" } : NO_PROPOSAL);
+  const server = decisionServer(workspace, proposal, decided(proposal), "acceptances",
+    answerAcceptance(workspace, proposal, [effect]), listed ? { proposals: [decided(proposal)], completeness: "complete" }
+      : NO_PROPOSAL);
   await withActEnvironment(async () => {
     const reopens: boolean[] = [];
     const tab = await renderTab(workspace, [], server.fetchImpl, async (settled) => {
@@ -597,62 +563,18 @@ it.each([
     });
     const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
     const status = () => tab.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent;
-    const retryButton = () => tab.host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
     try {
       await clickControl("accept")(card);
-      if (retry) {
-        await expect.poll(() => ({ text: retryButton()?.textContent, disabled: retryButton()?.disabled }))
-          .toEqual({ text: "重试接受", disabled: false });
-        await act(async () => { retryButton()?.click(); });
-      }
       await expect.poll(server.held).toBe(2);
       server.release(server.read);
       server.release(server.list);
       await expect.poll(() => server.answered(server.list)).toBe(true);
       await expect.poll(() => ({ card: card() !== null, status: status() })).toEqual(shown);
       expect({ reopens, failures: tab.failures, unexpected: server.unexpected }).toEqual({
-        reopens: retry ? [false, true, ...acceptance === "a refused retry" ? [false] : []] : [true], failures: [],
-        unexpected: [] });
+        reopens: [true], failures: [], unexpected: [] });
     } finally {
       await tab.unmount(); await test.close();
     }
-  });
-});
-
-it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 2, sentence: "已拒绝，正文保持不变。" },
-  { decision: "a resolved first Rejection", command: "rejections", lost: 0, sentence: "已拒绝，正文保持不变。" },
-  { decision: "a refused first Acceptance", command: "acceptances", lost: 0, sentence: "此次接受已被拒绝，候选文字仍保留。" },
-] as const)("shows the sentence of $decision only while a complete list has the Proposal", async ({ command, lost,
-  sentence }) => {
-  const [test, requests] = [await openJournalAppendTestWorkspace(), [] as string[]];
-  const proposal = candidateFor(test.workspace);
-  const answer = command === "rejections" ? answerRejection(test.workspace, proposal)
-    : answerAcceptance(test.workspace, proposal, [{ kind: "refused", reason: "not_eligible" }]);
-  // #2105: the first `lost` sends get no response. After the decision, the list fails and the read gets 404.
-  const server = decisionServer(test.workspace, proposal, proposal, command, async (input, init) =>
-    requests.at(-1)!.endsWith(command) && requests.filter((name) => name.endsWith(command)).length <= lost
-      ? Promise.reject(new TypeError("Failed to fetch")) : answer(input, init), "failed");
-  const fetchImpl: typeof fetch = async (input, init) => {
-    requests.push(`${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`);
-    return server.decided() && requests.at(-1) === server.read ? jsonResponse({ schema_id: "storyos.problem.v1",
-      code: "resource_unavailable", message: "The requested resource is unavailable." }, 404) : server.fetchImpl(input, init);
-  };
-  await withActEnvironment(async () => {
-    const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: "", decisionId: "" }], fetchImpl);
-    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
-    const status = () => tab.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent;
-    try {
-      if (lost > 0) {
-        await clickControl("reject")(card);
-        await expect.poll(() => card()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("重试拒绝");
-      }
-      const from = requests.length;
-      await clickControl(command === "rejections" ? "reject" : "accept")(card);
-      await expect.poll(() => [server.held(), status()]).toEqual([1, sentence]);
-      server.release(server.list);
-      await expect.poll(status).toBe(undefined);
-      expect(requests.slice(from)).toEqual([`POST ${server.read.slice(4)}/${command}`, server.list, server.read]);
-    } finally { await tab.unmount(); await test.close(); }
   });
 });
 
