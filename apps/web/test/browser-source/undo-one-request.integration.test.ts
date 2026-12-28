@@ -48,8 +48,6 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>]>([
 });
 
 const [TREE, STATISTICS, CARDS] = [`GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`, `GET ${P}/chapters/${CHAPTER}/open-proposals`];
-/** The open of the Project again, with its first reads. */
-const OPEN = ["GET /api/v1/projects", `GET ${P}`, `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, TREE, STATISTICS, CARDS, PROPOSAL_READ];
 const inMenuOf = async (chapterId: string, row: string) => {
   await click(`[data-chapter-menu="${chapterId}"]`);
   await click(row);
@@ -61,10 +59,10 @@ it.each<{ act: string; fields?: object; acts: () => Promise<unknown>; sent: stri
   { act: "a delete of another Chapter", acts: async () => {
     await inMenuOf(CHAPTER_C, '[data-menu-row="delete"]');
     await click("[data-confirm-delete-chapter]");
-  }, sent: [REMOVE, STATISTICS, ...OPEN] },
+  }, sent: [REMOVE, STATISTICS] },
   { act: "a 拒绝", acts: () => click("[data-proposal-reject]"), sent: [ROUTES.reject, CARDS, PROPOSAL_READ] },
   { act: "a 撤回", fields: { ...ONE, ...RECOVERY }, acts: () => click("[data-proposal-withdraw]"),
-    sent: [ROUTES.withdraw, "GET /api/v1/protocol", ...OPEN] },
+    sent: [ROUTES.withdraw, CARDS, PROPOSAL_READ] },
 ])("sends one time each request of $act, and the next ⌘Z needs no read before it", async ({ fields, acts, sent }) => {
   const workspace = await start(fields, (server) => { server.deleteChapter = true; });
   await frames(5);

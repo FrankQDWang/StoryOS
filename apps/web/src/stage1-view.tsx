@@ -167,7 +167,7 @@ interface ProjectEditorHandle {
   takesSelection: () => boolean;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
-  /** The steps around the command of a delete: the editor rests before it, and the Project opens again after it. */
+  /** The steps around the command of a delete: the editor rests before it, and the next Chapter opens after a delete of the open one. */
   deleteSteps: (act: Extract<AuthorAct, { kind: "delete" }>, go: () => Promise<ActEnd>) => Promise<void>;
   navigateProposal: (destination: ProposalDestination) => void;
   openedProposal: (locator: ProposalLocator) => void;
@@ -1458,11 +1458,13 @@ function ProjectEditorView({
           setSwitchRecovery(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : `无法删除${noun}。`);
           return;
         }
-        // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
         keepUndoSentence();
         // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
         if (writing !== undefined && act.target === currentChapterId) catchUpWaitsRef.current = true;
         if (catchUpWaitsRef.current) return;
+        // A deletion moves only the bases on its Chapter, so this editor part stays. An earlier command that moved its base, or
+        // whose result is not known, still needs the open.
+        if (writing !== undefined && !movedRef.current && !resultUnknownRef.current) return;
         const next = await reopen();
         // The next command of the queue finds the new part.
         replaced = await shows(next);

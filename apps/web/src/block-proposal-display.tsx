@@ -946,18 +946,16 @@ export function BlockProposalDisplay({
     },
     withdraw: async (entry, { effect }) => {
       const { proposalId } = entry.act.target;
+      setSettlementRefresh((value) => value + 1);
       if (effect.kind === "resolved") {
         historyOfProposal(proposalId)?.decided(effect.author_action_sequence);
         resolved(entry, undefined);
-      } else {
-        comesBack(entry);
-        notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
-          : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
+        return undefined;
       }
-      setSettlementRefresh((value) => value + 1);
-      // A withdrawal opens the Project with each check of the first open, as before #1875.
-      await opensAgain(false).catch(() => {});
-      return undefined;
+      comesBack(entry);
+      notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
+        : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
+      return "checks";
     },
   };
 

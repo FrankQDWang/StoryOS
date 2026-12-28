@@ -320,27 +320,26 @@ it("does a delete of a Chapter after a decision, and a decision after that delet
   expect(workspace.shown().alert).toBeUndefined();
 });
 
-it("reads the Proposal in the new editor part after a delete, and sends nothing for another text", async () => {
-  const workspace = await open(ONE, (server) => { server.deleteChapter = true; });
-  workspace.server.hold(DELETE);
-  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
-  await click('[data-menu-row="delete"]');
-  await click("[data-confirm-delete-chapter]");
-  await held(workspace, DELETE);
+it("reads the Proposal in the new editor part after a decision, and sends nothing for another text", async () => {
+  const workspace = await open(TWO);
+  workspace.server.noSessionState = true;
+  workspace.server.holdAnswer(ROUTES.accept);
+  await press("accept", PARTS[1]!);
   await press("accept", PARTS[0]!);
+  await held(workspace, ROUTES.accept);
   // A Run changes the candidate, and the list of the new part has no answer when the decision has its turn.
   (await workspace.server.candidateEdit!(PARTS[0]!, [{ kind: "replace_selection", from: 0, to: 0, text: "Later ",
     manuscript_block_id: BLOCK, offset: 0, new_manuscript_block_id: "", left_manuscript_block_id: "", right_manuscript_block_id: "" }])).revise();
   workspace.server.hold(openProposals(CHAPTER));
   const reads = sends(workspace, PROPOSAL_READ);
-  workspace.server.release(DELETE);
+  workspace.server.release(ROUTES.accept);
   await expect.poll(() => sends(workspace, PROPOSAL_READ)).toBe(reads + 1);
   expect(workspace.server.isHeld(openProposals(CHAPTER))).toBe(true);
   workspace.server.release(openProposals(CHAPTER));
   await expect.poll(sentences, { timeout: 5_000 }).toEqual(["候选文字已变化。请检查当前版本。"]);
   await expect.poll(() => element(`.block-proposal[data-proposal-operation-id="${PARTS[0]}"] .block-proposal-text`)?.textContent)
     .toBe("Later First new.");
-  expect(sends(workspace, ROUTES.accept)).toBe(0);
+  expect(sends(workspace, ROUTES.accept)).toBe(1);
 });
 
 it.each(["accept", "reject", "absent target"] as const)("sends one command for two clicks in one task: %s", async (control) => {
