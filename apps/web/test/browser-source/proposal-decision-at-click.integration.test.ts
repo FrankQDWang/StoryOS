@@ -481,7 +481,7 @@ it.each(["rejections", "withdrawals"] as const)("sends the requests of main for 
 });
 
 // An Accept shows the accepted form at the click (ADR 0123, #2296): the candidate text as text of the Chapter, or no
-// Block for a removal, with no card. The editor takes no input, as on `main`, until the end.
+// Block for a removal, with no card.
 /** The text that the page shows for each Block. */
 const blockTexts = (view: View) => [...view.tab.host.querySelectorAll<HTMLElement>(
   "[data-manuscript-editor] > :not(.block-proposal)")].filter((node) => node.getClientRects().length > 0)
