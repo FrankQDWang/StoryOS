@@ -273,14 +273,16 @@ it("opens the new Chapter after a delete that the author pressed after it", asyn
   expect(chapters()).toEqual(["Chapter A", "Chapter B", "New"]);
 });
 
-it("does not leave the letters of the new Chapter for a candidate in another Chapter", async () => {
+it("saves the letters of the new Chapter before the return to a candidate in another Chapter", async () => {
   const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
   await creates(workspace);
   await userEvent.keyboard("new");
   await click("[data-proposal-return]");
-  expect(workspace.shown()).toMatchObject({ title: "New", body: "new", alert: "无法切换章节：请等这次操作完成。" });
+  await frames(20);
+  expect([seen(workspace).slice(0, 3), workspace.shown().alert, workspace.server.switches]).toEqual([["New", "new", true], undefined, []]);
   workspace.server.release(CREATE);
-  await expect.poll(() => [workspace.ready().title, newText(workspace), workspace.saveState()], { timeout: 5_000 }).toEqual(["New", "new", "saved"]);
+  await expect.poll(() => [workspace.ready().title, newText(workspace), workspace.saveState()], { timeout: 5_000 }).toEqual(["Chapter C", "new", "saved"]);
+  expect([workspace.server.switches.map(([, to]) => to), recovery()]).toEqual([[workspace.server.created[0], CHAPTER_C], NONE]);
 });
 
 it.each(["a clicked Chapter", "an earlier new Chapter"])("cuts no composition of a new Chapter at the open of %s", async (first) => {

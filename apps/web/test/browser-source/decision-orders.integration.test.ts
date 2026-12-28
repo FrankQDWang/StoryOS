@@ -2,18 +2,18 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, seedRun, suggestBlockEdit } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, SWITCH, VOLUME, suggestBlockEdit } from "./chapter-arrival-harness.ts";
 import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
   PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
-  useDecisionPage, type Workspace, type Server, type Control }
+  useDecisionPage, withReturn, type Workspace, type Server, type Control }
   from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: orders of a decision, a Chapter switch, and a removal of the tree. `decision-reads-proposal` has row 3.
 
 useDecisionPage();
 
-const WAITS = "请等这次操作完成。";
 const alert = (workspace: Workspace) => workspace.shown().alert;
 /** Asks to remove Chapter C or the volume, and answers the question. */
 async function remove(kind: "chapter" | "volume") {
@@ -107,20 +107,12 @@ it.each(["accept", "type"])("row 2: the other candidate takes %s after that", as
     await expect.poll(() => element(".block-proposal-text")!.textContent).toContain("Q");
   }
 });
-/** The candidate comes from a Run whose result has a return to Chapter C. */
-const withReturn = (server: Server) => {
-  seedRun(server, CHAPTER_C, [RETURN_C]);
-  const run = "018f0000-0000-7001-8000-000000000472";
-  for (const [key, value] of Object.entries({ ...sessionStorage })) {
-    sessionStorage.setItem(key, String(value).replaceAll(server.run!.run_id, run));
-  }
-  server.run = { ...server.run!, run_id: run };
-};
-it("row 2: a return to a candidate during 拒绝 says that the operation runs", async () => {
+it("row 2: a return to a candidate during 拒绝 opens its Chapter after it", async () => {
   const workspace = await open(ONE, withReturn);
   await decide(workspace, "reject");
   await click("[data-proposal-return]");
-  await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
+  await frames(10);
+  expect([alert(workspace), sends(workspace, SWITCH)]).toEqual([undefined, 0]);
   await answer(workspace, "reject");
-  await takesInput(workspace);
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable, sends(workspace, SWITCH)]).toEqual(["Chapter C", true, 1]);
 });

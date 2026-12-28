@@ -590,12 +590,22 @@ export function BlockProposalDisplay({
   const [unknownText, setUnknownText] = useState<number | "checks">();
   const checkTextRef = useRef(checkText);
   checkTextRef.current = checkText;
+  /** The Project opens again only on a later text of the Server, and never for a Chapter that the page left. */
+  const checksText = async () => {
+    if (pageLeft?.() !== true && !displayEnded.current) await checkTextRef.current?.().catch(() => {});
+  };
   useEffect(() => {
     if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
     setUnknownText("checks");
-    void Promise.resolve(checkTextRef.current?.()).catch(() => {})
+    void Promise.resolve(editorProps.writing?.asksUndo()).then(checksText).catch(() => {})
       .then(() => { setUnknownText((now) => now === "checks" ? undefined : now); });
   }, [suggestionList]);
+  const undosUnknown = writing?.undosUnknown ?? 0;
+  useEffect(() => {
+    if (undosUnknown === 0) return;
+    setUnknownText(listReadStarts.current);
+    setSettlementRefresh((value) => value + 1);
+  }, [undosUnknown]);
 
   const blockCounts = new Map<string, number>();
   for (const block of editorProps.blocks) {
@@ -995,9 +1005,7 @@ export function BlockProposalDisplay({
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
         const next = await shows[kind](entry, end.answer, ready.proposal);
-        if (next === undefined || pageLeft?.() === true || displayEnded.current) return;
-        // The Project opens again only on a later text of the Server.
-        await checkTextRef.current?.().catch(() => {});
+        if (next !== undefined) await checksText();
         return;
       }
       comesBack(entry);

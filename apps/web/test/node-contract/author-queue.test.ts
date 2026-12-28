@@ -204,6 +204,21 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
       ends: { A: "refused", B: "applied 41" } });
   });
 
+  it("rests when the decisions behind an Author Undo end before their turn", async () => {
+    const at = page();
+    let ends = () => {};
+    at.queue.undo(() => new Promise((resolve) => { ends = resolve; }));
+    at.queue.decide({ kind: "accept", chapterId: "one", operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
+      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { flush: async () => true, end: () => {} }, () => {});
+    const runs = [at.queue.snapshot().runs];
+    await Promise.resolve();
+    at.queue.dropDecisions();
+    runs.push(at.queue.snapshot().runs);
+    ends();
+    await at.rest();
+    expect(runs).toEqual([true, false]);
+  });
+
   it("tells which decision is the last act at its end", async () => {
     const at = page();
     const log: string[] = [];

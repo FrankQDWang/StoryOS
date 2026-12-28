@@ -1,7 +1,7 @@
 import type { GetProposalResponse, ProjectScope, SetCurrentChapterResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openControlledProject } from "./boot.ts";
-import { chapterSwitchRecoveryMessage, openSelectedChapter } from "./chapter-navigation.ts";
+import { openSelectedChapter } from "./chapter-navigation.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import { setOwnedCurrentChapter, UnknownCurrentChapterResultError }
   from "./set-current-chapter.ts";
@@ -46,8 +46,6 @@ export function navigateProposal(options: {
   cryptoImpl: Crypto;
   /** The command of the navigation went out. Until its answer, the Server can move the Editor Session base. */
   onCommandSent: () => void;
-  /** False when an Author Undo took the open Chapter away in the quiet step. The navigation then ends. */
-  goesOn: () => boolean;
   /**
    * The command of the navigation ended, also when a later choice of the author made the navigation stale.
    */
@@ -71,11 +69,8 @@ export function navigateProposal(options: {
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
       const quiet = moved
         ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
-        : await options.writing?.runAfterQuiesce(async () => { options.writing!.abandonUndo("command"); });
-      if (!options.goesOn() || !latest()) return;
-      if (quiet?.kind === "refused" && quiet.reason === "decision_runs") {
-        throw new Error(chapterSwitchRecoveryMessage(quiet.reason));
-      }
+        : await options.writing?.runAfterQuiesce(async () => {});
+      if (!latest()) return;
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");
       const scope = state.project.project_scope;
       const focus = destination.focus;

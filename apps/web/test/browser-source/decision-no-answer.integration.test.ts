@@ -70,14 +70,15 @@ it.each(CONTROLS)("gives the candidate of %s back after the limits when the Serv
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => cards()).toEqual([]);
     await expect.poll(() => shows(workspace), AFTER_LIMITS).toEqual(notApplied(control, "本次请求未能执行。"));
-    // The read of the Proposal has no answer too, so no third request goes, and the Project does not open again.
-    expect([sends(workspace, ROUTES[control]), limits, sends(workspace, `GET ${P}`)])
+    // The read of the Proposal has no answer too, so no third request goes, and the Project does not open again. The reads of
+    // the display after it have the limit too.
+    expect([sends(workspace, ROUTES[control]), limits.slice(0, 3), sends(workspace, `GET ${P}`)])
       .toEqual([2, [DECISION_SEND_LIMIT_MS, DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS], 1]);
     server.silent = undefined;
     await takesInput(workspace);
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
-    expect(keys.length).toBe(1);
+    await expect.poll(() => keys.length).toBe(1);
   });
 
 // The number of the requests that get no answer.

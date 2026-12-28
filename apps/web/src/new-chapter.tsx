@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
-import { type AuthorQueue, isDecision, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, shownWith } from "./author-queue.ts";
 import type { ArrivingView } from "./block-proposal-display.tsx";
 import type { ChapterEditHistory, ChapterHistories } from "./chapter-edit-history.ts";
 import { chooseJump } from "./chapter-open-focus.ts";
@@ -116,7 +116,7 @@ function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, 
 
 const noChanges = () => () => {};
 const createOf = (entries: ReturnType<AuthorQueue["snapshot"]>["entries"], id: string) =>
-  entries.some((entry) => !isDecision(entry) && isCreate(entry.act) && entry.act.target === id);
+  entries.some((entry) => isCommand(entry) && isCreate(entry.act) && entry.act.target === id);
 const hasChapter = (tree: Tree | undefined, id: string) =>
   tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === id)) === true;
 
@@ -195,5 +195,5 @@ export const newChapterView = (chapter: NewChapter, queue: AuthorQueue): Arrivin
   key: `new:${chapter.chapterId}`, blocks: chapter.blocks(), editable: chapter.failure() === undefined, input: chapter,
   initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history, commandRuns: () => {
     const last = queue.snapshot().entries.at(-1);
-    return last !== undefined && (isDecision(last) || !isCreate(last.act) || last.act.target !== chapter.chapterId);
+    return last !== undefined && !(isCommand(last) && isCreate(last.act) && last.act.target === chapter.chapterId);
   } });

@@ -1,7 +1,8 @@
 // The page of the tests of ⌘Z after a decision: Chapter A with one open Proposal, and the Undo of the Server.
-import { expect } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, CHAPTER_C, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, cards, click, suggest, type Inspect, type Workspace }
@@ -177,4 +178,35 @@ export const noCardOnce = (server: Workspace["server"]) => {
     first = false;
     return now;
   } });
+};
+
+/**
+ * Presses ⌘Z with `press`, and holds its first request, whose answer is lost at the call of the result. The next request
+ * gets an answer. With `applied`, the Server did the Undo at the press.
+ */
+export async function losesFirst({ server }: Workspace, applied: boolean, press: () => Promise<unknown> = undo) {
+  if (applied) {
+    server.lostUndo = 1;
+    server.holdAnswer(UNDO);
+  } else {
+    server.refuse.add(UNDO);
+    server.hold(UNDO);
+  }
+  await press();
+  await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  return async () => {
+    server.hold(UNDO);
+    server.release(UNDO);
+    await expect.poll(() => [server.undoKeys.length, server.isHeld(UNDO)]).toEqual([2, true]);
+    server.refuse.delete(UNDO);
+    server.release(UNDO);
+  };
+}
+
+/** The limits of the requests are short. Each other timer of the page keeps its time. */
+export const shortLimits = () => {
+  const timeout = window.setTimeout.bind(window);
+  const spy = vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+    timeout(run, ms === DECISION_SEND_LIMIT_MS ? 100 : ms === DECISION_RETRY_LIMIT_MS ? 150 : ms)) as typeof window.setTimeout);
+  onTestFinished(() => { spy.mockRestore(); });
 };
