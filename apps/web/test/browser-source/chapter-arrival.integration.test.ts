@@ -10,7 +10,7 @@ import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
 } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
+  CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
   RUN, RETURN_C, seedRun,
   refusedActivity,
@@ -2778,12 +2778,12 @@ it("opens a create form during a deletion, sends the create after it, and opens 
   input.form!.requestSubmit();
   const creates = () => workspace.server.requests.filter((name) => name.startsWith("POST") && name.endsWith("/chapters"));
   const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
-  await expect.poll(() => workspace.root.querySelector("[data-new-chapter]")?.textContent).toBe("Chapter D");
+  await expect.poll(() => workspace.root.querySelector(".tree-panel li[data-chapter-id]:last-child")?.textContent).toBe("Chapter D");
   const during = { creates: creates().length, marked: marked(), title: workspace.shown().title };
   workspace.server.release(remove);
   await expect.poll(() => creates().length).toBe(1);
   await expect.poll(() => ({ marked: marked(), title: workspace.shown().title }), { timeout: 5_000 })
-    .toEqual({ marked: CHAPTER_D, title: "Chapter D" });
+    .toEqual({ marked: workspace.server.created[0], title: "Chapter D" });
   await expect.poll(() => workspace.saveState()).toBe("saved");
   const removed = workspace.server.requests.indexOf(remove);
   const tree = () => [...workspace.root.querySelectorAll(".tree-panel li[data-chapter-id]")]
@@ -2792,7 +2792,7 @@ it("opens a create form during a deletion, sends the create after it, and opens 
   expect({ during, order: removed >= 0 && removed < workspace.server.requests.indexOf(creates()[0]!),
     revisions: workspace.server.createRevisions, tree: tree(), unexpected: workspace.server.unexpected })
     .toEqual({ during: { creates: 0, marked: CHAPTER, title: "Chapter A" }, order: true, revisions: ["4"],
-      tree: [CHAPTER, CHAPTER_B, CHAPTER_D], unexpected: [] });
+      tree: [CHAPTER, CHAPTER_B, workspace.server.created[0]], unexpected: [] });
 });
 
 // #1992: during a switch, the tab title names the Chapter whose text the editor part shows. The
