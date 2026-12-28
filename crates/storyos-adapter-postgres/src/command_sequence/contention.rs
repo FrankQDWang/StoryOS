@@ -2,7 +2,7 @@
 
 use storyos_application::{
     AcceptanceRefusalReason, AgentRunControlRefusal, ArchiveExportRefusal, DiagnosticField as _,
-    ProjectCommandError, ReadableExportSelectionChanged, RefusableCommandError,
+    NewIdentityInUse, ProjectCommandError, ReadableExportSelectionChanged, RefusableCommandError,
 };
 use storyos_core::{
     CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateMemoryEntryRefusal,
@@ -105,6 +105,12 @@ impl RefusalCode for ArchiveExportRefusal {
         match self {
             Self::ArchiveBuild(_) => "archive_build",
         }
+    }
+}
+
+impl RefusalCode for NewIdentityInUse {
+    fn refusal_code(&self) -> &'static str {
+        "identity_exists"
     }
 }
 

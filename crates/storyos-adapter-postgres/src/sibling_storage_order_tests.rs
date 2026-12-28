@@ -170,6 +170,7 @@ async fn undo_restores_each_tree(base: u16, steps: &[AfterDeletion]) {
             }
             AfterDeletion::CreateBeforeTheThird => {
                 let input = CreateChapterInput {
+                    identity: None,
                     volume_id: volume.clone(),
                     title: "New".to_owned(),
                     placement: CreateChapterPlacement::Before {

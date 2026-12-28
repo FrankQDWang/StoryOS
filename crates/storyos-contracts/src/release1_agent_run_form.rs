@@ -1,19 +1,10 @@
 //! The form of one createAgentRun request: a message, or a version of a turn (ADR 0138). The
 //! fields of the request are optional on the wire, and this form gives the rule of the Server.
 
-use serde::Deserialize;
-
 use crate::release1_agent_run::{
     AssistanceWorkingTarget, AuthorMessage, ConversationSelection, CreateAgentRunInput,
     SkillPackageReference,
 };
-
-/// Reads an optional field that can be absent, but whose value cannot be null.
-pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
-}
 
 /// The form of one createAgentRun request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -2,12 +2,14 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    CreateVolumeInput, CreateVolumePublicOrder, CreateVolumeSettlement, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectScope, VolumeCreated,
+    CreateStructureError, CreateVolumeInput, CreateVolumePublicOrder, CreateVolumeSettlement,
+    NewChapterIdentity, NewIdentityInUse, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectScope, RefusableCommandError, VolumeCreated,
 };
 use storyos_core::{
     CreateVolume as CoreCreateVolume, CreateVolumeApplied, create_volume as classify_create_volume,
 };
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -27,7 +29,7 @@ impl PostgresProjectReader {
         &self,
         envelope: &ProjectCommandEnvelope,
         input: &CreateVolumeInput,
-    ) -> Result<CreateVolumeSettlement, ProjectCommandError> {
+    ) -> Result<CreateVolumeSettlement, CreateStructureError> {
         settle_project_command(self, envelope, input).await
     }
 }
@@ -36,7 +38,7 @@ impl PostgresProjectReader {
 pub(crate) struct NewVolumeOrder(u64);
 
 impl ProjectCommand for CreateVolumeInput {
-    const SPEC: CommandSpec = CommandSpec {
+    const SPEC: CommandSpec<CreateStructureError> = CommandSpec {
         kind: CommandKind::CreateVolume,
         applied: &[AppliedVariant::Forward(ForwardCommand::Structure(
             StructureCommand::CreateVolume,
@@ -48,7 +50,7 @@ impl ProjectCommand for CreateVolumeInput {
         // `applied_receipt` gives the order payload.
         receipt_payload: "{}",
     };
-    type Error = ProjectCommandError;
+    type Error = CreateStructureError;
     type Profile = Structural;
     type Applied = CreateVolumeApplied;
     type Plan = NewVolumeOrder;
@@ -59,10 +61,13 @@ impl ProjectCommand for CreateVolumeInput {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-    ) -> Result<NewVolumeOrder, ProjectCommandError> {
+    ) -> Result<NewVolumeOrder, CreateStructureError> {
         let scope = &envelope.project_scope;
-        let live_volumes = client
-            .query_one(
+        let owned: [&(dyn ToSql + Sync); 2] =
+            [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
+        let (live_volumes, unused) = tokio::join!(
+            biased;
+            client.query_one(
                 "SELECT count(*)
                    FROM storyos.manuscript_objects AS volume
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -73,11 +78,17 @@ impl ProjectCommand for CreateVolumeInput {
                          AND removal.project_id = volume.project_id
                          AND removal.volume_id = volume.manuscript_object_id
                     )",
-                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-            )
-            .await
-            .map_err(unavailable)?
-            .get::<_, i64>(0);
+                &owned,
+            ),
+            async {
+                match &self.volume_id {
+                    Some(id) => require_unused(client, scope, PageIdentity::Volume(id)).await,
+                    None => Ok(()),
+                }
+            },
+        );
+        let live_volumes = live_volumes.map_err(unavailable)?.get::<_, i64>(0);
+        unused?;
         Ok(NewVolumeOrder(live_volumes as u64 + 1))
     }
 
@@ -87,7 +98,7 @@ impl ProjectCommand for CreateVolumeInput {
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         order: NewVolumeOrder,
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+    ) -> Result<Classification<Self>, CreateStructureError> {
         let classified = classify_create_volume(&CoreCreateVolume {
             expected_tree_revision: self.expected_tree_revision,
             current_tree_revision: project.tree_revision,
@@ -119,7 +130,7 @@ impl ProjectCommand for CreateVolumeInput {
         order: NewVolumeOrder,
         applied: CreateVolumeApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let volume_id = Uuid::now_v7().to_string();
+        let volume_id = (self.volume_id.clone()).unwrap_or_else(|| Uuid::now_v7().to_string());
         let inserted = volume_id.clone();
         Ok(CommandWrite::with_rows(
             StructureWrite {
@@ -166,6 +177,50 @@ impl ProjectCommand for CreateVolumeInput {
             order,
         })
     }
+}
+
+/// The identity that the page gives to a new item.
+pub(crate) enum PageIdentity<'a> {
+    Volume(&'a str),
+    Chapter(&'a NewChapterIdentity),
+}
+
+/// Refuses an identity that the Project already has, also of a deleted item. The rows of another
+/// Project or User can have the same ID, so the read does not look there.
+pub(crate) async fn require_unused(
+    client: &Client,
+    scope: &ProjectScope,
+    identity: PageIdentity<'_>,
+) -> Result<(), CreateStructureError> {
+    let (object_id, block_id) = match identity {
+        PageIdentity::Volume(volume_id) => (volume_id, None),
+        PageIdentity::Chapter(new) => (new.chapter_id.as_str(), Some(&new.first_block_id)),
+    };
+    let row = client
+        .query_one(
+            "SELECT EXISTS (
+                      SELECT 1 FROM storyos.manuscript_objects
+                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                         AND manuscript_object_id = $3::text::uuid)
+                 OR EXISTS (
+                      SELECT 1 FROM storyos.manuscript_blocks
+                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                         AND manuscript_block_id = $4::text::uuid)",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &object_id,
+                &block_id,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    if row.get(0) {
+        return Err(RefusableCommandError::RefusedBeforeAdmission(
+            NewIdentityInUse,
+        ));
+    }
+    Ok(())
 }
 
 /// Inserts a Volume after the last one, and gives the count of the rows.

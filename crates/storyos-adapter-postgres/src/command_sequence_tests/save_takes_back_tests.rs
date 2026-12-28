@@ -441,6 +441,7 @@ impl<'a> Page<'a> {
 
     pub(super) async fn create_volume(&mut self) -> u64 {
         let input = CreateVolumeInput {
+            volume_id: None,
             title: "Volume".to_owned(),
             expected_tree_revision: self.tree_revision().await,
         };
@@ -954,6 +955,7 @@ async fn a_save_never_takes_back_an_action_that_came_at_the_same_time() {
         let (letter, _) = page.save((0, 0, "a"), None).await;
         let command = page.save_command((0, 1, ""), Some(letter)).await;
         let input = CreateVolumeInput {
+            volume_id: None,
             title: "Volume".to_owned(),
             expected_tree_revision: page.tree_revision().await,
         };

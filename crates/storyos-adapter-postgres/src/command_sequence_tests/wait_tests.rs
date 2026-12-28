@@ -100,7 +100,7 @@ macro_rules! with_a_skipped_write {
             trigger,
             $store.$method(&call.envelope, &call.input),
         );
-        let error = match skipped.await.unwrap_err() {
+        let error = match skipped.await.unwrap_err().sequence() {
             ProjectCommandError::Unavailable(source) => source.to_string(),
             other => other.to_string(),
         };

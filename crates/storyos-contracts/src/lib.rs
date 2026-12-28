@@ -2,6 +2,7 @@
 
 mod command_kind;
 mod digest;
+mod optional_field;
 mod release1;
 mod release1_accept_proposal;
 mod release1_agent_run;
@@ -136,8 +137,9 @@ pub use release1_author_edit_outcome::{
 pub use release1_create_chapter::{
     CREATE_CHAPTER_DIGEST_PROFILE, CREATE_CHAPTER_METHOD, CREATE_CHAPTER_PATH,
     CREATE_CHAPTER_REQUEST_SCHEMA_ID, CREATE_CHAPTER_RESPONSE_SCHEMA_ID,
-    CreateChapterConflictReason, CreateChapterEffect, CreateChapterPlacement,
-    CreateChapterRefusalReason, CreateChapterRequest, CreateChapterResponse,
+    CreateChapterConflictReason, CreateChapterEffect, CreateChapterIdentity,
+    CreateChapterPlacement, CreateChapterRefusalReason, CreateChapterRequest,
+    CreateChapterResponse,
 };
 pub use release1_create_project::{
     CREATE_PROJECT_DIGEST_PROFILE, CREATE_PROJECT_METHOD, CREATE_PROJECT_PATH,

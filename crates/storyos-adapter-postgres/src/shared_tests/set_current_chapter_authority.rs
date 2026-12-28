@@ -37,6 +37,7 @@ pub(crate) async fn post_volume(
             suffix,
             VOLUME_BYTES,
             CreateVolumeInput {
+                volume_id: None,
                 title: "Volume A".to_owned(),
                 expected_tree_revision: 1,
             },
@@ -77,6 +78,7 @@ pub(crate) async fn post_chapter(
             suffix,
             bytes,
             CreateChapterInput {
+                identity: None,
                 placement: storyos_core::CreateChapterPlacement::Append,
                 volume_id: volume_id.to_owned(),
                 title: title.to_owned(),
