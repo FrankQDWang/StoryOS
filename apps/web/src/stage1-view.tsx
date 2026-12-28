@@ -521,7 +521,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   );
 }
 
-/** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 /** Resolves when no decision waits or runs. */
 const decisionsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
   const check = () => {
@@ -533,6 +532,7 @@ const decisionsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
   check();
 });
 
+/** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, actBegins,

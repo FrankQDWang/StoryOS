@@ -24,20 +24,22 @@ const letter = async (workspace: Workspace, text = "1", block = 2) => {
 const fields = (control: Control) => control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE;
 const names = ({ server }: Workspace, ...of: string[]) => server.requests.filter((name) => of.includes(name));
 
-it.each(["accept", "reject", "withdraw"] as const)("exports after the save of a letter that waits for %s", async (control) => {
-  const workspace = await open(fields(control), (server) => {
-    server.routes.set(EXPORT, () => jsonResponse(exportedFixture, 202));
-    server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`, () => jsonResponse(readyExportFixture));
+it.each([["accept", false], ["accept", true], ["reject", false], ["withdraw", false], ["withdraw", true]] as const)(
+  "exports after the save of a letter that waits for %s, with a new editor part: %s", async (control, noSessionState) => {
+    const workspace = await open(fields(control), (server) => {
+      server.noSessionState = noSessionState;
+      server.routes.set(EXPORT, () => jsonResponse(exportedFixture, 202));
+      server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`, () => jsonResponse(readyExportFixture));
+    });
+    await decide(workspace, control);
+    await letter(workspace);
+    await click("[data-export-entry]");
+    await click("[data-export-start]");
+    await expect.poll(() => element("[data-readable-export]")?.getAttribute("data-export-outcome")).toBe("waiting");
+    await answer(workspace, control);
+    await expect.poll(() => names(workspace, AUTHOR_EDITS, EXPORT)).toEqual([AUTHOR_EDITS, EXPORT]);
+    expect(workspace.server.texts[CHAPTER]!.body).toMatch(/Third1$/);
   });
-  await decide(workspace, control);
-  await letter(workspace);
-  await click("[data-export-entry]");
-  await click("[data-export-start]");
-  await expect.poll(() => element("[data-readable-export]")?.getAttribute("data-export-outcome")).toBe("waiting");
-  await answer(workspace, control);
-  await expect.poll(() => names(workspace, AUTHOR_EDITS, EXPORT)).toEqual([AUTHOR_EDITS, EXPORT]);
-  expect(workspace.server.texts[CHAPTER]!.body).toMatch(/Third1$/);
-});
 
 it.each(["accept", "reject", "withdraw"] as const)("sends a message after the save of a letter that waits for %s", async (control) => {
   const workspace = await open(fields(control), (server) => { Object.assign(server, { assistance: true, acceptRuns: true }); });
