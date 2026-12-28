@@ -2,7 +2,6 @@ import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
-import type { WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, isCreate, kindOf, type Tree, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
@@ -29,8 +28,13 @@ export interface DecisionEntry {
   phase: "waits" | "released" | "applied" | "back";
   /** The answer of an applied Acceptance: its parts, its Revision, and the Revision that the page showed then. */
   accepted?: { readonly operationIds: readonly string[]; readonly revisionId: string; readonly shownRevisionId: string } | undefined;
-  /** Ends the decision as work of the page (#2342). Only the first end counts. */
-  work: (end: WorkEnd) => void;
+  /** Runs one time at its result, or when it goes with none. `last`: no act came after it. */
+  ended: (applied: boolean, last: boolean) => void;
+}
+/** The display that shows the page now: it does a decision at its turn, and shows the ones that end before their turn. */
+export interface DecisionView {
+  run: (entry: DecisionEntry) => Promise<void>;
+  dropped: (entries: readonly DecisionEntry[]) => void;
 }
 export type Entry = QueueEntry | DecisionEntry;
 export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in entry;
@@ -91,13 +95,13 @@ export interface AuthorQueue {
    * during a request, because the read can have the result of that request already.
    */
   take: (sequence: number, tree: Tree) => boolean;
-  /** Adds a decision at its press. It leaves the queue at the end of the steps of `deciding`. */
-  decide: (act: DecisionAct, work: DecisionEntry["work"]) => void;
-  /** `run` does a decision at its turn, for the view that shows the page then. Gives the end of it. */
-  deciding: (run: (entry: DecisionEntry) => Promise<void>) => () => void;
+  /** Adds a decision at its press. It leaves the queue at the end of `run` of the view. */
+  decide: (act: DecisionAct, ended: DecisionEntry["ended"]) => void;
+  /** Gives the end of the view. */
+  deciding: (view: DecisionView) => () => void;
   change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">) => void;
-  /** Ends each decision whose turn did not come, and gives them. */
-  dropDecisions: () => readonly DecisionEntry[];
+  /** Ends each decision whose turn did not come. */
+  dropDecisions: () => void;
 }
 /** The part of the queue for decisions. */
 export type DecisionQueue = Pick<AuthorQueue, "snapshot" | "subscribe" | "decide" | "deciding" | "change" | "dropDecisions">;
@@ -113,7 +117,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   let taken = 0;
   let inFlight = false;
   let view: QueueView | undefined;
-  let decider: ((entry: DecisionEntry) => Promise<void>) | undefined;
+  let decider: DecisionView | undefined;
   let turn: string | undefined;
   const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
@@ -206,6 +210,11 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     return end(head, kind.done(now, act) ? APPLIED
       : { kind: failure, treeRead, lost: "error" in tries && tries.lost ? sent : undefined }, now);
   };
+  /** The one end of each decision, also of one that no view did. */
+  const endDecision = ({ key }: DecisionEntry, applied: boolean) => {
+    const entry = state.entries.filter(isDecision).find((each) => each.key === key);
+    if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(applied, state.entries.at(-1) === entry);
+  };
   const run = async () => {
     // The end of an act comes after its press returned.
     await Promise.resolve();
@@ -213,9 +222,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       const entry = head;
       turn = entry.key;
       if (isDecision(entry)) {
-        await decider?.(entry).catch(() => {});
+        await decider?.run(entry).catch(() => {});
+        endDecision(entry, false);
         state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
-        entry.work("not_saved");
         tell();
         continue;
       }
@@ -265,20 +274,25 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       tell();
       return true;
     },
-    decide: (act, work) => { enter({ act, key: newKey(), phase: "waits", work }); },
+    decide: (act, ended) => { enter({ act, key: newKey(), phase: "waits", ended }); },
     deciding: (next) => {
       decider = next;
       return () => { if (decider === next) decider = undefined; };
     },
     change: (key, change) => {
-      state = { ...state, entries: state.entries.map((entry) => entry.key === key && isDecision(entry) ? { ...entry, ...change } : entry) };
+      state = { ...state, entries: state.entries.map((entry) => {
+        if (entry.key !== key || !isDecision(entry)) return entry;
+        if (change.phase === "applied" || change.phase === "back") endDecision(entry, change.phase === "applied");
+        return { ...entry, ...change };
+      }) };
       tell();
     },
     dropDecisions: () => {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
+      for (const entry of dropped) endDecision(entry, false);
       state = { ...state, entries: state.entries.filter((entry) => !isDecision(entry) || entry.key === turn) };
+      decider?.dropped(dropped);
       tell();
-      return dropped;
     },
   };
 }

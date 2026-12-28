@@ -492,6 +492,23 @@ it("sends 接受 of a part that the author edited after a 拒绝 of the other pa
   }, "independent", { answers: [rejected({ kind: "resolved" }), accepted({ kind: "applied" })] });
 });
 
+it.each(DECISIONS)("sends no %s that waits when a Run gives its candidate another text before its turn", async (control) => {
+  await withCards("reject", async (view) => {
+    await click("reject");
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    const other = `[data-proposal-id="${OTHER}"] button[data-proposal-${control}]`;
+    await applyTrustedInput({ operation: "pointer_down", selector: other });
+    await applyTrustedInput({ operation: "pointer_up" });
+    await expect.poll(() => [view.card(OTHER), view.running()]).toEqual([null, 2]);
+    await view.reviseAway("Another text.");
+    view.fake.releaseAnswers();
+    await view.ended();
+    await expect.poll(view.statuses).toContain(CHANGED);
+    expect({ decided: view.decided, text: view.card(OTHER)?.querySelector(".block-proposal-text")?.textContent })
+      .toEqual({ decided: [FIRST], text: "Another text." });
+  }, undefined, { otherConflict: control === "withdraw" });
+});
+
 it("takes no input while a decision reads", async () => {
   await withCards("reject", async (view) => {
     await view.listAhead();

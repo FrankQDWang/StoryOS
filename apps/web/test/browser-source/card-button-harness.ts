@@ -33,16 +33,17 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  * one Proposal with two parts. 撤回 and 复制 show at a recovery conflict.
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
-  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
+  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true; otherConflict?: boolean;
     revisions?: string[]; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
-  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
-    condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
+  const conflict = { base_authoritative_revision_id: CONDITION, condition_refs: [CONDITION],
+    source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } };
+  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? conflict : {},
     ...bundle === undefined ? {} : { bundle_policy: bundle, operations: [part(base.operations[0]!, 0),
       part(base.operations[0]!, 1)] },
   } as Proposal;
-  const other = { ...base, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
+  const other = { ...base, ...options.otherConflict === true ? conflict : {}, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
     manuscript_block_id: SECOND_BLOCK, operations: base.operations.map((item) => ({ ...item,
       operation_id: OTHER_OPERATION, manuscript_block_id: SECOND_BLOCK })) } as Proposal;
   const fake = server(test.workspace, main, options.answers ?? [control === "accept" ? accepted({ kind: "applied" })
@@ -176,6 +177,14 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       await expect.poll(() => [fake.heldList(), fake.heldProposalReads()]).toEqual([1, 1]);
       fake.releaseProposalRead();
       await revisionShown(id, id === ID ? R2 : R3);
+    },
+    /** A Run makes the next Revision of the other candidate while a decision on it waits, and the display has the two reads. */
+    async reviseAway(text: string) {
+      ends.splice(0);
+      Object.assign(other, { revision_id: R3, operations: other.operations.map((item) => ({ ...item, candidate_text: text })) });
+      await report(OTHER);
+      await expect.poll(() => [...new Set(ends)].sort()).toEqual(["list", "proposals"]);
+      await tab.rerender();
     },
     /**
      * A Run makes the next Revision of the candidate. The display has the new head of the list, and its read of the
