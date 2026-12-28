@@ -25,13 +25,15 @@ export interface ProjectOpen {
  * a command of the tree that runs. During an Undo the view takes no command of the tree. When a Chapter opens, its editor
  * goes on with the presses that wait.
  */
-export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, baseUrl, fetchImpl, cryptoImpl }: {
+export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, covered, baseUrl, fetchImpl, cryptoImpl }: {
   projectId: string;
   /** The tree of the last open. It has the Author Undo Frontier. */
   opened: GetManuscriptTreeResponse;
   changes: TreeChanges<GetManuscriptTreeResponse>;
   open: ProjectOpen;
   waiting: HeldPresses;
+  /** A new Chapter shows, and its editor takes the key. */
+  covered: boolean;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -119,7 +121,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
   useImperativeHandle(controls, () => ({ can: (move) => move === "redo" ? waiting.undoWaits : !rests() || ready(), run: press }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
     const key = pageUndoKey(event);
-    if (key === undefined) return;
+    if (key === undefined || covered) return;
     event.preventDefault();
     // A held key does no Author Undo, as in the editor.
     if (!event.repeat && !workspaceCovered()) press(key, document.activeElement);

@@ -2754,9 +2754,8 @@ it.each([
   });
 
 // A create form opens during a deletion (#2308). Its create goes after the deletion, one tree command at a time (ADR
-// 0123), so the known limit of #1991 (a Chapter that the author creates during a deletion does not open) does not
-// occur: the new Chapter opens.
-it("opens a create form during a deletion, sends the create after it, and opens the new Chapter", async () => {
+// 0123).
+it("opens a create form during a deletion, shows the new Chapter at once, and sends the create after the deletion", async () => {
   const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
   const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
   workspace.server.hold(remove);
@@ -2791,7 +2790,7 @@ it("opens a create form during a deletion, sends the create after it, and opens 
   // The delete moved the tree revision from 3 to 4, and the create goes on 4.
   expect({ during, order: removed >= 0 && removed < workspace.server.requests.indexOf(creates()[0]!),
     revisions: workspace.server.createRevisions, tree: tree(), unexpected: workspace.server.unexpected })
-    .toEqual({ during: { creates: 0, marked: CHAPTER, title: "Chapter A" }, order: true, revisions: ["4"],
+    .toEqual({ during: { creates: 0, marked: workspace.server.created[0], title: "Chapter D" }, order: true, revisions: ["4"],
       tree: [CHAPTER, CHAPTER_B, workspace.server.created[0]], unexpected: [] });
 });
 

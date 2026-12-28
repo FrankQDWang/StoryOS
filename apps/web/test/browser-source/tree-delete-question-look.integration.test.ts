@@ -53,7 +53,7 @@ async function showContents(unexpected: string[]) {
       const changes = { tree, shown: tree, waits: () => false, refuses: () => false, creates: () => [],
         add: () => false, take: () => false, readFailed: () => {} };
       root.render(createElement(ManuscriptTree, { projectId: PROJECT, tree, changes, onSelectChapter: () => {},
-        createsChapter: () => () => {}, onVolumeUpdated: () => {}, onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
+        onVolumeUpdated: () => {}, onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
     });
   });
   // The list just fits in the panel, so the line of the question makes it scroll. 8 px stay free below the list.

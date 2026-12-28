@@ -1,11 +1,11 @@
 import type { GetEditorSessionResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./author-edit-limit.ts";
-import type { InputMark } from "./chapter-edit-history.ts";
+import type { ChapterHistory, InputMark } from "./chapter-edit-history.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { primitiveBlocks } from "./earlier-base-catch-up.ts";
 import type { CandidateSelectionEdit } from "./editor-types.ts";
-import { givesBlocks, namedBlockIds, paragraphsEqual, type CapturedManuscriptEdit } from "./manuscript-doc.ts";
+import { givesBlocks, namedBlockIds, paragraphsEqual, type CapturedManuscriptEdit, type ManuscriptParagraph } from "./manuscript-doc.ts";
 import { changesNothing, inCandidate, inChapter, isSent, takePageTexts } from "./page-texts.ts";
 import { refusesRequest } from "./refused-command.ts";
 import { createSaveLane, type LaneStep } from "./save-lane.ts";
@@ -26,6 +26,13 @@ type Stop = "refused" | "closed" | "stale" | "held" | ReadonlySet<string>;
 export interface TextHold {
   flush(): Promise<boolean>;
   end(): void;
+}
+
+/** A Chapter that the author made, and that the page did not open yet. `blocks` is its text at the Server. */
+export interface MadeChapter {
+  readonly chapterId: string;
+  readonly blocks: readonly ManuscriptParagraph[];
+  readonly history: ChapterHistory;
 }
 
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
@@ -54,6 +61,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   // The Chapter of the editor part, `null` with none, and `undefined` before the first part.
   let chapterId: string | null | undefined;
   let part: TextsPart | undefined;
+  // It takes text beside the Chapter of the part. Nothing of it goes before its Session, because the Server can refuse it.
+  let made: MadeChapter | undefined;
   let asked = false;
   // The texts up to `through` go. A later one waits for a pause of the input.
   let through = texts.last;
@@ -75,7 +84,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let closing: Promise<boolean> | undefined;
   let ends = 0;
 
-  const ofChapter = () => chapterId === undefined ? texts.all.filter(isSent) : texts.all.filter((text) => text.chapter_id === chapterId);
+  const textsOf = (id: string | null) => texts.all.filter((text) => text.chapter_id === id);
+  const ofChapter = () => chapterId === undefined ? texts.all.filter(isSent) : textsOf(chapterId);
+  /** True for a Chapter that takes no text on the page. */
+  const isAway = (id: string) => chapterId !== undefined && id !== chapterId && id !== made?.chapterId;
   /** The last text that can go before the end of each hold of the open Chapter. */
   const holdsHere = () => [...holds.values()].flatMap(({ last, chapter }) => chapter === undefined || chapter === chapterId ? [last] : []);
   /** The last text that no hold stops. */
@@ -298,9 +310,9 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   const others = createSaveLane(async () => {
     // A Chapter with a request on its way comes after the end of that request.
     const busy = new Set(texts.all.filter(({ key }) => flights.has(key)).map(({ chapter_id: chapter }) => chapter));
-    const text = texts.all.find(({ chapter_id: chapter }) => chapterId !== undefined && chapter !== chapterId && !busy.has(chapter));
+    const text = texts.all.find(({ chapter_id: chapter }) => isAway(chapter) && !busy.has(chapter));
     if (text === undefined || texts.isOver) return "rest";
-    const own = () => texts.all.filter(({ chapter_id: chapter }) => chapter === text.chapter_id);
+    const own = () => textsOf(text.chapter_id);
     const open = () => own().filter(isSent).find((item) => !stops.has(item.key));
     const sent = open();
     if (sent !== undefined) {
@@ -315,7 +327,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const chapters = await reads.chapters(readImpl).catch(() => undefined);
     if (chapters === undefined) return "no_answer";
     // The author can be back in the Chapter.
-    if (text.chapter_id !== chapterId && open() === undefined) void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
+    if (isAway(text.chapter_id) && open() === undefined) void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
     return "next";
   }, timers);
   const lanes = [saves, candidates, others];
@@ -359,10 +371,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   };
 
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
-  const chapterInput = (edit: CapturedManuscriptEdit) => {
-    const last = ofChapter().filter(inChapter).at(-1);
-    const before = last?.after ?? server.blocks;
-    const text: UnsavedText = { ...texts.newText(chapterId!), before, after: edit.resultingBlocks };
+  const chapterInput = (edit: CapturedManuscriptEdit, into: string) => {
+    const last = textsOf(into).filter(inChapter).at(-1);
+    const before = last?.after ?? (into === chapterId ? server.blocks : made!.blocks);
+    const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
   };
   const candidateInput = ({ target, expectedProposalHeads, priorText, resultingBody }: CandidateSelectionEdit) => {
@@ -386,7 +398,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
         chapterSaved: own.length === 0 && !server.isBehind,
         saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
-        texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
+        texts: own, made: made === undefined ? [] : textsOf(made.chapterId), session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
     /**
@@ -408,6 +420,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       if (read === undefined) server.clear();
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
+      if (made?.chapterId === chapterId) made = undefined;
       placeTexts();
       through = texts.last;
       publish();
@@ -416,14 +429,31 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     },
 
     /**
-     * Takes one input. Gives the key of its text, or `undefined` when the page takes no more input: then the text of the
-     * editor is in the list whole, because it is not the text of the page or another page has the edit. After `close`, or with
-     * no Chapter, it does nothing. `atOnce` is for an input that ends a run, for example a paste.
+     * The page shows a Chapter that the author made, and `join` takes its text until its Session. The returned function ends
+     * this: the text goes into 本地恢复内容, with `refused` as the text of a Chapter that never was at the Server. It gives
+     * false when the Chapter opened.
      */
-    join(edit: CapturedManuscriptEdit | CandidateSelectionEdit, { mark, atOnce = false }: { mark?: InputMark | undefined; atOnce?: boolean } = {})
+    makes(next: MadeChapter): (refused: boolean) => boolean {
+      made = next;
+      return (refused) => {
+        if (made === next) made = undefined;
+        if (chapterId === next.chapterId) return false;
+        if (refused) void change(toList(textsOf(next.chapterId), place));
+        publish();
+        others.wake();
+        return true;
+      };
+    },
+
+    /**
+     * Takes one input of the open Chapter, or of the Chapter `into` of `makes`. Gives the key of its text, or `undefined` when the page takes no more input: then the text of the
+     * editor is in the list whole, because it is not the text of the page or another page has the edit. After `close`, or with
+     * no Chapter for it, it does nothing. `atOnce` is for an input that ends a run, for example a paste.
+     */
+    join(edit: CapturedManuscriptEdit | CandidateSelectionEdit, { mark, atOnce = false, into = chapterId }: { mark?: InputMark | undefined; atOnce?: boolean; into?: string | null | undefined } = {})
       : string | undefined {
-      if (over || typeof chapterId !== "string") return undefined;
-      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit);
+      if (over || typeof into !== "string" || into !== chapterId && into !== made?.chapterId) return undefined;
+      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit, into);
       if (!given || writes.lost) {
         void change(toList([fresh], place));
         return undefined;
@@ -431,13 +461,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const cancels = mark?.move === "cancel";
       const alone = cancels || edit.kind === "move_block";
       // A step of ⌘Z and another input have two texts, so that the save of the step can name what it takes back.
-      const joins = last !== undefined && last === ofChapter().at(-1) && !isSent(last) && !alone && last.sequence > cut
+      const joins = last !== undefined && last === textsOf(into).at(-1) && !isSent(last) && !alone && last.sequence > cut
         && inputsOf(last).alone !== true
         && inputsOf(last).marks.some(({ move }) => move !== undefined) === (mark?.move !== undefined);
       const joined = joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
-      const heads = joined.candidate === undefined ? server.session?.base_snapshot.proposal_head_revision_ids : joined.heads;
+      const heads = joined.candidate !== undefined ? joined.heads : into === chapterId ? server.session?.base_snapshot.proposal_head_revision_ids : [];
       const text = joins && !changesNothing(joined) && unitsOf(joined, heads?.length ?? 0) === undefined ? fresh : joined;
-      texts.setInputs(text.key, { marks: [...inputsOf(text).marks, ...mark === undefined ? [] : [mark]], history: part?.history, alone,
+      texts.setInputs(text.key, { marks: [...inputsOf(text).marks, ...mark === undefined ? [] : [mark]], history: into === chapterId ? part?.history : made!.history, alone,
         freeBlock: cancels ? block : undefined });
       // The text before a new one goes now.
       if (text === fresh) through = texts.last;

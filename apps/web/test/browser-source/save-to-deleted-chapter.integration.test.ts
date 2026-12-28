@@ -338,10 +338,11 @@ it("opens the next Chapter when another tab deletes the Chapter between two read
   server.hold(`GET ${P}/chapters/${CHAPTER}`);
   const load = workspace.reload(true);
   await expect.poll(() => server.isHeld(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
+  // The repeat saves the text before the delete, and 撤销 of the delete gives it back.
+  await expect.poll(() => server.texts[CHAPTER]!.body).toBe("Base!");
   server.deleteAsAction(CHAPTER);
   server.release(`GET ${P}/chapters/${CHAPTER}`);
   await load;
-  // The repeat saved the text before the delete, and 撤销 of the delete gives it back.
   await goesOn(workspace, "Chapter B", "Beta", []);
 });
 
@@ -424,14 +425,17 @@ async function opensNew(server: Server) {
   await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
 }
 // The switch moves the Session, so no letter of the earlier Chapter could be saved.
-it("takes no letter during the open of a new Chapter", async () => {
+it("gives a letter during the open of a new Chapter to that Chapter", async () => {
   const workspace = await openTab(CHAPTER);
   await workspace.typeAtEnd("!");
   workspace.server.hold(SWITCH);
   await opensNew(workspace.server);
-  expect([workspace.server.texts[CHAPTER]!.body, workspace.shown().editable]).toEqual(["Base!", false]);
+  await userEvent.keyboard("n");
+  expect([workspace.server.texts[CHAPTER]!.body, workspace.shown()]).toMatchObject(["Base!", { title: "New", body: "n" }]);
   workspace.server.release(SWITCH);
-  await goesOn(workspace, "New", "", []);
+  await expect.poll(() => workspace.ready().body).toBe("n");
+  await goesOn(workspace, "New", "n", []);
+  expect(workspace.server.texts[CHAPTER]!.body).toBe("Base!");
 });
 
 it("takes a letter again after a conflict of the open of a new Chapter, and puts it into the list when its Chapter was deleted", async () => {

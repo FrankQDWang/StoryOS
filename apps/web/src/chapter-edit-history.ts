@@ -413,7 +413,9 @@ export function createChapterHistories(waiting = new HeldPresses()) {
     treeChanged(action: string | null, leaves?: string | true): void {
       if (action === null) return;
       acts.add(BigInt(action), undefined, false, leaves);
-      for (const { edits } of histories.values()) {
+      for (const [id, { edits }] of histories) {
+        // The author can type in a new Chapter before this answer, and that input is later than its create.
+        if (id === leaves) continue;
         edits.endRun();
         edits.endRedo();
       }

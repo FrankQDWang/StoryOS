@@ -223,9 +223,9 @@ it("the author creates Chapters from the top menu and the Volume row of a ready 
 });
 
 // A Chapter that the author creates during a switch in the contents is the newest selection of that switch, as a later
-// click is (ADR 0105). The open reads the tree. The other order, a creation after the end of a switch, is in
-// the tests above.
-it("a Chapter created during a Chapter switch opens at the end of that switch", async () => {
+// click is (ADR 0105). It takes letters before its Editor Session (#2676), and the save puts them on the first paragraph
+// that the Server gave the Chapter. The other order, a creation after the end of a switch, is in the tests above.
+it("a Chapter created during a Chapter switch takes letters at once, and opens at the end of that switch", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");
   applicationFrame = frame;
   await openProjectWithChapters(frame, "Switch Novel", ["Chapter A", "Chapter B"]);
@@ -242,9 +242,19 @@ it("a Chapter created during a Chapter switch opens at the end of that switch", 
   // The creation answered while the Set Current Chapter of the switch waits. The tree shows the new Chapter at once.
   await expect.poll(() => root.querySelector("form[data-create-chapter]")).toBeNull();
   await expect.poll(() => chapterTitles(root)).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
+  const shown = () => ({ heading: root.querySelector("h2")?.textContent,
+    body: manuscriptBody(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!) });
+  await expect.poll(shown).toEqual({ heading: "Chapter C", body: "" });
+  await applyTrustedInput({ operation: "insert_text", text: "Char" });
+  await expect.poll(shown).toEqual({ heading: "Chapter C", body: "Char" });
   expect(realm.document.documentElement.dataset.storyosHeldRequests).toBe("1");
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await typeIntoNew(frame, "Chapter C", "Charlie.");
+  await expect.poll(() => root.querySelector("[data-arrival-no-open-suggestion]")
+    ?.getAttribute("data-arrival-no-open-suggestion"), { timeout: 15_000 }).toBe("");
+  const revision = await waitSaved(root);
+  await applyTrustedInput({ operation: "insert_text", text: "lie." });
+  await expect.poll(shown).toEqual({ heading: "Chapter C", body: "Charlie." });
+  await waitSaved(root, revision);
   expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
     stored: { "Chapter A": "", "Chapter B": "", "Chapter C": "Charlie." } });
 });
