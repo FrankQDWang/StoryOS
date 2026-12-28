@@ -590,10 +590,8 @@ export function BlockProposalDisplay({
   const [unknownText, setUnknownText] = useState<number | "checks">();
   const checkTextRef = useRef(checkText);
   checkTextRef.current = checkText;
-  /** The Project opens again only on a later text of the Server, and never for a Chapter that the page left. */
-  const checksText = async () => {
-    if (pageLeft?.() !== true && !displayEnded.current) await checkTextRef.current?.().catch(() => {});
-  };
+  /** The Project opens again only on a later text of the Server, and never after the page left this display. */
+  const checksText = async () => { if (!displayEnded.current) await checkTextRef.current?.().catch(() => {}); };
   useEffect(() => {
     if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
     setUnknownText("checks");
