@@ -923,7 +923,7 @@ function ProjectEditorView({
       }
       if (document.visibilityState !== "visible" || structureRuns() || handOverRef.current !== undefined
         || selectedChapterIdRef.current !== currentChapterId || frontReadRef.current !== undefined
-        || opensAgain() || decisionsHold()) return;
+        || opensAgain()) return;
       // Input during the quiet step refuses it, so the check waits for the end of that input and its save, and runs
       // again, with no limit: each wait is for the editor, not a timer. An editor that stopped, needs the author, or
       // closed gives another refusal, and that ends the check (#2591). A tab that went to the background ends the
@@ -935,7 +935,7 @@ function ProjectEditorView({
           if (document.visibilityState !== "visible") return undefined;
           let installed: string | undefined;
           const quiet = await writing.runAfterQuiesce(async () => {
-            // The author can press a decision during the wait. It checks the text itself.
+            // A decision checks the text itself.
             if (decisionsHold()) return undefined;
             installed = writing.snapshot().projection.authoritative_revision_id;
             return readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,

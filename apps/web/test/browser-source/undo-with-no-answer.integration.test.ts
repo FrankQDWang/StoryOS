@@ -96,6 +96,16 @@ it.each<[string, () => Response]>([
   expect([workspace.server.undoKeys.length, keys(workspace)]).toEqual([2, 1]);
 });
 
+it("shows the result of an Undo that applied when the Server refuses the request after the lost answer", async () => {
+  const workspace = await oldLetter();
+  const { server } = workspace;
+  const goesOn = await losesFirst(workspace, true, undo);
+  server.undoEdits = false;
+  server.routes.set(UNDO, problem(404, "resource_unavailable"));
+  await goesOn();
+  await shows(workspace, {});
+});
+
 /** The limits of the requests are short. Each other timer of the page keeps its time. */
 const shortLimits = () => {
   const timeout = window.setTimeout.bind(window);

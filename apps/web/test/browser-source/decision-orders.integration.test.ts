@@ -7,6 +7,7 @@ import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, O
   PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
   useDecisionPage, type Workspace, type Server, type Control }
   from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: orders of a decision, a Chapter switch, and a removal of the tree. `decision-reads-proposal` has row 3.
@@ -119,6 +120,7 @@ it("row 2: a return to a candidate during 拒绝 opens its Chapter after it", as
   const workspace = await open(ONE, withReturn);
   await decide(workspace, "reject");
   await click("[data-proposal-return]");
+  await frames(10);
   expect([alert(workspace), sends(workspace, SWITCH)]).toEqual([undefined, 0]);
   await answer(workspace, "reject");
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, sends(workspace, SWITCH)]).toEqual(["Chapter C", true, 1]);
