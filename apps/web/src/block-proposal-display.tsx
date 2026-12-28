@@ -611,12 +611,14 @@ export function BlockProposalDisplay({
   const [unknownText, setUnknownText] = useState<number | "checks">();
   const checkTextRef = useRef(checkText);
   checkTextRef.current = checkText;
+  /** The Project opens again only on a later text of the Server, and never after the page left this display. */
+  const checksText = async () => { if (!displayEnded.current) await checkTextRef.current?.().catch(() => {}); };
   useEffect(() => {
     if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
     setUnknownText("checks");
     const asked = unknownUndo.current;
     unknownUndo.current = undefined;
-    void Promise.resolve(asked === undefined ? undefined : undo.asks(asked)).then(() => checkTextRef.current?.()).catch(() => {})
+    void Promise.resolve(asked === undefined ? undefined : undo.asks(asked)).then(checksText).catch(() => {})
       .then(() => { setUnknownText((now) => now === "checks" ? undefined : now); });
   }, [suggestionList]);
   // The action of the last Author Undo whose result the page could not learn.
@@ -957,18 +959,18 @@ export function BlockProposalDisplay({
     },
     withdraw: async (entry, { effect }) => {
       const { proposalId } = entry.act.target;
+      setSettlementRefresh((value) => value + 1);
       if (effect.kind === "resolved") {
         historyOfProposal(proposalId)?.decided(effect.author_action_sequence);
         resolved(entry, undefined, effect.author_action_sequence);
-      } else {
-        comesBack(entry);
-        notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
-          : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
+        // The open Proposal kept the base of a text that the Server did not take, and the open gives the later one.
+        if (editorProps.writing?.snapshot().projection.save_state === "needs_attention") await opensAgain(false).catch(() => {});
+        return undefined;
       }
-      setSettlementRefresh((value) => value + 1);
-      // A withdrawal opens the Project with each check of the first open, as before #1875.
-      await opensAgain(false).catch(() => {});
-      return undefined;
+      comesBack(entry);
+      notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
+        : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
+      return "checks";
     },
   };
 
@@ -1006,9 +1008,7 @@ export function BlockProposalDisplay({
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
         const next = await shows[kind](entry, end.answer, ready.proposal);
-        if (next === undefined) return;
-        // The Project opens again only on a later text of the Server.
-        await checkTextRef.current?.().catch(() => {});
+        if (next !== undefined) await checksText();
         return;
       }
       comesBack(entry);
