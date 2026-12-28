@@ -103,7 +103,7 @@ async function renderPanel(run: string, reads: readonly object[]) {
 
 // ADR 0103: while the Run works, the complete list is directly below the status line, and each step has
 // its text, its state, and the accessible name of its mark. The list has no control: no button, no link, no input, and
-// no step that takes the focus. After the end, no list shows (ADR 0149).
+// no step that takes the focus. After the end, no list shows.
 it("shows the plan below the work and its live line while the Run works, and no plan after the end", async () => {
   const shown = await renderPanel(RUNS[0]!, [read("claimed", MIXED), read("completed", MIXED)]);
   try {

@@ -1,5 +1,5 @@
 /**
- * The longest time of the first request of a command, from its start to the end of its answer (ADR 0164, rule 5), and of a
+ * The longest time of the first request of a command, from its start to the end of its answer (ADR 0164), and of a
  * read of the page.
  */
 export const DECISION_SEND_LIMIT_MS = 10_000;

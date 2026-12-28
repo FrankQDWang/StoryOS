@@ -286,7 +286,7 @@ function shownDrawer(drawer: Element | null) {
       [...section.children].map(child => child.textContent))];
 }
 
-// ADR 0143: a Subrun entry is one line of its group, with its state. While the Run works, the live line names the
+// A Subrun entry is one line of its group, with its state. While the Run works, the live line names the
 // Subrun that works, above the plan; after the end, the plan goes, and the folded line of the group is above the first
 // result. The marks of the four states differ in shape, not in colour alone.
 it("shows each Subrun as one line with its state in its group, above the plan while the Run works and above the answer after",

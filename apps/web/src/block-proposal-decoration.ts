@@ -25,7 +25,7 @@ export type BlockProposalProjection = {
   copyEligible?: boolean;
   /** The Proposal is a Reversal Proposal. */
   reversal?: boolean;
-  /** The buttons that show disabled until the page can take a decision (ADR 0153). */
+  /** The buttons that show disabled until the page can take a decision. */
   waits?: CardAtClick | undefined;
   conditionKind?: string;
   validity?: string;

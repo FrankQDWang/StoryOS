@@ -81,7 +81,7 @@ function fakeServer(run: () => Promise<Response>) {
   };
 }
 
-/** Waits until each text that grows shows whole: the page paces it (ADR 0145). */
+/** Waits until each text that grows shows whole: the page paces it. */
 async function textShown() {
   await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
 }
@@ -154,7 +154,7 @@ it.each([
       changes: [] };
     // The live line of the change shows while the read has a change text (ADR 0109), and `正在处理…` does not. A read with
     // no text, or with empty text, keeps the shown result and no text of the earlier request, and the line `正在处理…`
-    // shows (ADR 0143). The texts are only those of the read (ADR 0109).
+    // shows. The texts are only those of the read (ADR 0109).
     const first = { ...working, status: "正在写修改建议…", answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
     const kept = { ...first, status: "正在处理…", answer: null, bold: null, changes: [] };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({

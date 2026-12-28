@@ -6,7 +6,7 @@ import { RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { messageField as field, send, sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";
 
-// ADR 0148: the follow is on only while the view is at the end of the conversation or a move to the end runs. The
+// The follow is on only while the view is at the end of the conversation or a move to the end runs. The
 // button 回到底部 shows while the follow is off and the end is 2 px or more below the view.
 useArrivalWorkspace();
 const WIDTH = 1440;

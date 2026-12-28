@@ -90,7 +90,7 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
 
 /**
  * What the page shows: the input of the editor, each card, the controls of the cards, and each status line. A 接受 or a
- * 拒绝 that waits for a decision has the mark `disabled` (ADR 0153).
+ * 拒绝 that waits for a decision has the mark `disabled`.
  */
 export function page(host: HTMLElement) {
   return {

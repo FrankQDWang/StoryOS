@@ -840,7 +840,7 @@ export function ManuscriptEditor({
       const waits = parent.type.name === "blockProposal" && !candidateTakesCompositionRef.current
         && writing?.chapterTextWaits() === true ? candidate : undefined;
       const refused = refusedBlocks(editor.state, { from, to });
-      // A refused composition is open input until its end, which draws the start document again (ADR 0125).
+      // A refused composition is open input until its end, which draws the start document again.
       refusedCompositionRef.current = refused.length > 0 || waits !== undefined
         ? { blockIds: refused, candidate: waits, doc, anchor, head } : undefined;
       const range = firstOwnerRange(doc, from, to);

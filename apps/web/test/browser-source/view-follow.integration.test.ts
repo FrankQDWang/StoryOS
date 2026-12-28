@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { followView } from "../../src/view-follow.ts";
 import { frameEnd, frames } from "./frames.ts";
 
-// ADR 0145: the follow of the end of a view. Each test has a view of 100 px with content of `height` px.
+// The follow of the end of a view. Each test has a view of 100 px with content of `height` px.
 let view: HTMLElement;
 let follower: ReturnType<typeof followView>;
 const following = { current: true };

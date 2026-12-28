@@ -364,7 +364,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
 
 // Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
 // condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending. Since #2296
-// (ADR 0123 rule 4), its sentence shows as the sentence of a refused click, after the candidate comes back.
+// (ADR 0123), its sentence shows as the sentence of a refused click, after the candidate comes back.
 it("a settled sentence of a Proposal whose Operation stays open shows only as the sentence of a refused click",
   async () => {
   const test = await openJournalAppendTestWorkspace();

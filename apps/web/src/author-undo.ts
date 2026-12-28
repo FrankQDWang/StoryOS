@@ -11,7 +11,7 @@ import { refusedByStoryOS } from "./refused-command.ts";
 
 /**
  * True when the Undo of a command of the tree leaves the Current Chapter of the Project another one than `chapterId`, or
- * none (ADR 0152). Only such an Undo has a commit and no Revision. Each other one stays in `chapterId`, also when
+ * none. Only such an Undo has a commit and no Revision. Each other one stays in `chapterId`, also when
  * another tab set another Chapter current.
  */
 export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
@@ -39,7 +39,7 @@ const flights = new Map<string, CommandFlight>();
 
 /**
  * Takes the Author Action at `frontier` back. The Server takes no other one back, so a wrong number changes nothing. The
- * tries are the ones of each command (ADR 0164, rule 5).
+ * tries are the ones of each command (ADR 0164).
  */
 export async function sendAuthorUndo<Result>({ projectId, frontier, base, baseUrl, fetchImpl, cryptoImpl, isGone, onSend, finish,
   readFrontier }: {

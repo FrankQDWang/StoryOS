@@ -132,7 +132,7 @@ pub(crate) async fn read_open_author_action(
 }
 
 /// The Author Undo Frontier of a Project: its latest open Author Action. A Barrier stops the undo in
-/// each Chapter, so it names none (ADR 0152).
+/// each Chapter, so it names none.
 pub(crate) async fn latest_open_author_action(
     client: &Client,
     scope: &ProjectScope,

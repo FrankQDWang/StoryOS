@@ -310,7 +310,7 @@ it("catches up and then runs the Chapter selection again when the save of a Chap
     });
   });
 
-// ADR 0135: an open candidate of another tab stops the save of a tab that did not read it. The tab catches up as for a
+// ADR 0158: an open candidate of another tab stops the save of a tab that did not read it. The tab catches up as for a
 // later Revision. The paragraph of the candidate keeps its Server text, and the text of the tab for it goes to local
 // recovery. Other input goes again on the current Chapter.
 const typeIn = async (block: number, text: string) => {

@@ -191,7 +191,7 @@ const ask = (title: string, revision: string, firstLine?: string) => ({ title, e
 const without = ({ key: _key, ...rest }: Sent) => rest;
 
 // A press shows in the manuscript at the click (ADR 0123). A second press while the first change waits also shows at
-// the click, and goes after the first answer at its revision (rule 6).
+// the click, and goes after the first answer at its revision.
 it("shows each press at the click and sends a second press after the answer of the first", async () => {
   const { workspace, model, end } = await start();
   const before = shown();

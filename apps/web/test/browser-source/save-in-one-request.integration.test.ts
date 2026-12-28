@@ -7,7 +7,7 @@ import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, saveTries, useArrivalWo
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2628: a save of the page is one request (ADR 0160). The harness refuses a nonce on a save.
+// Issue 2628: a save of the page is one request (ADR 0165). The harness refuses a nonce on a save.
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
@@ -110,7 +110,7 @@ it.each([[400, "invalid_request"], [404, "resource_unavailable"], [422, "invalid
     await savesOnce(workspace, 2);
   });
 
-// ADR 0163: this refusal keeps no row of the key. The first send changed nothing. After a later one the close ends the key.
+// This refusal keeps no row of the key. The first send changed nothing. After a later one the close ends the key.
 it.each(["first", "later"])("stops the editor after HTTP 409 idempotency_binding_conflict for the %s send, and closes the key of a later one", async (send) => {
   const workspace = await open();
   const { server } = workspace;

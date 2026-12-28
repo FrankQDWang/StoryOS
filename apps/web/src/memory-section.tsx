@@ -443,7 +443,7 @@ export function OriginLine({ entry, projectId, now }: { entry: MemoryEntryInspec
 
 /**
  * 删除 of an entry, and the sentence under it after a delete that did not apply. 删除 asks nothing: the author can take
- * it back with 撤销. It is disabled while a change of the entry waits, in each section (ADR 0123).
+ * it back with 撤销. It is disabled while a change of the entry waits, in each section.
  */
 export function EntryDelete({ entry, memory, editing = false, onDelete }: {
   entry: MemoryEntryInspect;

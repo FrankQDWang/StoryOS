@@ -222,7 +222,7 @@ it("shows the title buttons and the create button as disabled while a Project op
   });
 });
 
-// ADR 0123 rule 2: one sentence below the create form from the click until the open or the create ends. A refused
+// ADR 0123: one sentence below the create form from the click until the open or the create ends. A refused
 // first request ends it with the page of `main`.
 it.each([
   { name: "an open", sentence: "正在打开项目…", first: `GET /api/v1/projects/${PROJECTS[0][0]}` },

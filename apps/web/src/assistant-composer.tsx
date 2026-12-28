@@ -163,7 +163,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // text. The send button does not show during the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The keys of the references that a send took. Their chips do not show, and they stay in the stored draft until the
-  // admission, so a reload shows them again (ADR 0123).
+  // admission, so a reload shows them again.
   const [hiddenKeys, setHiddenKeys] = useState<readonly string[]>([]);
   const taken = useRef<TakenSend>(undefined);
   const composerBox = useRef<HTMLFormElement>(null);

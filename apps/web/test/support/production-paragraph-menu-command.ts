@@ -255,7 +255,7 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
 }
 
 /**
- * A letter in another paragraph between the press of 接受 and its answer, with the real Server (ADR 0164, rule 15). The
+ * A letter in another paragraph between the press of 接受 and its answer, with the real Server (ADR 0123). The
  * letter goes to the Server after the answer, in the same editor part. The first ⌘Z takes the letter back, and the second
  * one takes the 接受 back. A reload shows the same text and the card.
  */

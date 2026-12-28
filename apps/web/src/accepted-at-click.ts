@@ -9,7 +9,7 @@ import "./accepted-at-click.css";
 /**
  * A Block of an Acceptance from the click until the install of the new state (ADR 0123): the page shows the Blocks of
  * the accepted text of a replacement, and no Block for a removal. The document keeps the saved text. An Author Undo of an
- * Acceptance shows the earlier text in the same way until its answer (ADR 0153). A Block that it gives back and that the
+ * Acceptance shows the earlier text in the same way until its answer (ADR 0151). A Block that it gives back and that the
  * document does not have shows after the Block `after`, or first.
  */
 export type HeldBlock = { blockId: string; text: string } | { blockId: string; removal: true }

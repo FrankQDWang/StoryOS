@@ -7,7 +7,7 @@ import { CHAPTER } from "./scenario.ts";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { send, sendMessage as sendFirst, view } from "./assistant-workspace.ts";
 
-// ADR 0143: the panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
+// The panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
 // works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
 // and the Run Watch of the fake Server gives each Run read.
 useArrivalWorkspace();
@@ -616,7 +616,7 @@ it("shows no line for a kind that the client does not know", async () => {
   await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
 });
 
-// #2505 with the paced text of ADR 0145: the Work Note of the Run Preview is the last part of the work, above the answer
+// #2505 with the paced text: the Work Note of the Run Preview is the last part of the work, above the answer
 // text of the same Run Preview, while that text grows.
 it("shows the Work Note of the Run Preview above its paced answer text", async () => {
   const { give } = await sendMessage();

@@ -10,7 +10,7 @@ import { frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
 import { CHAPTER, OWNER, PROJECT, UNKNOWN_CALL, jsonResponse } from "./scenario.ts";
 
-// ADR 0149: after the end of a Run, only its results show below its folded work (issue 2546). Each row opens the
+// After the end of a Run, only its results show below its folded work (issue 2546). Each row opens the
 // workspace with a stored request of its Run, with an earlier turn of a Run with the same fields when `history` is given.
 useArrivalWorkspace();
 beforeAll(loadWorkspaceStyles);

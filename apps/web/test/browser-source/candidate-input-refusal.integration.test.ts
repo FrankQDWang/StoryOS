@@ -648,7 +648,7 @@ it("cancels a forward deletion of the page at the end of the paragraph before a 
   }, 1);
 });
 
-// The Server counts a Proposal that is not a Block edit as a head of each Author Edit of its Chapter (ADR 0135).
+// The Server counts a Proposal that is not a Block edit as a head of each Author Edit of its Chapter (ADR 0158).
 it("refuses a letter in each paragraph of the Chapter of an open Reversal Proposal, with the reason on its card",
   async () => {
   const results: Record<string, unknown> = {};

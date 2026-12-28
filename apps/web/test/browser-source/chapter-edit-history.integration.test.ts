@@ -1794,7 +1794,7 @@ it("goes on to the text of the Chapter after 拒绝 of a candidate that the auth
     await view.ended();
     await expect.poll(() => view.card()).toBeNull();
     expect(third()).toBe(`${text}abc`);
-    // The press can wait for the reads of the candidates (ADR 0151, rule 2).
+    // The press can wait for the reads of the candidates.
     await undo();
     await expect.poll(third).toBe(text);
     await allSaved(view);

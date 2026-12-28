@@ -158,7 +158,7 @@ The Protected Web Client has one IndexedDB database for each Project. It has:
 
 It has no record of a decision (Acceptance, rejection, withdrawal). A decision
 with no answer goes again as the same request with the same key while the page is
-open (ADR 0164, rule 5). A load shows what the Server has.
+open (ADR 0164). A load shows what the Server has.
 
 The Web has no upgrade from a Journal version before 5
 ([ADR 0099](../adr/0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md)).

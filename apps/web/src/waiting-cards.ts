@@ -5,7 +5,7 @@ import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 
 /**
  * What a card showed at the click of a decision, or at the press of ⌘Z: its note, and each of its buttons. A card that
- * waits shows the same at the same place, with 接受, 拒绝, and 撤回 disabled (ADR 0153).
+ * waits shows the same at the same place, with 接受, 拒绝, and 撤回 disabled.
  */
 export type CardAtClick = { readonly accept: boolean; readonly reject: boolean; readonly withdraw: boolean;
   readonly copy: boolean; readonly note: boolean };

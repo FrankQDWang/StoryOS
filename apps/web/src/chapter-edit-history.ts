@@ -376,7 +376,7 @@ export function createChapterHistories(presses = new UndoPresses()) {
     presses,
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
-    /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
+    /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter. */
     openCards: undefined as { readonly chapterId: string; readonly cards: DecidedChange["cards"]; readonly returned: DecidedChange["cards"];
       /** The reads of the Proposals of the cards. */
       readonly proposals: readonly BlockProposalInspect[] } | undefined,

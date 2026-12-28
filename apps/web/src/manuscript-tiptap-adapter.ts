@@ -670,7 +670,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     },
     handleDOMEvents: {
       keydown: (view: EditorView, event: KeyboardEvent) => {
-        // The keys of undo and redo are not an input of the text (ADR 0125).
+        // The keys of undo and redo are not an input of the text.
         if (!cardButtonFocused(view.dom) || historyKey(event) !== undefined) return false;
         // The select-all of the browser can give the focus to the text.
         if (selectAllKey(view, event)) event.preventDefault();

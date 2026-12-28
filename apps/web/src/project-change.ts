@@ -132,8 +132,8 @@ function has(target: ProjectTarget, asked: Asked): boolean {
  * the asked state from the click to the answer. A failure keeps the state from before the click and gives one
  * sentence. The owner stays through each change of the view or of the row during the wait. It takes each answer in
  * `onAnswer`. The Project commands of the page have one guard: an action while a command of its Project waits shows at
- * the click and goes after the answer, at the revision of `current`, when the Project does not have its value then
- * (rule 6). After a conflict or a result that the page does not know, the next step is a read of the Project, and the
+ * the click and goes after the answer, at the revision of `current`, when the Project does not have its value then.
+ * After a conflict or a result that the page does not know, the next step is a read of the Project, and the
  * actions that wait are judged by it (#2395). The title, the section, and the first line have each their own failure,
  * and an action ends only the failure of its field.
  */

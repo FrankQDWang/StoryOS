@@ -12,7 +12,7 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { REMOVE, deletesC } from "./undo-decision-page.ts";
 
 // Issue 2712: the page keeps no record of a decision. Each state of a card from the press to the result, for each decision
-// (ADR 0123, ADR 0164 rule 5).
+// (ADR 0123, ADR 0164).
 
 useDecisionPage();
 const READ_A = `GET ${P}/chapters/${CHAPTER}`;

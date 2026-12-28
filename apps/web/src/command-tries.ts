@@ -6,7 +6,7 @@ import { commandRefusalCode } from "./refused-command.ts";
 export type TriesEnd<Answer> = { readonly answer: Answer } | { readonly error: unknown; readonly lost: boolean };
 
 /**
- * Sends one command that is not text until its result is known (ADR 0164, rule 5). `send` sends the same request with the
+ * Sends one command that is not text until its result is known (ADR 0164). `send` sends the same request with the
  * same key each time, so the command has one effect. After no answer it goes again with a longer limit, because the Server
  * can drop the work of a stopped request. Then `read` reads the state of the Server, and tells if the read came. After it
  * the Server answers again, and the same request tells if it was applied, and its Author Action.

@@ -177,7 +177,7 @@ const sessionRefusal = (workspace: EditorReadyState) => ({ kind: "present",
   recorded_at: "2026-12-09T08:00:00.000Z" });
 
 // #2389: the Server refuses an Acceptance whose Chapter is larger than the store holds. As after each refused click
-// (ADR 0123 rule 4), the Proposal is as before the click, and its status gives the sentence of the full Chapter, also
+// (ADR 0123), the Proposal is as before the click, and its status gives the sentence of the full Chapter, also
 // before the state of an earlier refusal of the same Proposal.
 it.each([
   { earlier: "no earlier refusal", refusal: undefined },

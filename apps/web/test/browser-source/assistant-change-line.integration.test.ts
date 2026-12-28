@@ -9,7 +9,7 @@ import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2547: a change that the model writes is one live line of the work, closed at first (ADR 0109), and the calls that
-// made a Proposal or recorded a Research Artifact are steps of a group (ADR 0143). Each test sends a message in the
+// made a Proposal or recorded a Research Artifact are steps of a group. Each test sends a message in the
 // workspace, and the Run Watch of the fake Server gives each Run read.
 useArrivalWorkspace();
 const { width, height } = { width: innerWidth, height: innerHeight };
@@ -19,7 +19,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await page.viewport(width, height); });
 
-// A text of 50 characters needs more than a second at the pace of ADR 0145.
+// A text of 50 characters needs more than a second at the pace of the page.
 const PACED = { timeout: 10_000 };
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
 const WRITING = "正在写修改建议…";
@@ -109,7 +109,7 @@ it("shows a change that the model writes as one closed live line after its Work 
     line()!.click();
     await expect.poll(texts).not.toBeNull();
     const opened = texts();
-    // Then the new text comes at the pace of ADR 0145: it does not show at once.
+    // Then the new text comes at the pace of the page: it does not show at once.
     const lengths = eachFrame(() => texts()?.[0]?.length ?? -1);
     give({ run_preview: { work_notes: ["把结尾收短。"], change_texts: [CHANGE] } });
     await expect.poll(texts, PACED).toEqual([CHANGE]);
@@ -330,7 +330,7 @@ it("shows the folded line with the time after a Run that only wrote a change", a
   await expect.poll(work).toEqual(["用时 42 秒 · 做了 1 步"]);
 });
 
-// ADR 0148: the open and the close of the line are folds of the author, so they move no view.
+// The open and the close of the line are folds of the author, so they move no view.
 it("takes the open and the close of the line as a fold of the author", async () => {
   const { give } = await sent();
   const long = Array(40).fill(CHANGE).join("\n");

@@ -17,7 +17,7 @@ export const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 export const lost = async (work: () => Promise<Response>) => { await work(); return offline(); };
 export const problem = (code: string, status: number) => async () => jsonResponse({ schema_id: "storyos.problem.v1", code, message: "m" }, status);
 
-/** A Server with the text of one Project. It takes a key one time and gives its Receipt to each repeat (ADR 0160). */
+/** A Server with the text of one Project. It takes a key one time and gives its Receipt to each repeat (ADR 0159). */
 export function createTextServer(projectId = PROJECT) {
   const scope = { owner_user_id: OWNER, project_id: projectId };
   const chapters = new Map<string, Revision>([[CHAPTER, { revision: mint(), blocks: [paragraph("Base")] }]]);

@@ -8,7 +8,7 @@ import { sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0145: the text of a working Run shows at a constant rate, fades in, and the view follows it smoothly. Each test
+// The text of a working Run shows at a constant rate, fades in, and the view follows it smoothly. Each test
 // sends a message in the workspace, and the Run Watch of the fake Server gives each Run read.
 useArrivalWorkspace();
 // The panel has its width in a window of 1440 x 860, and a view of 300 px, so that the answer is higher than the view.
@@ -799,7 +799,7 @@ it("shows only the new answer after a Steering Input, from its first character",
   const kept = answers().map((answer) => answer.textContent);
   const sampled = eachFrame(() => answers().map((answer) => answer.textContent ?? ""));
   give({ run_preview: { answer_text: next } });
-  // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
+  // The end of a text that works waits for more text, so the wait is for its first 12 characters.
   await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
   await frameEnd();
   sampled.stop();
@@ -839,7 +839,7 @@ it("starts the next answer of the Run at its first character after a text went",
   await expect.poll(() => answers().length, { interval: 1 }).toBe(0);
   const sampled = eachFrame(() => answers()[0]?.textContent ?? "");
   give({ run_preview: { answer_text: next } });
-  // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
+  // The end of a text that works waits for more text, so the wait is for its first 12 characters.
   await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
   await frameEnd();
   sampled.stop();

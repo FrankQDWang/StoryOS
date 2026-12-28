@@ -1005,7 +1005,7 @@ it.each([
   });
 
 
-// ADR 0135: the page closed before the catch-up after an open candidate stopped the group, so the load keeps its text
+// ADR 0158: the page closed before the catch-up after an open candidate stopped the group, so the load keeps its text
 // in local recovery.
 it("opens the Chapter that another tab set current at a load, and keeps the text of the group in local recovery, when "
   + "an open candidate stopped the group", async () => {
