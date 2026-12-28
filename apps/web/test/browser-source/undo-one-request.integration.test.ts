@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
-import { ONE, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ACTIVITY, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
+import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { OLD, PART, RENAME_B, UNCHANGED, accepted, body, end, heldUndo, noCardOnce, opens, rename, rests, start, undo } from "./undo-decision-page.ts";
@@ -45,6 +45,39 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>]>([
   await decide(workspace);
   expect(await press(workspace)).toEqual(APPLIED);
   expect([cards(), body(workspace)]).toEqual([PART, OLD]);
+});
+
+const [TREE, STATISTICS, CARDS] = [`GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`, `GET ${P}/chapters/${CHAPTER}/open-proposals`];
+/** The open of the Project again, with its first reads. */
+const OPEN = ["GET /api/v1/projects", `GET ${P}`, `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, TREE, STATISTICS, CARDS, PROPOSAL_READ];
+const inMenuOf = async (chapterId: string, row: string) => {
+  await click(`[data-chapter-menu="${chapterId}"]`);
+  await click(row);
+};
+const REMOVE = `DELETE ${P}/chapters/${CHAPTER_C}`;
+it.each<{ act: string; fields?: object; acts: () => Promise<unknown>; sent: string[] }>([
+  { act: "a rename", acts: () => rename(), sent: [RENAME_B, TREE, STATISTICS] },
+  { act: "a move", acts: () => inMenuOf(CHAPTER_B, '[data-chapter-move="down"]'), sent: [RENAME_B, TREE, STATISTICS] },
+  { act: "a delete of another Chapter", acts: async () => {
+    await inMenuOf(CHAPTER_C, '[data-menu-row="delete"]');
+    await click("[data-confirm-delete-chapter]");
+  }, sent: [REMOVE, STATISTICS, ...OPEN] },
+  { act: "a 拒绝", acts: () => click("[data-proposal-reject]"), sent: [ROUTES.reject, CARDS, PROPOSAL_READ] },
+  { act: "a 撤回", fields: { ...ONE, ...RECOVERY }, acts: () => click("[data-proposal-withdraw]"),
+    sent: [ROUTES.withdraw, "GET /api/v1/protocol", ...OPEN] },
+])("sends one time each request of $act, and the next ⌘Z needs no read before it", async ({ fields, acts, sent }) => {
+  const workspace = await start(fields, (server) => { server.deleteChapter = true; });
+  await frames(5);
+  const before = workspace.server.requests.length;
+  // The time gives the reads of the Activity.
+  const requests = () => workspace.server.requests.slice(before).filter((name) => name !== ACTIVITY).sort();
+  await acts();
+  await expect.poll(requests).toEqual([...sent].sort());
+  await rests(workspace);
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  await frames(20);
+  expect(requests()).toEqual([...sent].sort());
+  expect(await press(workspace)).toEqual(APPLIED);
 });
 
 it("sends one request for each act of a press that goes on below a card that cannot come back", async () => {
