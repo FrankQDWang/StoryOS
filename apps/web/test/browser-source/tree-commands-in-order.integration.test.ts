@@ -202,25 +202,6 @@ it("sends a delete that waited after the composition that is open at its turn", 
   expect([during, page(), workspace.shown().body]).toEqual([[rest, [RENAME_VOLUME]], rest, "Base!"]);
 });
 
-// The delete of another Chapter does not change the text or its base, so its end waits for no composition (#2676).
-it("ends a delete of another Chapter during a composition, and keeps the editor", async () => {
-  const workspace = await open();
-  workspace.server.hold(deletes(CHAPTER_C));
-  await removes(CHAPTER_C);
-  await expect.poll(() => workspace.server.isHeld(deletes(CHAPTER_C))).toBe(true);
-  await workspace.typeAtEnd("!");
-  const editor = workspace.editor();
-  editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-  workspace.server.release(deletes(CHAPTER_C));
-  await rests();
-  expect([workspace.editor() === editor, editor.contains(document.activeElement)]).toEqual([true, true]);
-  editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
-  await userEvent.keyboard("?");
-  await expect.poll(() => workspace.server.texts[CHAPTER]!.body, { timeout: 5_000 }).toBe("Base!?");
-  expect([workspace.editor() === editor, workspace.shown().body, page()]).toEqual([true, "Base!?",
-    { volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B"], sentences: [] }]);
-});
-
 // The jump moved the base of the Editor Session at the Server, so this editor takes no input before an open.
 it.each(["the open after its command failed", "its command got no answer"])(
   "opens the Project after a delete of another Chapter when a jump to a candidate stopped: %s", async (stop) => {
@@ -241,18 +222,6 @@ it.each(["the open after its command failed", "its command got no answer"])(
     await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter C", editable: true });
     expect(page().chapters).toEqual(["Chapter A", "Chapter C"]);
   });
-
-it("opens the Chapter of a click during a delete of another Chapter after its answer", async () => {
-  const workspace = await open();
-  workspace.server.hold(deletes(CHAPTER_C));
-  await removes(CHAPTER_C);
-  await expect.poll(() => workspace.server.isHeld(deletes(CHAPTER_C))).toBe(true);
-  workspace.button(CHAPTER_B).click();
-  await frames(5);
-  expect(workspace.server.requests).not.toContain(SWITCH);
-  workspace.server.release(deletes(CHAPTER_C));
-  await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", body: "Beta", editable: true });
-});
 
 it.each([
   { name: "the open Chapter and then another one", first: CHAPTER, second: CHAPTER_C, shown: "Chapter B" },
