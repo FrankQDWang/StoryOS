@@ -7,36 +7,32 @@ export type TreeItem = "chapter" | "volume";
 
 /**
  * A command of the author on the manuscript tree: what the author saw at its target, and what the act makes of it. The
- * target of a create is the identity of the page for its row, because the Server gives the id with its answer.
+ * target of a create is the id of the new item, which the page makes.
  */
 export type AuthorAct =
   | { kind: "rename"; item: TreeItem; target: string; before: string; after: string }
   /** The target goes to the place before or after its neighbour `of`. */
   | { kind: "move"; item: TreeItem; target: string; side: "before" | "after"; of: string }
   | { kind: "delete"; item: TreeItem; target: string }
-  | { kind: "create-chapter"; target: string; volumeId: string; placement?: CreateChapterPlacement | undefined; title: string }
+  | { kind: "create-chapter"; target: string; firstBlockId: string; volumeId: string;
+    placement?: CreateChapterPlacement | undefined; title: string }
   | { kind: "create-volume"; target: string; title: string };
 
-/** The row of a create that has no id of the Server yet. */
-export type NewTreeItem = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
-export const isCreate = (act: AuthorAct): act is NewTreeItem => act.kind === "create-chapter" || act.kind === "create-volume";
-
-let creates = 0;
-/** A new identity of the page for the row of a create. */
-export const newCreateKey = (): string => `create-${++creates}`;
+export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
+export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
+/** True when `act` names the item that `create` makes. */
+export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
+  || act.kind === "move" && act.of === target
+  || act.kind === "create-chapter" && (act.volumeId === target || act.placement?.chapter_id === target);
 
 interface Kind<Act> {
-  /** The state with the act. A create has no id, so only its landing puts the item into the state. */
+  /** The state with the act. */
   apply(tree: Tree, act: Act): Tree;
   /** True when the state has the result of the act already. */
   done(tree: Tree, act: Act): boolean;
   /** True when the target still is as the author saw it. */
   fits(tree: Tree, act: Act): boolean;
-  /** True when the act was made on the result of `earlier`, so that it ends when `earlier` fails. */
-  needs(act: Act, earlier: AuthorAct): boolean;
   request(tree: Tree, act: Act): TreeRequest;
-  /** The state after the act. The state is from before the effect. */
-  land(tree: Tree, act: Act, effect: TreeEffect): Tree;
 }
 
 type Row = { title: string; order: string } & ({ volume_id: string } | { chapter_id: string });
@@ -64,17 +60,13 @@ const update = (tree: Tree, { item, target }: Place, change: { title?: string; o
   return item === "volume" ? { ...base(tree), kind: "update-volume", volumeId: target, title, order }
     : { ...base(tree), kind: "update-chapter", chapterId: target, title, order };
 };
-const landed = (tree: Tree, { tree_revision }: TreeEffect): Tree => ({ ...tree, tree_revision });
-const never = () => false;
 
 const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name }>> } = {
   rename: {
     apply: (tree, act) => withList(tree, act, (rows) => rows.map((row) => idOf(row) === act.target ? { ...row, title: act.after } : row)),
     done: (tree, act) => rowOf(tree, act)?.title === act.after,
     fits: (tree, act) => rowOf(tree, act)?.title === act.before,
-    needs: (act, earlier) => earlier.kind === "rename" && earlier.target === act.target,
     request: (tree, act) => update(tree, act, { title: act.after }),
-    land: (tree, act, effect) => landed(KINDS.rename.apply(tree, act), effect),
   },
   move: {
     apply: (tree, act) => !KINDS.move.fits(tree, act) || KINDS.move.done(tree, act) ? tree : withList(tree, act, (rows) => {
@@ -88,10 +80,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
       return at >= 0 && of >= 0 && (act.side === "before" ? at < of : at > of);
     },
     fits: (tree, act) => pair(tree, act).every((at) => at >= 0),
-    // A move after a failed one still goes to the place that the author chose.
-    needs: never,
     request: (tree, act) => update(tree, act, { order: rowOf(tree, { item: act.item, target: act.of })!.order }),
-    land: (tree, act, effect) => landed(KINDS.move.apply(tree, act), effect),
   },
   delete: {
     // The Server refuses the delete of a Volume with Chapters.
@@ -99,43 +88,33 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
       : withList(tree, act, (rows) => numbered(rows.filter((row) => idOf(row) !== act.target))),
     done: (tree, act) => rowOf(tree, act) === undefined,
     fits: (tree, act) => rowOf(tree, act) !== undefined,
-    needs: never,
     request: (tree, { item, target }) => item === "volume" ? { ...base(tree), kind: "delete-volume", volumeId: target }
       : { ...base(tree), kind: "delete-chapter", chapterId: target },
-    land: (tree, act, effect) => landed(KINDS.delete.apply(tree, act), effect),
   },
   "create-chapter": {
-    apply: (tree) => tree,
-    done: never,
+    apply: (tree, act) => KINDS["create-chapter"].done(tree, act) ? tree : { ...tree, volumes: tree.volumes.map((volume) => {
+      if (volume.volume_id !== act.volumeId) return volume;
+      const chapters = [...volume.chapters];
+      const next = chapters.findIndex(({ chapter_id: id }) => id === act.placement?.chapter_id);
+      chapters.splice(next < 0 ? chapters.length : act.placement?.kind === "after" ? next + 1 : next, 0,
+        { chapter_id: act.target, title: act.title, order: "" });
+      return { ...volume, chapters: numbered(chapters) };
+    }) },
+    done: (tree, { target }) => rowOf(tree, { item: "chapter", target }) !== undefined,
     fits: (tree, { volumeId, placement }) => {
       const chapters = chaptersOf(tree, volumeId);
       return placement === undefined ? chapters !== undefined
         : chapters?.some((chapter) => chapter.chapter_id === placement.chapter_id) === true;
     },
-    needs: never,
-    request: (tree, { volumeId, placement, title }) => ({ ...base(tree), kind: "create-chapter", volumeId, placement, title }),
-    land: (tree, { volumeId, placement, title }, effect) => landed({ ...tree, volumes: tree.volumes.map((volume) => {
-      if (volume.volume_id !== volumeId || !("chapter_id" in effect)) return volume;
-      const chapters = [...volume.chapters];
-      chapters.splice(placeOf(chapters.map((chapter) => chapter.chapter_id), placement), 0,
-        { chapter_id: effect.chapter_id, title, order: "" });
-      return { ...volume, chapters: numbered(chapters) };
-    }) }, effect),
+    request: (tree, { target, firstBlockId, volumeId, placement, title }) =>
+      ({ ...base(tree), kind: "create-chapter", chapterId: target, firstBlockId, volumeId, placement, title }),
   },
   "create-volume": {
-    apply: (tree) => tree,
-    done: never,
+    apply: (tree, act) => KINDS["create-volume"].done(tree, act) ? tree
+      : { ...tree, volumes: numbered([...tree.volumes, { volume_id: act.target, title: act.title, order: "", chapters: [] }]) },
+    done: (tree, { target }) => rowOf(tree, { item: "volume", target }) !== undefined,
     fits: () => true,
-    needs: never,
-    request: (tree, { title }) => ({ ...base(tree), kind: "create-volume", title }),
-    land: (tree, { title }, effect) => landed(!("volume_id" in effect) ? tree
-      : { ...tree, volumes: numbered([...tree.volumes, { volume_id: effect.volume_id, title, order: "", chapters: [] }]) }, effect),
+    request: (tree, { target, title }) => ({ ...base(tree), kind: "create-volume", volumeId: target, title }),
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];
-
-/** The index in `ids` of a new Chapter with `placement`: the end, or beside its neighbour. */
-export function placeOf(ids: readonly (string | undefined)[], placement: CreateChapterPlacement | undefined): number {
-  const next = placement === undefined ? -1 : ids.indexOf(placement.chapter_id);
-  return next < 0 ? ids.length : placement?.kind === "after" ? next + 1 : next;
-}

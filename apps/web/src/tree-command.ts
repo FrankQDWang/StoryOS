@@ -12,8 +12,8 @@ import { type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
 
 /** One command of the tree on one tree revision. */
 export type TreeRequest = { projectId: string; expectedTreeRevision: string } & (
-  | { kind: "create-chapter"; volumeId: string; title: string; placement?: CreateChapterPlacement | undefined }
-  | { kind: "create-volume"; title: string }
+  | { kind: "create-chapter"; chapterId: string; firstBlockId: string; volumeId: string; title: string; placement?: CreateChapterPlacement | undefined }
+  | { kind: "create-volume"; volumeId: string; title: string }
   | { kind: "update-chapter"; chapterId: string; title: string; order: string }
   | { kind: "update-volume"; volumeId: string; title: string; order: string }
   | { kind: "delete-chapter"; chapterId: string }
@@ -38,17 +38,17 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
   const revision = { expected_tree_revision: request.expectedTreeRevision };
   switch (request.kind) {
     case "create-chapter": {
-      const { title, placement, volumeId } = request;
+      const { title, placement, volumeId, chapterId, firstBlockId } = request;
       return send<CreateChapterRequest, CreateChapterResponse>({
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.createChapter.requestSchema,
-          create_chapter_input: { title, ...placement === undefined ? {} : { placement }, ...revision, ...envelope } }),
+          create_chapter_input: { title, identity: { chapter_id: chapterId, first_block_id: firstBlockId }, ...placement === undefined ? {} : { placement }, ...revision, ...envelope } }),
         send: (command) => createChapter({ ...command, volumeId }) });
     }
     case "create-volume": {
-      const { title } = request;
+      const { title, volumeId } = request;
       return send<CreateVolumeRequest, CreateVolumeResponse>({
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.createVolume.requestSchema,
-          create_volume_input: { title, ...revision, ...envelope } }),
+          create_volume_input: { title, volume_id: volumeId, ...revision, ...envelope } }),
         send: createVolume });
     }
     case "update-chapter": {

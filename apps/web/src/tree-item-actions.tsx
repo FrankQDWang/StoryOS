@@ -87,7 +87,7 @@ export function TreeItemActions({
     const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
     if (changes.add(act, (end) => {
       if (end.kind === "applied") onUpdated();
-      else if (last.current[act.kind] === own) {
+      else if (end.kind !== "dropped" && last.current[act.kind] === own) {
         setFailure({ sentence: failureSentence(act.kind, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
           ...typed === undefined ? {} : { title: typed } });
         if (typed !== undefined) setEditing(true);

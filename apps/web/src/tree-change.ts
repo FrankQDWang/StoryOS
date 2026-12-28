@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import { type ActEnd, type AuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
-import { type AuthorAct, isCreate, type NewTreeItem, type Tree } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, type Tree } from "./tree-acts.ts";
 
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
@@ -22,8 +22,8 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** What the Server said last. */
   tree: Read;
   shown: Read;
-  /** The rows of the creates with no id yet. `shown` does not have them. */
-  newRows: readonly NewTreeItem[];
+  /** True while the create of the item has no end. The page reads nothing of the item then. */
+  isNew: (id: string) => boolean;
   /** True until the last act of the queue, also a decision, and the steps of the view around it ended. */
   waits: () => boolean;
   /**
@@ -32,11 +32,6 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
    * keeps its text.
    */
   refuses: () => boolean;
-  /**
-   * Calls `listener` with the key and the id of each create that the Server applies from now on, before the end of the
-   * work that waits for it. Gives the stop of the calls. The function is the same at each render.
-   */
-  onCreated: (listener: (key: string, id: string) => void) => () => void;
   /** Shows the act at once, and sends it after the acts before it (`AuthorQueue.add`). */
   add: AuthorQueue["add"];
   /** Gives false for a read that the queue did not take. */
@@ -71,14 +66,6 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   };
   // The tree read after a failure with no tree: a read that starts after `after` ends it.
   const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
-  const [onCreated] = useState(() => {
-    const listeners = new Set<(key: string, id: string) => void>();
-    const subscribe = (listener: (key: string, id: string) => void) => {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    };
-    return Object.assign(subscribe, { listeners });
-  });
   const readAgain = () => {
     if (work.shown !== undefined && unknown.current === undefined) {
       unknown.current = { after: started(), end: work.shown.start(work.read) };
@@ -91,14 +78,11 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     return true;
   };
   const ended: QueueView["ended"] = ({ act, key }, end) => {
-    if (end.kind === "applied") {
-      if (work.shown !== undefined) work.applied(act, end);
-      // The work that waits for this act can need the id before the page shows the new row.
-      if (end.id !== undefined) for (const listener of [...onCreated.listeners]) listener(act.target, end.id);
-    }
+    if (end.kind === "applied" && work.shown !== undefined) work.applied(act, end);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
-    if (end.kind === "applied") return;
+    // The failed create did the rest for a dropped act.
+    if (end.kind === "applied" || end.kind === "dropped") return;
     // The Server refused the command, so a press that waited for it has nothing to take back.
     work.failed(act.kind === "delete" ? "told" : undefined);
     if (!end.treeRead) readAgain();
@@ -110,10 +94,9 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
-    newRows: useMemo(() => entries.flatMap((entry) => isDecision(entry) || !isCreate(entry.act) ? [] : [entry.act]), [entries]),
+    isNew: (id) => queue.snapshot().entries.some((entry) => !isDecision(entry) && isCreate(entry.act) && entry.act.target === id),
     waits: () => queue.snapshot().runs,
     refuses,
-    onCreated,
     add: (act, pressEnded, lost) => {
       if (refuses() || !queue.add(act, pressEnded, lost)) return false;
       if (work.shown !== undefined) work.begins();

@@ -510,6 +510,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
   const API = `/api/v1/projects/${PROJECT}`;
   let empty = start !== "workspace";
   let changed = false;
+  // The id of the Chapter A. The page gives a new one with each create.
+  let shownId = CHAPTER;
   const project = { title: "Project A", revision: revisions += 10 };
   const gate = gates();
   const { sent, record } = recorder();
@@ -551,6 +553,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
+      shownId = (JSON.parse(String(init?.body)) as { create_chapter_input: { identity: { chapter_id: string } } })
+        .create_chapter_input.identity.chapter_id;
       return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
         title: "Chapter A", order: "1", current_chapter_id: CHAPTER, tree_revision: "5" } });
     }
@@ -565,11 +569,14 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     return workspace(method, path);
   };
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const path = new URL(input instanceof Request ? input.url : input).pathname.replace(shownId, CHAPTER);
     const method = init?.method ?? "GET";
     record(method, path, init);
     const response = await route(method, path, init);
-    if (response !== undefined) return response;
+    if (response !== undefined) {
+      return shownId === CHAPTER || response.headers.get("content-type")?.includes("json") !== true ? response
+        : new Response((await response.text()).replaceAll(CHAPTER, shownId), response);
+    }
     unexpected.push(`${method} ${path}`);
     throw new Error(`unexpected request: ${method} ${path}`);
   };

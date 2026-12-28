@@ -10,7 +10,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -59,7 +59,7 @@ const card = () => ({ outcome: outcome(), button: document.querySelector("[data-
   sentence: document.querySelector(".export-card [role=status]")?.textContent });
 /** The Chapters of the tree and the counts of the card. */
 const page = () => ({
-  chapters: [...document.querySelectorAll(".tree-panel li:is([data-new-chapter], [data-chapter-id]) [data-chapter-title]")]
+  chapters: [...document.querySelectorAll(".tree-panel li[data-chapter-id] [data-chapter-title]")]
     .map((title) => title.textContent),
   counts: document.querySelector(".export-choice small")?.textContent,
 });
@@ -94,7 +94,7 @@ async function createChapterD() {
   const input = document.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
   input.value = "Chapter D";
   input.form!.requestSubmit();
-  await expect.poll(() => document.querySelector("[data-new-chapter]")?.textContent).toBe("Chapter D");
+  await expect.poll(() => [...document.querySelectorAll(".tree-panel li[data-chapter-id]")].at(-1)?.textContent).toBe("Chapter D");
 }
 
 /** Opens the card, clicks 导出, and gives the page at the click and the card when the wait shows. */
@@ -488,14 +488,14 @@ it("keeps the check of a selected new Chapter when its create lands before the p
   const before = { key: exportRow("Chapter D").getAttribute("data-export-chapter") };
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
   workspace.server.release(CREATE);
-  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  await expect.poll(() => document.querySelector("nav[aria-busy]")).toBeNull();
   const after = { key: exportRow("Chapter D").getAttribute("data-export-chapter"), rows: exportRows(), card: card() };
   click("[data-export-start]");
   await expect.poll(() => files!.count()).toBe(1);
-  expect({ keyOfPage: before.key?.startsWith("create-"), sameKey: after.key === before.key, rows: after.rows,
+  expect({ sameKey: after.key === before.key, rows: after.rows,
     card: after.card, named, file: fileView(await downloaded()).chapters, unexpected: workspace.server.unexpected })
-    .toEqual({ keyOfPage: true, sameKey: true, rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☑ Chapter D"],
-      card: { outcome: "idle", button: "导出", sentence: "已选 1 章" }, named: [[CHAPTER_D]], file: ["Chapter D"],
+    .toEqual({ sameKey: true, rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☑ Chapter D"],
+      card: { outcome: "idle", button: "导出", sentence: "已选 1 章" }, named: [[workspace.server.created[0]]], file: ["Chapter D"],
       unexpected: [] });
 });
 
@@ -505,7 +505,7 @@ it("sends the id of its own create for a new Chapter with the title of an earlie
   exportRoutes(workspace.server, named);
   files = captureDownloads(window);
   await createChapterD();
-  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  await expect.poll(() => document.querySelector("nav[aria-busy]")).toBeNull();
   workspace.server.holdAnswer(CREATE);
   await createChapterD();
   await selectInCard();
@@ -519,7 +519,7 @@ it("sends the id of its own create for a new Chapter with the title of an earlie
   await expect.poll(() => files!.count()).toBe(1);
   expect({ rows, named, unexpected: workspace.server.unexpected })
     .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☐ Chapter D", "☑ Chapter D"],
-      named: [[CHAPTER_E]], unexpected: [] });
+      named: [[workspace.server.created[1]]], unexpected: [] });
 });
 
 // Two new Chapters with one title and one place (#2363). The page has one create at a time: the first create landed,
@@ -531,7 +531,7 @@ it("sends the id of the selected landed new Chapter while a new Chapter with its
   exportRoutes(workspace.server, named);
   files = captureDownloads(window);
   await createChapterD();
-  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  await expect.poll(() => document.querySelector("nav[aria-busy]")).toBeNull();
   workspace.server.holdAnswer(CREATE);
   await createChapterD();
   await selectInCard();
@@ -547,5 +547,5 @@ it("sends the id of the selected landed new Chapter while a new Chapter with its
   await expect.poll(() => files!.count()).toBe(1);
   expect({ rows, atCreate, named, unexpected: workspace.server.unexpected })
     .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☑ Chapter D", "☐ Chapter D"], atCreate: 0,
-      named: [[CHAPTER_D]], unexpected: [] });
+      named: [[workspace.server.created[0]]], unexpected: [] });
 });

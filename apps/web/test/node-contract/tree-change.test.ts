@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { type AuthorAct, kindOf, type Tree } from "../../src/tree-acts.ts";
-import type { TreeEffect } from "../../src/tree-command.ts";
 
-// The kinds of the queue (ADR 0164): what the page shows, what it sends, and what it keeps at the answer.
+// The kinds of the queue (ADR 0164): what the page shows, and what it sends.
 
 /** A tree of two Volumes: `A` with the Chapters `a1`, `a2`, `a3`, and `B` with no Chapter. */
 const TREE: Tree = {
@@ -31,10 +30,7 @@ const requestOf = (act: AuthorAct) => {
   expect([projectId, expectedTreeRevision]).toEqual([TREE.project_scope.project_id, "7"]);
   return request;
 };
-const effectOf = (act: AuthorAct) => ({ kind: "authoritative_applied", tree_revision: "8",
-  ...act.kind === "create-chapter" ? { chapter_id: "n" } : act.kind === "create-volume" ? { volume_id: "n" } : {} }) as TreeEffect;
-
-const ROWS: { name: string; act: AuthorAct; shown: string; landed?: string; request: object }[] = [
+const ROWS: { name: string; act: AuthorAct; shown: string; request: object }[] = [
   { name: "a rename of a Chapter", act: { kind: "rename", item: "chapter", target: "a2", before: "Two", after: "New" },
     shown: `A:Volume A@1 [a1:One@1 a2:New@2 a3:Three@3] ${B}`,
     request: { kind: "update-chapter", chapterId: "a2", title: "New", order: "2" } },
@@ -53,36 +49,34 @@ const ROWS: { name: string; act: AuthorAct; shown: string; landed?: string; requ
     shown: `A:Volume A@1 [a1:One@1 a3:Three@2] ${B}`, request: { kind: "delete-chapter", chapterId: "a2" } },
   { name: "a delete of an empty Volume", act: { kind: "delete", item: "volume", target: "B" },
     shown: A, request: { kind: "delete-volume", volumeId: "B" } },
-  { name: "a create of a Chapter at the end", act: { kind: "create-chapter", target: "k", volumeId: "A", title: "New" },
-    shown: `${A} ${B}`, landed: `A:Volume A@1 [a1:One@1 a2:Two@2 a3:Three@3 n:New@4] ${B}`,
-    request: { kind: "create-chapter", volumeId: "A", placement: undefined, title: "New" } },
-  { name: "a create before the first Chapter", act: { kind: "create-chapter", target: "k", volumeId: "A",
+  { name: "a create of a Chapter at the end", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "A", title: "New" },
+    shown: `A:Volume A@1 [a1:One@1 a2:Two@2 a3:Three@3 k:New@4] ${B}`,
+    request: { kind: "create-chapter", chapterId: "k", firstBlockId: "f", volumeId: "A", placement: undefined, title: "New" } },
+  { name: "a create before the first Chapter", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "A",
     placement: { kind: "before", chapter_id: "a1" }, title: "New" },
-    shown: `${A} ${B}`, landed: `A:Volume A@1 [n:New@1 a1:One@2 a2:Two@3 a3:Three@4] ${B}`,
-    request: { kind: "create-chapter", volumeId: "A", placement: { kind: "before", chapter_id: "a1" }, title: "New" } },
-  { name: "a create after the middle Chapter", act: { kind: "create-chapter", target: "k", volumeId: "A",
+    shown: `A:Volume A@1 [k:New@1 a1:One@2 a2:Two@3 a3:Three@4] ${B}`,
+    request: { kind: "create-chapter", chapterId: "k", firstBlockId: "f", volumeId: "A", placement: { kind: "before", chapter_id: "a1" }, title: "New" } },
+  { name: "a create after the middle Chapter", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "A",
     placement: { kind: "after", chapter_id: "a2" }, title: "New" },
-    shown: `${A} ${B}`, landed: `A:Volume A@1 [a1:One@1 a2:Two@2 n:New@3 a3:Three@4] ${B}`,
-    request: { kind: "create-chapter", volumeId: "A", placement: { kind: "after", chapter_id: "a2" }, title: "New" } },
-  { name: "a create in an empty Volume", act: { kind: "create-chapter", target: "k", volumeId: "B", title: "New" },
-    shown: `${A} ${B}`, landed: `${A} B:Volume B@2 [n:New@1]`,
-    request: { kind: "create-chapter", volumeId: "B", placement: undefined, title: "New" } },
+    shown: `A:Volume A@1 [a1:One@1 a2:Two@2 k:New@3 a3:Three@4] ${B}`,
+    request: { kind: "create-chapter", chapterId: "k", firstBlockId: "f", volumeId: "A", placement: { kind: "after", chapter_id: "a2" }, title: "New" } },
+  { name: "a create in an empty Volume", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "B", title: "New" },
+    shown: `${A} B:Volume B@2 [k:New@1]`,
+    request: { kind: "create-chapter", chapterId: "k", firstBlockId: "f", volumeId: "B", placement: undefined, title: "New" } },
   { name: "a create of a Volume", act: { kind: "create-volume", target: "k", title: "New" },
-    shown: `${A} ${B}`, landed: `${A} ${B} n:New@3 []`, request: { kind: "create-volume", title: "New" } },
+    shown: `${A} ${B} k:New@3 []`, request: { kind: "create-volume", volumeId: "k", title: "New" } },
 ];
 
 describe("the kinds of the queue (ADR 0164)", () => {
-  it.each(ROWS)("shows, sends, and lands $name", ({ act, shown, landed = shown, request }) => {
+  it.each(ROWS)("shows and sends $name", ({ act, shown, request }) => {
     const before = JSON.stringify(TREE);
     const kind = kindOf(act);
-    const [applied, result] = [kind.apply(TREE, act), kind.land(TREE, act, effectOf(act))];
+    const applied = kind.apply(TREE, act);
     expect({ fits: kind.fits(TREE, act), done: kind.done(TREE, act), shown: outline(applied), request: requestOf(act) })
       .toEqual({ fits: true, done: false, shown, request });
-    expect([applied.tree_revision, result.tree_revision, outline(result)]).toEqual(["7", "8", landed]);
     // The state can have the act already, for example from a tree read.
     expect(outline(kind.apply(applied, act))).toBe(shown);
-    // A create has no id before its answer, so no state tells that it is done.
-    expect(kind.done(result, act)).toBe(landed === shown);
+    expect(kind.done(applied, act)).toBe(true);
     expect(JSON.stringify(TREE)).toBe(before);
   });
 
@@ -91,9 +85,9 @@ describe("the kinds of the queue (ADR 0164)", () => {
     { name: "a rename of a deleted item", act: { kind: "rename", item: "volume", target: "x", before: "X", after: "Y" } },
     { name: "a move whose neighbour is deleted", act: { kind: "move", item: "chapter", target: "a1", side: "after", of: "x" } },
     { name: "a move whose item is deleted", act: { kind: "move", item: "chapter", target: "x", side: "after", of: "a1" } },
-    { name: "a create beside a deleted Chapter", act: { kind: "create-chapter", target: "k", volumeId: "A",
+    { name: "a create beside a deleted Chapter", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "A",
       placement: { kind: "after", chapter_id: "x" }, title: "New" } },
-    { name: "a create in a deleted Volume", act: { kind: "create-chapter", target: "k", volumeId: "x", title: "New" } },
+    { name: "a create in a deleted Volume", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "x", title: "New" } },
   ])("does not fit $name", ({ act }) => {
     expect([kindOf(act).fits(TREE, act), kindOf(act).done(TREE, act)]).toEqual([false, false]);
   });
