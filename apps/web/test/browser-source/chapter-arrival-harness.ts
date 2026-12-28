@@ -1155,7 +1155,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     locationImpl: { origin: location.origin, pathname: path },
     fetchImpl: own.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   let view = mountStage1View(loaded.root, { ...loaded, writingTimers, searchTimers });
-  unmounts.push(() => view.unmount());
+  // An open of the Project after a decision can outlive its test. Its answer would give the next test the texts of this page.
+  unmounts.push(() => { own.end(); view.unmount(); });
   let root = loaded.root;
   let lastLoad = loaded;
   /**
