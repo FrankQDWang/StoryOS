@@ -24,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isUndo, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -827,9 +827,8 @@ function ProjectEditorView({
     writing.endInput();
     // The editor is read-only at once, so no input comes after the end of input.
     flushSync(() => { setCatchingUp(true); });
-    // An Undo at its turn moves the base, and each one behind it goes before the open, unless the Server has a later state. A
-    // save goes on in the owner of the texts.
-    await queueRests(authorQueue, ([head]) => head === undefined || !isUndo(head) || head.out === false);
+    // An Undo that went out moves the base. A save goes on in the owner of the texts.
+    await queueRests(authorQueue, (entries) => undosOf(entries).every(({ out }) => out !== true));
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapter: chapter ?? await front });
     staysRef.current = !(next.kind === "project-ready" && next.editor.kind === "editor-ready") && editorState.kind === "editor-ready" && !await editorState.texts.written();
     if (staysRef.current) {

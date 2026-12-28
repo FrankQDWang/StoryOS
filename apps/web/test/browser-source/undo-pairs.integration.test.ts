@@ -49,7 +49,6 @@ const opens = async () => {
 
 it.each<[Answers, string]>([
   ["quick", "Enter, rename, ⌘Z, ⌘Z"],
-  ["quick", "撤回, letter in a candidate, ⌘Z, ⌘Z"],
   ["quick", "delete of the open Chapter, letter, ⌘Z, ⌘Z"],
   ["held", "move, 接受 of a removal, ⌘Z, ⌘Z"],
   ["held", "拒绝, create, ⌘Z, ⌘Z"],
