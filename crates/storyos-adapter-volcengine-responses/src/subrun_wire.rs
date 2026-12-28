@@ -2,7 +2,7 @@
 //! request has no author message: its user message has the Project instruction, the task, the
 //! Chapter list, and the Memory index as sections. Each RunStep sends the full input with the
 //! calls and the Tool outputs of the Subrun (ADR 0085), and the finish rule of a Run of the
-//! author decides its `tool_choice` (ADR 0091).
+//! author decides its `tool_choice` (ADR 0111).
 
 use storyos_application::{CreateRequest, RequestBounds};
 use storyos_core::{ContextSourceClass, ToolOperation};
@@ -14,7 +14,7 @@ use crate::wire::{
 
 /// The Host instructions of a Subrun. The paragraph of its limit of RunSteps follows them. The
 /// third paragraph gives the two ends of the task and the plain words of the answer, which the
-/// author can see (ADR 0142).
+/// author can see (ADR 0111).
 pub(crate) const SUBRUN_INSTRUCTIONS: &str = concat!(
     "\
 You are a reading helper of the writing assistant of one novel author. The assistant gave you one \

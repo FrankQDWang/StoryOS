@@ -77,7 +77,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
     <SkillUseList run={run} catalog={catalog} />
     <UnknownCallList run={run} />
   </>;
-  // The last answer of the current turn continues the pacing of the text that grew while the Run worked (ADR 0145).
+  // The last answer of the current turn continues the pacing of the text that grew while the Run worked.
   const paced = history ? -1 : shown.map((result) => result.kind).lastIndexOf("answer");
   return <>{shown.map((result, index) => <Fragment key={resultKey(result, index)}>
     {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" current={!history}

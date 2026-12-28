@@ -36,7 +36,7 @@ function presentAttempt(response: GetAgentRunResponse) {
 }
 
 // The lost create, its retrieval, and its successor belong to the first RunStep. A later RunStep adds one
-// Invocation and one decision Attempt (ADR 0091), so these queries read the first RunStep only.
+// Invocation and one decision Attempt, so these queries read the first RunStep only.
 async function roles(projectId: string, runId: string) {
   return queryPostgres(`
     SELECT count(DISTINCT model_invocation_id)::text
@@ -71,8 +71,7 @@ async function requeue(projectId: string, runId: string) {
   `);
 }
 
-// The response of a dispatched successor is the `finish` call of the first RunStep, so it supplies a ToolCall
-// (ADR 0091).
+// The response of a dispatched successor is the `finish` call of the first RunStep, so it supplies a ToolCall.
 function assertClosedSuccessor(found: ReturnType<typeof successor>, suppliesToolCall = false) {
   assert.equal(found.successor_settles_predecessor, false);
   assert.equal(found.supplies_tool_call, suppliesToolCall);

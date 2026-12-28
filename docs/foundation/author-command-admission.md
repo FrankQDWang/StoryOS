@@ -162,7 +162,7 @@ request contract, canonical digest/profile and every digest-covered field,
 targets, expected Heads or Revisions, and idempotency record and key.
 
 No recovery invokes a command by itself. The author, or the page with the
-same idempotency key, sends the request again (ADR 0163). A key with a Receipt
+same idempotency key, sends the request again (ADR 0159). A key with a Receipt
 gives its stored answer, and a key with no effect lets the command run.
 
 The browser keeps the text that it did not send, and the local recovery panel

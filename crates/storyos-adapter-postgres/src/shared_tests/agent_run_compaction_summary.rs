@@ -77,7 +77,7 @@ pub(crate) const ADVICE: &str = "Keep it.";
 
 /// The text of a complete response with no answer: only white space. Before the last RunStep, such
 /// a response with no function call opens the next RunStep, and a text that is not blank ends the
-/// Run (ADR 0142).
+/// Run (ADR 0111).
 pub(crate) const SPACE_TEXT: &str = " ";
 
 /// The streamed events of one complete response with one `finish` call whose answer is `ADVICE`

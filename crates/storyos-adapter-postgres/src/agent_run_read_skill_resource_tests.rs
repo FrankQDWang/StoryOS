@@ -516,7 +516,7 @@ async fn a_compaction_keeps_a_long_read_output_exact_and_names_no_read_stub() {
         )
     );
     // The current input of the later request, a full input, has no read item, so the read output
-    // is not a part of the current input digest (ADR 0085).
+    // is not a part of the current input digest.
     let context: Value = json_of(
         &admin,
         "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb -> 'context')::text

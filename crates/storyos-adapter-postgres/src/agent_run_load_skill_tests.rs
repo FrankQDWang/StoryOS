@@ -300,7 +300,7 @@ async fn the_summary_request_of_a_compaction_at_the_step_of_the_load_sends_the_l
         )
     );
     // The current input of the later full input has no load item, so the load output is not a
-    // part of the current input digest (ADR 0085).
+    // part of the current input digest.
     let context = json_of(
         &admin,
         "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb -> 'context')::text

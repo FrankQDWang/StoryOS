@@ -18,7 +18,7 @@ import "./assistant-answer.css";
  * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
  * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
  * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
- * With `pace`, the text grows at the pace of its key until `pace.ended` (ADR 0145).
+ * With `pace`, the text grows at the pace of its key until `pace.ended`.
  */
 export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
   current?: boolean; pace?: AnswerPace | undefined }) {
@@ -64,7 +64,7 @@ export type AnswerShape = { readonly tree: Root; readonly source: string; readon
 export function answerShape(text: string, ended: boolean): AnswerShape {
   const source = ended ? text : withoutOpenLine(text);
   const tree = fromMarkdown(source, {
-    // A later definition line would make a reference of an earlier text, so the answer has no definitions (ADR 0145).
+    // A later definition line would make a reference of an earlier text, so the answer has no definitions.
     extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension(), { disable: { null: ["definition"] } }],
     mdastExtensions: [gfmTableFromMarkdown()],
   });

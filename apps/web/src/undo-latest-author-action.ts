@@ -106,7 +106,7 @@ async function readSession(options: AuthorUndo): Promise<GetEditorSessionRespons
 class UnknownUndoError extends Error {}
 
 /**
- * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0160). A refusal proves
+ * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0159). A refusal proves
  * that it changed nothing only while no earlier request is lost. `nothingApplied` proves it for each request of the key.
  */
 async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: string): Promise<UndoLatestAuthorActionResponse> {

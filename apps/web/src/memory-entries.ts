@@ -22,7 +22,7 @@ export type MemoryEntries = {
   steps: ReadonlyMap<string, DeleteStep>;
   readAgain: () => void;
   /**
-   * The deletes that the author pressed and that are not sent, in the order of the presses (ADR 0133). Their entries
+   * The deletes that the author pressed and that are not sent, in the order of the presses. Their entries
    * are not in `entries`. They are no command that waits: only `flush` sends them.
    */
   held: readonly HeldDelete[];

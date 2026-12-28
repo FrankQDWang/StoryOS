@@ -179,7 +179,7 @@ test("a step whose Chapter is above the size limit gives no steps, also when the
     limit: "chapter" });
 });
 
-// ADR 0135: the text that goes again when an open candidate stopped a save.
+// ADR 0158: the text that goes again when an open candidate stopped a save.
 /** The text after the catch-up of a tab that shows `shown` when the Server refused an edit of `refused`. */
 function recovered(base: ManuscriptParagraph[], shown: ManuscriptParagraph[], refused: string[]) {
   const { text, runs } = keepCandidateText({ base, shown }, new Set(refused));

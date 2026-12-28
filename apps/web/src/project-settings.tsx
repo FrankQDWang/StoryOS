@@ -99,7 +99,7 @@ export type SettingsClose = "card" | "back";
 export type SettingsCardHandle = {
   requestClose: (via: SettingsClose) => void;
   /**
-   * The card leaves the screen now. Each hide calls it first (ADR 0133): it sends the held deletes, and ends each draft of
+   * The card leaves the screen now. Each hide calls it first: it sends the held deletes, and ends each draft of
    * an entry whose save does not wait.
    */
   hidden: () => void;
@@ -138,7 +138,7 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * `onFailed` tells each failure of the instruction or of an entry at once, also while another command waits. A change
  * in 正文 holds the card, and no message: a Run does not read the first line.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
- * The deletes of 记忆 and 人物 are held until the card leaves the screen: the hide sends them (ADR 0133). A reload or a
+ * The deletes of 记忆 and 人物 are held until the card leaves the screen: the hide sends them. A reload or a
  * close of the tab before that deletes nothing.
  */
 export function ProjectSettingsCard({
@@ -299,7 +299,7 @@ export function ProjectSettingsCard({
     if (!result.opened) setRefused(result.sentence);
     return result.opened;
   };
-  // The hide of the card sends the held deletes (ADR 0133). The owner of the card knows at once that they wait, so that
+  // The hide of the card sends the held deletes. The owner of the card knows at once that they wait, so that
   // the card stays mounted, and a failure shows it again.
   const hidden = () => {
     const sent = memory.flush() > 0;

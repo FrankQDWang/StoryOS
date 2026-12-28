@@ -1,4 +1,4 @@
-//! Two requests of one Project at the same time, and a command that loses its race (ADR 0165).
+//! Two requests of one Project at the same time, and a command that loses its race.
 
 use std::future::Future;
 

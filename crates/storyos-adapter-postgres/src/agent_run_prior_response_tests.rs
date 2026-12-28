@@ -472,7 +472,7 @@ async fn no_call_run(
     }
 }
 
-/// ADR 0110, ADR 0142: the request after a response with no text and no function call has the
+/// ADR 0111: the request after a response with no text and no function call has the
 /// Host sentence. It is never empty, and it does not send the author request again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -676,7 +676,7 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
 
     // The last RunStep gives its text as the final answer, as the limit does for each Run. Its
     // instructions give the one action that is left, so its input has only the two facts (ADR
-    // 0110).
+    // 0111).
     assert_eq!(
         (run.requests, last, run.status),
         (

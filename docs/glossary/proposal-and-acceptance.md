@@ -117,7 +117,7 @@ The latest open Author Action Sequence. A Forward action is open while no commit
 _Avoid_: Maximum Author Action Sequence, compensation of a compensation, redo cursor
 
 **Author Undo Order**:
-A single newest-first order over uncompensated Forward author-owned actions, both authoritative changes and editable Proposal content changes. The Author Undo Frontier is its exact current candidate. An unsafe Frontier stops undo and requires its explicit reversal or unavailable disposition, and StoryOS never skips it to undo older work. After each successful Undo, the next older uncompensated Forward action is the Frontier. Thus the author can undo a chain of actions one at a time until a Barrier ([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md), [ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
+A single newest-first order over uncompensated Forward author-owned actions, both authoritative changes and editable Proposal content changes. The Author Undo Frontier is its exact current candidate. An unsafe Frontier stops undo and requires its explicit reversal or unavailable disposition, and StoryOS never skips it to undo older work. After each successful Undo, the next older uncompensated Forward action is the Frontier. Thus the author can undo a chain of actions one at a time until a Barrier ([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md)).
 The page keeps its own Page Undo Steps before the Frontier ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
 _Avoid_: Silent history skip
 
@@ -130,7 +130,7 @@ The Revision that the current Head of a Chapter restores. Start at the Head. Whe
 _Avoid_: Text equality, content match, restored Head identity
 
 **Proposal Head Lineage Revision**:
-A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. When the Compensation of a Rejection appended one, its parent is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
+A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. When the Compensation of a Rejection appended one, its parent is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md)).
 _Avoid_: Candidate text equality, Proposal head identity, Chapter Head Lineage Revision
 
 **Author Undo Disposition**:

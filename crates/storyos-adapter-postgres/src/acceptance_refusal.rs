@@ -14,7 +14,7 @@ pub(crate) fn parse_reason(value: &str) -> Result<AcceptanceRefusalReason, std::
     }
 }
 
-/// The latest refusal of an Acceptance before its Admission. No command writes a new one (ADR 0165).
+/// The latest refusal of an Acceptance before its Admission. No command writes a new one.
 pub(super) async fn read_latest_refusal(
     transaction: &crate::statement_cache::Transaction<'_>,
     scope: &ProjectScope,

@@ -1,5 +1,5 @@
 //! Migration 0023 on a database of the newest release before it: each save key whose save did not
-//! apply and must not apply later is closed, and each other key stays (ADR 0163).
+//! apply and must not apply later is closed, and each other key stays (ADR 0159).
 
 use crate::recovery_visibility_proof_tests::open_isolated_proof;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;

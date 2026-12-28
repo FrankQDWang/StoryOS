@@ -240,7 +240,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(chapterA).toHaveAttribute("aria-current", "true");
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
     await page.locator(SAVED).waitFor();
-    // The steps of a settled Run are in a folded group above its result (ADR 0143).
+    // The steps of a settled Run are in a folded group above its result.
     const stepsOf = async (lines: readonly (string | RegExp)[]) => {
       await current.locator("[data-assistant-steps]").click();
       await expect(current.locator("[data-assistant-tool-uses] > li")).toHaveText(lines);
@@ -334,7 +334,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await choose(2);
 
     // 7. The author changes the text of entry 3 in place (ADR 0132). Then the author deletes entry 2 and entry 3, takes
-    // back the last delete with 撤销, and closes the card: the close sends the one held delete (ADR 0133). The Server
+    // back the last delete with 撤销, and closes the card: the close sends the one held delete. The Server
     // has entry 1, entry 3 with the change of the author, and no entry 2. A later capture asks for entry 2 again,
     // statement 6 makes the Conversation row due, and statement 7 makes the pass due. The pass refuses the create, and
     // entry 2 stays deleted.

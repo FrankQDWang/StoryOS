@@ -256,7 +256,7 @@ pub(crate) async fn record(
                 .map(DeclaredTarget::location)
                 .collect();
             // The successor sends the request of its predecessor again, so its batch validates
-            // against the Step Snapshot of the predecessor (ADR 0084).
+            // against the Step Snapshot of the predecessor.
             let probe = crate::agent_run_tool_probe::is_probe(&row.payload);
             let decision = crate::agent_run_response_decision::decide_response(
                 client,

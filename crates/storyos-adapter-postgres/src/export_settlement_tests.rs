@@ -382,7 +382,7 @@ async fn artifact(admin: &Client, export: &Admitted) -> (String, String) {
 }
 
 // An export that was admitted with v1 and that the Worker ends after the upgrade gives an Artifact of v1 with the
-// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0127). A retry of
+// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0126). A retry of
 // that command answers v1 too.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

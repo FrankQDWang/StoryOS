@@ -82,7 +82,7 @@ fn blank_first_gives_the_blank_response_to_the_first_request_of_a_continued_run(
 }
 
 /// `SCRIPT:text_answer` gives the final answer as a text with no function call, so the Run ends at
-/// its first response (ADR 0142).
+/// its first response (ADR 0111).
 #[test]
 fn text_answer_gives_the_final_answer_as_a_text_with_no_function_call() {
     let request = CreateRequest {

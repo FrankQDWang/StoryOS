@@ -68,7 +68,7 @@ export const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => pri
   : primitive.kind === "join_blocks" ? [primitive.left_manuscript_block_id, primitive.right_manuscript_block_id]
     : primitive.kind === "replace_selection" ? [] : [primitive.manuscript_block_id];
 
-/** The text that the tab showed in place of the Server text of a Block or of adjacent Blocks (ADR 0135). */
+/** The text that the tab showed in place of the Server text of a Block or of adjacent Blocks (ADR 0158). */
 export interface KeptRun {
   /** The first Block of the run in the text of the tab. */
   readonly manuscript_block_id: string;
@@ -94,7 +94,7 @@ export function changedRuns(base: readonly ManuscriptParagraph[], shown: readonl
 }
 
 /**
- * The text of a tab that an open candidate stopped (ADR 0135). When the tab has the Blocks of its base (the same IDs,
+ * The text of a tab that an open candidate stopped (ADR 0158). When the tab has the Blocks of its base (the same IDs,
  * kinds, and order), each Block of `refused` gets the base text, and each such Block with other text in the tab is a
  * run; the other changed Blocks stay, so they go again. Else no text goes again: the result is the base, and each run of
  * adjacent Blocks that are new or have other text in the tab is a run.

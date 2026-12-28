@@ -126,7 +126,7 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     }
     settle();
   };
-  // The one hide of the card: the card sends its held deletes first (ADR 0133).
+  // The one hide of the card: the card sends its held deletes first.
   const hide = () => {
     handle.current?.hidden();
     show(false);

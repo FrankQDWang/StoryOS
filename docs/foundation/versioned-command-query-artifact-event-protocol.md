@@ -348,7 +348,7 @@ conflicts. A cookie is one validated input to the Server-created Author Command
 Admission.
 
 `closeAuthorEditKey` ends an idempotency key before the client puts the text of
-its command at another place (ADR 0163):
+its command at another place (ADR 0159):
 
 ```text
 POST /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close

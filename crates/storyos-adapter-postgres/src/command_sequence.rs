@@ -1,5 +1,5 @@
 //! The fixed Author Command Admission, Core Transition, and Command Acknowledgement sequence
-//! of the project commands (ADR 0041, ADR 0076).
+//! of the project commands (ADR 0076).
 
 use crate::statement_cache::Client;
 use storyos_application::{

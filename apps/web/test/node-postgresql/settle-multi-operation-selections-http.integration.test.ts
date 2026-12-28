@@ -274,7 +274,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       "Rewrite paragraph 2 of this chapter", id(`${ns}83`), undefined, true, undefined, conversation);
     // The first Run holds each Block of the Current Chapter, so its target has no open Block.
     assert.deepEqual(second.context.passage_targets, [{ ...target.targets[0], manuscript_block_ids: [] }]);
-    // The first RunStep of the Run continues from the decision of the prior Run (ADR 0091).
+    // The first RunStep of the Run continues from the decision of the prior Run.
     const secondStep = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, second.run_id);
     if (secondStep.model_attempt.kind !== "present") throw new Error("expected actual Attempt");
     assert.deepEqual({ conversation: second.conversation_id, mapping: secondStep.model_attempt.input_mapping,
@@ -972,7 +972,7 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
         assert.deepEqual(records.find((row: { proposal_revision_id?: string; revision_id?: string }) =>
           (row.proposal_revision_id ?? row.revision_id) === opened.proposal.revision_id), expected);
       }
-      // The Run has a Model Attempt for each RunStep, so the comparison sets one order (ADR 0091).
+      // The Run has a Model Attempt for each RunStep, so the comparison sets one order.
       const byAttempt = (left: { model_attempt_id: string }, right: { model_attempt_id: string }) =>
         left.model_attempt_id.localeCompare(right.model_attempt_id);
       const archivedAttempts = JSON.parse(new TextDecoder().decode(files.get("canonical/model_attempts.json"))).sort(byAttempt);

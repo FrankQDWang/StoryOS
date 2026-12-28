@@ -1,4 +1,4 @@
-//! The runtime connection with a cache of its prepared statements (ADR 0031).
+//! The runtime connection with a cache of its prepared statements (ADR 0114).
 //!
 //! The types keep the names of the driver types that they replace, so that each call site stays as
 //! it is. A second run of one statement text on one connection sends no prepare step: one round

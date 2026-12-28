@@ -98,7 +98,7 @@ function controlOf(element: HTMLElement): string | undefined {
 /** The pacing of a Work Note: its key, the Run of the key, and `ended` when the note is complete. */
 type NotePace = { key: string; group: string; ended: boolean };
 
-/** A Work Note, paced as the answer text (ADR 0145). */
+/** A Work Note, paced as the answer text. */
 function NoteLine({ element: Line, text, pace }: { element: "p" | "li"; text: string; pace: NotePace }) {
   const shown = usePacedText(pace.key, text, text.length, pace.ended, pace.group);
   return <Line className="work-say" data-work-note="" aria-busy={shown.busy ? true : undefined}>
@@ -117,7 +117,7 @@ function ChangeText({ text, paceKey, group }: { text: string; paceKey: string; g
 /**
  * The live line of the change that the model writes (ADR 0109). It is closed at first, and a click opens and closes the
  * change texts, one paragraph for each text. They are not a Proposal: they have no Accept, no Reject, and no link, and
- * the manuscript does not change. A closed line keeps its texts, so they grow at their pace (ADR 0145) while it is
+ * the manuscript does not change. A closed line keeps its texts, so they grow at their pace while it is
  * closed.
  */
 function ChangeLine({ texts, paceKey, group }: { texts: readonly string[]; paceKey: string; group: string }) {
@@ -197,7 +197,7 @@ function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }
 }
 
 /**
- * The work of a Run (ADR 0143, ADR 0144; the UI standards give the form). While the model writes a change, its live line
+ * The work of a Run (ADR 0144; the UI standards give the form). While the model writes a change, its live line
  * is the last part. With `processing`, the line `正在处理…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */

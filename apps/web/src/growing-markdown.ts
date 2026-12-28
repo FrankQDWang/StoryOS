@@ -2,7 +2,7 @@
 // or a fence.
 const OPEN_LINE_START = /^(?: {0,3}> ?)*[ \t]*(?:[-*+][ \t]*|\d{1,9}(?:[.)][ \t]*)?|#{1,6}[ \t]*|>|[-=_*]+[ \t]*|`{1,2}|~{1,2})?$/;
 
-/** `source` with no last line that has only a line start that can still change its block (ADR 0145). */
+/** `source` with no last line that has only a line start that can still change its block. */
 export function withoutOpenLine(source: string): string {
   const last = source.slice(source.lastIndexOf("\n") + 1);
   return last !== "" && OPEN_LINE_START.test(last) ? source.slice(0, source.length - last.length) : source;

@@ -191,7 +191,7 @@ impl Writer {
 }
 
 /// The statements of the command, and its round trips to the database: the waits of the client. A
-/// save has the reads, the writes, and the `COMMIT` (ADR 0163). An Undo also reads its evidence.
+/// save has the reads, the writes, and the `COMMIT` (ADR 0165). An Undo also reads its evidence.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_takes_three_round_trips_on_a_warm_connection() {

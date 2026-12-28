@@ -16,7 +16,7 @@ const SCRIPT = "SCRIPT:start_subrun";
 
 /**
  * ADR 0103: the author sends the Subrun script, and the Run starts one Subrun that reads the Current
- * Chapter. After the Run ends, its folded group opens to one Subrun line with `已完成` (ADR 0143), and the drawer of
+ * Chapter. After the Run ends, its folded group opens to one Subrun line with `已完成`, and the drawer of
  * that line shows the brief, one `读取` line, and the answer of the Subrun. The component tests prove the close and the
  * focus rules.
  */
@@ -49,7 +49,7 @@ export async function verifyProductionSubrunJourney(context: BrowserContext): Pr
       subrunId: subruns[0]!.subrun_id });
     assert.ok(subrun.state === "completed" && subrun.answer !== undefined && subrun.answer.length > 0);
 
-    // An event of the Run Watch brings the folded line of the ended Run, which opens to the Subrun line (ADR 0143).
+    // An event of the Run Watch brings the folded line of the ended Run, which opens to the Subrun line.
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
     await page.locator("[data-assistant-current-run] [data-assistant-steps]").click();
     const line = page.locator("[data-assistant-current-run] [data-assistant-subrun]");

@@ -4,4 +4,4 @@ Release 1 trusts only the exact controlled StoryOS Web Client build, with its ac
 
 ## Consequences
 
-- An Acceptance refusal before Admission writes no row ([ADR 0165](0165-admit-each-command-with-no-command-challenge.md)). The Pre-Admission Refusal Records of earlier releases stay readable.
+- An Acceptance refusal before Admission writes no row. The Pre-Admission Refusal Records of earlier releases stay readable.

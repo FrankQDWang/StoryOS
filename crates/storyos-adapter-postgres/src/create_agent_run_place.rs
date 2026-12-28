@@ -61,7 +61,7 @@ pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
 );
 
 /// The facts of the Conversation of a new Run and of its place. Each fact is read apart from the
-/// others, and Core gives the order of the refusals (ADR 0138).
+/// others, and Core gives the order of the refusals.
 ///
 /// - `missing`: the named Conversation does not exist.
 /// - `named_run_outside`: the named Run of `place` is not a Run of the author in the named

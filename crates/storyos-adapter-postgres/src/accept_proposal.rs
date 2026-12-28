@@ -1,5 +1,5 @@
 //! `acceptProposal`: one Acceptance of selected pending Proposal Operations through the command
-//! sequence (ADR 0076). A refusal before Admission writes no row (ADR 0165).
+//! sequence (ADR 0076). A refusal before Admission writes no row.
 
 use std::time::SystemTime;
 

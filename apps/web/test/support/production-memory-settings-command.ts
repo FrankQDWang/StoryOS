@@ -162,7 +162,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
 
     // 5. The author deletes each entry with "删除". Each entry leaves its section at the click with no question, the
     // foot of its section shows 已删除。 and 撤销, and the section shows the sentence of its new state (#1824). A
-    // change of the section sends nothing; the close of the card sends the held deletes (ADR 0133).
+    // change of the section sends nothing; the close of the card sends the held deletes.
     const deletes: number[] = [];
     page.on("response", (reply) => {
       if (reply.request().method() === "DELETE" && new URL(reply.url()).pathname.includes("/memory-entries/")) {

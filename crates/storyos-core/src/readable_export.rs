@@ -4,7 +4,7 @@ use std::fmt::{self, Write};
 
 use crate::{FirstLine, ManuscriptBlockKind};
 
-/// The profile of a new export: the layout of v1, and the first line of each paragraph (ADR 0127). An Artifact of v1
+/// The profile of a new export: the layout of v1, and the first line of each paragraph (ADR 0126). An Artifact of v1
 /// keeps its bytes.
 pub const READABLE_EXPORT_PROFILE: &str = "storyos.readable-export.utf8-lf.v2";
 /// The start of an indented paragraph in the profile v2: two ideographic spaces.

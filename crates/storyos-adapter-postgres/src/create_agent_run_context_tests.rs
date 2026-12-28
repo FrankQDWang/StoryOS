@@ -1,4 +1,4 @@
-//! The working text of a Run whose ordinary passage request the Host cannot resolve (ADR 0091),
+//! The working text of a Run whose ordinary passage request the Host cannot resolve,
 //! with the fake model of the tool loop profile.
 
 use crate::statement_cache::Client;

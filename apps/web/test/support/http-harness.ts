@@ -675,7 +675,7 @@ export async function waitFor<Value>(probe: () => Promise<Value>, match: (value:
   throw new Error(`the wait timed out; last value: ${JSON.stringify(last)}`);
 }
 
-/** Reads the first RunStep of one AgentRun. The default read shows the closing RunStep (ADR 0091), and the first
+/** Reads the first RunStep of one AgentRun. The default read shows the closing RunStep, and the first
  * RunStep holds the first request of the Run, its recovery, and its compaction. */
 export async function inspectFirstRunStep(baseUrl: string,
   prepared: { readonly projectId: string; readonly fetchImpl: typeof fetch }, runId: string) {

@@ -1,8 +1,10 @@
 # Prove the Target of Author Undo Through the Compensation Lineage of the Chapter Head
 
-A Compensation writes a new Authoritative Revision with the content of the Revision that it restores, so a prose Undo that required the Chapter Head to be the resulting Revision of the Author Undo Frontier gave `conflicted` with `wrong_target_head` at the second Undo in a row. Author Undo of a Direct Author Action or an Acceptance now walks from the Chapter Head through the recorded Compensations to its Head Lineage Revision, and it compensates the Frontier only when that Revision is the resulting Revision of the Frontier. The walk uses only the recorded Authoritative Commits and Author Actions, so a chain of edits can be undone step by step, and a Head that the records cannot explain does not prove a target.
+A Compensation writes a new Revision with the restored content, so after one Author Undo the head was not the Revision of the next action to undo, and the second Undo in a row failed. Author Undo now walks from the head through the recorded Compensations, and it takes the latest open action back only when the walk reaches the Revision that this action wrote. The rule is the same for the head of a Chapter and for the head of a Proposal. A head that the records cannot explain does not prove a target.
 
 ## Considered options
 
-- Compare the payload digest and the Blocks of the current Head with the resulting Revision. Rejected, because this is an inference from content, and it accepts a Head from any source.
-- Move the Chapter Head back to the old Revision. Rejected, because it needs a migration and a change to the `AuthoritativeRevision` profile and its constraints, and a Compensation must not reactivate an old Revision identity.
+- Compare the content of the head with the Revision of the action. Rejected: this is an inference from content, and it accepts a head from any source.
+- Move the head back to the old Revision. Rejected: a Compensation must not make an old Revision identity current again.
+- Append the Compensation of a Proposal to its source Revision. Rejected: the Proposal history gets a branch.
+- Prove the walk in a trigger, or record the Compensation on each Revision. Rejected: a trigger is a second copy of the rule, and the Receipts already record the two Revisions.

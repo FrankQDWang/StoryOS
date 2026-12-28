@@ -1,5 +1,5 @@
 //! The Agent Decision of one terminal model response. The Create, the retrieval, and the
-//! successor of a request decide a response with this one order (ADR 0084).
+//! successor of a request decide a response with this one order.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ModelResponse};
 use storyos_core::{AgentDecisionOutcome, DeclaredLocation, validate_agent_decision};

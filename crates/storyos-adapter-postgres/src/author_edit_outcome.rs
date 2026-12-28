@@ -1,4 +1,4 @@
-//! The close of the idempotency key of an Author Edit (ADR 0163).
+//! The close of the idempotency key of an Author Edit (ADR 0159).
 
 use storyos_application::{
     ApplyAuthorEditOutcome, EditorClientBinding, ProjectCommandError, ProjectScope,

@@ -1195,7 +1195,7 @@ the Frontier. Thus each Undo reverses the next older action until a Barrier.
 
 An author Proposal edit and an author withdrawal prove their target through the
 Proposal Head Lineage Revisions of the current Proposal head
-([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)). The current head is one. When a recorded Proposal
+([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md)). The current head is one. When a recorded Proposal
 Compensation appended one, the prior Revision of the compensated Forward action
 is also one. The Undo Receipt payload of that Compensation records the appended
 Revision and its parent. When the Compensation of an Acceptance reopened the
