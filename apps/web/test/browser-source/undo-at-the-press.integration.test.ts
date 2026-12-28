@@ -289,7 +289,7 @@ it("keeps the last title when the author renames a Chapter again during the Undo
   await rename("{End}?");
   workspace.server.release(UNDO);
   await expect.poll(() => names(workspace, UNDO, RENAME_B)).toEqual([RENAME_B, UNDO, RENAME_B]);
-  await frames(20);
+  await expect.poll(() => workspace.server.answered.filter((name) => name === RENAME_B).length).toBe(2);
   expect([workspace.button(CHAPTER_B).textContent, workspace.shown().alert]).toEqual(["Chapter B!?", undefined]);
 });
 

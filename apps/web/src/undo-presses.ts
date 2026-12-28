@@ -2,8 +2,8 @@ import type { HistoryMove } from "./chapter-edit-history.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
 /**
- * The presses of ⌘Z from while no editor can tell what they take back: during the open of a Chapter, and during a composition.
- * The next editor does them. A ⇧⌘Z counts back, so it takes the ⌘Z before it away.
+ * The presses of ⌘Z from while no editor can tell what they take back: during the open of a Chapter. The next editor does them.
+ * A ⇧⌘Z counts back, so it takes the ⌘Z before it away.
  */
 export class UndoPresses {
   #count = 0;

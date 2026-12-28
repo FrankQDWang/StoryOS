@@ -152,12 +152,11 @@ it("stops after an Undo with an effect that the page does not know", async () =>
 
 // The sentence says "later", and an editor in 需要处理 has no later try.
 it("shows no sentence for an Undo that waits for a save that needs attention", async () => {
-  const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, saveAnswer: refusedSave });
+  const workspace = await withLetter((server) => {
+    server.saveAnswer = refusedSave;
     server.hold(AUTHOR_EDITS);
   });
-  await caretAtEnd();
-  await userEvent.keyboard("x");
+  await userEvent.keyboard("y");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   // The letter and its deletion leave no step in the page, so the key gives an Author Undo.
   await userEvent.keyboard("{Backspace}");
@@ -165,7 +164,7 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
   await expect.poll(() => workspace.footer()).toBe("正在撤销…");
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => page(workspace), { timeout: 10_000 })
-    .toEqual({ body: "Base", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
+    .toEqual({ body: "Basex", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
   expect([workspace.failure(), sent(workspace, UNDO)]).toEqual(["Author Edit requires attention", 0]);
 });
 it("shows no sentence when the editor stopped before the answer of an Undo that changed nothing", async () => {
