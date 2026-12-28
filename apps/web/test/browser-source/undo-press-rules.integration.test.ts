@@ -7,7 +7,8 @@ import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, SWITCH, UNDO } from "./chapter-arrival-harness.ts";
 import { ONE, OTHER_PART, ROUTES, cards, click, element, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { OLD, RENAME_B, UNCHANGED, body, count, eachFrame, end, heldUndo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
+import { CHAPTER } from "./scenario.ts";
+import { OLD, RENAME_B, UNCHANGED, body, count, eachFrame, end, heldUndo, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 import { ACTS, START, open as openPairs, operation, press, settles } from "./undo-pairs-page.ts";
 
 // ADR 0153: where the caret is during an Author Undo, and which input and which press it takes.
@@ -220,4 +221,19 @@ it("takes an Enter in an arriving Chapter back after the arrival", async () => {
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()])
     .toEqual(["Chapter B", false, "Beta", "saved"]);
   expect([text === "Beta", body(workspace), workspace.shown().alert]).toEqual([false, "Beta", undefined]);
+});
+
+it("saves the next letter after ⇧⌘Z takes a ⌘Z away that waits for a save", async () => {
+  const workspace = await openPairs();
+  await ACTS["接受 of a change"]!.does(0, workspace);
+  await settles(workspace);
+  const { server } = workspace;
+  server.hold(AUTHOR_EDITS);
+  await ACTS.letter!.does(0, workspace);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  for (const press of [undo, undo, redo]) await press();
+  server.release(AUTHOR_EDITS);
+  await settles(workspace);
+  await ACTS.letter!.does(1, workspace);
+  await expect.poll(() => [workspace.saveState(), server.texts[CHAPTER]!.body.split("\n").at(-1), count(workspace, UNDO)]).toEqual(["saved", "Eighthx", 0]);
 });

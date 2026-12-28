@@ -35,12 +35,9 @@ export const keptPlaceKey = new PluginKey<Place | undefined>("storyos-kept-place
 
 /** Puts the caret at `place` of the text that shows, until the author goes to another paragraph. */
 export function keepsPlace(state: EditorState, place: Place): Transaction {
-  const { owner, offset } = place;
+  const { owner } = place;
   const returned = returnedBlocks(state);
-  const isHeld = (heldBlocksKey.getState(state) ?? []).some(({ blockId }) => blockId === owner);
-  const position = returned.has(owner) ? positionOf(state.doc, { owner: String(returned.get(owner)), offset: Infinity })
-    // The saved text of a held Block does not show, and the caret has no place at its end.
-    : positionOf(state.doc, { owner, offset: isHeld ? 0 : offset });
+  const position = positionOf(state.doc, returned.has(owner) ? { owner: String(returned.get(owner)), offset: Infinity } : place);
   return state.tr.setSelection(position === undefined ? TextSelection.atStart(state.doc) : TextSelection.create(state.doc, position))
     .setMeta(keptPlaceKey, { place });
 }

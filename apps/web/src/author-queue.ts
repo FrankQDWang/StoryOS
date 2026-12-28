@@ -96,18 +96,17 @@ export const isBlind = ({ closes, at }: UndoEntry): boolean => closes || at === 
 /** The editor takes no input. An entry whose press named no act can have nothing to take back, so it closes the editor from its request on. */
 export const closesEditor = ({ closes, at, out }: UndoEntry): boolean => closes || at === 0 && out === true;
 
-/** Resolves when `rests` holds for the entries of `queue`. An entry that comes in the place of another one counts too. */
+/** Resolves when `rests` holds for the entries of `queue`. */
 export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, rests: (entries: readonly Entry[]) => boolean): Promise<void> =>
   new Promise((resolve) => {
     let ends = () => {};
-    const look = async () => {
-      await Promise.resolve();
+    const look = () => {
       if (!rests(queue.snapshot().entries)) return;
       ends();
       resolve();
     };
-    ends = queue.subscribe(() => { void look(); });
-    void look();
+    ends = queue.subscribe(look);
+    look();
   });
 
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
