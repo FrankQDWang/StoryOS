@@ -168,7 +168,6 @@ it.each([["accept", 1], ["accept", 2], ["reject", 1], ["reject", 2]] as const)(
     await caretIn("Third");
     await userEvent.keyboard("1");
     await rests(workspace, ["Base", "Second", "Third1"]);
-    // No pause and no move of the caret: the press of the decision ends the run of typing.
     await decide(workspace, control);
     await userEvent.keyboard("2");
     for (let count = 0; count < presses; count += 1) await undo();
@@ -178,6 +177,22 @@ it.each([["accept", 1], ["accept", 2], ["reject", 1], ["reject", 2]] as const)(
     await frames(10);
     expect([shown().at(-1), sends(workspace, UNDO), cards().length, sentences().length]).toEqual(["Third1", 0, 1, 1]);
   });
+it("ends a run of typing at the press of 接受, also before the letter is saved", async () => {
+  const workspace = await open(ONE, (server) => { server.undoEdits = true; });
+  workspace.server.holdAnswer(AUTHOR_EDITS);
+  workspace.server.holdAnswer(ROUTES.accept);
+  await caretIn("Third");
+  await userEvent.keyboard("1");
+  await click("[data-proposal-accept]");
+  await userEvent.keyboard("2");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
+  await answer(workspace, "accept");
+  await rests(workspace, ["First new.", "Second", "Third12"]);
+  await undo();
+  await rests(workspace, ["First new.", "Second", "Third1"]);
+});
 it("takes a run of typing over the landing of 接受 back with one ⌘Z, in two saves", async () => {
   const workspace = await open(ONE, (server) => { server.undoEdits = true; });
   await caretIn("Third");
