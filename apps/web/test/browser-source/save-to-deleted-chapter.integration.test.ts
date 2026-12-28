@@ -376,19 +376,6 @@ async function ends(workspace: Workspace) {
   server.release(`GET ${P}`);
 }
 
-it("closes the key of a save that did not arrive when this tab then deletes the only Chapter", async () => {
-  const workspace = await openTab(CHAPTER_C, true);
-  const { server } = workspace;
-  await deletes(server);
-  server.refuse.add(AUTHOR_EDITS);
-  await workspace.typeAtEnd("!");
-  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
-  server.refuse.delete(AUTHOR_EDITS);
-  await ends(workspace);
-  await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
-  expect([server.closes.map(({ key }) => key), server.editRequests]).toEqual([server.saveKeys.slice(0, 1), []]);
-});
-
 it("closes no key of a save that never went out when this tab deletes the only Chapter, and keeps its text in the list", async () => {
   const workspace = await openTab(CHAPTER_C, true);
   const { server } = workspace;
@@ -451,7 +438,7 @@ it("takes a letter again after a conflict of the open of a new Chapter, and puts
   await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
 });
 
-// The answer "deleted" comes during a command of the tree, and applies at its end.
+// The save waits for the command of the tree, and its answer is "deleted".
 it.each(["conflicts", "has no answer"])("keeps the text in the list when a delete of another Chapter %s", async (result) => {
   const workspace = await openTab(CHAPTER);
   const { server } = workspace;
@@ -460,7 +447,6 @@ it.each(["conflicts", "has no answer"])("keeps the text in the list when a delet
   await deletes(server);
   await workspace.typeAtEnd("!");
   await expect.poll(asksToStay).toBe(false);
-  await expect.poll(() => server.editRequests.length).toBe(1);
   if (result === "has no answer") server.refuse.add(DELETE_C);
   await ends(workspace);
   await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);

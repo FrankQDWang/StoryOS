@@ -150,10 +150,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     const place = Math.max(entry?.place ?? 0, act?.place ?? 0);
     const step = nextStep(place);
     if (step !== undefined) return step;
-    const { session, chapterSaved } = writing.snapshot();
-    const latestAct = rests && entry === undefined && chapterSaved ? latestOpen(history, session) : "unknown";
-    // Another tab can have a later act.
-    if (latestAct !== "unknown" && BigInt(latestAct?.frontier ?? 0) > history.acts.known) return { later: hasOpenAct(history, session) };
+    const { session, chapterSaved, projection } = writing.snapshot();
+    const latestAct = !rests || entry !== undefined ? "unknown" : chapterSaved ? latestOpen(history, session)
+      : act === undefined && history.saves.frontierBelow(editorParagraphs(projection.blocks)) === null ? undefined : "unknown";
+    // The latest open act is of another tab, or from before the load.
+    if (latestAct !== undefined && latestAct !== "unknown" && !history.acts.isOwn(BigInt(latestAct.frontier))) return { later: hasOpenAct(history, session) };
     if (entry !== undefined && entry.place === place) return { entry };
     if (act !== undefined) return { act };
     // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).

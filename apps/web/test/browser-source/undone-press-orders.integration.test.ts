@@ -158,8 +158,8 @@ it("sends a rename and the undo of a letter after the Undo before them", async (
   await pressed(workspace, 2);
   await rename();
   workspace.server.release(UNDO);
-  await expect.poll(() => workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS, RENAME_B].includes(name)).sort())
-    .toEqual([UNDO, AUTHOR_EDITS, RENAME_B].sort());
+  await expect.poll(() => workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS, RENAME_B].includes(name)))
+    .toEqual([UNDO, AUTHOR_EDITS, RENAME_B]);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, PART));
   // The next press takes the rename back.
   await undo();

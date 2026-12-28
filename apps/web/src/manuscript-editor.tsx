@@ -701,7 +701,7 @@ export function ManuscriptEditor({
   // The change comes into view at the press, after its cards show.
   useEffect(() => {
     const owner = editor === null ? undefined : keptPlaceKey.getState(editor.state)?.owner;
-    if (editor === null || owner === undefined) return;
+    if (editor === null || undone === undefined || owner === undefined) return;
     const block = shownBlocks(editor.state).find(({ blockId, position }) => (blockId ?? editor.state.doc.nodeAt(position)?.attrs.id) === owner);
     const shown = block && shownElement(editor.view, block);
     if (shown instanceof HTMLElement) shown.scrollIntoView({ block: "nearest" });
@@ -992,10 +992,10 @@ export function ManuscriptEditor({
   doPressesRef.current = doPresses;
 
   if (editor === null) return null;
-  refuseInputRef.current = (blockIds) => {
-    showRefusal((openCandidatesKey.getState(editor.state) ?? [])
-      .filter((candidate) => blockIds.includes(candidate.blockId))
-      .map(candidateKey), CANDIDATE_INPUT_REFUSED);
+  refuseInputRef.current = (refused) => {
+    const open = openCandidatesKey.getState(editor.state) ?? [];
+    showRefusal(open.filter(({ blockId }) => refused.includes(blockId)).map(candidateKey), CANDIDATE_INPUT_REFUSED);
+    showRefusal(open.map(candidateKey).filter((owner) => refused.includes(owner)), CANDIDATE_WAITS_FOR_CHAPTER);
   };
   return <>
     <ParagraphRail editor={editor} />

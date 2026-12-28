@@ -76,7 +76,7 @@ export const staysIn = ({ chapterId: of, leaves }: Pick<ServerAct, "chapterId" |
 /** The open Server acts of the page, in one list. An act has its place in it until the Author Undo Frontier is below it. */
 export class ServerActs {
   #acts: readonly ServerAct[] = [];
-  #known = 0n;
+  readonly #own = new Set<bigint>();
   /** The place of the latest press of such an act. */
   begun = 0;
   /** The place of the latest act of the author, also an input. */
@@ -88,9 +88,9 @@ export class ServerActs {
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
 
-  /** The latest action that the page knows. */
-  get known(): bigint { return this.#known; }
-  see(action: bigint): void { if (action > this.#known) this.#known = action; }
+  see(action: bigint): void { this.#own.add(action); }
+  /** True for an action of this page. */
+  isOwn(action: bigint): boolean { return this.#own.has(action); }
 
   /** True when another Chapter than `chapterId` has an act after `place`. */
   laterElsewhere(place: number, chapterId: string): boolean {
@@ -279,6 +279,16 @@ export class OpenSaves {
   #cancelsFrom(blocks: Blocks, above: bigint | undefined): number {
     return this.#states(blocks).slice(0, -1).findIndex((same, index) => same && this.#saves.slice(index + 1)
       .every(({ action }) => action !== undefined && (above === undefined || BigInt(action) > above)));
+  }
+
+  /**
+   * The Author Undo Frontier from before each save of the page that the present text `blocks` takes back, null with none, or
+   * undefined when the page does not know it.
+   */
+  frontierBelow(blocks: Blocks): string | null | undefined {
+    const at = this.#states(blocks).findIndex((same, index) => same && this.#saves.slice(index + 1).every(({ action }) => action !== undefined));
+    const save = this.#saves[at];
+    return save && (save.action ?? save.frontier ?? null);
   }
 
   /** The Author Undo Frontier after the save that takes back what `cancels` names, or undefined with nothing to take back. */
