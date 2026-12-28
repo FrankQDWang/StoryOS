@@ -6,8 +6,8 @@ type Block = { manuscript_block_id: string; text: string };
 export type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
-/** The selection of an editor part for the next one: `blocks` is the text that it is in, and `focused` gives the focus. */
-export interface KeptCaret { readonly selected: Selected; readonly blocks: readonly Block[]; readonly focused: boolean }
+/** The selection of an editor part for the next one: `blocks` has the Blocks of its text, and `focused` gives the focus. */
+export interface KeptCaret { readonly selected: Selected; readonly blocks: readonly string[]; readonly focused: boolean }
 
 const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
 export const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
@@ -33,9 +33,8 @@ export function positionOf(doc: Node, { owner, offset }: Place): number | undefi
  * The place of a caret whose Block `gone` left the text, as after a Block Join (ADR 0116): the end of the nearest Block
  * before it that stays, also when that Block got new Blocks after it, or the start of the first Block.
  */
-function placeAfterRemoval(before: readonly Block[], after: readonly Block[], gone: string): Place | undefined {
+function placeAfterRemoval(earlier: readonly string[], after: readonly Block[], gone: string): Place | undefined {
   if (after.length === 0) return undefined;
-  const earlier = before.map((block) => block.manuscript_block_id);
   const indexOf = (id: string) => after.findIndex((block) => block.manuscript_block_id === id);
   const previous = earlier.slice(0, Math.max(earlier.indexOf(gone), 0)).reverse().find((id) => indexOf(id) >= 0);
   if (previous === undefined) return { owner: after[0]!.manuscript_block_id, offset: 0 };
@@ -45,9 +44,9 @@ function placeAfterRemoval(before: readonly Block[], after: readonly Block[], go
   return { owner: after[index]!.manuscript_block_id, offset: after[index]!.text.length };
 }
 
-/** `selected` of the text `before` in the text `after`: each end stays at its place in its Block or candidate, or goes as after a removal. */
-export function keptPlaces(selected: Selected, before: readonly Block[], after: readonly Block[]): Selected {
-  const place = (at: Place) => before.some((block) => block.manuscript_block_id === at.owner)
+/** `selected` of the text with the Blocks `before` in the text `after`: each end stays at its place in its Block or candidate, or goes as after a removal. */
+export function keptPlaces(selected: Selected, before: readonly string[], after: readonly Block[]): Selected {
+  const place = (at: Place) => before.includes(at.owner)
     && !after.some((block) => block.manuscript_block_id === at.owner) ? placeAfterRemoval(before, after, at.owner) ?? at : at;
   return selected && { anchor: place(selected.anchor), head: place(selected.head) };
 }

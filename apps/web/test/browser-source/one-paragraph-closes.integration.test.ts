@@ -5,7 +5,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import { AUTHOR_EDITS, authorWaits, CHAPTER_C, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
 import { answer, cards, click, decide, element, FIRST_PART, keyOf, ONE, open, OTHER_PART, page, PROPOSAL_READ, READY, RECOVERY, reroute, ROUTES,
-  SECOND, sends, SESSION, suggestOther, THIRD_PART, TWO, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
+  SECOND, sends, sentences, SESSION, suggestOther, THIRD_PART, TWO, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { rename, RENAME_B } from "./undo-decision-page.ts";
@@ -155,6 +155,47 @@ it.each(["applied", "refused"])("takes letters before, during, and after a 接�
     await rests(workspace, text);
   }
   expect(sends(workspace, UNDO)).toBe(end === "applied" ? 1 : 0);
+});
+
+it.each([["accept", 1], ["accept", 2], ["reject", 1], ["reject", 2]] as const)(
+  "takes only the letter back when %s before it is refused, with %i presses of ⌘Z before the answer", async (control, presses) => {
+    const workspace = await open(ONE, (server) => {
+      server.undoEdits = true;
+      if (control === "accept") refuses(server);
+      else reroute(server, ROUTES.reject, async (_before, init) => jsonResponse(
+        await rejectionAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "not_eligible" })));
+    });
+    await caretIn("Third");
+    await userEvent.keyboard("1");
+    await rests(workspace, ["Base", "Second", "Third1"]);
+    authorWaits();
+    await decide(workspace, control);
+    await caretIn("Third");
+    await userEvent.keyboard("2");
+    for (let count = 0; count < presses; count += 1) await undo();
+    await answer(workspace, control);
+    await rests(workspace, ["Base", "Second", "Third1"]);
+    // The second press is for the decision, which has no result to take back. The sentence of the decision says so.
+    await frames(10);
+    expect([shown().at(-1), sends(workspace, UNDO), cards().length, sentences().length]).toEqual(["Third1", 0, 1, 1]);
+  });
+it("takes a run of typing over the landing of 接受 back with one ⌘Z, in two saves", async () => {
+  const workspace = await open(ONE, (server) => { server.undoEdits = true; });
+  await caretIn("Third");
+  // The press of 接受 ends a run, with no pause.
+  await userEvent.keyboard("1");
+  await decide(workspace, "accept");
+  await caretIn("Third");
+  await userEvent.keyboard("2");
+  await answer(workspace, "accept");
+  await rests(workspace, ["First new.", "Second", "Third12"]);
+  await userEvent.keyboard("3");
+  await rests(workspace, ["First new.", "Second", "Third123"]);
+  expect(sends(workspace, AUTHOR_EDITS)).toBe(3);
+  for (const text of [["First new.", "Second", "Third1"], ["Base", "Second", "Third1"], ["Base", "Second", "Third"]]) {
+    await undo();
+    await rests(workspace, text);
+  }
 });
 
 const move = (operation: "move_block_up" | "move_block_down") => () => applyTrustedInput({ operation });

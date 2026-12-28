@@ -19,7 +19,7 @@ it("keeps each end of a selection in its Block, or puts it where a Block Join pu
   ];
   expect(rows.map(({ name, before, after, at }) => {
     const place = { owner: at, offset: 1 };
-    const { anchor } = keptPlaces({ anchor: place, head: place }, before, after)!;
+    const { anchor } = keptPlaces({ anchor: place, head: place }, before.map((item) => item.manuscript_block_id), after)!;
     return [name, anchor.owner, anchor.offset];
   })).toEqual(rows.map(({ name, place }) => [name, ...place]));
 });

@@ -870,14 +870,16 @@ export function BlockProposalDisplay({
     holdCandidateReferences(scope, proposalId, operationIds);
     onDecisionPress?.();
     const work = shownWork?.start();
-    const waiting = editorProps.history?.waiting;
+    const { history } = editorProps;
+    const steps = history?.steps("undo").length ?? 0;
     decisions.decide({ kind, chapterId, target, operationIds, proposal, cards: projections.filter(ofDecision({ proposalId, operationIds })) },
       editorProps.persistWorkspace.texts.press(), (applied, last) => {
         work?.(applied ? "saved" : "not_saved");
         if (applied) return;
         releaseCandidateReferences(scope, proposalId, false, operationIds);
-        // A press of ⌘Z is for the last act before it. With no result of that one, it has nothing to take back.
-        if (last) waiting?.end();
+        // A press of ⌘Z is for the last act before it. The first ones take the steps from after this decision back. The next
+        // one is for the decision, and with no result of it, that press has nothing to take back.
+        if (last) history?.waiting.endHidden(undefined, history.steps("undo").length - steps);
       });
   };
 

@@ -137,8 +137,8 @@ export interface ManuscriptEditorProps {
    * link. It takes them only by the rule of chapter-open-focus.ts.
    */
   initialSelection?: EditorSelection | undefined;
-  /** The selection that the editor takes from the editor part before it when it starts. */
-  keptCaret?: KeptCaret | undefined;
+  /** The selection that the editor takes from the editor part before it when it starts. The editor clears it after the use. */
+  keptCaret?: { current: KeptCaret | undefined } | undefined;
   /**
    * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
    * `undefined` for each edit that it takes (ADR 0136).
@@ -182,6 +182,8 @@ function syncManuscriptSurface(
     blocks.map((block) => block.block_kind ?? "paragraph").join(" "),
   );
 }
+
+const blockIdsOf = (blocks: readonly ManuscriptParagraph[] | undefined) => (blocks ?? []).map((block) => block.manuscript_block_id);
 
 export function ManuscriptEditor({
   blocks,
@@ -489,7 +491,7 @@ export function ManuscriptEditor({
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
     caret: () => editor === null ? undefined : { selected: selectedPlaces(editor.state.doc, editor.state.selection),
-      blocks: readManuscriptParagraphs(editor.state.doc) ?? [], focused: editor.view.hasFocus() },
+      blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), focused: editor.view.hasFocus() },
     showCaret,
   }));
   /**
@@ -507,9 +509,8 @@ export function ManuscriptEditor({
     return true;
   };
   // A caret in a candidate waits until its card shows, or until an act of the author.
-  const keptCaretRef = useRef(keptCaret);
   const showKeptCaret = () => {
-    if (keptCaretRef.current !== undefined && showCaret(keptCaretRef.current)) keptCaretRef.current = undefined;
+    if (keptCaret?.current !== undefined && showCaret(keptCaret.current)) keptCaret.current = undefined;
   };
   /**
    * True when a press must wait for a result that the page does not have (ADR 0152): from an Author Undo to its outcome,
@@ -706,12 +707,13 @@ export function ManuscriptEditor({
   }, [editor]);
 
   useEffect(() => {
-    if (editor === null || keptCaret === undefined) return;
+    const kept = keptCaret?.current;
+    if (editor === null || keptCaret === undefined || kept === undefined) return;
     showKeptCaret();
     // A location link from before does not move the caret of the author again. Each click of a link gives a new focus
     // (proposal-location-links.tsx).
-    if (keptCaret.focused) placedFocusRef.current = focusProposal;
-    return onAuthorAct(() => { keptCaretRef.current = undefined; });
+    if (kept.focused) placedFocusRef.current = focusProposal;
+    return onAuthorAct(() => { keptCaret.current = undefined; });
   }, [editor]);
 
   useEffect(() => {
@@ -733,7 +735,9 @@ export function ManuscriptEditor({
   }, [referenceSource?.saved, referenceSource?.revisionId]);
 
   const heldKey = JSON.stringify(heldBlocks);
-  useEffect(() => {
+  // The two lists of the closed paragraphs go in layout effects, so that no input between the commit and the paint gets
+  // the earlier ones.
+  useLayoutEffect(() => {
     if (editor === null) return;
     const holds = (held: readonly HeldBlock[]) =>
       editor.view.dispatch(editor.state.tr.setMeta(heldBlocksKey, held).setMeta("addToHistory", false));
@@ -743,7 +747,6 @@ export function ManuscriptEditor({
   }, [editor, heldKey, refusedCompositions]);
 
   const openKey = JSON.stringify(openCandidates);
-  // A layout effect, so that no input between the commit and the paint gets the earlier list.
   useLayoutEffect(() => {
     if (editor === null) return;
     editor.view.dispatch(editor.state.tr.setMeta(openCandidatesKey, openCandidates).setMeta("addToHistory", false));
@@ -923,7 +926,7 @@ export function ManuscriptEditor({
       // An Undo shows its change, and so does its failure. Each other new text keeps the caret where the author writes.
       const end = (undoes || undidRef.current) && rendered !== undefined ? changedEnd(rendered, blocks) : undefined;
       hydrateManuscriptBlocks(editor, blocks, end !== undefined ? { anchor: end, head: end }
-        : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), rendered ?? [], blocks), undoes);
+        : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), blockIdsOf(rendered), blocks), undoes);
       showCards();
     }
     textTakenRef.current = textGiven;

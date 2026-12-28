@@ -307,7 +307,8 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   // While a command runs, a press of ⌘Z waits. The read of a later text stops no undo of the saved letter.
   await follows(true, false);
   workspace.server.release(route);
-  await expect.poll(() => [workspace.editor() !== editor || name === "接受", workspace.shown().title, workspace.shown().editable, workspace.saveState()])
+  await expect.poll(() => [name === "接受" ? workspace.shown().body.startsWith("First new.") && element("[data-accepted-text]") === null
+    : workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable, workspace.saveState()])
     .toEqual([true, title, true, "saved"]);
   // The rows of the same menu change to the state of the new editor. A new Editor Session of the fake Server has no
   // action to take back.

@@ -86,10 +86,10 @@ it("gives the next editor part the caret of the earlier one, but no focus that t
     document.body.append(host, other);
     const root = createRoot(host);
     if (elsewhere) other.focus();
+    const keptCaret = { current: { selected, blocks: earlier.map((block) => block.manuscript_block_id), focused } };
     for (const proposals of [[], [second]]) {
       await withActEnvironment(async () => {
-        await act(async () => { root.render(createElement(ManuscriptEditor, { blocks, editable: true, proposals,
-          keptCaret: { selected, blocks: earlier, focused } })); });
+        await act(async () => { root.render(createElement(ManuscriptEditor, { blocks, editable: true, proposals, keptCaret })); });
       });
     }
     const selection = getSelection()!;
@@ -165,7 +165,7 @@ it("keeps the caret of the earlier editor part after an earlier location link, a
     candidateEditable: true, expectedHeads: [PROPOSAL] };
   const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[2]! };
   const end = { owner: BLOCKS[0]!, offset: 4 };
-  const keptCaret = { selected: { anchor: end, head: end }, blocks, focused: true };
+  const keptCaret = { current: { selected: { anchor: end, head: end }, blocks: blocks.map((block) => block.manuscript_block_id), focused: true } };
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

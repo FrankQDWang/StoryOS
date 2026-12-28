@@ -145,15 +145,18 @@ export function suggest(server: Server, fields: object) {
   const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {
     server.routes.set(name, async (init) => {
       const key = keyOf(init);
-      if (!replies.has(key)) {
-        const reply = await decided(String(init?.body), key);
-        if (reply instanceof Response) return reply;
-        // The Project of the answer is on the Chapter that is current after the command, or on none.
-        const open = Object.keys(server.texts).length === 0 ? { kind: "empty" }
-          : { kind: "current_chapter", current_chapter_id: server.currentChapter() };
-        replies.set(key, { ...reply, project: { ...(reply as { project: object }).project, open } });
-      }
-      return jsonResponse(replies.get(key)!);
+      const stored = replies.get(key);
+      // A stored answer has no state of the Editor Session (`command_sequence/authoritative_revision.rs`).
+      if (stored !== undefined) return jsonResponse(stored);
+      const reply = await decided(String(init?.body), key);
+      if (reply instanceof Response) return reply;
+      // The Project of the answer is on the Chapter that is current after the command, or on none.
+      const open = Object.keys(server.texts).length === 0 ? { kind: "empty" }
+        : { kind: "current_chapter", current_chapter_id: server.currentChapter() };
+      const { editor_session_state: state, ...rest } = reply as { editor_session_state?: object; project: object };
+      const first = { ...rest, project: { ...rest.project, open } };
+      replies.set(key, first);
+      return jsonResponse(state === undefined ? first : { ...first, editor_session_state: state });
     });
   };
   const onHead = (input: { expected_target_revisions: string[] }) =>
@@ -248,7 +251,7 @@ export function suggest(server: Server, fields: object) {
     }, prior) };
     server.moveBase(own);
     // The answer has the state of the Editor Session on the new Revision (`accept_proposal.rs` of crates/storyos-server/src).
-    const state = await server.sessionState();
+    const state = await server.stateOf(own);
     const { materialized_revision: applied, project_activity_position: position } = state.base_snapshot;
     return { ...await acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence, project_activity_position: position,
       authoritative_commit_id: "018f0000-0000-7001-8000-000000256204", authoritative_revision: applied }),

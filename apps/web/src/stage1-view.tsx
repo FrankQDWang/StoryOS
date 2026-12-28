@@ -641,7 +641,7 @@ function ProjectEditorView({
     const given = caretStore.current;
     if (given?.chapterId !== state.chapter.chapter.chapter_id) return undefined;
     caretStore.current = undefined;
-    return given;
+    return { selection: given.selection, kept: { current: given.kept } };
   });
   useSyncExternalStore(handOver?.subscribe ?? noChanges, () => handOver?.version());
   // The search match that this editor selects, and the search match of the latest selection of this part. A switch
@@ -802,9 +802,9 @@ function ProjectEditorView({
   /** The caret of an accepted removal (ADR 0116), when the author has none elsewhere. */
   const removalCaret = (removed: readonly string[]): KeptCaret | undefined => {
     const blocks = historyControls.current?.caret?.()?.blocks ?? [];
-    const first = blocks.find((block) => removed.includes(block.manuscript_block_id));
+    const first = blocks.find((id) => removed.includes(id));
     if (first === undefined || !focusIsFree()) return undefined;
-    const place = { owner: first.manuscript_block_id, offset: 0 };
+    const place = { owner: first, offset: 0 };
     return { selected: { anchor: place, head: place }, blocks, focused: true };
   };
   /** Shows `next` in a new editor part, which takes `caret` when it shows the same Chapter. */

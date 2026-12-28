@@ -762,7 +762,7 @@ export function arrivalServer() {
       snapshot = { id: `018f0000-0000-7001-8000-00000095${String(position).padStart(4, "0")}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
-      const state = await server.sessionState();
+      const state = await server.stateOf(String(request.editor_session_id));
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
