@@ -43,6 +43,7 @@ The other kinds are the commands of the manuscript tree: the rename, the move, t
   - A create with no answer, then another command, and then an Enter in its form shows that the tree changed, when the Server does not have the create. The next Enter works.
   - The open of the Project after a delete, and after each command in the view with no Chapter, has no time limit, so a read with no answer holds the queue.
   - The save and the read before a decision have no time limit, so one with no answer holds the queue.
+  - The editor takes no input from the press of a decision to its end, also while the decision waits for a slow command of the tree.
   - ⌘Z directly after two creates, before the first new Chapter is open, can show a false sentence that a Chapter did not open. The tree and the open Chapter are correct.
   - In a Project with no Chapter, a conflict after another tab made the first Chapter leaves the view with no form of a new item until a reload.
   - A waiting delete that a read shows as done leaves the editor on the earlier base until the next command that changes the Chapter.
