@@ -449,13 +449,9 @@ it.each(["another tab was first", "no answer comes"])(
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(`${OLD}xq`);
   workspace.server.release(UNDO);
-  if (cause === "no answer comes") {
-    await expect.poll(() => [count(workspace, UNDO) > 1, workspace.saveState()]).toEqual([true, "saved"]);
-    expect(workspace.shown().alert).toBeUndefined();
-    workspace.server.refuse.clear();
-  }
   await expect.poll(() => [workspace.shown().alert, workspace.footer(), workspace.saveState()], { timeout: 10_000 })
     .toEqual([UNCHANGED, "", "saved"]);
+  workspace.server.refuse.clear();
   await undo();
   await expect.poll(() => [body(workspace), workspace.footer()]).toEqual([`${OLD}x`, ""]);
 });

@@ -39,8 +39,12 @@ export interface DecisionView {
   run: (entry: DecisionEntry) => Promise<void>;
   dropped: (entries: readonly DecisionEntry[]) => void;
 }
-export type Entry = QueueEntry | DecisionEntry;
+/** The Author Undos that run together. `run` ends when the page has their results, so each later act goes after them. */
+export interface UndoEntry { key: string; run: () => Promise<void> }
+export type Entry = QueueEntry | DecisionEntry | UndoEntry;
+export const isCommand = (entry: Entry): entry is QueueEntry => "needs" in entry;
 export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in entry;
+export const isUndo = (entry: Entry): entry is UndoEntry => "run" in entry;
 
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
@@ -59,14 +63,14 @@ const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier)
 
 /** What the page shows: `state` with the acts that the Server did not confirm. */
 export const shownWith = (state: Tree, entries: readonly Entry[]): Tree =>
-  entries.reduce((shown, entry) => isDecision(entry) ? shown : kindOf(entry.act).apply(shown, entry.act), state);
+  entries.reduce((shown, entry) => isCommand(entry) ? kindOf(entry.act).apply(shown, entry.act) : shown, state);
 
 export interface QueueState {
   /** What the Server said last. */
   confirmed: Tree | undefined;
   /** The acts that are not confirmed, in the order of the presses. */
   entries: readonly Entry[];
-  /** True from the press of an act until the last entry and the steps of the view around it ended. */
+  /** True from a press until the last entry and the steps of the view around it ended. An Author Undo alone does not count. */
   runs: boolean;
 }
 
@@ -106,6 +110,8 @@ export interface AuthorQueue {
   change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">) => void;
   /** Ends each decision whose turn did not come. */
   dropDecisions: () => void;
+  /** Adds the Author Undos that `run` does at its turn. */
+  undo: (run: UndoEntry["run"]) => void;
 }
 /** The part of the queue for decisions. */
 export type DecisionQueue = Pick<AuthorQueue, "snapshot" | "subscribe" | "decide" | "deciding" | "change" | "dropDecisions">;
@@ -120,6 +126,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   let state: QueueState = { confirmed: undefined, entries: [], runs: false };
   let taken = 0;
   let inFlight = false;
+  // The entries go one after the other now.
+  let goes = false;
   let view: QueueView | undefined;
   let decider: DecisionView | undefined;
   let turn: string | undefined;
@@ -145,7 +153,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     ends(head, result);
     let shown = confirmed;
     for (const entry of state.entries) {
-      if (entry === head || isDecision(entry)) continue;
+      if (entry === head || !isCommand(entry)) continue;
       const failure = entry.needs.map((key) => failures.get(key)).find((each) => each !== undefined);
       const kind = kindOf(entry.act);
       if (entry.request === undefined && kind.done(shown, entry.act)) ends(entry, APPLIED);
@@ -153,8 +161,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = kind.apply(shown, entry.act);
     }
-    const deletes = state.entries.flatMap((entry) => !isDecision(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
-    state = { ...state, confirmed, entries: state.entries.filter((entry) => isDecision(entry) || !results.has(entry)) };
+    const deletes = state.entries.flatMap((entry) => isCommand(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
+    state = { ...state, confirmed, entries: state.entries.filter((entry) => !isCommand(entry) || !results.has(entry)) };
     for (const [entry, each] of results) {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
@@ -220,18 +228,23 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     const entry = state.entries.filter(isDecision).find((each) => each.key === key);
     if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(applied, state.entries.at(-1) === entry);
   };
+  /** The steps around an entry ended. */
+  const rests = () => {
+    state = { ...state, runs: state.entries.some((entry) => !isUndo(entry)) };
+    tell();
+  };
   const run = async () => {
     // The end of an act comes after its press returned.
     await Promise.resolve();
     for (let [head] = state.entries; head !== undefined; [head] = state.entries) {
       const entry = head;
       turn = entry.key;
-      if (isDecision(entry)) {
-        await decider?.run(entry).catch(() => {});
-        endDecision(entry, false);
+      if (!isCommand(entry)) {
+        await (isUndo(entry) ? entry.run() : decider?.run(entry))?.catch(() => {});
+        if (isDecision(entry)) endDecision(entry, false);
         state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
-        entry.text.end();
-        tell();
+        if (isDecision(entry)) entry.text.end();
+        rests();
         continue;
       }
       const go = () => settle(entry);
@@ -241,15 +254,16 @@ export function createAuthorQueue({ started, read, send, newKey }: {
         // The act ends here, and the next one goes on.
       }
       if (state.entries.includes(entry)) end(entry, { kind: "refused", treeRead: true }, state.confirmed!);
+      rests();
     }
-    state = { ...state, runs: false };
-    tell();
+    goes = false;
   };
   const enter = (entry: Entry) => {
-    const { runs } = state;
-    state = { ...state, runs: true, entries: [...state.entries, entry] };
+    state = { ...state, runs: state.runs || !isUndo(entry), entries: [...state.entries, entry] };
     tell();
-    if (!runs) void run();
+    if (goes) return;
+    goes = true;
+    void run();
   };
   return {
     snapshot: () => state,
@@ -263,7 +277,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       if (lost === undefined && kind.done(shownWith(state.confirmed, state.entries), act)) return false;
       const key = lost?.key ?? newKey();
       presses.set(key, ended);
-      const needed = lost !== undefined ? [] : state.entries.filter((entry) => !isDecision(entry) && needs(act, entry.act))
+      const needed = lost !== undefined ? [] : state.entries.filter((entry) => isCommand(entry) && needs(act, entry.act))
         .map((entry) => entry.key);
       enter({ act, key, needs: needed, request: lost?.request });
       return true;
@@ -293,6 +307,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       }) };
       tell();
     },
+    undo: (undos) => { enter({ key: newKey(), run: undos }); },
     dropDecisions: () => {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
       for (const entry of dropped) endDecision(entry, false);

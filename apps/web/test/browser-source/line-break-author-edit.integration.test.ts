@@ -3,8 +3,8 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
+import { pageWriting } from "./page-writing.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import {
   OWNER,
@@ -81,7 +81,7 @@ it.each([
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   requireEditorReady(workspace);
   let failure: unknown;
-  const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
+  const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failure = error; } });
   const host = document.createElement("div");
   document.body.append(host);

@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getManuscriptTree, type GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AuthorQueue } from "./author-queue.ts";
+import { sendAuthorUndo } from "./author-undo.ts";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { HeldPresses } from "./held-presses.ts";
@@ -10,7 +12,6 @@ import { fieldsOf } from "./project-fields.ts";
 import type { TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
-import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 
 /** Reads the Project after an Undo, and shows what the read gave. */
 export interface ProjectOpen {
@@ -25,13 +26,14 @@ export interface ProjectOpen {
  * a command of the tree that runs. During an Undo the view takes no command of the tree. When a Chapter opens, its editor
  * goes on with the presses that wait.
  */
-export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, baseUrl, fetchImpl, cryptoImpl }: {
+export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, authorQueue, baseUrl, fetchImpl, cryptoImpl }: {
   projectId: string;
   /** The tree of the last open. It has the Author Undo Frontier. */
   opened: GetManuscriptTreeResponse;
   changes: TreeChanges<GetManuscriptTreeResponse>;
   open: ProjectOpen;
   waiting: HeldPresses;
+  authorQueue: Pick<AuthorQueue, "undo">;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -57,14 +59,17 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     let told: string | undefined;
     let answered = true;
     try {
-      const { effect } = await undoOwnedTreeAction({ baseUrl, fetchImpl, cryptoImpl, projectId, frontier: source,
-        isLive: () => live.current });
+      const end = await sendAuthorUndo({ baseUrl, fetchImpl, cryptoImpl, projectId, frontier: source,
+        isGone: () => !live.current, finish: async ({ effect }) => effect,
+        readFrontier: async (limited) => (await getManuscriptTree({ baseUrl, projectId, fetchImpl: limited })).author_undo_frontier_sequence });
+      const effect = "failure" in end ? undefined : end.result;
+      answered = effect !== undefined;
       // The latest action can be no command of the tree, for example a late save of another tab (#2606). Each later
       // press has the same answer, so the sentence is the one of an action with no way back.
-      if (effect.kind === "conflicted" && effect.reason === "wrong_target_head") {
+      if (effect?.kind === "conflicted" && effect.reason === "wrong_target_head") {
         told = AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier;
-      } else if (effect.kind !== "compensated") {
-        told = effect.kind === "unavailable" ? AUTHOR_UNDO_UNAVAILABLE_MESSAGES[effect.reason]
+      } else if (effect?.kind !== "compensated") {
+        told = effect?.kind === "unavailable" ? AUTHOR_UNDO_UNAVAILABLE_MESSAGES[effect.reason]
           : AUTHOR_UNDO_UNCHANGED_MESSAGE;
       }
     } catch (error) {
@@ -83,10 +88,13 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     if (read) flushSync(() => { open.show(next, pressed); });
     return answered || !read || frontier.current === source ? told : undefined;
   };
-  const undo = async () => {
+  const undo = () => {
     runs.current = true;
     setRuns(true);
     setSentence(undefined);
+    authorQueue.undo(undoWaiting);
+  };
+  const undoWaiting = async () => {
     for (let press = waiting.next; press !== undefined && frontier.current != null; press = waiting.next) {
       waiting.take();
       if (press.move === "redo") continue;
@@ -111,7 +119,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
   };
   const doWaiting = () => {
     if (waiting.next === undefined || !rests()) return;
-    if (ready()) void undo();
+    if (ready()) undo();
     else waiting.end("told");
   };
   useEffect(doWaiting);

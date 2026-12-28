@@ -1,7 +1,8 @@
+import type { AuthorQueue } from "./author-queue.ts";
+import { givesNoCard, leavesChapter, sendAuthorUndo } from "./author-undo.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
 import { candidateText, type ChapterHistory, type InputMark } from "./chapter-edit-history.ts";
 import { HeldPresses, type HeldPress } from "./held-presses.ts";
-import type { PageTimers } from "./page-timers.ts";
 import type { CandidateSelectionEdit, EditorReadyState, InputOrigin, PendingEditProjection } from "./editor-types.ts";
 import { flattenChapterBody, originOfReplacement, paragraphsEqual, type CapturedManuscriptEdit, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
@@ -9,11 +10,10 @@ import type { CandidateText } from "./server-texts.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { ownerOf } from "./text-marks.ts";
 import type { TextHold } from "./text-owner.ts";
-import type { GetEditorSessionResponse, UndoLatestAuthorActionUnavailableReason }
+import { sessionWithState } from "./text-save.ts";
+import { getEditorSession, type GetEditorSessionResponse, type UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { backsAtPresses, beforeChange, holdsBlock, type BackAtPress, type DecidedChange, type OpenCard } from "./undone-decision.ts";
-import { createRetryPauses } from "./retry-pauses.ts";
-import { givesNoCard, leavesChapter, undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
 
 /** One edit that the editor captures. */
 export type CapturedEdit = CapturedManuscriptEdit | CandidateSelectionEdit;
@@ -55,10 +55,9 @@ interface EditorWritingSnapshot {
 /**
  * Why the quiet entry did not run a structural command. `earlier_base`: a save found a later Revision or a removed
  * Chapter, and the editor waits for the catch-up (ADR 0107). `journal_unavailable`: the editor stopped, so its input
- * needs the author, or the store does not take it. `decision_runs`: a decision on a candidate waits for its answer.
+ * needs the author, or the store does not take it.
  */
-export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base"
-  | "decision_runs";
+export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base";
 
 /**
  * What one editor part of the page does with its input, ⌘Z, and the commands that need a quiet editor. The unsaved text is
@@ -124,13 +123,11 @@ export interface EditorSessionWritingController {
   canUndo(act: boolean): boolean;
   /**
    * Runs a structural command after the editor is quiet: the Server has the input from before the call. With `holds`, no text
-   * goes to the Server before the end of the command, because the command can move the base. With `queued`, the command has
-   * its turn in the queue of the page, so each decision that waits comes after it.
+   * goes to the Server before the end of the command, because the command can move the base. A letter that waits for a
+   * decision comes after the command.
    */
-  runAfterQuiesce<Result>(command: (projection: PendingEditProjection) => Promise<Result>, options?: { holds?: boolean; queued?: boolean })
+  runAfterQuiesce<Result>(command: (projection: PendingEditProjection) => Promise<Result>, options?: { holds?: boolean })
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
-  /** A decision on a candidate starts. The quiet entry refuses until the caller calls the returned function (#2541). */
-  startDecision(): () => void;
   /** True during an IME composition. */
   hasIncompleteInput(): boolean;
   /**
@@ -138,8 +135,6 @@ export interface EditorSessionWritingController {
    * a composition, or input that the store does not take.
    */
   stopsDecision(): boolean;
-  /** The wait for the last press that the page already shows: its result, or the save of its step. `undefined` with none. */
-  undoAnswer(): Promise<void> | undefined;
   /** True from the start of an Author Undo to its end, also when input came after its request. */
   undoInProgress(): boolean;
   /** False while an Author Undo can have changed the text at the Server, and the page does not have that text. */
@@ -217,10 +212,10 @@ export function createEditorSessionWritingController({
   onFailure,
   onEarlierBase,
   onUndoLeaves,
+  authorQueue,
   shownWork,
   history,
-  ...timers
-}: PageTimers & {
+}: {
   workspace: EditorReadyState;
   baseUrl: string;
   fetchImpl?: typeof fetch;
@@ -233,6 +228,8 @@ export function createEditorSessionWritingController({
   onEarlierBase?: () => void;
   /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
   onUndoLeaves?: () => void;
+  /** An Author Undo goes at its turn in the acts of the author (ADR 0164). */
+  authorQueue: Pick<AuthorQueue, "undo">;
   /** Gets each Author Undo as work of the page (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
   /** What the page knows of its saves of this Chapter, so that a save names the actions that it takes back (ADR 0150). */
@@ -389,7 +386,6 @@ export function createEditorSessionWritingController({
   const undoOut = () => [...undoRuns].some(({ out }) => out);
   // The press of an Undo that went out before a command of the author. That command is later, so the press does not go on.
   let overtaken: HeldPress | undefined;
-  let closeUndoPauses = () => {};
   const endAnswer = (): void => {
     undoAnswer?.end();
     undoAnswer = undefined;
@@ -561,6 +557,15 @@ export function createEditorSessionWritingController({
       for (const run of undoRuns) await run.wait;
     }
   };
+  // The entry of the queue for the Undo that runs and for each press that the page shows with it.
+  let turn: Promise<void> | undefined;
+  const takeTurn = (): Promise<void> => turn ??= new Promise((starts) => {
+    authorQueue.undo(async () => {
+      starts();
+      while (undoAnswer !== undefined || undoRuns.size > 0) await undosEnd();
+      turn = undefined;
+    });
+  });
   const whenIdle = async (): Promise<void> => {
     do {
       await undosEnd();
@@ -606,7 +611,6 @@ export function createEditorSessionWritingController({
    */
   const incomplete = (): { kind: "refused"; reason: QuietRefusal } => ({ kind: "refused",
     reason: failed || stopped || shownTexts.halted ? "journal_unavailable" : "incomplete_semantic_intent" });
-  const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
   let textRests = true;
@@ -735,9 +739,9 @@ export function createEditorSessionWritingController({
       let sent = false;
       // The Server took the act back, or it made a Reversal Proposal.
       let changed = false;
+      // The Server has a later state than the page.
+      let opensAgain = false;
       const isCurrent = () => !abandoned && !stopped;
-      const pauses = createRetryPauses(timers);
-      closeUndoPauses = pauses.close;
       // The Undo can move the base, so no text goes from its send to its end, or to new input.
       let goes: (() => void) | undefined;
       let run = startUndoRun(false);
@@ -753,8 +757,6 @@ export function createEditorSessionWritingController({
         abandoned = true;
         // The new input goes to the Server also while the Undo has no answer.
         goes?.();
-        // An Undo with a lost request goes on.
-        if (!sent || changed) pauses.end();
         if (abandonUndo === abandon) abandonUndo = undefined;
         // An Undo that went out holds the next press until its answer.
         if (!sent) {
@@ -779,12 +781,9 @@ export function createEditorSessionWritingController({
       // The press took nothing back that the page can show, and it goes on.
       let goesNext = false;
       const isLast = () => press === undefined || overtaken !== press;
-      // The sentence of a failure comes after the text that the page shows then.
+      // The sentence of a failure comes with the end of 正在撤销…, after the text that the page shows then.
       let failure: { error: unknown } | undefined;
-      const fails = (error: unknown) => {
-        if (shown) failure = { error };
-        else onFailure(error);
-      };
+      const fails = (error: unknown) => { failure = { error }; };
       if (!shown) publish({ undoing: true, textUndone: !textStays(act) });
       /** The act is a letter with no card, and the Server takes another action back first, for example of another tab. */
       const letterStays = (frontier: string | null | undefined) =>
@@ -805,7 +804,9 @@ export function createEditorSessionWritingController({
         publish({});
         doShown();
       };
+      const own = takeTurn();
       return (async () => {
+        await own;
         await flush();
         const reaches = !isCurrent() || await cancelEqualSaves(free, act);
         if (!isCurrent()) return undefined;
@@ -856,12 +857,25 @@ export function createEditorSessionWritingController({
           return undefined;
         }
         try {
-          const settled = await undoOwnedLatestAuthorAction({ workspace, session: state.session, frontier,
-            baseUrl, fetchImpl, cryptoImpl, isCurrent, pauses, isGone: () => stopped,
-            onSession: (session) => {
-              history?.acts.frontierIs(session.author_undo_frontier_sequence);
-              if (changed && isCurrent()) undoneSession = session;
-              else texts.installs(session);
+          const { session } = state;
+          const { base_snapshot: base } = session;
+          const { project_scope: { project_id: projectId }, editor_session_id: editorSessionId } = workspace.partition;
+          const readSession = (limited: typeof fetch) => getEditorSession({ baseUrl, projectId, editorSessionId, fetchImpl: limited });
+          const end = await sendAuthorUndo({ projectId, frontier, baseUrl, fetchImpl, cryptoImpl, isGone: () => stopped,
+            base: { editorSessionId, revisionId: base.authoritative_head_revision_id },
+            readFrontier: async (limited) => (await readSession(limited)).author_undo_frontier_sequence,
+            finish: async (answer, limited) => {
+              const { effect, editor_session_state: now } = answer;
+              // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
+              if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
+                && effect.authoritative_revision === undefined) treeRead ??= onTreeChanged?.();
+              // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
+              const stays = effect.kind === "reversal_required"
+                || effect.kind === "compensated" && !leavesChapter(answer, base.chapter_id);
+              // The stored answer of a repeat has no state.
+              const read = now != null ? sessionWithState(session, now) : stays && isCurrent() ? await readSession(limited) : undefined;
+              // With no change on the page, the next press still knows the latest open action.
+              return { answer, session: read === undefined || stays && isCurrent() ? read : { ...read, base_snapshot: base } };
             },
             onSend: () => {
               sent = true;
@@ -871,27 +885,38 @@ export function createEditorSessionWritingController({
               before.end();
               textRests = false;
             },
-            // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
-            onAnswer: (answer) => {
-              const { effect } = answer;
-              changed = effect.kind === "compensated" || effect.kind === "reversal_required";
-              if (effect.kind === "compensated") history?.acts.frontierIs(effect.author_undo_frontier_sequence);
-              if (effect.kind !== "compensated" || effect.authoritative_revision === undefined) textRests = true;
-              if (isCurrent() && leavesChapter(answer, state.session.base_snapshot.chapter_id)) onUndoLeaves?.();
-              if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
-                && effect.authoritative_revision === undefined) treeRead = onTreeChanged?.();
-            },
           });
-          // After new input, an Undo of the text did not read the base, so the save of that input tells when the text rests.
-          if (isCurrent() || !changed) textRests = true;
-          if (!isCurrent()) {
-            if ("unchanged" in settled) failsLate(new AuthorUndoUnchangedError(false));
-            else if (settled.effect.kind === "unavailable") failsLate(new AuthorUndoUnavailableError(settled.effect.reason));
-            else if (sent && !changed && !stopped) fails(new Error("Author Undo did not compensate"));
+          if ("failure" in end) {
+            textRests = true;
+            if (end.failure === "refused") failsLate(new AuthorUndoUnchangedError(false));
+            else if (stopped) return undefined;
+            else if (end.failure === "no_answer") fails(new AuthorUndoUnchangedError(false));
+            else {
+              waiting.end();
+              opensAgain = true;
+            }
             return undefined;
           }
-          if ("unchanged" in settled) {
-            fails(new AuthorUndoUnchangedError(settled.earlierBase));
+          const { answer: settled, session: next } = end.result;
+          const { effect } = settled;
+          changed = effect.kind === "compensated" || effect.kind === "reversal_required";
+          if (effect.kind === "compensated") history?.acts.frontierIs(effect.author_undo_frontier_sequence);
+          // After new input, an Undo of the text did not read the base, so the save of that input tells when the text rests.
+          if (isCurrent() || effect.kind !== "compensated" || effect.authoritative_revision === undefined) textRests = true;
+          if (isCurrent() && leavesChapter(settled, base.chapter_id)) onUndoLeaves?.();
+          // After the close of the editor part, the texts can have the Session of another Chapter.
+          if (next !== undefined && !stopped) {
+            history?.acts.frontierIs(next.author_undo_frontier_sequence);
+            if (changed && isCurrent()) undoneSession = next;
+            else texts.installs(next);
+          }
+          if (effect.kind === "conflicted") {
+            failsLate(new AuthorUndoUnchangedError(isCurrent()));
+            return undefined;
+          }
+          if (!isCurrent()) {
+            if (effect.kind === "unavailable") failsLate(new AuthorUndoUnavailableError(effect.reason));
+            else if (!changed && !stopped) fails(new Error("Author Undo did not compensate"));
             return undefined;
           }
           const proposalId = "proposal_id" in settled ? settled.proposal_id ?? undefined : undefined;
@@ -931,11 +956,13 @@ export function createEditorSessionWritingController({
           return undefined;
         }
       })().finally(() => {
-        pauses.close();
         goes?.();
         if (shown && undone?.answered === false && !stopped) land(goesNext ? "goes_on" : "stays");
         else if (goesNext && isCurrent()) putBack();
-        if (failure !== undefined && !stopped) onFailure(failure.error);
+        if (opensAgain && !stopped) {
+          earlierBase = true;
+          onEarlierBase?.();
+        }
         const over = () => {
           run.end();
           // With no owner, nothing else tells the views that the Undo ended.
@@ -959,6 +986,7 @@ export function createEditorSessionWritingController({
           // The Undo of a command of the tree changes no text and no candidate.
           void Promise.resolve(treeRead ?? read).finally(() => { ended(); });
         } else ended(result === undefined ? "told" : undefined);
+        if (failure !== undefined && !stopped) onFailure(failure.error);
         return result;
       }, (error: unknown) => {
         work?.("not_saved");
@@ -966,7 +994,7 @@ export function createEditorSessionWritingController({
         throw error;
       });
     },
-    async runAfterQuiesce(command, { holds = false, queued = false } = {}) {
+    async runAfterQuiesce(command, { holds = false } = {}) {
       if (composing) return incomplete();
       // A press that shows can still give a save, and that is no new input.
       while (undoAnswer !== undefined) await undoAnswer.wait;
@@ -975,9 +1003,8 @@ export function createEditorSessionWritingController({
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait is newer than the saved text, so the editor is not quiet.
       if (composing || captured !== capturedBefore) return incomplete();
-      if (!queued && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
-      if (!allSaved() && !(queued && texts.waitsForDecision)) {
-        return { kind: "refused", reason: texts.waitsForDecision ? "decision_runs" : state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
+      if (!allSaved() && !texts.waitsForDecision) {
+        return { kind: "refused", reason: state.projection.save_state === "needs_attention" ? "journal_unavailable" : "unsettled_input" };
       }
       const goes = holds ? texts.pause() : undefined;
       try {
@@ -986,14 +1013,8 @@ export function createEditorSessionWritingController({
         goes?.();
       }
     },
-    startDecision() {
-      const decision = Symbol();
-      decisions.add(decision);
-      return () => { decisions.delete(decision); };
-    },
     hasIncompleteInput: () => composing,
     stopsDecision,
-    undoAnswer: () => undoAnswer?.wait,
     undoInProgress: () => undoOut() || abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
     chapterTextWaits: textWaits,
@@ -1030,7 +1051,6 @@ export function createEditorSessionWritingController({
       abandonRun();
       stopHeld();
       if (backs.length > 0) waiting.show(0);
-      closeUndoPauses();
       if (history !== undefined) history.acts.shownBack = undefined;
       endAnswer();
       listeners.clear();

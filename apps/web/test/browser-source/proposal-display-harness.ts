@@ -1,4 +1,4 @@
-import { act, createElement, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { expect } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
@@ -72,9 +72,6 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
     const [installed, setInstalled] = useState<Installed>();
     install = setInstalled;
-    // As the app does, the page refuses a switch of the Chapter while a decision has no answer.
-    const waits = useSyncExternalStore(queue.subscribe, queue.snapshot).entries.some((entry) => isDecision(entry) && entry.phase === "waits");
-    useLayoutEffect(() => waits ? writing.startDecision() : undefined, [waits]);
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id,
       authoritativeRevisionId: installed?.revisionId ?? projection.authoritative_revision_id, decisions: queue,

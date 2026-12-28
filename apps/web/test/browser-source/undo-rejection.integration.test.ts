@@ -7,7 +7,7 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, 
   type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun, heldUndo,
+import { UNCHANGED, NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun, heldUndo,
   listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2563: ⌘Z after 拒绝 shows the card again at the press, and the Server follows.
@@ -403,7 +403,7 @@ it("takes the card away again when the undo changes nothing", async () => {
     .toEqual([[], "这次没有撤销，请稍后再试。", true, "saved"]);
 });
 
-it("stops and takes the card away when the page does not know the answer of the undo", async () => {
+it("takes the card away with a sentence when the page does not know the answer of the undo", async () => {
   const workspace = await start();
   await rejected(workspace);
   workspace.server.hold(UNDO);
@@ -412,7 +412,8 @@ it("stops and takes the card away when the page does not know the answer of the 
   expect(await frameOfUndo(cards)).toEqual(PART);
   await heldUndo(workspace);
   workspace.server.release(UNDO);
-  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "needs_attention", false]);
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable, workspace.shown().alert])
+    .toEqual([[], "saved", true, UNCHANGED]);
 });
 
 it.each<[string, () => Promise<unknown>, string]>([

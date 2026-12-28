@@ -13,7 +13,6 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 useDecisionPage();
 
-const WAITS = "请等这次操作完成。";
 const alert = (workspace: Workspace) => workspace.shown().alert;
 /** Asks to remove Chapter C or the volume, and answers the question. */
 async function remove(kind: "chapter" | "volume") {
@@ -116,11 +115,11 @@ const withReturn = (server: Server) => {
   }
   server.run = { ...server.run!, run_id: run };
 };
-it("row 2: a return to a candidate during 拒绝 says that the operation runs", async () => {
+it("row 2: a return to a candidate during 拒绝 opens its Chapter after it", async () => {
   const workspace = await open(ONE, withReturn);
   await decide(workspace, "reject");
   await click("[data-proposal-return]");
-  await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
+  expect([alert(workspace), sends(workspace, SWITCH)]).toEqual([undefined, 0]);
   await answer(workspace, "reject");
-  await takesInput(workspace);
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable, sends(workspace, SWITCH)]).toEqual(["Chapter C", true, 1]);
 });

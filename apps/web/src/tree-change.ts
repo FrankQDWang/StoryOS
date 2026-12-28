@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type ActEnd, type AuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, isCommand, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
@@ -24,7 +24,7 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   shown: Read;
   /** The creates with no end. The page reads nothing of their items. */
   creates: () => readonly CreateAct[];
-  /** True until the last act of the queue, also a decision, and the steps of the view around it ended. */
+  /** True until the last command and decision of the queue, and the steps of the view around it ended. */
   waits: () => boolean;
   /**
    * True while the view takes no change of the tree, also none that waits: in a read-only tab (ADR 0166), and during the
@@ -61,7 +61,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   const startWorks = () => {
     for (const entry of queue.snapshot().entries) {
       const { key } = entry;
-      if (work.shown !== undefined && !isDecision(entry) && !works.current.has(key)) works.current.set(key, work.shown.start());
+      if (work.shown !== undefined && isCommand(entry) && !works.current.has(key)) works.current.set(key, work.shown.start());
     }
   };
   // The tree read after a failure with no tree: a read that starts after `after` ends it.
@@ -94,7 +94,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
-    creates: () => queue.snapshot().entries.flatMap((entry) => isDecision(entry) || !isCreate(entry.act) ? [] : [entry.act]),
+    creates: () => queue.snapshot().entries.flatMap((entry) => isCommand(entry) && isCreate(entry.act) ? [entry.act] : []),
     waits: () => queue.snapshot().runs,
     refuses,
     add: (act, pressEnded, lost) => {

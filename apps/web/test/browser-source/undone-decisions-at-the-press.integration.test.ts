@@ -107,13 +107,12 @@ it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SE
 
 it("shows the second press while the first Undo has no answer", async () => {
   const workspace = await decided(["reject", "reject"]);
-  workspace.server.refuse.add(UNDO);
+  workspace.server.hold(UNDO);
+  workspace.server.lostUndo = 1;
   await undo();
-  await expect.poll(() => count(workspace, UNDO)).toBeGreaterThan(0);
+  await heldUndo(workspace);
   expect(await frameOfUndo(() => seen(workspace))).toEqual([OLD, TWO_PARTS]);
-  expect(new Set(workspace.server.undoKeys).size).toBe(1);
-  workspace.server.refuse.clear();
-  dispatchEvent(new Event("online"));
+  workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
   expect(new Set(workspace.server.undoKeys).size).toBe(2);
 });

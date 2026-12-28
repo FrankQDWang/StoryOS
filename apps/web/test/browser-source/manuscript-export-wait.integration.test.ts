@@ -359,7 +359,7 @@ it.each([
 it.each([
   { name: "an Author Undo whose answer the page does not know", held: UNDO,
     prepare: (server: Server) => {
-      Object.assign(server, { undo: true, undoAnswer: { status: "ok" } });
+      Object.assign(server, { undo: true, undoAnswer: { ...undoFixture, effect: { kind: "later" } } });
     },
     start: async (workspace: Workspace) => {
       focusManuscriptEnd(workspace.editor(), window);

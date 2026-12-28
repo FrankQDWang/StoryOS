@@ -178,3 +178,26 @@ export const noCardOnce = (server: Workspace["server"]) => {
     return now;
   } });
 };
+
+/**
+ * Presses ⌘Z with `press`, and holds its first request, whose answer is lost at the call of the result. The next request
+ * gets an answer. With `applied`, the Server did the Undo at the press.
+ */
+export async function losesFirst({ server }: Workspace, applied: boolean, press: () => Promise<unknown> = undo) {
+  if (applied) {
+    server.lostUndo = 1;
+    server.holdAnswer(UNDO);
+  } else {
+    server.refuse.add(UNDO);
+    server.hold(UNDO);
+  }
+  await press();
+  await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  return async () => {
+    server.hold(UNDO);
+    server.release(UNDO);
+    await expect.poll(() => [server.undoKeys.length, server.isHeld(UNDO)]).toEqual([1, true]);
+    server.refuse.delete(UNDO);
+    server.release(UNDO);
+  };
+}

@@ -999,6 +999,7 @@ export function arrivalServer() {
     }
     if (undoKey !== undefined && server.lostUndo > 0) {
       server.lostUndo -= 1;
+      if (holdingAnswers.delete(name)) await wait(name);
       throw new TypeError("Failed to fetch");
     }
     if (name === AUTHOR_EDITS && server.lostEdits > 0) {
