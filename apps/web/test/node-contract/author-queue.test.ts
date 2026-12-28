@@ -204,6 +204,17 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
       ends: { A: "refused", B: "applied 41" } });
   });
 
+  it.each([["applied", ["run 41", "saved"]], ["refused", ["not_saved"]], ["no_effect", ["not_saved"]]] as const)(
+    "takes a rename back that waited at the press, or nothing: %s", async (answer, expected) => {
+    const at = page({ answers: [answer] });
+    const log: string[] = [];
+    at.queue.undoing(async ({ key, action }) => { log.push(`run ${action}`); at.queue.dropUndo(key, "saved"); });
+    at.rename("a", "a", "A");
+    at.queue.undo({ of: at.queue.snapshot().entries[0]!.key, chapterId: "a", closes: false, pressed: null, ended: (end) => { log.push(end); } });
+    await at.rest();
+    expect(log).toEqual(expected);
+  });
+
   it("rests when the decisions behind an Author Undo end before their turn", async () => {
     const at = page();
     let ends = () => {};
