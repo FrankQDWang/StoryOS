@@ -137,7 +137,9 @@ export async function decided([first, second]: readonly [Decision, Decision], be
   if (typeof between !== "string") await between(workspace);
   else if (between !== "") await letter(workspace, between, block);
   await expect.poll(buttons).toEqual(READY);
-  await click(`[data-proposal-operation-id="${SECOND_CARD[0]}"] [data-proposal-${second}]`);
+  // `userEvent.click` finds a button by its name, and another card can have the same one.
+  await applyTrustedInput({ operation: "pointer_down", selector: `[data-proposal-operation-id="${SECOND_CARD[0]}"] [data-proposal-${second}]` });
+  await applyTrustedInput({ operation: "pointer_up" });
   await expect.poll(cards).toEqual(others);
   await rests(workspace);
   return workspace;
