@@ -99,11 +99,13 @@ it.each<[string, () => Response]>([
 it("shows the result of an Undo that applied when the Server refuses the request after the lost answer", async () => {
   const workspace = await oldLetter();
   const { server } = workspace;
+  // With a route, the fake keeps no answer for the repeat.
+  server.routes.set(UNDO, problem(404, "resource_unavailable"));
   const goesOn = await losesFirst(workspace, true, undo);
   server.undoEdits = false;
-  server.routes.set(UNDO, problem(404, "resource_unavailable"));
   await goesOn();
   await shows(workspace, {});
+  expect([server.undoKeys.length, server.texts[CHAPTER]!.body]).toEqual([2, "Base"]);
 });
 
 /** The limits of the requests are short. Each other timer of the page keeps its time. */

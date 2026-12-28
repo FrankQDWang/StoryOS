@@ -9,6 +9,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SWITCH } from "./chapt
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { answer, cards, click, type Control, decide, element, keyOf, ONE, open, OTHER_PART, page, READY, RECOVERY, reroute,
   ROUTES, sends, SESSION, TWO, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2712: what the author does after a letter that waits for a decision. Each act waits for the decision and for the save.
@@ -75,6 +76,19 @@ it.each(["an applied 接受", "a refused 拒绝", "a refused 拒绝 on a later t
     await expect.poll(() => [server.texts[CHAPTER]!.body.split("\n").slice(1), page(workspace)]).toEqual([["Second1", later ? "Third~" : "Third"], READY]);
     expect(element("[data-local-recovery]")).toBeNull();
   });
+
+it("shows the accepted text when the tab comes to the front during 接受 on a later text", async () => {
+  const workspace = await open(ONE);
+  await decide(workspace, "accept");
+  const { body } = workspace.shown();
+  workspace.server.editElsewhere(CHAPTER);
+  const before = workspace.server.requests.length;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await frames(20);
+  expect([workspace.shown().body, workspace.server.requests.slice(before)]).toEqual([body, []]);
+  await answer(workspace, "accept");
+  await expect.poll(() => page(workspace)).toEqual(READY);
+});
 
 // A click on another Chapter waits for the decisions and for the save of the letter, and then the Chapter opens.
 it.each((["accept", "reject", "withdraw"] as const).flatMap((control) => ([false, true] as const).map((parts) => [control, parts] as const)))(
