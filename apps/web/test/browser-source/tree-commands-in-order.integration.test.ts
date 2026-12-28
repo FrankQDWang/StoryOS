@@ -234,7 +234,8 @@ it.each(["the open after its command failed", "its command got no answer"])(
       workspace.server.refuse.add(`GET ${P}`);
       workspace.server.release(SWITCH);
     }
-    await expect.poll(() => workspace.shown()).toMatchObject({ title: "Chapter A", editable: false, alert: expect.any(String) as string });
+    const shown = () => { const { title, editable, alert } = workspace.shown(); return [title, editable, alert === undefined]; };
+    await expect.poll(shown).toEqual(["Chapter A", false, false]);
     workspace.server.refuse.delete(`GET ${P}`);
     await removes(CHAPTER_B);
     await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter C", editable: true });
