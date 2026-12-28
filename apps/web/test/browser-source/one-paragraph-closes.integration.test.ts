@@ -185,7 +185,6 @@ it("takes a run of typing over the landing of 接受 back with one ⌘Z, in two 
   // The press of 接受 ends a run, with no pause.
   await userEvent.keyboard("1");
   await decide(workspace, "accept");
-  await caretIn("Third");
   await userEvent.keyboard("2");
   await answer(workspace, "accept");
   await rests(workspace, ["First new.", "Second", "Third12"]);
@@ -297,9 +296,6 @@ it("holds a letter from the press of 撤回 to its end", async () => {
   authorWaits();
   await expect.poll(() => server.isHeld(ROUTES.withdraw)).toBe(true);
   await frames(30);
-  // The page does not leave the Chapter before the letter goes.
-  await userEvent.click(workspace.button(CHAPTER_C));
-  await expect.poll(() => workspace.shown().alert).toBe("无法切换章节：请等这次操作完成。");
   expect(sends(workspace, AUTHOR_EDITS)).toBe(0);
   server.release(ROUTES.withdraw);
   await rests(workspace, ["Base", "Second", "Third1"]);

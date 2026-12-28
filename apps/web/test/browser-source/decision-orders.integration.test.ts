@@ -65,7 +65,7 @@ it.each(["", ", also after input"])("keeps the candidate away in a new part of C
 });
 
 // Row 2.
-it.each(["the contents", "a search result"])("row 2: a click in %s during 拒绝 says that the operation runs", async (place) => {
+it.each(["the contents", "a search result"])("row 2: a click in %s during 拒绝 opens the Chapter after it", async (place) => {
   const workspace = await open(ONE);
   if (place === "a search result") {
     await click("[data-search-toggle]");
@@ -75,30 +75,28 @@ it.each(["the contents", "a search result"])("row 2: a click in %s during 拒绝
   await decide(workspace, "reject");
   if (place === "the contents") await userEvent.click(workspace.button(CHAPTER_B));
   else await click('[data-search-query="Beta"] [data-search-match]');
-  await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
   // The decision runs, so nothing needs the author.
-  expect(workspace.saveState()).toBe("saved");
+  expect([alert(workspace), workspace.saveState(), sends(workspace, SWITCH)]).toEqual([undefined, "saved", 0]);
   await answer(workspace, "reject");
-  await takesInput(workspace);
-  expect(sends(workspace, SWITCH)).toBe(0);
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
 });
 it.each(["accept", "withdraw"] as const)("row 2: the page has no 需要处理 after the answer of %s with a click on another Chapter before it", async (control) => {
   const workspace = await open(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE);
   await decide(workspace, control);
   await userEvent.click(workspace.button(CHAPTER_B));
   // The switch does not wait for the answer of a 撤回.
-  if (control === "accept") await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
-  else await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  if (control === "withdraw") await expect.poll(() => workspace.shown().title).toBe("Chapter B");
   await answer(workspace, control);
-  if (control === "accept") await expect.poll(() => workspace.shown().body).toBe("First new.\nSecond\nThird");
-  await takesInput(workspace, control === "accept" ? 2 : 0);
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  await takesInput(workspace, 0);
 });
 it.each(["accept", "type"])("row 2: the other candidate takes %s after that", async (act) => {
   const workspace = await open(TWO);
   await decide(workspace, "reject");
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
   await answer(workspace, "reject");
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => [cards(), page(workspace)]).toEqual([[OTHER_PART.operation_id], READY]);
   if (act === "accept") {
     await click("[data-proposal-accept]");

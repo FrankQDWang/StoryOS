@@ -394,7 +394,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // leaves the list, and its end must still stop the export.
   const shownSaved = async () => {
     const firstLine = name.firstLineSaved();
-    return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
+    if (!await shownWork.ended() || !await firstLine) return false;
+    // A letter from after the press of a decision goes when that decision left the queue. Its answer comes earlier.
+    await decisionsEnd(props.authorQueue);
+    return await (editor.current?.saved() ?? true);
   };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch. A Chapter that the author
@@ -519,6 +522,17 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 }
 
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
+/** Resolves when no decision waits or runs. */
+const decisionsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
+  const check = () => {
+    if (queue.snapshot().entries.some(isDecision)) return;
+    stop();
+    resolve();
+  };
+  const stop = queue.subscribe(check);
+  check();
+});
+
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, actBegins,
@@ -1094,6 +1108,11 @@ function ProjectEditorView({
       && !(place !== undefined && navigationCommandRef.current)) {
       return Promise.resolve(false);
     }
+    // A selection waits for the decisions before it, and for the letters that wait for one of them.
+    if (editorState.kind === "editor-ready" && authorQueue.snapshot().entries.filter(isDecision).some(({ phase }) => phase === "waits"
+      || editorState.texts.waitsForDecision && editorState.texts.snapshot().texts.length > 0)) {
+      return waitFor({ chapterId, contents, place, leaves }, undefined);
+    }
     // The selection is the latest choice of the author, so an earlier Proposal navigation opens no Chapter after it.
     proposalNavigation.sequence += 1;
     if (state.editor.kind !== "editor-ready" || writing === undefined) {
@@ -1401,8 +1420,8 @@ function ProjectEditorView({
     waitingStore.current = undefined;
     if (waiting !== undefined) void selectChapter(waiting.chapterId, waiting.contents, waiting.place, waiting.leaves);
   };
-  // A switch that gave no Arrival Input to this editor part ended, so the waiting selection runs.
-  useEffect(() => { if (handOverRef.current === undefined) runWaiting(); }, []);
+  // A switch that gave no Arrival Input to this editor part ended, or a decision, so the waiting selection runs.
+  useEffect(() => { if (handOverRef.current === undefined && !structureRuns()) runWaiting(); }, [decisions.length, decisionWaits]);
 
   // The row leaves the tree at the click (ADR 0123).
   const remove = (item: TreeItem, target: string) => {

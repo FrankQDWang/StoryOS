@@ -29,7 +29,7 @@ On 2026-12-15 the author decided that a page shows an action of the author at th
 - An Acceptance whose Chapter has a later Revision of another tab gets HTTP 409 and no stored result, at each send. It did not apply and cannot apply, so the decision ends: the page opens on the later Revision, and the candidate comes back with one sentence.
 - A failed read of the list keeps the last list and the last reads of the Chapter, so each card keeps its buttons and its sentence. After no answer, the page reads the list again by itself, with the waits of [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md).
 - A decision whose request did not reach the Server is lost at a reload: its card has its buttons again. The browser does not ask before the close of the tab.
-- While a decision waits for its turn or for its answer, the page refuses a switch to another Chapter. A Withdrawal permits the switch when its command goes.
+- A click on another Chapter waits for the decisions before it. A Withdrawal permits the switch when its command goes.
 
 ## Options that the author did not select for an Accept
 
