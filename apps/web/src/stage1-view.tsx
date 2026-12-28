@@ -169,7 +169,8 @@ interface ProjectEditorHandle {
 
 /** The state of the editor part that the contents list and the assistant panel show. */
 interface ProjectEditorStatus {
-  selectedChapterId: string;
+  /** The Chapter of the part: the one that it goes to, or else the one that it has. */
+  chapterId: string;
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. A send then waits for it. */
   waitsForSave: boolean;
@@ -188,8 +189,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
   handle: { current: ProjectEditorHandle | undefined };
-  /** The Chapter that the page shows now. */
-  shownChapterRef: { readonly current: string };
+  /** The Chapter of the editor part that shows now (`ProjectEditorStatus.chapterId`), also for an earlier part. */
+  partChapterRef: { readonly current: string };
   /** What the editor gives to the ⋯. */
   historyControls: { current: HistoryControls | null };
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
@@ -278,7 +279,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
-  const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
+  const [status, setStatus] = useState<ProjectEditorStatus>({ chapterId: state.chapter.chapter.chapter_id,
     canSubmit: false, waitsForSave: false,
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0105). They end when the tab leaves the Project.
@@ -302,13 +303,14 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [shown, setShown] = useState(state);
   if (shown !== state) {
     setShown(state);
-    setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id,
+    setStatus((current) => ({ ...current, chapterId: state.chapter.chapter.chapter_id,
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
   const [shownWork] = useState(createShownWork);
-  // The Chapter that the page shows now, also for an earlier editor part.
-  const shownChapterRef = useRef(status.selectedChapterId);
-  shownChapterRef.current = status.selectedChapterId;
+  const partChapterRef = useRef(status.chapterId);
+  partChapterRef.current = status.chapterId;
+  /** The Chapter that the author sees as the open one. */
+  const seenChapterId = status.chapterId;
   const [histories] = useState(() => createChapterHistories(props.heldPresses));
   useLayoutEffect(() => { histories.waiting.shownWork = shownWork; }, [histories, shownWork]);
   // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. The
@@ -346,7 +348,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
     chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
       [chapter.chapter_id, chapter.title]))),
-    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => { chosen.current = { chapterId: place.chapterId }; editor.current?.showPlace(place); },
+    currentChapterId: seenChapterId, onSelectMatch: (place) => { chosen.current = { chapterId: place.chapterId }; editor.current?.showPlace(place); },
     timers: props.searchTimers });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
@@ -422,7 +424,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       const known = tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === chapterId));
       if (known !== true) return { opened: false, sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE };
       if (editor.current?.takesSelection() !== true) return { opened: false, sentence: CHAPTER_BUSY_SENTENCE };
-      if (status.selectedChapterId !== chapterId) {
+      if (seenChapterId !== chapterId) {
         const selection = { ...CHAPTER_START };
         chooseJump(selection);
         caretStore.current = { chapterId, selection };
@@ -468,7 +470,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               projectId={projectId}
               tree={shownTree}
               changes={changes}
-              selectedChapterId={status.selectedChapterId}
+              selectedChapterId={seenChapterId}
               onSelectChapter={(chapterId) => { void selectChapter(chapterId, true); }}
               onChapterPointer={(chapterId, inside) => {
                 if (opensChapters && !isNew(chapterId)) copies.pointer(chapterId, inside);
@@ -501,7 +503,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           treeOpen={treeOpen}
           historyControls={historyControls}
           handle={editor}
-          shownChapterRef={shownChapterRef}
+          partChapterRef={partChapterRef}
           shownWork={shownWork}
           histories={histories}
           actBegins={commandBegins}
@@ -535,7 +537,7 @@ const decisionsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, shownChapterRef, historyControls, shownWork, histories, actBegins,
+  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
   onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
@@ -985,7 +987,7 @@ function ProjectEditorView({
         // Another tab can delete the Chapter.
         .catch((error: { status?: unknown }) => error.status === 404 ? "deleted" as const : undefined);
       const isLater = read === "deleted" || read !== undefined && read.chapter.current_revision.revision_id !== installed;
-      if (isLater && installed === revision() && !structureRuns() && shownChapterRef.current === currentChapterId) {
+      if (isLater && installed === revision() && !structureRuns() && partChapterRef.current === currentChapterId) {
         await catchUp(read === "deleted" ? undefined : read);
       }
       await catchUpRef.current;
@@ -1672,14 +1674,14 @@ function ProjectEditorView({
   const canSubmit = sendable && saveState === "saved" && !undoRuns;
   const waitsForSave = sendable && (saveState === "saving" || saveState === "saved" && undoRuns);
   // From the selection, the contents mark the Arriving Chapter as the selected Chapter.
-  const markedChapterId = arrival ?? selectedChapterId;
+  const partChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
   const shownChapterId = arriving === undefined ? selectedChapterId : arrival ?? selectedChapterId;
   const shownTitle = chapterNames.get(shownChapterId) ?? arriving?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
-    onStatus({ selectedChapterId: markedChapterId, canSubmit, waitsForSave,
+    onStatus({ chapterId: partChapterId, canSubmit, waitsForSave,
       shown: { chapterId: shownChapterId, title: shownTitle } });
-  }, [markedChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, onStatus]);
+  }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, onStatus]);
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = writing?.snapshot().session.base_snapshot.materialized_revision ?? selectedChapter.chapter.current_revision;
   return (
@@ -1738,7 +1740,7 @@ function ProjectEditorView({
             const session = await acceptedSession(state, accepted);
             // An open IME composition keeps its text and its place, so the new text of the Chapter waits for its end.
             await writing?.whenComposed();
-            if (shownChapterRef.current !== selectedChapter.chapter.chapter_id) return true;
+            if (partChapterRef.current !== selectedChapter.chapter.chapter_id) return true;
             if (session === undefined || editorState.kind !== "editor-ready" || !editsProject(projectId)) return false;
             const caret = removalCaret(removed);
             flushSync(() => {
@@ -1755,11 +1757,11 @@ function ProjectEditorView({
             limit.throwIfAborted();
             await writing?.whenComposed();
             // A switch of the Chapter ended before this open, so its Chapter stays.
-            if (shownChapterRef.current !== selectedChapter.chapter.chapter_id) return;
+            if (partChapterRef.current !== selectedChapter.chapter.chapter_id) return;
             // The next act of the queue finds the new part.
             opensWithCaret(next, onReopened, removalCaret(removed) ?? historyControls.current?.caret?.());
           }}
-          pageLeft={() => shownChapterRef.current !== selectedChapter.chapter.chapter_id}
+          pageLeft={() => partChapterRef.current !== selectedChapter.chapter.chapter_id}
           checkText={checkText}
           onUndoCurrentChapter={(chapterId, pressed) => {
             const ended = () => {
