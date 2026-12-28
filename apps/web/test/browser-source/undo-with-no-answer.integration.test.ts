@@ -269,29 +269,28 @@ it.each([["old text", oldLetter], ["a rename with a letter after it", renamed]])
   await shows(workspace, { body: typed ? "Baseq" : "Base" });
 });
 
-const CHAPTER_WAITS = "现在不能打开这个章节，请等当前的章节操作完成。";
 const opensOf = (chapter: string) => ({ button }: Workspace) => userEvent.click(button(chapter));
 const [opensA, opensB, opensC] = [CHAPTER, CHAPTER_B, CHAPTER_C].map(opensOf) as [Act, Act, Act];
 type Act = (workspace: Workspace) => Promise<unknown>;
-it.each<[string, Act, Act, string | undefined, string, string?]>([
-  ["drops the click on another Chapter at a later deletion", opensB, deletesC, undefined, REMOVE],
-  ["drops the click on another Chapter while a deletion waits", deletesC, opensB, CHAPTER_WAITS, REMOVE],
-  ["opens the Chapter of the last click", opensB, opensC, undefined, SWITCH, CHAPTER_C],
-  ["shows no sentence at the open Chapter while a deletion waits", deletesC, opensA, undefined, REMOVE],
-  ["opens the Chapter of two clicks one time", opensB, opensB, undefined, SWITCH, CHAPTER_B],
-])("%s after a lost Undo", async (_name, first, later, sentence, sent, opened) => {
+it.each<[string, Act, Act, string[], string?]>([
+  ["drops the click on another Chapter at a later deletion", opensB, deletesC, [REMOVE]],
+  ["opens the clicked Chapter after a deletion that waits", deletesC, opensB, [REMOVE, SWITCH], CHAPTER_B],
+  ["opens the Chapter of the last click", opensB, opensC, [SWITCH], CHAPTER_C],
+  ["shows no sentence at the open Chapter while a deletion waits", deletesC, opensA, [REMOVE]],
+  ["opens the Chapter of two clicks one time", opensB, opensB, [SWITCH], CHAPTER_B],
+])("%s after a lost Undo", async (_name, first, later, sent, opened) => {
   const workspace = await renamed();
   const { server } = workspace;
   const goesOn = await losesFirst(workspace, false);
   await first(workspace);
   await later(workspace);
   await moment();
-  expect(workspace.shown().alert).toBe(sentence);
+  expect(workspace.shown().alert).toBeUndefined();
   await goesOn();
   const commands = () => server.requests.filter((name) => [UNDO, SWITCH, REMOVE].includes(name));
-  await expect.poll(commands).toContain(sent);
+  await expect.poll(commands).toEqual([UNDO, UNDO, ...sent]);
   await moment();
-  expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, sent], opened === undefined ? [] : [opened]]);
+  expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, ...sent], opened === undefined ? [] : [opened]]);
 });
 
 it("goes on after an Undo whose tree read never answers", async () => {

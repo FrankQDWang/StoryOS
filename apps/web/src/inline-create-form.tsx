@@ -10,15 +10,16 @@ export function InlineCreateForm({ place, projectId, failure, refuses, onSubmit,
   projectId: string;
   failure?: { sentence: string | undefined; title: string; focus: boolean } | undefined;
   refuses: () => boolean;
-  onSubmit: (title: string) => void;
+  /** `toField`: the author went from the title to another control. */
+  onSubmit: (title: string, toField: boolean) => void;
   onCancel: () => void;
 }) {
   // The close of the form gives its field a blur, which sends nothing.
   const closed = useRef(false);
-  const submit = (title: string) => {
+  const submit = (title: string, toField = false) => {
     if (!title.trim() || closed.current || refuses()) return;
     closed.current = true;
-    onSubmit(title);
+    onSubmit(title, toField);
   };
   const [name, label, data] = place.kind === "create-chapter"
     ? ["chapter-title", "章标题", { "data-create-chapter": place.volumeId }] as const
@@ -29,7 +30,11 @@ export function InlineCreateForm({ place, projectId, failure, refuses, onSubmit,
     }}>
       <input autoFocus={failure?.focus ?? true} name={name} aria-label={label} placeholder={label}
         required={place.kind === "create-volume"} maxLength={1024} defaultValue={failure?.title}
-        onBlur={(event) => { if (leftField(event.currentTarget)) submit(event.currentTarget.value); }}
+        onBlur={(event) => {
+          // During this event no element has the focus.
+          const { currentTarget, relatedTarget: to } = event;
+          if (leftField(currentTarget)) submit(currentTarget.value, to !== null && to.closest("[data-manuscript-editor]") === null);
+        }}
         onKeyDown={(event) => {
           if (givesKeyToComposition(event)) return;
           if (event.key === "Escape") { closed.current = true; onCancel(); }

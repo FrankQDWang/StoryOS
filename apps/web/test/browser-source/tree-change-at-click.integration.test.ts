@@ -137,11 +137,12 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
  * with no answer applies. As on the Server, the tree revision goes up at each applied command, and at the change of
  * another tab that gives a conflict, and a command with the idempotency key of an applied one gets the stored answer. The
  * rename of the other tab has no tree revision of its own: it shows that a tree read came. With `holdIntent`, the
- * command of that number waits in place of the first one. A command that the page sends again waits no second time.
+ * command of that number waits in place of the first one. A command that the page sends again waits no second time. With
+ * `holdOpen`, the open of a new Chapter waits for `treeGate.release`.
  */
 async function open(end: End = "applied",
   options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean;
-    holdIntent?: number } = {}) {
+    holdIntent?: number; holdOpen?: boolean } = {}) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   let volumes: Volume[] = [
@@ -234,6 +235,7 @@ async function open(end: End = "applied",
     if (reads[route] !== undefined) return jsonResponse(reads[route]());
     // The switch to a new or another Chapter is not about these tests, so its Chapter read ends it.
     if (idsOf(volumes).some((id) => ![CHAPTER, CHAPTER_B].includes(id) && route === `GET ${API}/chapters/${id}`) || route === `GET ${API}/chapters/${CHAPTER_C}`) {
+      if (options.holdOpen === true) await treeGate.wait;
       return jsonResponse(NOT_FOUND, 404);
     }
     if (end === "unopened" && commanded && route === `GET ${API}`) throw new TypeError("Failed to fetch");
@@ -440,7 +442,8 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     document.head.append(styles);
     onTestFinished(() => { styles.remove(); });
     await loaded;
-    const page = await open();
+    // A failed open would take the mark of the open Chapter away from the row.
+    const page = await open("applied", { holdOpen: true });
     await action(`a create of a ${name}`).act(page);
     await page.gate.reached;
     const look = () => {

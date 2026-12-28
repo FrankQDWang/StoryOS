@@ -278,7 +278,7 @@ it("scrolls to no card at an answer when a letter is the last press", async () =
   expect(scrolled).toEqual([]);
 });
 
-it("deletes a Chapter after the last press, and tells it at a click on another Chapter, also during the reads between them", async () => {
+it("deletes a Chapter after the last press, and then opens the Chapter that the author clicked during the reads between them", async () => {
   const workspace = await decided(["reject", "reject"], "", (server) => { server.deleteChapter = true; });
   await pressed(workspace, 2);
   await deletesC();
@@ -287,10 +287,14 @@ it("deletes a Chapter after the last press, and tells it at a click on another C
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(list)).toBe(true);
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => workspace.shown().alert).toBe("现在不能打开这个章节，请等当前的章节操作完成。");
+  workspace.server.hold(REMOVE);
   workspace.server.release(list);
-  await expect.poll(() => answers(workspace, [UNDO, REMOVE])).toEqual([UNDO, UNDO, REMOVE]);
+  await expect.poll(() => workspace.server.isHeld(REMOVE)).toBe(true);
+  expect(answers(workspace, [UNDO, REMOVE])).toEqual([UNDO, UNDO]);
   await expect.poll(() => seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  workspace.server.release(REMOVE);
+  await expect.poll(() => workspace.ready()).toMatchObject({ title: "Chapter B", editable: true });
+  expect([answers(workspace, [REMOVE]), workspace.shown().alert]).toEqual([[REMOVE], undefined]);
 });
 
 it("refuses a switch when the save of the last press has no answer", async () => {

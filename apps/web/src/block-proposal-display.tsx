@@ -69,6 +69,24 @@ const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 /** A part of a refresh of the open suggestions: the list read or the Proposal reads. */
 export type SuggestionReadPart = "list" | "proposals";
 
+/** The text of a Chapter with no Editor Session, and the place of its input. */
+export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "initialSelection" | "keptCaret" | "history" | "commandRuns"> {
+  key: string;
+  editable?: boolean;
+  input?: ArrivalSink;
+  place?: ManuscriptEditorProps["focusPlace"];
+  /** Its own ones in the place of the ones of the view. */
+  controls?: ManuscriptEditorProps["historyControls"];
+}
+
+export function ArrivingEditor({ arriving, historyControls, ...props }: { arriving: ArrivingView }
+  & Pick<ManuscriptEditorProps, "onEditLimit" | "historyControls" | "waitingPresses" | "onFailure" | "heldBlocks">) {
+  return <ManuscriptEditor {...props} blocks={arriving.blocks} editable={arriving.editable === true} arrival={arriving.input}
+    historyControls={arriving.controls ?? historyControls} initialSelection={arriving.initialSelection}
+    keptCaret={arriving.keptCaret} focusPlace={arriving.place} marksLanding={false}
+    history={arriving.history} commandRuns={arriving.commandRuns} pressChapter={() => arriving.history?.chapterId} />;
+}
+
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
@@ -120,9 +138,7 @@ export function BlockProposalDisplay({
    * while `editable` is true. The editor and the Proposal states of this Chapter end. The reads and the state of this
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
-  arriving?: { key: string; blocks: ManuscriptEditorProps["blocks"]; editable?: boolean; input?: ArrivalSink;
-    initialSelection?: ManuscriptEditorProps["initialSelection"]; place?: ManuscriptEditorProps["focusPlace"];
-    history?: ManuscriptEditorProps["history"]; commandRuns?: ManuscriptEditorProps["commandRuns"] } | undefined;
+  arriving?: ArrivingView | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
    * `undefined` for an incomplete list or a failed read. The hand-over of Arrival Input waits
@@ -1040,13 +1056,9 @@ export function BlockProposalDisplay({
   const reloadIds = notShown.map(({ act }) => act.target.proposalId);
   if (arriving !== undefined) {
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
-    return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
-      arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
-      marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
+    return <ArrivingEditor key={arriving.key} arriving={arriving} onEditLimit={editorProps.onEditLimit}
       historyControls={editorProps.historyControls} waitingPresses={editorProps.history?.waiting}
-      commandRuns={arriving.commandRuns} pressChapter={() => arriving.history?.chapterId}
-      onFailure={editorProps.onFailure}
-      heldBlocks={arriving.input === undefined ? heldBlocks : []} />;
+      onFailure={editorProps.onFailure} heldBlocks={arriving.input === undefined ? heldBlocks : []} />;
   }
   return (
     <>

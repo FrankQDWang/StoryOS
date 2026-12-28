@@ -152,7 +152,8 @@ it.each(Object.keys(COMMANDS).flatMap((name) => [[name, "waits"], [name, "never 
     }
     const names = [UNDO, command];
     await expect.poll(() => server.answered.slice(from).filter((request) => names.includes(request))).toEqual([UNDO, UNDO, command]);
-    await expect.poll(() => [titles(), workspace.shown().alert, body(workspace), serverText(workspace)]).toEqual([tree, undefined, OLD, OLD]);
+    await expect.poll(() => [titles(), workspace.shown().alert, body(workspace), serverText(workspace)])
+      .toEqual([tree, undefined, name === "a new Chapter" ? "" : OLD, OLD]);
   });
 
 // The Server took the 接受 back, and no answer came. The acts go after the page opened again and read the tree.

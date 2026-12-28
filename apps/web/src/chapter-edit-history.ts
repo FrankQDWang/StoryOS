@@ -104,6 +104,11 @@ export class ServerActs {
       latest === undefined || act.action > latest.action ? act : latest, undefined);
   }
 
+  /** True for the create of `chapterId`, and for each act before it. */
+  isBeforeStepsOf(chapterId: string | undefined, action: bigint): boolean {
+    return this.#acts.some((act) => act.leaves === chapterId && action <= act.action);
+  }
+
   /** `taken` has the acts of the presses that the page shows and did not send. */
   latest(chapterId: string | undefined, taken?: ReadonlySet<bigint>): bigint | undefined {
     return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>
@@ -209,8 +214,9 @@ export class ChapterEditHistory {
     const act = this.#acts.latest(this.chapterId, taken);
     const mark = step?.mark;
     if (act === undefined || mark === undefined) return act;
-    const { action, after } = mark;
-    return action !== undefined ? action > act ? undefined : act : after === undefined || after >= act ? undefined : act;
+    // A text that changed nothing has the place `known`, so its step is after that act (`marksEnd`).
+    const place = mark.action ?? mark.after;
+    return place === undefined || place >= act || this.#acts.isBeforeStepsOf(this.chapterId, act) ? undefined : act;
   }
 
   /**
@@ -413,7 +419,9 @@ export function createChapterHistories(waiting = new HeldPresses()) {
     treeChanged(action: string | null, leaves?: string | true): void {
       if (action === null) return;
       acts.add(BigInt(action), undefined, false, leaves);
-      for (const { edits } of histories.values()) {
+      for (const [id, { edits }] of histories) {
+        // The author can type in a new Chapter before this answer, and that input is later than its create.
+        if (id === leaves) continue;
         edits.endRun();
         edits.endRedo();
       }

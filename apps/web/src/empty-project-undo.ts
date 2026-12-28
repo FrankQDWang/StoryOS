@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 
 import { getManuscriptTree, type GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AuthorQueue } from "./author-queue.ts";
@@ -17,7 +16,7 @@ import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from 
 export interface ProjectOpen {
   read: () => Promise<ControlledProjectState>;
   /** `pressed` had the focus at the press. */
-  show: (state: ControlledProjectState, pressed: Element | null) => void;
+  show: (state: ControlledProjectState, pressed: Element | null) => Promise<unknown>;
 }
 
 /**
@@ -26,13 +25,15 @@ export interface ProjectOpen {
  * a command of the tree that runs. During an Undo the view takes no command of the tree. When a Chapter opens, its editor
  * goes on with the presses that wait.
  */
-export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, authorQueue, baseUrl, fetchImpl, cryptoImpl }: {
+export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, covered, authorQueue, baseUrl, fetchImpl, cryptoImpl }: {
   projectId: string;
   /** The tree of the last open. It has the Author Undo Frontier. */
   opened: GetManuscriptTreeResponse;
   changes: TreeChanges<GetManuscriptTreeResponse>;
   open: ProjectOpen;
   waiting: HeldPresses;
+  /** A new Chapter shows, and its editor takes the key. */
+  covered: boolean;
   authorQueue: Pick<AuthorQueue, "undo">;
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -85,7 +86,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on,
     // also not in the view that shows now.
     if (!answered) waiting.end();
-    if (read) flushSync(() => { open.show(next, pressed); });
+    if (read) await open.show(next, pressed);
     return answered || !read || frontier.current === source ? told : undefined;
   };
   const undo = () => {
@@ -129,7 +130,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
   useImperativeHandle(controls, () => ({ can: (move) => move === "redo" ? waiting.undoWaits : !rests() || ready(), run: press }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
     const key = pageUndoKey(event);
-    if (key === undefined) return;
+    if (key === undefined || covered) return;
     event.preventDefault();
     // A held key does no Author Undo, as in the editor.
     if (!event.repeat && !workspaceCovered()) press(key, document.activeElement);
