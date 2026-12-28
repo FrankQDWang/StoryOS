@@ -56,7 +56,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.locator('[data-chapter-placement="append"]').click();
     await page.locator('input[name="chapter-title"]').fill("Request Chapter");
     await page.locator('input[name="chapter-title"]').press("Enter");
-    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
+    // A new Chapter takes letters before the Server has it, and a load needs it there. This line shows after its open.
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     assert.equal((await page.goto(`${origin}/projects/${projectId}`))?.status(), 200);
     const editor = page.locator('[data-manuscript-editor][contenteditable="true"]');
     await editor.waitFor();
