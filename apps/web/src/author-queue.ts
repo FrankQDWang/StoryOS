@@ -80,7 +80,7 @@ export interface UndoEntry {
 }
 export type UndoPress = Omit<UndoEntry, "key" | "place" | "out">;
 /** What a press takes back. A press whose act was not there goes on to the act before it, with the same place and texts. */
-export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "step" | "closes">;
+export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "step" | "closes" | "chapterId">;
 /** It only reads whether the action `asks` is still open, after an Author Undo with no known result. */
 export interface AskEntry { key: string; place: number; asks: bigint; ended: () => void }
 export type Entry = QueueEntry | DecisionEntry | UndoEntry | AskEntry;

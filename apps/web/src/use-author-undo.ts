@@ -176,11 +176,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
    * a still earlier one: then it keeps its place, before the texts of that press.
    */
   const keepsTurn = (besides: UndoEntry | undefined): besides is UndoEntry => besides !== undefined && undos().some(isBlind);
-  const goes = ({ workspace, chapterId, history }: Page, move: HistoryMove, pressed: Element | null, target: UndoTarget, besides: UndoEntry | undefined) => {
+  const goes = ({ workspace, chapterId, history }: Page, move: HistoryMove, pressed: Element | null, target: Omit<UndoTarget, "chapterId">, besides: UndoEntry | undefined) => {
     const { queue, openCandidates, shownWork } = latest.current;
     if (target.step !== undefined) history.edits.took(move, target.step);
     if (keepsTurn(besides)) {
-      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, step: undefined, out: false, ...target });
+      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, step: undefined, out: false, chapterId, ...target });
       return;
     }
     const work = shownWork?.start();
@@ -198,7 +198,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     if (openCandidates.some(({ blockId }) => blockIds.includes(blockId))) return editor.refuses(blockIds);
     const waits = queue.snapshot().entries.some((entry) => entry.key !== besides?.key
       && (isUndo(entry) || isDecision(entry) && entry.phase !== "back" && entry.act.chapterId === page.chapterId));
-    if (!step.candidate || !waits && !cardsWait() && !page.writing.chapterTextWaits()) {
+    if (!keepsTurn(besides) && (!step.candidate || !waits && !cardsWait() && !page.writing.chapterTextWaits())) {
       const end = editor.moves(move, step, pressed);
       if (end === "moved") page.history.edits.took(move, step);
       if (end === "moved" || end === "refused") return;
@@ -299,7 +299,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       await writing.whenComposed();
       if (isGone()) return;
       const { editor: { current: editor } } = latest.current;
-      const end = shows ? editor?.moves(move, step, pressed, step.candidate ? entry.text!.places[0] : undefined) : "hidden";
+      const end = shows ? editor?.moves(move, step, pressed, step.candidate || isLast() ? entry.text!.places[0] : undefined) : "hidden";
       if (end === "moved") queue.dropUndo(key, "gone");
       else if (end === "away") {
         if (move === "undo" && step.candidate && editor?.hasCard(step) === false) history.edits.toServer(step);
