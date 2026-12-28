@@ -1,4 +1,4 @@
-/** The pacing of a text that grows while a Run works (ADR 0145): the constants of the stream prototype of #2495. */
+/** The pacing of a text that grows while a Run works: the constants of the stream prototype of #2495. */
 const TEXT_PACING = {
   // The interval of the Run reads: the rate releases the waiting characters in this time.
   targetDelayMs: 500,

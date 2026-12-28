@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the lanes of a check tier at the same time (ADR 0162). Each lane writes target/check/<lane>.log.
+"""Run the lanes of a check tier at the same time (ADR 0070). Each lane writes target/check/<lane>.log.
 
 `--whole` runs each test: `make check-full`. `--changed BASE [TEST_FILE...]` runs the tests of the changed area, which
 scripts/check_area.py gives, and the named Web test files: `make check`. When that module cannot place a changed file,

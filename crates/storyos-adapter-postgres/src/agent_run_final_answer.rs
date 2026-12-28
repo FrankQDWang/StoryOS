@@ -1,4 +1,4 @@
-//! The final answer of a Run at its active RunStep (ADR 0111, ADR 0142): the argument `answer` of
+//! The final answer of a Run at its active RunStep (ADR 0111): the argument `answer` of
 //! the `finish` call that counted, or the text of the `advisory` Decision of a response with no
 //! function call: a text before the last RunStep, or the text of the last RunStep. Each
 //! reader of the final answer reads it from `final_answer_rows` or `counted_finish_rows`, so the

@@ -13,6 +13,6 @@ pub struct CommittedApplyAuthorEdit {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplyAuthorEditOutcome {
     Committed(Box<CommittedApplyAuthorEdit>),
-    /// The key is closed, so no Author Edit of the key applies (ADR 0163).
+    /// The key is closed, so no Author Edit of the key applies (ADR 0159).
     Closed,
 }

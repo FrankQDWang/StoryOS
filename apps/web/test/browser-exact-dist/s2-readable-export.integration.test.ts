@@ -25,7 +25,7 @@ import {
 const CHAPTER_A = "Hello world";
 const CHAPTER_B = "雨落在窗沿。";
 const CHAPTER_C = "灯还亮着。";
-// The start of an indented paragraph in the exported text (ADR 0127).
+// The start of an indented paragraph in the exported text (ADR 0126).
 const INDENT = "\u3000\u3000";
 
 afterEach(async () => {

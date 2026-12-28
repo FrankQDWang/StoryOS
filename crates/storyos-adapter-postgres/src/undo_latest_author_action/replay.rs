@@ -58,7 +58,7 @@ LEFT JOIN storyos.proposal_revisions AS source_proposal
      ON (source_proposal.owner_user_id, source_proposal.project_id, source_proposal.revision_id) =
         (source_receipt.owner_user_id, source_receipt.project_id,
          source_receipt.proposal_revision_ids[1])
--- The parent of the appended Revision is the Proposal head of the Compensation (ADR 0068).
+-- The parent of the appended Revision is the Proposal head of the Compensation (ADR 0067).
 LEFT JOIN storyos.proposal_revisions AS restored_proposal
      ON (restored_proposal.owner_user_id, restored_proposal.project_id,
          restored_proposal.proposal_id) =

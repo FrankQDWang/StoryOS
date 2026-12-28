@@ -201,7 +201,7 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
 
 /**
  * A letter in the Chapter, a letter in a candidate and its undo, a reload, and a letter in the candidate, a pause, and
- * its deletion, with the real Server (ADR 0154). ⌘Z gives the letter back, the next one takes it away, and the third one
+ * its deletion, with the real Server (ADR 0150). ⌘Z gives the letter back, the next one takes it away, and the third one
  * takes the letter of the Chapter back.
  */
 export async function verifyProductionCandidateUndo(context: BrowserContext, origin: string) {
@@ -256,7 +256,7 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
 
 /**
  * A letter in a paragraph with an open candidate that the page did not read, with the real Server, for a removal
- * candidate and a change candidate (ADR 0135). The Server refuses the Author Edit with `proposal_head_present`. The page
+ * candidate and a change candidate (ADR 0158). The Server refuses the Author Edit with `proposal_head_present`. The page
  * catches up: it shows the stored text and the card, the letter is in 本地恢复内容, and the save state is 已保存, not
  * 需要处理. After 拒绝 a letter in that paragraph is stored, and the recovery row stays after a Chapter switch.
  */

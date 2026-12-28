@@ -38,7 +38,7 @@ pub(crate) struct ClassifiedAuthorEdit {
 }
 
 impl PostgresProjectReader {
-    /// Settles one Author Edit in one transaction (ADR 0163).
+    /// Settles one Author Edit in one transaction (ADR 0165).
     pub async fn apply_author_edit(
         &self,
         command: &ApplyAuthorEditCommand,

@@ -73,7 +73,7 @@ pub(crate) fn recovered_outcome(
 }
 
 /// Binds the settled response with no function call and no final answer as the prior response of
-/// the next RunStep, and opens that RunStep (ADR 0142).
+/// the next RunStep, and opens that RunStep (ADR 0111).
 pub(crate) async fn open_after_no_answer(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

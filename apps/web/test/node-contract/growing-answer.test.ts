@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { answerShape, renderShape } from "../../src/answer-text.tsx";
 
-// Each Markdown construct of the answer (the case table of ADR 0145). Each prefix puts the release edge in an opening
+// Each Markdown construct of the answer. Each prefix puts the release edge in an opening
 // mark, in the text, in a closing mark, or after it.
 const CASES = {
   bold: "前面**粗体**后面。",
@@ -102,7 +102,7 @@ describe("the text that shows of a growing answer", () => {
     expect(Math.max(...steps)).toBeLessThanOrEqual(3);
   });
 
-  // A named limit (ADR 0145): a line that showed and that a later `|` and delimiter row make the head of a table
+  // A named limit: a line that showed and that a later `|` and delimiter row make the head of a table
   // leaves its paragraph, so the line ending before it goes.
   it("loses only the line ending before a line that becomes the head of a table", () => {
     const text = "前文\n列 a | 列 b\n--- | ---\n一 | 二";

@@ -86,7 +86,7 @@ export interface EditorSessionWritingController {
   flush(): Promise<boolean>;
   /**
    * Waits for each Author Undo, and then for the present try of the saves of the input from
-   * before (ADR 0153, ADR 0160).
+   * before (ADR 0153, ADR 0159).
    */
   whenIdle(): Promise<void>;
   /** Resolves when no Author Undo runs. */

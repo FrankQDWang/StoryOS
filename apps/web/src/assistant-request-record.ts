@@ -706,7 +706,7 @@ export function createAssistantRequestRecord({
   /**
    * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
    * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
-   * Inputs (ADR 0143). The module reads each such Run of the history again one time, and the exchange then shows the
+   * Inputs. The module reads each such Run of the history again one time, and the exchange then shows the
    * Run of the Server.
    */
   const readOldRuns = (reference: RequestReference) => {

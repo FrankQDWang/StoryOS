@@ -412,7 +412,7 @@ async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip
 }
 
 /// The readable export pins the body of a Chapter with the stored first lines and the stored
-/// default (ADR 0127): with the default `flush`, a paragraph with its own `indented` starts with
+/// default (ADR 0126): with the default `flush`, a paragraph with its own `indented` starts with
 /// two U+3000 characters, and a paragraph with no value starts with none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

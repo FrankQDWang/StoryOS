@@ -43,7 +43,7 @@ export function failedCallLines(calls: readonly ToolCallInspect[]): string | und
 }
 
 /** One line for each research call of `run` with an unknown outcome. The call may have run (ADR 0086). The pages that
- * the Run read are in its work (ADR 0149). */
+ * the Run read are in its work. */
 export function unknownCallLines(run: ShownRun): string[] {
   return (run.unknown_calls ?? []).map(({ call }) => call.kind === "search"
     ? `可能已联网搜索，但没有收到结果：${call.query}`
@@ -221,7 +221,7 @@ export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, res
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
  * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
- * of `result`, which gives the change texts and the answer text (ADR 0142).
+ * of `result`, which gives the change texts and the answer text (ADR 0111).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;

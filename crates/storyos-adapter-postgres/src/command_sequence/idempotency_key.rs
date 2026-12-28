@@ -1,4 +1,4 @@
-//! The row of an idempotency key: one key has one command digest and one effect (ADR 0163).
+//! The row of an idempotency key: one key has one command digest and one effect (ADR 0159).
 
 use storyos_application::{ProjectCommandBinding, ProjectCommandError};
 use tokio_postgres::error::SqlState;

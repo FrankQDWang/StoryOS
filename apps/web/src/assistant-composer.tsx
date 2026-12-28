@@ -89,7 +89,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   regenerable?: boolean;
   /** A count of the requests for the focus of the message field: each change gives it the focus. */
   focusRequest?: number;
-  /** The button 回到底部, which floats above the composer (ADR 0148). */
+  /** The button 回到底部, which floats above the composer. */
   toEnd?: ReactNode;
   available: boolean;
   sending: boolean;

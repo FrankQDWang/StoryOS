@@ -133,7 +133,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     [["web_search_exa", SEARCH_QUERY], ["web_fetch_exa", [PAGE_URL, MISSING_URL]]]);
 
     // The panel shows the synthesis with numbered citations and the answer. The pages of the search are the chips of its
-    // step in the folded work, and no list of the read pages shows (ADR 0149).
+    // step in the folded work, and no list of the read pages shows.
     await page.reload();
     const artifactPanel = page.locator("[data-assistant-research-artifact]");
     await expect(artifactPanel.locator('ul[aria-label="研究结论"] li'))

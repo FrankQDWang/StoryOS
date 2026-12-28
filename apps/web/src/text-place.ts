@@ -43,7 +43,7 @@ export function toList(texts: readonly UnsavedText[], place: ListPlace, { chapte
  * key, block by block (ADR 0107), and a text with no request goes into 本地恢复内容 whole. Nothing changes when the first
  * text did not go and it starts at `current`. `ended` tells how the Server did not take the first text: "refused", or a
  * conflict with the Blocks that its request names and that have an open candidate. The text of these Blocks goes into the
- * list, and the text of each other one goes again (ADR 0135).
+ * list, and the text of each other one goes again (ADR 0158).
  */
 export function onChapter(texts: readonly UnsavedChapterText[], current: readonly ManuscriptParagraph[],
   { place, heads, mintId, ended }: { place: ListPlace; heads: number; mintId: () => string;

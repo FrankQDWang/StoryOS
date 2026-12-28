@@ -472,7 +472,7 @@ async fn no_call_run(
     }
 }
 
-/// ADR 0110, ADR 0142: the request after a response with no text and no function call has the
+/// ADR 0110, ADR 0111: the request after a response with no text and no function call has the
 /// Host sentence. It is never empty, and it does not send the author request again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

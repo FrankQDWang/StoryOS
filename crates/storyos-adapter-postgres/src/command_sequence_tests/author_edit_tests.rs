@@ -52,7 +52,7 @@ enum Edit {
     TakesBack,
     /// The undo of a letter and its deletion, so the body stays unchanged (ADR 0150).
     TakesBackUnchanged,
-    /// The undo of a letter in a candidate, which names the edit of the letter (ADR 0154).
+    /// The undo of a letter in a candidate, which names the edit of the letter (ADR 0150).
     CandidateTakesBack,
 }
 
@@ -913,7 +913,7 @@ async fn a_versioned_edit_conflicts_on_a_reserved_block_and_applies_on_another_b
 
 /// An open Proposal that is not a Block edit, for example a Reversal Proposal, is a head of each
 /// Author Edit of its Chapter: a versioned edit of another Block conflicts with
-/// `proposal_head_present` and changes nothing (ADR 0135).
+/// `proposal_head_present` and changes nothing (ADR 0158).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_open_proposal_that_is_not_a_block_edit_stops_an_edit_of_each_block() {

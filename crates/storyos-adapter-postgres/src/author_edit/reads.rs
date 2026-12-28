@@ -1,5 +1,5 @@
 //! The reads of one Author Edit. Each key of a read is in the request, so the reads go in one trip
-//! to the database (ADR 0163).
+//! to the database (ADR 0165).
 
 use std::time::SystemTime;
 

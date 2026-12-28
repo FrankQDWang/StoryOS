@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := check
 
-# The three check tiers (ADR 0162). The make check-fast steps run in one shell, which stops at the first failure.
+# The three check tiers (ADR 0070). The make check-fast steps run in one shell, which stops at the first failure.
 # Then scripts/check-lanes.py runs the tests as lanes at the same time: make check runs the tests of the changed area,
 # and make check-full runs each test. scripts/check-evidence.sh prints the Check Evidence Line at the end.
 .PHONY: check-fast check check-full

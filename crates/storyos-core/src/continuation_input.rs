@@ -22,7 +22,7 @@ pub enum PriorInput {
 pub enum PriorResponseCalls {
     /// The request names no prior response, the prior response has a function call of this Run,
     /// it is a response of an earlier Run with no function call, or it is the final answer of
-    /// this Run that a Steering Input opened again (ADR 0142).
+    /// this Run that a Steering Input opened again (ADR 0111).
     #[default]
     Other,
     /// The response with the `finish` call that ended an earlier Run. The request sends the
@@ -42,7 +42,7 @@ impl PriorResponseCalls {
     /// count of its function calls, and whether it settled as the final answer of its Run, for a
     /// request at `place`. A response of this Run with no function call that is the final answer
     /// ended the Run, and a Steering Input opened the Run again: the request sends the input and
-    /// no Host sentence (ADR 0142).
+    /// no Host sentence (ADR 0111).
     pub fn of(
         of_claimed_run: bool,
         function_calls: usize,

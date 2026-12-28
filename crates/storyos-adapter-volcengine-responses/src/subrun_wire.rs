@@ -14,7 +14,7 @@ use crate::wire::{
 
 /// The Host instructions of a Subrun. The paragraph of its limit of RunSteps follows them. The
 /// third paragraph gives the two ends of the task and the plain words of the answer, which the
-/// author can see (ADR 0142).
+/// author can see (ADR 0111).
 pub(crate) const SUBRUN_INSTRUCTIONS: &str = concat!(
     "\
 You are a reading helper of the writing assistant of one novel author. The assistant gave you one \

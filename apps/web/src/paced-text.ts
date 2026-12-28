@@ -7,7 +7,7 @@ export type ShownText = { readonly released: number; readonly batches: readonly 
 // A shown text with the arrival that gave it.
 type Paced = ShownText & { readonly text: string; readonly bound: number; readonly ended: boolean };
 
-// The pacing of each text by its key (ADR 0145), while an element or a panel that waits for the text holds the key.
+// The pacing of each text by its key, while an element or a panel that waits for the text holds the key.
 // The state is outside the elements, so the settled answer of a Run continues the pacing of its preview.
 const pacings = new Map<string, Pacing>();
 const shownTexts = new Map<string, Paced>();

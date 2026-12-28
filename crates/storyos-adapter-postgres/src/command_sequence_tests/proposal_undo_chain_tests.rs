@@ -1,4 +1,4 @@
-//! Author Undo of a chain of Proposal candidate edits and withdrawals (ADR 0068). Each Undo
+//! Author Undo of a chain of Proposal candidate edits and withdrawals (ADR 0067). Each Undo
 //! takes the current Author Undo Frontier, as the Web Client does.
 
 use crate::statement_cache::Client;

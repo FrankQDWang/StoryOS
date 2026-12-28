@@ -307,7 +307,7 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
     }
 }
 
-/// ADR 0142: only a request of a Run of the author names a prior response, because only such a
+/// ADR 0111: only a request of a Run of the author names a prior response, because only such a
 /// Run has a Conversation. After a response of its own Run with no function call and no final
 /// answer, the request sends the Host sentence, which says nothing about what the author sees. A
 /// response of its own Run that settled as the final answer ended the Run, and a Steering Input

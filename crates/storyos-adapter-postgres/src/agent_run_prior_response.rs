@@ -46,7 +46,7 @@ pub(crate) struct PriorResponse {
     decision_id: Option<String>,
     /// Each call of a function request Decision is a ToolCall of the Run.
     function_request: bool,
-    /// The response settled an advisory Decision: the final answer of its Run (ADR 0142).
+    /// The response settled an advisory Decision: the final answer of its Run (ADR 0111).
     final_answer: bool,
     /// The function call items of the response, in item order.
     calls: Vec<PriorCall>,

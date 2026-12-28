@@ -105,7 +105,7 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
 
 /// ADR 0111: a response before the last RunStep that is cut before its first Tool item, or that
 /// has an incomplete item, makes no Agent Decision and opens no next RunStep. A complete response
-/// with complete items and no call is the final answer (ADR 0142). A background Run keeps its
+/// with complete items and no call is the final answer (ADR 0111). A background Run keeps its
 /// rule: each of these responses opens its next RunStep. A text of only white space, also U+00A0,
 /// is a blank final answer.
 #[test]
@@ -302,7 +302,7 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
             vec![text.clone(), cut_call],
             no_decision,
         ),
-        // A complete text with no call is the final answer (ADR 0142).
+        // A complete text with no call is the final answer (ADR 0111).
         (
             FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
@@ -335,7 +335,7 @@ fn message(item_id: &str, text: Option<&str>, refusal: Option<&str>) -> NativeSt
     }
 }
 
-/// ADR 0142: before its last RunStep, a complete response of a Run of the author or of a Subrun
+/// ADR 0111: before its last RunStep, a complete response of a Run of the author or of a Subrun
 /// with a text that is not blank and with no function call ends the Run, and that text is the
 /// final answer: the text of the Run Preview of that response. A response with no text, with only
 /// a blank text, with a refusal, or with a text that the store cannot hold opens the next RunStep

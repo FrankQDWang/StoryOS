@@ -20,7 +20,7 @@ with your final answer. StoryOS executes each call and gives you its result in t
 When StoryOS refuses a call, the result gives the reason, and you can correct the call.";
 
 /// The sentences of plain words of each text of the model that the author can see: the final
-/// answer of a Run of the author and of a Subrun (ADR 0142). The instructions of the two request
+/// answer of a Run of the author and of a Subrun (ADR 0111). The instructions of the two request
 /// paths have the same text.
 macro_rules! plain_words_instruction {
     () => {
@@ -35,7 +35,7 @@ pub(crate) use plain_words_instruction;
 /// The Host instructions of the finish rule and of the Tools that follow the paragraph of the
 /// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives `finish` as the usual end of
 /// the work, because only `finish` gives the list `used_memory`, and a text with no function call
-/// as the other end (ADR 0142). Then it gives the plain words of a text for the author (ADR 0142),
+/// as the other end (ADR 0111). Then it gives the plain words of a text for the author (ADR 0111),
 /// two sentences give the short answer after a settled `propose_edit` call, which the author
 /// decided on 2026-12-04 (ADR 0111), and the last sentences give the list `used_memory`, from round
 /// 2 of the probe of 2026-12-17 (ADR 0131). The Host does not check or cut the answer. The second

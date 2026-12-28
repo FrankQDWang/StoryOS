@@ -90,7 +90,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     });
 
     // 1. While the Run works, the plan list is below the status line, and the first step is in progress. After the
-    // end, the answer shows, and no plan list (ADR 0149).
+    // end, the answer shows, and no plan list.
     const plan = await message(PLAN_SCRIPT);
     let release = holdFrom(2);
     const list = turn.locator("[data-assistant-plan]");
@@ -119,7 +119,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await expect(turn.locator(".assistant-result")).toHaveText(planAnswer.text);
     await expect(list).toHaveCount(0);
 
-    // 2. While the Subrun works, the live line names it (ADR 0143). Its group opens to the Subrun line with its state,
+    // 2. While the Subrun works, the live line names it. Its group opens to the Subrun line with its state,
     // and its drawer opens from the right side with the brief and the state text of a Subrun in work. The same open
     // drawer then shows the record of the ended Subrun.
     const delegated = await message(SUBRUN_SCRIPT);

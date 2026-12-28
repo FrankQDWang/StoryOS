@@ -1,4 +1,4 @@
-//! The structure Compensation of Author Undo (ADR 0029, ADR 0030, ADR 0076).
+//! The structure Compensation of Author Undo (ADR 0030, ADR 0076).
 
 use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, UndoRecords};

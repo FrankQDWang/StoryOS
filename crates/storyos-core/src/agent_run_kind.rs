@@ -124,7 +124,7 @@ impl AgentRunKind {
 
     /// Whether a Run of the kind ends at the response with a `finish` call that counted, or at a
     /// complete response with a text and no function call: a Run of the author and a Subrun (ADR
-    /// 0111, ADR 0142). A background Run has no `finish` call, and it ends at its output call.
+    /// 0111). A background Run has no `finish` call, and it ends at its output call.
     pub fn ends_at_finish(self) -> bool {
         self.fixed_tool_choice().is_none()
     }

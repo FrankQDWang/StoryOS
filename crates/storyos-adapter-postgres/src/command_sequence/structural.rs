@@ -1,5 +1,5 @@
 //! The `Structural` settlement profile: the Structural Authority Settlement of one Manuscript
-//! Structure Transition (ADR 0029, ADR 0041).
+//! Structure Transition (ADR 0076).
 
 use crate::statement_cache::Client;
 use storyos_application::{

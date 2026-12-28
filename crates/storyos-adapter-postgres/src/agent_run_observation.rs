@@ -35,7 +35,7 @@ pub(crate) enum CreateSettlement<'a> {
     /// state `pending`, and the claimed Run continues to the Tool Gateway.
     ToolCallsPending,
     /// A response with no function call and no final answer before the last RunStep (ADR 0091,
-    /// ADR 0142): no Agent Decision, and the claimed Run continues to the next RunStep.
+    /// ADR 0111): no Agent Decision, and the claimed Run continues to the next RunStep.
     NextRunStep,
     /// A complete response of the last RunStep with no text (ADR 0091, ADR 0111): no Agent
     /// Decision, and the Run completes. The response gets its continuation binding, so the next

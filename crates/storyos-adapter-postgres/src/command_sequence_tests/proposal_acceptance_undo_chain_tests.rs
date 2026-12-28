@@ -1,4 +1,4 @@
-//! Author Undo of a Proposal candidate edit after the Undo of a later Acceptance (ADR 0068).
+//! Author Undo of a Proposal candidate edit after the Undo of a later Acceptance (ADR 0067).
 //! Each Undo takes the current Author Undo Frontier, as the Web Client does.
 
 use crate::statement_cache::Client;

@@ -11,7 +11,7 @@ const reasons = {
 
 /** The reason of the text of a Chapter that another tab removed (issue 2211). */
 export const REMOVED_CHAPTER_SENTENCE = "所在章节已被删除";
-/** The reason of the text of a paragraph that an open candidate kept on the Server (ADR 0135). */
+/** The reason of the text of a paragraph that an open candidate kept on the Server (ADR 0158). */
 export const OPEN_PROPOSAL_SENTENCE = "这段有待处理的建议，未写入正文";
 
 /** The reason of a text that the tab could not save (ADR 0158). */

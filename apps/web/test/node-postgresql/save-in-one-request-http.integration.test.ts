@@ -10,7 +10,7 @@ import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, sessionFetch } from "../support/node-integration.ts";
 import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command.ts";
 
-// ADR 0163: a save is one transaction, and a close ends its key.
+// ADR 0165: a save is one transaction, and a close ends its key.
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
@@ -52,7 +52,7 @@ test("a malformed save writes no row", async () => {
   }
 });
 
-// ADR 0163: these three checks are the only ones against a save of another site.
+// ADR 0165: these three checks are the only ones against a save of another site.
 test("a save with no Origin, from another Origin, or with a form content type writes no row", async () => {
   const { story, save } = await writer(server, "Other Site Novel");
   const body = JSON.stringify(save("雨落。"));

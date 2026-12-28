@@ -24,7 +24,7 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// text of the Blocks that a `propose_edit` call can change (ADR 0117), the list
 /// `used_memory` of the `finish` call of a Run of the author with its Host sentences (ADR 0131),
 /// the two ends of a Run, the plain words of a text for the author, and the Host sentence
-/// after a response with no function call and no answer (ADR 0142), and the Work Note `note`
+/// after a response with no function call and no answer (ADR 0111), and the Work Note `note`
 /// as the first argument of each Tool of a Run of the author other than `finish` (ADR 0144).
 pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v23";
 
