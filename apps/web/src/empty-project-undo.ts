@@ -95,6 +95,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     authorQueue.undo(undoWaiting);
   };
   const undoWaiting = async () => {
+    // The view can end before the turn, and the next view does the presses.
+    if (!live.current) return;
     for (let press = waiting.next; press !== undefined && frontier.current != null; press = waiting.next) {
       waiting.take();
       if (press.move === "redo") continue;

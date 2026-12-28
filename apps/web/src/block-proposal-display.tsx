@@ -577,9 +577,15 @@ export function BlockProposalDisplay({
   useEffect(() => {
     if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
     setUnknownText("checks");
-    void Promise.resolve(checkTextRef.current?.()).catch(() => {})
+    void Promise.resolve(editorProps.writing?.asksUndo()).then(() => checkTextRef.current?.()).catch(() => {})
       .then(() => { setUnknownText((now) => now === "checks" ? undefined : now); });
   }, [suggestionList]);
+  const undosUnknown = writing?.undosUnknown ?? 0;
+  useEffect(() => {
+    if (undosUnknown === 0) return;
+    setUnknownText(listReadStarts.current);
+    setSettlementRefresh((value) => value + 1);
+  }, [undosUnknown]);
 
   const blockCounts = new Map<string, number>();
   for (const block of editorProps.blocks) {

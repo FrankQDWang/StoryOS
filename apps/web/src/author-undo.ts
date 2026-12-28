@@ -6,6 +6,7 @@ import { tryCommand } from "./command-tries.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
+import { readAgainAfterFailure } from "./read-again.ts";
 import { refusedByStoryOS } from "./refused-command.ts";
 
 /**
@@ -28,9 +29,10 @@ export const givesNoCard = (answer: UndoLatestAuthorActionResponse): boolean =>
 /**
  * An Author Undo with no usable answer. `refused`: it changed nothing. `no_answer`: the page does not know its result, and
  * the next Undo of the same action has the same key. `moved`: the action is no longer the latest open one at the Server,
- * so the page has an earlier state.
+ * so the page has an earlier state. `frontier` is the latest open one.
  */
-export type UndoFailure = { readonly failure: "refused" | "no_answer" | "moved" };
+export type UndoFailure = { readonly failure: "refused" | "no_answer" }
+  | { readonly failure: "moved"; readonly frontier: string | null | undefined };
 
 /** An idempotency key stays until the page knows the result of its Undo. */
 const flights = new Map<string, CommandFlight>();
@@ -62,12 +64,12 @@ export async function sendAuthorUndo<Result>({ projectId, frontier, base, baseUr
   let read = undefined as { readonly frontier: string | null | undefined } | "failed" | undefined;
   const reads = async () => {
     const limited = limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {});
-    read = isGone() ? "failed" : await readFrontier(limited).then((now) => ({ frontier: now }), () => "failed" as const);
+    read = isGone() ? "failed" : await readAgainAfterFailure(() => readFrontier(limited)).then((now) => ({ frontier: now }), () => "failed" as const);
     return read !== "failed";
   };
   let requests = 0;
   const end = await tryCommand(async (limitMs) => {
-    if (requests > 0 && isGone()) throw new Error("The view of the Author Undo ended");
+    if (isGone()) throw new Error("The view of the Author Undo ended");
     earlier ||= requests > 0;
     requests += 1;
     onSend?.();
@@ -94,5 +96,6 @@ export async function sendAuthorUndo<Result>({ projectId, frontier, base, baseUr
   if (read === undefined) await reads();
   if (read === undefined || read === "failed") return { failure: "no_answer" };
   if (refused || read.frontier !== frontier) flights.delete(identity);
-  return { failure: read.frontier !== frontier ? "moved" : refused ? "refused" : "no_answer" };
+  if (read.frontier !== frontier) return { failure: "moved", frontier: read.frontier };
+  return { failure: refused ? "refused" : "no_answer" };
 }

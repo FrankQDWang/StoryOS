@@ -965,6 +965,12 @@ export function arrivalServer() {
         return jsonResponse(BINDING_CONFLICT, 409);
       }
     }
+    const undoKey = name !== UNDO ? undefined : requestHeaders(init).get("idempotency-key") ?? "";
+    if (undoKey !== undefined) {
+      server.undoKeys.push(undoKey);
+      server.undoInputs.push((JSON.parse(String(init?.body)) as { undo_latest_author_action_input: Record<string, unknown> })
+        .undo_latest_author_action_input);
+    }
     if (server.silent?.(name) === true) {
       // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.
       if (!server.routes.has(name)) await answer(name, init);
@@ -975,13 +981,7 @@ export function arrivalServer() {
       server.unreachableSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
-    const undoKey = name !== UNDO ? undefined : requestHeaders(init).get("idempotency-key") ?? "";
-    if (undoKey !== undefined) {
-      server.undoKeys.push(undoKey);
-      server.undoInputs.push((JSON.parse(String(init?.body)) as { undo_latest_author_action_input: Record<string, unknown> })
-        .undo_latest_author_action_input);
-      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    }
+    if (undoKey !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
     let response = undone?.clone() ?? await answer(name, init);
     // A refusal is no Receipt, and a route of a test gives its own answers.

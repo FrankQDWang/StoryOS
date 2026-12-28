@@ -1,15 +1,14 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace, seedRun,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { REMOVE, UNCHANGED, count, deletesC, end, losesFirst, opens, rename, undo } from "./undo-decision-page.ts";
+import { REMOVE, UNCHANGED, count, deletesC, eachFrame, end, losesFirst, opens, rename, shortLimits, undo } from "./undo-decision-page.ts";
 
 // ADR 0164, rule 5: an Author Undo with no answer goes again with the same key. When no answer comes, the Author Undo
 // Frontier of the Server tells if it applied.
@@ -73,7 +72,7 @@ it.each<[string, () => Response]>([
   await shows(workspace, { body: "Basex", editable: false, footer: UNDOING });
   server.hold(UNDO);
   server.release(UNDO);
-  await expect.poll(() => [server.undoKeys.length, server.isHeld(UNDO)]).toEqual([1, true]);
+  await expect.poll(() => [server.undoKeys.length, server.isHeld(UNDO)]).toEqual([2, true]);
   server.routes.delete(UNDO);
   server.undoEdits = true;
   server.release(UNDO);
@@ -107,14 +106,6 @@ it("shows the result of an Undo that applied when the Server refuses the request
   await shows(workspace, {});
   expect([server.undoKeys.length, server.texts[CHAPTER]!.body]).toEqual([2, "Base"]);
 });
-
-/** The limits of the requests are short. Each other timer of the page keeps its time. */
-const shortLimits = () => {
-  const timeout = window.setTimeout.bind(window);
-  vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
-    timeout(run, ms === DECISION_SEND_LIMIT_MS ? 100 : ms === DECISION_RETRY_LIMIT_MS ? 150 : ms)) as typeof window.setTimeout);
-};
-afterEach(() => { vi.restoreAllMocks(); });
 
 it.each([["old text", oldLetter, { body: "Basex" }], ["a rename", renamed, { renamed: true }]] as const)(
   "ends the Undo of %s with the sentence when the Server never answers, and the next press has its key", async (_name, prepare, before) => {
@@ -160,12 +151,29 @@ it("shows the result of an Undo that applied when no answer comes, and keeps the
   await expect.poll(() => [workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual(["saved", "Baseq"]);
 });
 
+it("shows the result with no sentence when only the first read after an Undo with no answer fails", async () => {
+  const workspace = await oldLetter();
+  const { server } = workspace;
+  server.lostUndo = 3;
+  server.refuse.add(SESSION_READ);
+  const reads = count(workspace, SESSION_READ);
+  const alerts = eachFrame(() => workspace.shown().alert ?? "none");
+  await undo();
+  await expect.poll(() => count(workspace, SESSION_READ)).toBe(reads + 1);
+  comesBack(workspace);
+  await expect.poll(() => page(workspace).body, { timeout: 5_000 }).toBe("Base");
+  await shows(workspace, {});
+  expect(alerts()).toEqual(["none"]);
+});
+
 it("finds the result at the next press when the Undo applied, and the network was away for each request after it", async () => {
   const workspace = await oldLetter();
   const { server } = workspace;
   server.lostUndo = 1;
   server.refuse.add(SESSION_READ);
   await undo();
+  // The page tries the read three times.
+  await expect.poll(() => page(workspace).alert, { timeout: 5_000 }).toBe(UNCHANGED);
   await shows(workspace, { body: "Basex", alert: UNCHANGED });
   comesBack(workspace);
   await undo();

@@ -2,6 +2,7 @@ import { getProposal } from "../../../generated/typescript/storyos-public-releas
 import type {
   BlockProposalInspect, OpenProposalSource, ProjectScope, ProposalSourceInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { failureOf, retryWaits } from "./run-watch.ts";
 
 export type ProposalLocator = {
@@ -52,7 +53,8 @@ export function currentRead(read: ProposalRead, head: string): boolean {
 export async function readProposal(scope: ProjectScope, locator: ProposalLocator, baseUrl: string,
   fetchImpl: typeof fetch): Promise<ProposalRead> {
   try {
-    const response = await getProposal({ baseUrl, fetchImpl, projectId: scope.project_id,
+    const response = await getProposal({ baseUrl,
+      fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}), projectId: scope.project_id,
       proposalId: locator.proposalId });
     const { proposal } = response;
     if (response.project_scope.owner_user_id !== scope.owner_user_id

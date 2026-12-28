@@ -314,7 +314,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       state = { ...state, entries: state.entries.filter((entry) => !isDecision(entry) || entry.key === turn) };
       for (const { text } of dropped) text.end();
       decider?.dropped(dropped);
-      tell();
+      rests();
     },
   };
 }

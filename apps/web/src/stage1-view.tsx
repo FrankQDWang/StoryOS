@@ -558,13 +558,14 @@ function ProjectEditorView({
     : state.chapter.chapter.chapter_id;
   const onEditorFailureRef = useRef<(error: unknown) => void>(() => {});
   const onEarlierBaseRef = useRef<() => void>(() => {});
+  const onMovedRef = useRef<(late: boolean) => Promise<void>>(async () => {});
   const editorState = state.editor;
   // One writing controller for this editor part (ADR 0046). The unsaved text is in the one owner of the page, and it goes on
   // the text of this part here, so the first render shows it.
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onMoved: (late) => onMovedRef.current(late), onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
@@ -895,6 +896,7 @@ function ProjectEditorView({
   // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
   // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
   const catchUpWaitsRef = useRef(false);
+  const structureEndsRef = useRef<() => void>(undefined);
   onEarlierBaseRef.current = () => {
     if (structureRuns()) catchUpWaitsRef.current = true;
     else void catchUp();
@@ -904,8 +906,22 @@ function ProjectEditorView({
     deleteRunsRef.current = false;
     const caughtUp = catchUpWaitsRef.current && !replaced ? catchUp() : undefined;
     catchUpWaitsRef.current = false;
+    structureEndsRef.current?.();
     histories.waiting.wake();
     return caughtUp;
+  };
+  // An Author Undo with no answer applied. The next act of the queue goes after the open and the read of the tree. A switch
+  // that waits for the Undo ends first, and the next editor part runs its selection.
+  onMovedRef.current = async (late) => {
+    if (late) endUndoSentence();
+    const tree = onUndoTree();
+    if (structureInFlightRef.current) {
+      catchUpWaitsRef.current = true;
+      await new Promise<void>((resolve) => { structureEndsRef.current = resolve; });
+    }
+    void catchUp();
+    await catchUpRef.current;
+    await tree;
   };
   const checkFrontRef = useRef<() => Promise<void>>(async () => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
@@ -1063,11 +1079,13 @@ function ProjectEditorView({
   /** A selection waits for the decisions before it, and for the letters that wait for one of them. */
   const decisionsHold = () => editorState.kind === "editor-ready" && authorQueue.snapshot().entries.filter(isDecision)
     .some(({ phase }) => phase === "waits" || editorState.texts.waitsForDecision && editorState.texts.snapshot().texts.length > 0);
-  const selectChapter = (chapterId: string, contents = false, place?: SearchPlace, leaves?: string): Promise<boolean> => {
+  const selectChapter = (chapterId: string, contents = false, place?: SearchPlace, leaves?: string, waited = false): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
+    // The click ends the sentence of an earlier Undo. A selection that waited keeps the one of the Undo that it waited for.
+    if (!waited && leaves === undefined && chapterId !== selectedChapterIdRef.current) endUndoSentence();
     // A selection waits until the reopen after an Author Undo, or after a change of the lock, ended.
     if (undoOpensRef.current !== undefined || readOnlyPart === editsProject(projectId)) {
       return waitFor({ chapterId, contents, place, leaves }, undefined);
@@ -1129,7 +1147,6 @@ function ProjectEditorView({
     if (arrives) setArrival(chapterId);
     // The Arriving Chapter covers this editor.
     const stays = arrives ? undefined : leaveChapter();
-    if (leaves === undefined) endUndoSentence();
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
@@ -1163,6 +1180,12 @@ function ProjectEditorView({
       try {
         const quiet = await writing.runAfterQuiesce(async (settled) => {
           if (generation !== switchGenerationRef.current) return;
+          // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one. A
+          // later selection is already there.
+          if (undoOpensRef.current !== undefined) {
+            waitingStore.current ??= { chapterId: goal(), contents, place, leaves };
+            return;
+          }
           // The switch writes the settled base of the Chapter that the tab leaves.
           copies.write(currentChapterId, { title: selectedChapter.chapter.title,
             revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
@@ -1408,7 +1431,7 @@ function ProjectEditorView({
     const waiting = waitingStore.current;
     waitingStore.current = undefined;
     if (waiting?.proposal !== undefined) openProposal(waiting.proposal);
-    else if (waiting !== undefined) void selectChapter(waiting.chapterId, waiting.contents, waiting.place, waiting.leaves);
+    else if (waiting !== undefined) void selectChapter(waiting.chapterId, waiting.contents, waiting.place, waiting.leaves, true);
   };
   const openProposal = (destination: ProposalDestination) => {
     if (undoOpensRef.current !== undefined || undoRuns() || decisionsHold()) {
