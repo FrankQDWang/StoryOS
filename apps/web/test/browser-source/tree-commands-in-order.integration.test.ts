@@ -221,6 +221,26 @@ it.each(["letters", "a composition"])("keeps the editor through the answer of a 
     { volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B"], sentences: [] }]);
 });
 
+// The jump moved the base of the Editor Session at the Server, so this editor takes no input before an open.
+it.each(["the open after its command failed", "its command got no answer"])(
+  "opens the Project after a delete of another Chapter when a jump to a candidate stopped: %s", async (stop) => {
+    const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
+    await expect.poll(() => element("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    if (stop === "its command got no answer") workspace.server.lostSwitch = 2;
+    else workspace.server.holdAnswer(SWITCH);
+    await click("[data-proposal-return]");
+    if (stop !== "its command got no answer") {
+      await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+      workspace.server.refuse.add(`GET ${P}`);
+      workspace.server.release(SWITCH);
+    }
+    await expect.poll(() => workspace.shown()).toMatchObject({ title: "Chapter A", editable: false, alert: expect.any(String) as string });
+    workspace.server.refuse.delete(`GET ${P}`);
+    await removes(CHAPTER_B);
+    await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter C", editable: true });
+    expect(page().chapters).toEqual(["Chapter A", "Chapter C"]);
+  });
+
 it("opens the Chapter of a click during a delete of another Chapter after its answer", async () => {
   const workspace = await open();
   workspace.server.hold(deletes(CHAPTER_C));
