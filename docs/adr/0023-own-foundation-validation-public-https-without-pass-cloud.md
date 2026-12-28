@@ -1,6 +1,6 @@
 # Own Foundation Validation Public HTTPS Transport Without Advancing PASS-CLOUD
 
-The paired VPS has one public `https` Host, so that the author can open the printed origin, and this public transport is not the later controlled-cloud handoff (`PASS-CLOUD`). The operator configures one Origin, the Server derives the allowed Host from it and refuses a non-loopback listen, and the TLS reverse proxy is the only public listener, because admission compares the exact Host and Origin and a public browser cannot match the bind address.
+The paired VPS has one public `https` Host, so that the author can open the printed origin, and this public transport is not the later controlled-cloud handoff (`PASS-CLOUD`). The operator configures one Origin, the Server derives the allowed Host from it and refuses a non-loopback listen, and the TLS reverse proxy is the only public listener. Forwarded headers do not define the Origin, because a mis-set or compromised proxy must not change admission.
 
 ## Considered options
 

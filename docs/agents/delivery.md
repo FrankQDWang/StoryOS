@@ -1,6 +1,6 @@
 # Delivery
 
-This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md), [ADR 0162](../adr/0162-run-the-tests-of-the-changed-area-for-a-pull-request.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
+This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
 
 ## Roles
 
@@ -96,7 +96,7 @@ Write the hand-over notes for later tickets and a retro. After the report, chang
 
 The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
 
-After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding that the coordinator decides to fix gets a fix issue.
+After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Its pull request goes into `<integration branch>-reviewed`, which then moves to the reviewed tip. Each finding that the coordinator decides to fix gets a fix issue.
 
 ### 9. Merge the specification
 
@@ -107,8 +107,6 @@ Then the coordinator synchronizes `main`. A closed issue alone does not prove ac
 ### 10. Retrospect and clean up
 
 Use the `retro` skill before the work context is cleared. Record each environment finding that you can act on in its owner issue or contract. Remove the worktrees and the temporary branches only after their work and evidence are kept. Keep unrelated work and historical evidence.
-
-A closed ticket and a historical record keep the workflow of their own commit.
 
 ## Check Evidence Line
 

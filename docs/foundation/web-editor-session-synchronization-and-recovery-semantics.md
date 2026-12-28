@@ -128,11 +128,11 @@ Chapter one time. Input during that quiet step starts the step again. A tab that
 goes to the background ends the check. The tab shows no sentence and no button.
 
 A text with a request that has no answer does not move: its request goes again
-with its key, or the page closes the key first (ADR 0160, ADR 0167). A load waits
+with its key, or the page closes the key first (ADR 0159, ADR 0167). A load waits
 at most 3 seconds for the requests from before it, and then it reads the Editor
 Session.
 
-Text that cannot go again goes to 本地恢复内容 (ADR 0135, ADR 0136, ADR 0158), and
+Text that cannot go again goes to 本地恢复内容 (ADR 0136, ADR 0158), and
 so does the text of a Chapter that is not the Current Chapter (ADR 0166).
 
 ### 2.3 Ordering domains remain separate
@@ -259,7 +259,7 @@ Acceptance from an authoritative result or from the absence of a candidate.
 | `AuthoritativeApplied` | the text leaves the store, and the base is the new Revision |
 | `ProposalRevised` | the text of the candidate leaves the store, and its next text names the new Proposal Revision; the authoritative prose stays unchanged |
 | `NoEffect` | the text leaves the store, because the Server has it |
-| `Conflicted` | `stale_authoritative_head`: the tab catches up on the current Chapter with no sentence (section 2.2.1). `proposal_head_present`: ADR 0135. Another reason: the text goes to 本地恢复内容, and the tab goes on at the current Chapter (ADR 0158) |
+| `Conflicted` | `stale_authoritative_head`: the tab catches up on the current Chapter with no sentence (section 2.2.1). `proposal_head_present`: ADR 0158. Another reason: the text goes to 本地恢复内容, and the tab goes on at the current Chapter (ADR 0158) |
 | `Refused` | the text goes to 本地恢复内容, and the tab goes on at the current Chapter (ADR 0158) |
 
 This response-v2 table does not redefine Proposal, Draft, or recovery command

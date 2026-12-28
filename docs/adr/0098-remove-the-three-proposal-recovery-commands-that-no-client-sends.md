@@ -4,7 +4,7 @@ No client sent `replanProposal`, `reopenWithdrawnProposal`, or `reopenRejectedOp
 
 ## Considered options
 
-- Keep a walk from the head to the Withdrawals that keep it withdrawn as a defense in the Undo of an author Withdrawal. Rejected: no path reaches it, and no test can prove it. When no recorded Compensation explains a head that is not the withdrawn Revision, the Undo refuses (ADR 0068).
+- Keep a walk from the head to the Withdrawals that keep it withdrawn as a defense in the Undo of an author Withdrawal. Rejected: no path reaches it, and no test can prove it. When no recorded Compensation explains a head that is not the withdrawn Revision, the Undo refuses (ADR 0067).
 
 ## Consequences
 
