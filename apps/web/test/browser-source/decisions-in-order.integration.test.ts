@@ -3,11 +3,11 @@ import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
-import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { cards, click, type Control, element, FIRST_PART, keyOf, ONE, open, OTHER_PART, page, PROPOSAL_READ, READY, reroute, ROUTES,
+import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
+import { cards, click, type Control, element, FIRST_PART, keyOf, ONE, open, OTHER_PART, P2, page, PROPOSAL_READ, READY, RECOVERY, reroute, ROUTES, ROUTES_2,
   sends, sentences, type Server, SESSION, suggestOther, takesInput, THIRD_PART, TWO, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2712: a decision is an entry of the queue of the page. More than one waits, in the order of the presses, also
 // between commands of the tree (ADR 0164).
@@ -17,8 +17,8 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const THREE = { ...TWO, operations: [FIRST_PART, OTHER_PART, THIRD_PART] };
 const PARTS = [FIRST_PART, OTHER_PART, THIRD_PART].map((part) => part.operation_id);
-const P2 = "018f0000-0000-7001-8000-000000259701";
-const REJECTIONS_2 = `POST ${P}/proposals/${P2}/rejections`;
+const REJECTIONS_2 = ROUTES_2.reject;
+const READ_A = `GET ${P}/chapters/${CHAPTER}`;
 const RENAME = `PATCH ${P}/chapters/${CHAPTER_B}`;
 const DELETE = `DELETE ${P}/chapters/${CHAPTER_C}`;
 const NOT_SENT = "本次请求未能执行。";
@@ -50,6 +50,7 @@ const rename = async (title: string) => {
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${title}{Enter}`);
 };
+const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
 /** The next Rejection does not apply. */
 const refuses = ({ server }: Workspace) => {
   let first = true;
@@ -59,17 +60,13 @@ const refuses = ({ server }: Workspace) => {
     return jsonResponse(await rejectionAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "wrong_admission" }));
   });
 };
-/** Another Proposal, with the third paragraph, that the author can reject. */
-const withOther = (server: Server) => {
-  suggestOther(server);
-  server.routes.set(REJECTIONS_2, async (init) => {
-    // The Server refuses an earlier Revision.
-    if (!String(init?.body).includes(server.derived[0]![1])) {
-      return jsonResponse(await rejectionAnswer(String(init?.body), keyOf(init), SESSION, P2, { kind: "refused", reason: "stale_proposal_revision" }));
-    }
-    server.derived.splice(0);
-    return jsonResponse(await rejectionAnswer(String(init?.body), keyOf(init), SESSION, P2));
-  });
+/** Another Proposal, with the third paragraph. */
+const withOther = (server: Server) => { suggestOther(server); };
+/** Makes each limit of a request 500 ms. */
+const shortLimits = () => {
+  const timeout = window.setTimeout.bind(window);
+  vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => timeout(run,
+    ms === DECISION_SEND_LIMIT_MS || ms === DECISION_RETRY_LIMIT_MS ? 500 : ms)) as typeof window.setTimeout);
 };
 const text = (first: Control, second: Control) =>
   `${first === "accept" ? "First new." : "Base"}\n${second === "accept" ? "Second new." : "Second"}\nThird`;
@@ -150,6 +147,111 @@ it("keeps the sentence of a decision on an earlier text over the open of the Pro
   expect(workspace.server.texts[CHAPTER]!.body).toContain("Second new.");
 });
 
+it("keeps the sentence of a decision at a press on another card during the open of the Project", async () => {
+  const workspace = await open(ONE, withOther);
+  workspace.server.hold(ROUTES.reject);
+  await press("reject", PARTS[0]!);
+  await held(workspace, ROUTES.reject);
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.hold(READ_A);
+  workspace.server.release(ROUTES.reject);
+  await held(workspace, READ_A);
+  await press("reject", PARTS[2]!);
+  workspace.server.release(READ_A);
+  await expect.poll(() => sends(workspace, REJECTIONS_2), { timeout: 5_000 }).toBe(1);
+  await expect.poll(() => shows(workspace)).toMatchObject({ cards: [PARTS[0]], sentences: ["正文已变化，拒绝结果请检查。"], ...READY });
+});
+
+it("shows the sentence of a refused 接受 while the 接受 of another part of the Proposal runs", async () => {
+  const workspace = await open(TWO);
+  let first = true;
+  reroute(workspace.server, ROUTES.accept, async (before, init) => {
+    if (!first) return before(init);
+    first = false;
+    return jsonResponse(await acceptanceAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "not_eligible" }));
+  });
+  workspace.server.holdAnswer(ROUTES.accept);
+  await press("accept", PARTS[0]!);
+  await held(workspace, ROUTES.accept);
+  await press("accept", PARTS[1]!);
+  workspace.server.release(ROUTES.accept);
+  workspace.server.holdAnswer(ROUTES.accept);
+  await held(workspace, ROUTES.accept);
+  await expect.poll(() => [seen(), sentences()]).toEqual([{ body: "Base\nSecond new.\nThird", cards: [PARTS[0]] }, ["此次接受已被拒绝，候选文字仍保留。"]]);
+  workspace.server.release(ROUTES.accept);
+  await expect.poll(() => shows(workspace)).toMatchObject({ body: "Base\nSecond new.\nThird", cards: [PARTS[0]], ...READY });
+});
+
+it("goes on with the next decision when the read of one before it is refused", async () => {
+  const workspace = await open(TWO, withOther);
+  workspace.server.holdAnswer(ROUTES.accept);
+  await press("accept", PARTS[0]!);
+  await press("reject", PARTS[2]!);
+  await press("accept", PARTS[1]!);
+  await held(workspace, ROUTES.accept);
+  reroute(workspace.server, `GET ${P}/proposals/${P2}`, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404));
+  workspace.server.release(ROUTES.accept);
+  await expect.poll(() => shows(workspace), { timeout: 5_000 }).toEqual({ body: "First new.\nSecond new.\nThird", cards: [PARTS[2]], sentences: [NOT_SENT], ...READY });
+  expect(sends(workspace, REJECTIONS_2)).toBe(0);
+});
+
+it.each([["拒绝", "refused", REFUSED], ["接受", "applied", "接受结果已记录。请刷新查看当前正文。"]])(
+  "does the command of the tree behind %s when the open of the Project has no answer", async (decision, _end, sentence) => {
+    const workspace = await open(ONE);
+    if (decision === "拒绝") refuses(workspace);
+    shortLimits();
+    workspace.server.hold(READ_A);
+    await press(decision === "拒绝" ? "reject" : "accept", PARTS[0]!);
+    await rename("New");
+    await expect.poll(() => [sends(workspace, RENAME), sentences()], { timeout: 5_000 }).toEqual([1, [sentence]]);
+    expect(workspace.server.isHeld(READ_A)).toBe(true);
+  });
+
+it.each([["behind", [REJECTIONS_2, ROUTES.withdraw]], ["before", [ROUTES.withdraw, REJECTIONS_2]]] as const)(
+  "does 撤回 %s 拒绝 of another Proposal in the order of the presses", async (place, order) => {
+    const workspace = await open({ ...ONE, ...RECOVERY }, withOther);
+    workspace.server.holdAnswer(order[0]);
+    const presses = [() => press("reject", PARTS[2]!), () => press("withdraw", PARTS[0]!)];
+    for (const each of place === "behind" ? presses : presses.reverse()) await each();
+    await held(workspace, order[0]);
+    expect([seen(), sends(workspace, order[1])]).toEqual([{ body: "Base\nSecond\nThird", cards: [] }, 0]);
+    workspace.server.release(order[0]);
+    await expect.poll(() => sends(workspace, order[1])).toBe(1);
+    await takesInput(workspace);
+    expect([cards(), sentences(), workspace.server.requests.filter((name) => order.some((each) => each === name))]).toEqual([[], [], [...order]]);
+  });
+
+it("shows the sentence in Chapter B when 撤回 of Chapter A before it gets no answer", async () => {
+  const workspace = await open({ ...ONE, ...RECOVERY }, (server) => { suggestOther(server, BLOCK, CHAPTER_B); });
+  shortLimits();
+  workspace.server.silent = (name) => name === ROUTES.withdraw || name === PROPOSAL_READ;
+  await press("withdraw", PARTS[0]!);
+  await expect.poll(() => sends(workspace, ROUTES.withdraw)).toBe(1);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  await press("reject", PARTS[2]!);
+  expect(cards()).toEqual([]);
+  await expect.poll(() => [workspace.shown().title, cards(), sentences().join()], { timeout: 5_000 })
+    .toEqual(["Chapter B", [PARTS[2]], expect.stringContaining(NOT_SENT)]);
+  expect(sends(workspace, REJECTIONS_2)).toBe(0);
+});
+
+it("sends no decision in a deleted Chapter, and ⌘Z after it does not take the delete back", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
+  const removal = `DELETE ${P}/chapters/${CHAPTER}`;
+  workspace.server.hold(removal);
+  await click(`[data-chapter-menu="${CHAPTER}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await held(workspace, removal);
+  await press("accept", PARTS[0]!);
+  await undo();
+  workspace.server.release(removal);
+  await expect.poll(() => [workspace.shown().title, page(workspace)], { timeout: 5_000 }).toEqual(["Chapter B", READY]);
+  await frames(5);
+  expect([workspace.button(CHAPTER), sends(workspace, ROUTES.accept), sends(workspace, UNDO)]).toEqual([null, 0, 0]);
+});
+
 it("gives the card of a refused decision back before the reads of the new editor part", async () => {
   const workspace = await open(TWO);
   refuses(workspace);
@@ -161,6 +263,8 @@ it("gives the card of a refused decision back before the reads of the new editor
   await held(workspace, ROUTES.accept);
   workspace.server.release(ROUTES.accept);
   await expect.poll(() => [sends(workspace, ROUTES.reject), seen()]).toEqual([1, { body: "First new.\nSecond\nThird", cards: [PARTS[1]] }]);
+  // Its sentence shows too.
+  await expect.poll(sentences).toEqual([REFUSED]);
   workspace.server.refuse.delete(list);
   globalThis.dispatchEvent(new Event("online"));
   await expect.poll(() => shows(workspace)).toEqual({ body: "First new.\nSecond\nThird", cards: [PARTS[1]], sentences: [REFUSED], ...READY });
@@ -168,9 +272,7 @@ it("gives the card of a refused decision back before the reads of the new editor
 
 it("ends each decision that waits when the Server gives no answer, and the command of the tree behind them goes", async () => {
   const workspace = await open(ONE, withOther);
-  const timeout = window.setTimeout.bind(window);
-  vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => timeout(run,
-    ms === DECISION_SEND_LIMIT_MS || ms === DECISION_RETRY_LIMIT_MS ? 500 : ms)) as typeof window.setTimeout);
+  shortLimits();
   workspace.server.silent = (name) => name.includes("proposals");
   await press("accept", PARTS[0]!);
   await press("reject", PARTS[2]!);
@@ -215,7 +317,6 @@ it("does a delete of a Chapter after a decision, and a decision after that delet
   expect(workspace.shown().alert).toBeUndefined();
 });
 
-const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
 it("ends ⌘Z with the sentence of the last decision that did not apply, and keeps the one before", async () => {
   const workspace = await open(TWO, (server) => { server.undoEdits = true; });
   refuses(workspace);

@@ -212,7 +212,7 @@ export function arrivalServer() {
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
-    derived: [] as (readonly [proposalId: string, revisionId: string])[],
+    derived: [] as (readonly [proposalId: string, revisionId: string, chapterId?: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
     listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false,
@@ -472,7 +472,7 @@ export function arrivalServer() {
         correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: listed,
         completeness: server.truncated ? "truncated" : "complete", proposals: [
           ...server.lists[listed] === undefined ? [] : [[server.listedProposal, server.lists[listed]!] as const],
-          ...listed === CHAPTER ? server.derived : []].map(([proposal_id, revision_id]) => ({ kind: "block_edit", proposal_id,
+          ...server.derived.filter(([, , chapter = CHAPTER]) => chapter === listed)].map(([proposal_id, revision_id]) => ({ kind: "block_edit", proposal_id,
           revision_id, source: { kind: "agent_run_decision",
             run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } })) });
     }

@@ -256,18 +256,39 @@ export function suggest(server: Server, fields: object) {
 /**
  * Another open Proposal of the Chapter for the third paragraph, whose candidate the author can edit: each edit gives that
  * Proposal its next Revision, as `suggest` does (`crates/storyos-adapter-postgres/src/author_edit_proposal/revision.rs`).
+ * A Rejection and a Withdrawal of an earlier Revision are refused. `chapter` is its Chapter.
  */
-export function suggestOther(server: Server, block = THIRD) {
-  const P2 = "018f0000-0000-7001-8000-000000259701";
+export const P2 = "018f0000-0000-7001-8000-000000259701";
+export const ROUTES_2 = { reject: `POST ${P}/proposals/${P2}/rejections`, withdraw: `POST ${P}/proposals/${P2}/withdrawals` };
+export function suggestOther(server: Server, block = THIRD, chapter = CHAPTER) {
   const { operation_id: operation } = THIRD_PART;
   let [text, count] = [THIRD_PART.candidate_text, 0];
   const revision = () => `018f0000-0000-7001-8000-00000025978${count}`;
   const read = server.routes.get(PROPOSAL_READ)!;
-  const listed = [P2, revision()] as [string, string];
+  const listed: [string, string, string] = [P2, revision(), chapter];
+  let closure = "open";
+  const session = { ...SESSION, session: { base_snapshot: { chapter_id: chapter } } };
+  const decided = (init: RequestInit | undefined, end: string, answered: (body: string, key: string, effect?: { kind: string; reason: string }) => Promise<object>) => {
+    const body = String(init?.body);
+    const [input] = Object.values(JSON.parse(body) as Record<string, { proposal_revision_id?: string }>)
+      .filter((value) => value.proposal_revision_id !== undefined);
+    const stale = input?.proposal_revision_id !== revision();
+    if (!stale) {
+      closure = end;
+      server.derived.splice(server.derived.indexOf(listed), 1);
+    }
+    return answered(body, keyOf(init), stale ? { kind: "refused", reason: "stale_proposal_revision" } : undefined);
+  };
+  server.routes.set(ROUTES_2.reject, async (init) => jsonResponse(await decided(init, "resolved", (body, key, effect) =>
+    rejectionAnswer(body, key, session, P2, effect))));
+  server.routes.set(ROUTES_2.withdraw, async (init) => jsonResponse(await decided(init, "withdrawn", async (body, key, effect) => {
+    const answer = await withdrawalAnswer(body, key, session, { ...proposalFixture.proposal, proposal_id: P2 }, "valid");
+    return effect === undefined ? answer : { ...answer, effect, receipt: { ...answer.receipt, result: effect.kind } };
+  })));
   server.derived.push(listed);
   server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, revision_id: revision(), candidate_text: text,
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, chapter_id: chapter, closure, revision_id: revision(), candidate_text: text,
       operation_id: operation, manuscript_block_id: block,
       validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision()) },
       operations: [{ ...THIRD_PART, manuscript_block_id: block, base_text: block === THIRD ? "Third" : "Base", candidate_text: text }] } });

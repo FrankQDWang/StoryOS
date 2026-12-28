@@ -77,9 +77,8 @@ export const samePart = (left: Card) => (right: Card) => left.blockId === right.
 
 /**
  * The cards of the reads, in their waiting form where it is due, and the kept cards that no read gives (`added`). A card
- * that a decision kept does not wait (`pressable`). The
- * cards of a decision that ⌘Z took back (`undone`) show at once. The Server gives no card back while another open
- * candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
+ * that a decision kept does not wait (`pressable`). The cards of a decision that ⌘Z took back (`undone`) show at once. The
+ * Server gives no card back while another open candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
  */
 export function withKeptCards({ cards, kept, undone, openCandidates, runs, pressWaits, pressable, stopped, isGone }: {
   cards: readonly Card[]; kept: readonly Card[]; undone: readonly Card[];

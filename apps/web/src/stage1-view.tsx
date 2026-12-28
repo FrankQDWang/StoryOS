@@ -1673,11 +1673,11 @@ function ProjectEditorView({
             const given = removalCaret === undefined ? undefined
               : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
             await reopenWithCaret(caretStore, given, async () => {
-              const read = limit === undefined ? fetchImpl : stoppedFetch(fetchImpl, limit);
+              const read = stoppedFetch(fetchImpl, limit);
               const next = installed ?? await (settled ? reopenControlledProject({ baseUrl, fetchImpl: read, cryptoImpl,
                 opened }) : openControlledProject({ baseUrl, projectId: state.project.project.project_id,
                 fetchImpl: read, cryptoImpl }));
-              if (limit?.aborted === true) return;
+              limit.throwIfAborted();
               // The next act of the queue finds the new part.
               flushSync(() => { onReopened(next); });
             });
