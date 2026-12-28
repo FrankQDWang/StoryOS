@@ -26,7 +26,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
-import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
+import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
 import {
@@ -896,14 +896,14 @@ function ProjectEditorView({
     histories.waiting.wake();
     return caughtUp;
   };
-  const checkFrontRef = useRef<(fetchRead?: typeof fetch, queued?: boolean) => Promise<void>>(async () => {});
+  const checkFrontRef = useRef<() => Promise<void>>(async () => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
   // Chapter one time. At a later Revision, the reopen uses that read. A save that finds a later Revision during the
   // check also uses it.
   useEffect(() => {
     if (writing === undefined) return undefined;
     let open = true;
-    const front = async (fetchRead = fetchImpl, queued = false) => {
+    const front = async () => {
       if (document.visibilityState === "visible" && editorState.kind === "editor-ready") editorState.texts.tryNow();
       if (document.visibilityState === "visible" && staysRef.current) {
         staysRef.current = false;
@@ -925,9 +925,9 @@ function ProjectEditorView({
           let installed: string | undefined;
           const quiet = await writing.runAfterQuiesce(() => {
             installed = writing.snapshot().projection.authoritative_revision_id;
-            return readCurrentChapter({ baseUrl, fetchImpl: fetchRead } as StoryOSQueryOptions, state.project.project.project_id,
+            return readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
               currentChapterId, state.project.project_scope.owner_user_id);
-          }, { queued });
+          });
           if (quiet.kind === "ran") {
             const editor = writing.snapshot().projection.authoritative_revision_id;
             return editor !== installed || quiet.result.chapter.current_revision.revision_id === editor
@@ -937,16 +937,11 @@ function ProjectEditorView({
           await writing.whenIdle();
         }
       };
-      let deleted = false;
-      const read = check().catch((error: { status?: unknown }) => {
-        // Another tab deleted the Chapter of the decision.
-        deleted = queued && error.status === 404;
-        return undefined;
-      });
+      const read = check().catch(() => undefined);
       frontReadRef.current = read;
       const chapter = await read;
       frontReadRef.current = undefined;
-      if ((chapter !== undefined || deleted) && open && !structureRuns()) await catchUp(chapter);
+      if (chapter !== undefined && open && !structureRuns()) await catchUp(chapter);
     };
     checkFrontRef.current = front;
     const atFront = () => { void front(); };
@@ -956,6 +951,34 @@ function ProjectEditorView({
       document.removeEventListener("visibilitychange", atFront);
     };
   }, [writing]);
+  /**
+   * After a decision that did not apply, the Server can have a later text. No text goes during the read of the Chapter, so
+   * it is not on its own save. When the text is a later one, the Project opens again before the next act and the text.
+   */
+  const checkText = async () => {
+    if (writing === undefined || editorState.kind !== "editor-ready") return;
+    const { texts } = editorState;
+    const revision = () => writing.snapshot().projection.authoritative_revision_id;
+    texts.tryNow();
+    const goes = texts.pause();
+    try {
+      await writing.undosEnd();
+      // A save with no answer finds a later text at its answer.
+      if (!await texts.sendsEnd()) return;
+      const installed = revision();
+      const read = await readCurrentChapter({ baseUrl, fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) } as StoryOSQueryOptions,
+        projectId, currentChapterId, state.project.project_scope.owner_user_id)
+        // Another tab can delete the Chapter.
+        .catch((error: { status?: unknown }) => error.status === 404 ? "deleted" as const : undefined);
+      const isLater = read === "deleted" || read !== undefined && read.chapter.current_revision.revision_id !== installed;
+      if (isLater && installed === revision() && !structureRuns() && shownChapterRef.current === currentChapterId) {
+        await catchUp(read === "deleted" ? undefined : read);
+      }
+      await catchUpRef.current;
+    } finally {
+      goes();
+    }
+  };
 
   const readOnlyPart = editorState.kind === "editor-in-other-tab";
   // A read-only editor has no writing controller and no input to wait for.
@@ -1693,12 +1716,11 @@ function ProjectEditorView({
           decisions={authorQueue}
           onDecisionPress={actBegins}
           installs={async (accepted, removed) => {
-            const next = await acceptedProjectState(state, accepted);
+            const session = await acceptedSession(state, accepted);
             // An open IME composition keeps its text and its place, so the new text of the Chapter waits for its end.
             await writing?.whenComposed();
             if (shownChapterRef.current !== selectedChapter.chapter.chapter_id) return true;
-            if (next?.editor.kind !== "editor-ready" || editorState.kind !== "editor-ready" || !editsProject(projectId)) return false;
-            const { session } = next.editor;
+            if (session === undefined || editorState.kind !== "editor-ready" || !editsProject(projectId)) return false;
             const caret = removalCaret(removed);
             flushSync(() => {
               editorState.texts.installs(session);
@@ -1719,7 +1741,7 @@ function ProjectEditorView({
             opensWithCaret(next, onReopened, removalCaret(removed) ?? historyControls.current?.caret?.());
           }}
           pageLeft={() => shownChapterRef.current !== selectedChapter.chapter.chapter_id}
-          checkText={() => checkFrontRef.current(limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}), true)}
+          checkText={checkText}
           onUndoCurrentChapter={(chapterId, pressed) => {
             const ended = () => {
               // A new editor part ended this one. When this part stays, it goes on with its base.

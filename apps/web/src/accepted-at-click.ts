@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { candidateParts } from "./selection-reference-draft.ts";
@@ -100,6 +100,20 @@ export function heldBlocksPlugin(): Plugin<readonly HeldBlock[]> {
       init: () => [],
       apply: (transaction, value) => (transaction.getMeta(heldBlocksKey) as readonly HeldBlock[] | undefined) ?? value,
     },
-    props: { decorations: heldDecorations },
+    props: {
+      decorations: heldDecorations,
+      handleDOMEvents: {
+        // A later part is no part of the document, so a press on it is one in its Block, which takes no input.
+        mousedown: (view, event) => {
+          const part = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-accepted-part]") : null;
+          const block = heldParts(view.state).find(({ blockId }) => blockId !== undefined && part?.dataset.acceptedPart?.startsWith(`${blockId}:`));
+          if (block === undefined) return false;
+          event.preventDefault();
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, block.position + 1 + block.node.content.size)));
+          view.focus();
+          return true;
+        },
+      },
+    },
   });
 }

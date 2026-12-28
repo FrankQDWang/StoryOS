@@ -755,16 +755,12 @@ export function BlockProposalDisplay({
       ? [head.slice(proposalId.length + 1)] : [])];
   /**
    * The Proposal and the Chapter Head for the command of a decision at its turn, or the sentence when it does not go.
-   * `silent`: its read got no answer. `holds` stops the sends of the text. `undefined`: the display ended before the read
-   * of the Proposal.
+   * `silent`: its read got no answer. `undefined`: the display ended before the read of the Proposal.
    */
-  const decisionProposal = async ({ kind, target, proposal: atPress }: DecisionAct, holds: () => void):
+  const decisionProposal = async ({ text, act: { kind, target, proposal: atPress } }: DecisionEntry):
     Promise<{ proposal: BlockProposalInspect; headRevisionId: string } | { sentence: string; silent?: boolean } | undefined> => {
-    // The decision needs the text from before its turn. A letter after that waits for its end. A save of such a letter
-    // that went out before `holds` moves the base, so its answer comes first.
-    const flushed = await editorProps.writing?.flush() === true;
-    holds();
-    const saved = flushed && await editorProps.persistWorkspace?.texts.sendsEnd() === true;
+    // The decision needs the text from before its press. A letter after that waits for its end.
+    const saved = await editorProps.writing?.flush(text) === true;
     const now = editorProps.writing?.snapshot();
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
     if (!saved && editorProps.writing?.stopsDecision() === true) return { sentence: "请先完成当前输入。" };
@@ -876,7 +872,7 @@ export function BlockProposalDisplay({
     const work = shownWork?.start();
     const waiting = editorProps.history?.waiting;
     decisions.decide({ kind, chapterId, target, operationIds, proposal, cards: projections.filter(ofDecision({ proposalId, operationIds })) },
-      (applied, last) => {
+      editorProps.persistWorkspace.texts.press(), (applied, last) => {
         work?.(applied ? "saved" : "not_saved");
         if (applied) return;
         releaseCandidateReferences(scope, proposalId, false, operationIds);
@@ -961,10 +957,8 @@ export function BlockProposalDisplay({
       comesBack(entry);
       return;
     }
-    // The answer can move the base, so no text goes from the end of the flush to the end of the decision.
-    let sendsGo: (() => void) | undefined;
     try {
-      const ready = await decisionProposal(act, () => { sendsGo = editorProps.persistWorkspace?.texts.pause(); })
+      const ready = await decisionProposal(entry)
         .catch((): { sentence: string; silent?: boolean } => ({ sentence: NOT_SENT_SENTENCE }));
       // The display ended before the decision had its Proposal, so nothing goes (#2188).
       if (ready === undefined) return;
@@ -975,10 +969,7 @@ export function BlockProposalDisplay({
         if (ready.silent === true) decisions.dropDecisions();
         return;
       }
-      if (kind === "withdraw") {
-        decisions.change(key, { phase: "released" });
-        sendsGo?.();
-      }
+      if (kind === "withdraw") decisions.change(key, { phase: "released" });
       const end = await sendDecision(kind, { ...ready, operationIds: act.target.operationIds ?? [act.target.operationId] }, {
         baseUrl: editorProps.baseUrl, projectId: scope.project_id, fetchImpl: editorProps.fetchImpl,
         cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id });
@@ -987,8 +978,7 @@ export function BlockProposalDisplay({
       if ("answer" in end) {
         const next = await shows[kind](entry, end.answer, ready.proposal);
         if (next === undefined) return;
-        // The text of the page stays, and it goes on. The Project opens again only on a later text of the Server.
-        sendsGo?.();
+        // The Project opens again only on a later text of the Server.
         await checkTextRef.current?.().catch(() => {});
         return;
       }
@@ -999,7 +989,6 @@ export function BlockProposalDisplay({
       comesBack(entry);
       await decisionFailed(act, { failure: "no_answer", answers: false });
     } finally {
-      sendsGo?.();
       onDecisionEndRef.current?.();
     }
   };

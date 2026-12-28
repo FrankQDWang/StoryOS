@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, seedRun, suggestBlockEdit } from "./chapter-arrival-harness.ts";
 import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
   PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
@@ -46,8 +47,12 @@ it.each(["", ", also after input"])("keeps the candidate away in a new part of C
   suggestBlockEdit(workspace.server, { ...ONE, ...RECOVERY });
   await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter A", []]);
-  // The save reads the list and the Proposal again, and the call still waits.
-  if (input !== "") await takesInput(workspace);
+  // The letter waits for the end of the 撤回.
+  if (input !== "") {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard("w");
+    await expect.poll(() => workspace.shown().body).toMatch(/w$/);
+  }
   expect(cards()).toEqual([]);
   Reflect.deleteProperty(workspace.server.lists, CHAPTER);
   reroute(workspace.server, PROPOSAL_READ, async (before) => {
@@ -56,7 +61,7 @@ it.each(["", ", also after input"])("keeps the candidate away in a new part of C
   });
   await answer(workspace, "withdraw");
   await takesInput(workspace, input === "" ? 2 : 1);
-  expect(cards()).toEqual([]);
+  expect([cards(), workspace.server.texts[CHAPTER]!.body.endsWith("w")]).toEqual([[], true]);
 });
 
 // Row 2.

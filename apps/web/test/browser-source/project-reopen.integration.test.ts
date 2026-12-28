@@ -17,7 +17,7 @@ import type { AcceptProposalRequest, GetEditorSessionResponse, RejectProposalOpe
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { openControlledProject, reopenControlledProject } from "../../src/boot.ts";
-import { acceptedProjectState } from "../../src/editor-session.ts";
+import { acceptedSession } from "../../src/editor-session.ts";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { PageTimers } from "../../src/page-timers.ts";
@@ -1768,7 +1768,8 @@ it("opens the Project again one time after an applied acceptance", async () => {
     .toEqual({ open: [LIST, PROJECT_READ].sort(), revision: ACCEPTED_REVISION, unexpected: [] });
 });
 
-// The same editor part shows the accepted text, so the page reads no tree. The statistics have the new text.
+// The same editor part shows the accepted text, so the page reads no tree. The statistics have the new text. The display
+// reads its suggestions again, and it reads the accepted Proposal too, because the list comes at the same time.
 const VIEW_READS = [openProposalsRead(CHAPTER), PROPOSAL_READ, STATISTICS, ACTIVITY_READ];
 /**
  * The requests from `before`: the first `steps` requests in their order, and then the reads of the view sorted, because
@@ -1783,7 +1784,7 @@ it("shows an applied acceptance whose response has the Editor Session state with
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", responseState: true });
   const served = server.fetchImpl;
-  let response: Parameters<typeof acceptedProjectState>[1] | undefined;
+  let response: Parameters<typeof acceptedSession>[1] | undefined;
   server.fetchImpl = async (input, init) => {
     const answer = await served(input, init);
     if (String(input).endsWith("/acceptances")) response = await answer.clone().json() as typeof response;

@@ -368,39 +368,29 @@ export async function openEditorWorkspace(options: EditorWorkspaceOptions & {
 }
 
 /**
- * The open of the Project after an applied Acceptance whose response has the Editor Session state of the editor of
- * `state`, with no read of the Editor Session (ADR 0106). It gives `undefined` when the response does not fit the editor:
- * another Project, another Current Chapter, another Editor Session, the Snapshot identity of the earlier base, or a base that
- * is not on the Revision of the response. The page then opens the Project again, as after a response with no state.
- * The response has the Project title and no Project revision, so the open takes no Project field from it: the owner of
- * the Project fields of the page takes a rename of another tab from the read after its Activity event.
+ * The Editor Session of the response of an applied Acceptance, so the page does not read it again (ADR 0106). `undefined`
+ * when it does not fit the editor of `state`: another Project, another Current Chapter, another Editor Session, the Snapshot
+ * identity of the earlier base, or a base that is not on the Revision of the response. The page then opens the Project again,
+ * as after a response with no Session.
  */
-export async function acceptedProjectState(state: ProjectReadyState, accepted: AcceptProposalResponse)
-  : Promise<ProjectReadyState | undefined> {
-  const { editor, profile } = state;
+export async function acceptedSession({ project, chapter, editor, profile }: ProjectReadyState, accepted: AcceptProposalResponse)
+  : Promise<GetEditorSessionResponse | undefined> {
   const served = accepted.editor_session_state ?? undefined;
   const { effect } = accepted;
   const open = accepted.project.open;
   const current = editor.kind === "editor-ready" ? editor.texts.snapshot().session : undefined;
   if (editor.kind !== "editor-ready" || current === undefined || served === undefined || effect.kind !== "applied"
-    || accepted.project.project_id !== state.project.project.project_id
-    || open.kind !== "current_chapter" || open.current_chapter_id !== state.chapter.chapter.chapter_id
+    || accepted.project.project_id !== project.project.project_id
+    || open.kind !== "current_chapter" || open.current_chapter_id !== chapter.chapter.chapter_id
     || JSON.stringify(served.editor_session) !== JSON.stringify(current.editor_session)
     // A new base has a new Snapshot identity.
     || served.base_snapshot.snapshot_id === current.base_snapshot.snapshot_id) {
     return undefined;
   }
-  const chapter: GetChapterResponse = { ...state.chapter, project_activity_position: effect.project_activity_position,
-    chapter: { ...state.chapter.chapter, current_revision: effect.authoritative_revision } };
-  try {
-    // The open has the checks of a read of the Editor Session: among them, the base is the Revision of the response.
-    const session = await validateSession(sessionWithState(current, served), state.project.project_scope,
-      chapter, profile, editor.cryptoImpl);
-    const { reads: _earlierReads, ...rest } = state;
-    return { ...rest, chapter, editor: { ...editor, session } };
-  } catch {
-    return undefined;
-  }
+  // It has the checks of a read of the Editor Session: among them, the base is the Revision of the response.
+  return validateSession(sessionWithState(current, served), project.project_scope, { ...chapter,
+    project_activity_position: effect.project_activity_position, chapter: { ...chapter.chapter, current_revision: effect.authoritative_revision },
+  }, profile, editor.cryptoImpl).catch(() => undefined);
 }
 
 /** The place of the base of `value` among the activities of the Project. */

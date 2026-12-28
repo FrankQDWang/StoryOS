@@ -9,7 +9,7 @@ export type Selected = { readonly anchor: Place; readonly head: Place } | undefi
 /** The selection of an editor part for the next one: `blocks` is the text that it is in, and `focused` gives the focus. */
 export interface KeptCaret { readonly selected: Selected; readonly blocks: readonly Block[]; readonly focused: boolean }
 
-export const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
+const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
 export const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
 
 export function selectedPlaces(doc: Node, selection: { readonly anchor: number; readonly head: number }): Selected {
@@ -33,7 +33,7 @@ export function positionOf(doc: Node, { owner, offset }: Place): number | undefi
  * The place of a caret whose Block `gone` left the text, as after a Block Join (ADR 0116): the end of the nearest Block
  * before it that stays, also when that Block got new Blocks after it, or the start of the first Block.
  */
-export function placeAfterRemoval(before: readonly Block[], after: readonly Block[], gone: string): Place | undefined {
+function placeAfterRemoval(before: readonly Block[], after: readonly Block[], gone: string): Place | undefined {
   if (after.length === 0) return undefined;
   const earlier = before.map((block) => block.manuscript_block_id);
   const indexOf = (id: string) => after.findIndex((block) => block.manuscript_block_id === id);

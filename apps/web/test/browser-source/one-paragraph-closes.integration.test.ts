@@ -2,12 +2,13 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, authorWaits, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, authorWaits, CHAPTER_C, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
-import { answer, cards, click, decide, element, FIRST_PART, keyOf, ONE, open, page, PROPOSAL_READ, READY, RECOVERY, reroute, ROUTES,
-  SECOND, sends, SESSION, suggestOther, THIRD_PART, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
+import { answer, cards, click, decide, element, FIRST_PART, keyOf, ONE, open, OTHER_PART, page, PROPOSAL_READ, READY, RECOVERY, reroute, ROUTES,
+  SECOND, sends, SESSION, suggestOther, THIRD_PART, TWO, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { rename, RENAME_B } from "./undo-decision-page.ts";
 
 // Issue 2712: from the press of 接受 to its answer only the accepted paragraph takes no input, and the answer goes into the
 // editor part of the page. The other paragraphs keep their text, their composition, and their caret.
@@ -201,6 +202,147 @@ it.each(["reject", "withdraw"] as const)("takes a letter in the paragraph of a %
   await userEvent.keyboard("2");
   await rests(workspace, ["Base12", "Second", "Third"]);
 });
+// The text is divided at the press of a decision, and not at its turn.
+const other = (part: { operation_id: string }) => `.block-proposal[data-proposal-operation-id="${part.operation_id}"] [data-proposal-`;
+it.each([["reject", "a letter", "1", ["Second1"]], ["reject", "a letter and Enter", "1{Enter}2", ["Second1", "2"]],
+  ["rename", "a letter", "1", ["Second1"]], ["rename", "a letter and Enter", "1{Enter}2", ["Second1", "2"]]] as const)(
+  "saves the text in the paragraph of a 拒绝 that waits behind a %s after it: %s", async (before, _name, typed, text) => {
+    const workspace = await open(TWO);
+    const { server } = workspace;
+    const first = before === "reject" ? ROUTES.reject : RENAME_B;
+    server.holdAnswer(first);
+    if (before === "reject") await click(`${other(FIRST_PART)}reject]`);
+    else await rename();
+    await expect.poll(() => server.isHeld(first)).toBe(true);
+    await click(`${other(OTHER_PART)}reject]`);
+    await caretIn("Second");
+    await userEvent.keyboard(typed);
+    authorWaits();
+    await frames(30);
+    expect(sends(workspace, AUTHOR_EDITS)).toBe(0);
+    server.release(first);
+    await rests(workspace, ["Base", ...text, "Third"]);
+    expect([sends(workspace, ROUTES.reject), cards().length]).toEqual(before === "reject" ? [2, 0] : [1, 1]);
+  });
+it.each(["the state of the Session", "a new editor part"])("takes two 接受 and the letter after each one back in the reverse order, with %s", async (way) => {
+  const workspace = await open(TWO, (server) => { Object.assign(server, { undoEdits: true, noSessionState: way === "a new editor part" }); });
+  const { server } = workspace;
+  server.holdAnswer(ROUTES.accept);
+  await click(`${other(FIRST_PART)}accept]`);
+  await expect.poll(() => server.isHeld(ROUTES.accept)).toBe(true);
+  await caretIn("Third");
+  await userEvent.keyboard("1");
+  await click(`${other(OTHER_PART)}accept]`);
+  await caretIn("Third");
+  await userEvent.keyboard("2");
+  authorWaits();
+  await frames(30);
+  expect(sends(workspace, AUTHOR_EDITS)).toBe(0);
+  server.release(ROUTES.accept);
+  await rests(workspace, ["First new.", "Second new.", "Third12"]);
+  expect(sends(workspace, AUTHOR_EDITS)).toBe(2);
+  for (const text of [["First new.", "Second new.", "Third1"], ["First new.", "Second", "Third1"], ["First new.", "Second", "Third"], ["Base", "Second", "Third"]]) {
+    await undo();
+    await rests(workspace, text);
+  }
+});
+it("holds a letter from the press of 撤回 to its end", async () => {
+  const workspace = await open({ ...ONE, ...RECOVERY });
+  const { server } = workspace;
+  server.holdAnswer(ROUTES.withdraw);
+  await click("[data-proposal-withdraw]");
+  await caretIn("Third");
+  await userEvent.keyboard("1");
+  authorWaits();
+  await expect.poll(() => server.isHeld(ROUTES.withdraw)).toBe(true);
+  await frames(30);
+  // The page does not leave the Chapter before the letter goes.
+  await userEvent.click(workspace.button(CHAPTER_C));
+  await expect.poll(() => workspace.shown().alert).toBe("无法切换章节：请等这次操作完成。");
+  expect(sends(workspace, AUTHOR_EDITS)).toBe(0);
+  server.release(ROUTES.withdraw);
+  await rests(workspace, ["Base", "Second", "Third1"]);
+  expect([sends(workspace, ROUTES.withdraw), cards()]).toEqual([1, []]);
+});
+it("deletes a Chapter between two decisions with a letter after the last one", async () => {
+  const workspace = await open(TWO, (server) => { server.deleteChapter = true; });
+  const { server } = workspace;
+  server.holdAnswer(ROUTES.reject);
+  await click(`${other(FIRST_PART)}reject]`);
+  await expect.poll(() => server.isHeld(ROUTES.reject)).toBe(true);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await click(`${other(OTHER_PART)}reject]`);
+  await caretIn("Second");
+  await userEvent.keyboard("1");
+  server.release(ROUTES.reject);
+  await rests(workspace, ["Base", "Second1", "Third"]);
+  expect([workspace.button(CHAPTER_C), workspace.shown().alert, sends(workspace, ROUTES.reject)]).toEqual([null, undefined, 2]);
+});
+it("puts no letter after a click in the second paragraph of an accepted text", async () => {
+  const workspace = await open(part({ candidate_text: "New\nmore" }));
+  await decide(workspace, "accept");
+  for (const text of ["z", "{Backspace}", "{Enter}"]) {
+    await userEvent.click(element("[data-accepted-part]")!);
+    await userEvent.keyboard(text);
+  }
+  await frames(5);
+  expect([shown(), element("[data-proposal-input-refused]")]).toEqual([["Base", "New", "more", "Third"], null]);
+  // The author goes on in another paragraph.
+  await caretIn("Third");
+  await userEvent.keyboard("1");
+  await answer(workspace, "accept");
+  await rests(workspace, ["Base", "New", "more", "Third1"]);
+});
+it("shows no handle of the accepted paragraph before the answer", async () => {
+  const workspace = await open(part({}));
+  await decide(workspace, "accept");
+  await userEvent.hover(paragraph("Third"));
+  await expect.poll(() => element("[data-paragraph-handle]")).not.toBeNull();
+  await userEvent.hover(element("[data-accepted-text]")!);
+  await expect.poll(() => element("[data-paragraph-handle]")).toBeNull();
+  await userEvent.click(paragraph("New"));
+  await userEvent.keyboard("{Meta>}/{/Meta}");
+  await frames(5);
+  expect(element("[data-paragraph-menu]")).toBeNull();
+  await answer(workspace, "accept");
+  await expect.poll(() => element("[data-accepted-text]")).toBeNull();
+  await userEvent.hover(paragraph("New"));
+  await expect.poll(() => element("[data-paragraph-handle]")).not.toBeNull();
+});
+it("keeps the caret in another paragraph over a 接受 after ⌘Z of one", async () => {
+  const workspace = await open(ONE, (server) => { server.undoEdits = true; });
+  await decide(workspace, "accept");
+  await answer(workspace, "accept");
+  await rests(workspace, ["First new.", "Second", "Third"]);
+  await undo();
+  await rests(workspace, ["Base", "Second", "Third"]);
+  await expect.poll(() => cards().length).toBe(1);
+  await decide(workspace, "accept");
+  await caretIn("Third");
+  await answer(workspace, "accept");
+  await rests(workspace, ["First new.", "Second", "Third"]);
+  await userEvent.keyboard("q");
+  await rests(workspace, ["First new.", "Second", "Thirdq"]);
+});
+it("keeps the caret in a candidate over the open of the Project on a later text", async () => {
+  const workspace = await open(ONE, (server) => { suggestOther(server); });
+  await expect.poll(() => cards().length).toBe(2);
+  const text = () => element(`[data-proposal-operation-id="${THIRD_PART.operation_id}"] .block-proposal-text`)!;
+  await userEvent.click(text());
+  await userEvent.keyboard("{End}{ArrowLeft}");
+  const part = editor();
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.hold(PROPOSAL_READ);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => editor() === part).toBe(false);
+  workspace.server.release(PROPOSAL_READ);
+  await expect.poll(() => document.activeElement === editor()).toBe(true);
+  await userEvent.keyboard("q");
+  await expect.poll(() => text().textContent).toBe("Third newq.");
+  await expect.poll(workspace.saveState).toBe("saved");
+});
 it("keeps a letter in the paragraph of a refused 拒绝 in 本地恢复内容", async () => {
   const workspace = await open(ONE, (server) => { reroute(server, ROUTES.reject, async (_before, init) => jsonResponse(
     await rejectionAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "not_eligible" }))); });
@@ -266,6 +408,21 @@ it.each(["accept", "reject"] as const)("names no decided Proposal with a letter 
   server.release(PROPOSAL_READ);
   await expect.poll(workspace.saveState).toBe("saved");
   expect(recovered()).toBeUndefined();
+});
+it("does the next decision on the later text after a refused one, with the letters after both", async () => {
+  const workspace = await open(TWO, refuses);
+  const { server } = workspace;
+  await decide(workspace, "accept");
+  await click(`${other(OTHER_PART)}reject]`);
+  await caretIn("Second");
+  await userEvent.keyboard("1");
+  server.editElsewhere(CHAPTER);
+  const part = editor();
+  await answer(workspace, "accept");
+  await expect.poll(() => sends(workspace, ROUTES.reject)).toBe(1);
+  expect(editor() === part).toBe(false);
+  await rests(workspace, ["Base", "Second1", "Third~"]);
+  expect([cards(), element("[data-local-recovery]")]).toEqual([[FIRST_PART.operation_id], null]);
 });
 it("opens the Project again after a refused 接受 only on a later text, with the caret in its paragraph", async () => {
   const workspace = await open(ONE, refuses);

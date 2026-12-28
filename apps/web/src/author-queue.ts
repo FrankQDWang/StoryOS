@@ -2,6 +2,7 @@ import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
+import type { TextHold } from "./text-owner.ts";
 import { type AuthorAct, isCreate, kindOf, type Tree, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
@@ -25,6 +26,8 @@ export interface QueueEntry {
 export interface DecisionEntry {
   act: DecisionAct;
   key: string;
+  /** The text of the page: the letters from after the press wait until the decision left the queue. */
+  text: TextHold;
   phase: "waits" | "released" | "applied" | "back";
   /** The answer of an applied Acceptance: its parts, its Revision, and the Revision that the page showed then. */
   accepted?: { readonly operationIds: readonly string[]; readonly revisionId: string; readonly shownRevisionId: string } | undefined;
@@ -97,7 +100,7 @@ export interface AuthorQueue {
    */
   take: (sequence: number, tree: Tree) => boolean;
   /** Adds a decision at its press. It leaves the queue at the end of `run` of the view. */
-  decide: (act: DecisionAct, ended: DecisionEntry["ended"]) => void;
+  decide: (act: DecisionAct, text: TextHold, ended: DecisionEntry["ended"]) => void;
   /** Gives the end of the view. */
   deciding: (view: DecisionView) => () => void;
   change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">) => void;
@@ -227,6 +230,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
         await decider?.run(entry).catch(() => {});
         endDecision(entry, false);
         state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
+        entry.text.end();
         tell();
         continue;
       }
@@ -276,7 +280,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       tell();
       return true;
     },
-    decide: (act, ended) => { enter({ act, key: newKey(), phase: "waits", ended }); },
+    decide: (act, text, ended) => { enter({ act, text, key: newKey(), phase: "waits", ended }); },
     deciding: (next) => {
       decider = next;
       return () => { if (decider === next) decider = undefined; };
@@ -293,6 +297,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
       for (const entry of dropped) endDecision(entry, false);
       state = { ...state, entries: state.entries.filter((entry) => !isDecision(entry) || entry.key === turn) };
+      for (const { text } of dropped) text.end();
       decider?.dropped(dropped);
       tell();
     },
