@@ -950,6 +950,8 @@ export function BlockProposalDisplay({
       if (effect.kind === "resolved") {
         historyOfProposal(proposalId)?.decided(effect.author_action_sequence);
         resolved(entry, undefined);
+        // The open Proposal kept the base of a text that the Server did not take, and the open gives the later one.
+        if (editorProps.writing?.snapshot().projection.save_state === "needs_attention") await opensAgain(false).catch(() => {});
         return undefined;
       }
       comesBack(entry);
@@ -993,7 +995,7 @@ export function BlockProposalDisplay({
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
         const next = await shows[kind](entry, end.answer, ready.proposal);
-        if (next === undefined) return;
+        if (next === undefined || pageLeft?.() === true || displayEnded.current) return;
         // The Project opens again only on a later text of the Server.
         await checkTextRef.current?.().catch(() => {});
         return;

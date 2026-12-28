@@ -203,14 +203,16 @@ it("sends a delete that waited after the composition that is open at its turn", 
 });
 
 // The jump moved the base of the Editor Session at the Server, so this editor takes no input before an open.
-it.each(["the open after its command failed", "its command got no answer"])(
-  "opens the Project after a delete of another Chapter when a jump to a candidate stopped: %s", async (stop) => {
+it.each([["the open after its command failed", "Chapter C"], ["its command got no answer", "Chapter C"],
+  ["its command did not reach the Server", "Chapter A"]])(
+  "opens the Project after a delete of another Chapter when a jump to a candidate stopped: %s", async (stop, title) => {
     const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
     await expect.poll(() => element("[data-proposal-return]")?.tagName).toBe("BUTTON");
-    if (stop === "its command got no answer") workspace.server.lostSwitch = 2;
-    else workspace.server.holdAnswer(SWITCH);
+    const fails = stop === "the open after its command failed";
+    if (fails) workspace.server.holdAnswer(SWITCH);
+    else workspace.server[stop === "its command got no answer" ? "lostSwitch" : "unreachableSwitch"] = 2;
     await click("[data-proposal-return]");
-    if (stop !== "its command got no answer") {
+    if (fails) {
       await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
       workspace.server.refuse.add(`GET ${P}`);
       workspace.server.release(SWITCH);
@@ -219,7 +221,7 @@ it.each(["the open after its command failed", "its command got no answer"])(
     await expect.poll(shown).toEqual(["Chapter A", false, false]);
     workspace.server.refuse.delete(`GET ${P}`);
     await removes(CHAPTER_B);
-    await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter C", editable: true });
+    await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title, editable: true });
     expect(page().chapters).toEqual(["Chapter A", "Chapter C"]);
   });
 

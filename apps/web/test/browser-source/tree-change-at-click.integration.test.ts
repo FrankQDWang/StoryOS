@@ -121,7 +121,8 @@ function appliedAnswer(command: Command, input: Input, volumes: Volume[], revisi
     "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
     "delete-volume": { ...deleteVolumeFixture.effect, volume_id: command.id },
   }[command.schema];
-  return { receipt: updateChapterFixture.receipt, effect: { ...effect, tree_revision: String(revision) } };
+  // As on the Server, each applied command has an Author Action.
+  return { receipt: { ...updateChapterFixture.receipt, author_action_sequence: String(revision) }, effect: { ...effect, tree_revision: String(revision) } };
 }
 
 const TREE_SENTENCES = "[data-rename-chapter-error], [data-rename-volume-error], [data-create-chapter-error], [data-create-volume-error]";
@@ -304,8 +305,16 @@ const click = (root: ParentNode, selector: string) => root.querySelector<HTMLBut
 const read = (outline: unknown[]) => JSON.parse(JSON.stringify(outline).replaceAll('"C"', '"C2"')) as unknown[];
 /** A delete reads no tree after its answer (#2676). */
 const isDelete = (name: string) => name.startsWith("a delete");
-/** The queue drops a tree read during a delete, so the name of the other tab then shows only when that read came before it. */
-const settled = (name: string, page: Opened) => isDelete(name) ? read(page.outline()) : page.outline();
+/** The page after a command and `name` behind it. The tree read of the first command ends after a delete, so the queue drops it. */
+const settles = async (name: string, page: Opened, outline: unknown[]) => {
+  await expect.poll(() => page.commands()).toBe(2);
+  if (!isDelete(name)) return expect.poll(() => page.outline()).toEqual(read(outline));
+  await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
+  page.treeGate.release();
+  await page.treeRead();
+  for (let frame = 0; frame < 5; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+  expect(page.outline()).toEqual(outline);
+};
 
 async function menu(page: Opened, row: string, action: string) {
   click(page.root, `${row} [data-chapter-menu], ${row} [data-create-chapter-menu]`);
@@ -821,7 +830,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
 describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
   // On `main` before #2676, the second command sent nothing and showed no sentence.
   it.each(ACTIONS)("shows $name at the press during another command, and sends it after that command", async ({ name, act, outline }) => {
-    const page = await open();
+    const page = await open("applied", { holdTree: isDelete(name) });
     const renamed = (rows: unknown[]) => JSON.parse(JSON.stringify(rows).replace('"A"', '"A1"')) as unknown[];
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
     await type(page, "A1");
@@ -829,8 +838,7 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     await act(page);
     const atPress = { outline: page.outline(), commands: page.commands() };
     page.gate.release();
-    await expect.poll(() => page.commands()).toBe(2);
-    await expect.poll(() => settled(name, page)).toEqual(read(renamed(outline)));
+    await settles(name, page, renamed(outline));
     const sent = flow(page).filter((entry) => entry.length > 1);
     expect({ atPress, sentences: page.sentences(), revisions: sent.map((entry) => entry.split(" ").at(-1)) })
       .toEqual({ atPress: { outline: renamed(outline), commands: 0 }, sentences: [], revisions: ["3", "4"] });
@@ -863,14 +871,13 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     }, outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["Next"]]], refused: NO_VOLUME },
   ];
   it.each(ON_NEW)("shows $name at the press before the answer of the create, and sends it after that answer", async ({ name, create, act, outline }) => {
-    const page = await open();
+    const page = await open("applied", { holdTree: isDelete(name) });
     await action(`a create of a ${create}`).act(page);
     await page.gate.reached;
     await act(page);
     const atPress = { outline: page.outline(), commands: page.commands() };
     page.gate.release();
-    await expect.poll(() => page.commands()).toBe(2);
-    await expect.poll(() => settled(name, page)).toEqual(read(outline));
+    await settles(name, page, outline);
     expect({ atPress, sentences: page.sentences() }).toEqual({ atPress: { outline, commands: 0 }, sentences: [] });
   });
   it.each(ON_NEW.filter(({ name }) => name.startsWith("a delete")))("opens nothing after $name and the answer of its create", async ({ create, act }) => {
