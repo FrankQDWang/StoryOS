@@ -247,10 +247,12 @@ export function suggest(server: Server, fields: object) {
       return undefined;
     }, prior) };
     server.moveBase(own);
-    return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence,
-      authoritative_commit_id: "018f0000-0000-7001-8000-000000256204",
-      authoritative_revision: { revision_id: revision, body: text,
-        blocks: next.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } });
+    // The answer has the state of the Editor Session on the new Revision (`accept_proposal.rs` of crates/storyos-server/src).
+    const state = await server.sessionState();
+    const { materialized_revision: applied, project_activity_position: position } = state.base_snapshot;
+    return { ...await acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence, project_activity_position: position,
+      authoritative_commit_id: "018f0000-0000-7001-8000-000000256204", authoritative_revision: applied }),
+    ...server.noSessionState ? {} : { editor_session_state: state } };
   });
 }
 /**

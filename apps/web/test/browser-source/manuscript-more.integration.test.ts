@@ -255,7 +255,7 @@ it("has no 撤销 in another Chapter after an undo of the page that has no way b
   await shows(false, false);
 });
 
-// Issue 2599: each of these ends starts the editor part again. `begins` holds the answer and gives the route of it.
+// Issue 2599: each of these ends starts the editor part again, or puts the text of 接受 into it. `begins` holds the answer and gives the route of it.
 it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   ["接受", async (workspace) => {
     suggest(workspace.server, ONE);
@@ -288,7 +288,7 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
     document.dispatchEvent(new Event("visibilitychange"));
     return read;
   }, "Chapter A", true],
-])("keeps the open menu, with its focus, at the end of %s", async (_name, begins, title, newSession) => {
+])("keeps the open menu, with its focus, at the end of %s", async (name, begins, title, newSession) => {
   const workspace = await start((server) => {
     Object.assign(server, { deleteChapter: true, sessionBases: newSession });
     // An edit of another tab in the fake Server is for a Chapter with one paragraph.
@@ -307,7 +307,7 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   // While a command runs, a press of ⌘Z waits. The read of a later text stops no undo of the saved letter.
   await follows(true, false);
   workspace.server.release(route);
-  await expect.poll(() => [workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable, workspace.saveState()])
+  await expect.poll(() => [workspace.editor() !== editor || name === "接受", workspace.shown().title, workspace.shown().editable, workspace.saveState()])
     .toEqual([true, title, true, "saved"]);
   // The rows of the same menu change to the state of the new editor. A new Editor Session of the fake Server has no
   // action to take back.

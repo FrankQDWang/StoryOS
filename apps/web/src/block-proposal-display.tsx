@@ -71,7 +71,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted: onReopen, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -91,12 +91,15 @@ export function BlockProposalDisplay({
   /** True when the text of the whole Chapter on the page is the saved text. */
   safeToProject: boolean;
   /**
-   * Opens the Project again after a decision. `settled` is true when the decision has a settled response. `accepted` is
-   * the response of a settled Acceptance of this display, and `removed` gives the target Blocks of its accepted removal
-   * Operations (ADR 0116). At the end of `limit`, the requests of the open end, the page stays, and the promise is refused.
+   * Shows the text of an applied Acceptance in this editor part. `removed` gives the target Blocks of its accepted removal
+   * Operations (ADR 0116). False when the answer has no Editor Session state for it.
    */
-  onAccepted: (settled: boolean, accepted: AcceptProposalResponse | undefined, removed: readonly string[] | undefined,
-    limit: AbortSignal) => Promise<void>;
+  installs?: ((accepted: AcceptProposalResponse, removed: readonly string[]) => Promise<boolean>) | undefined;
+  /**
+   * Opens the Project again after a decision. `settled` is true when the decision has a settled response. At the end of
+   * `limit`, the requests of the open end, the page stays, and the promise is refused.
+   */
+  onAccepted: (settled: boolean, removed: readonly string[], limit: AbortSignal) => Promise<void>;
   /** True when the page shows another Chapter: the end of a decision then changes nothing of the page. */
   pageLeft?: (() => boolean) | undefined;
   /** Reads the Chapter, and opens the Project again when the Server has a later text. */
@@ -122,7 +125,7 @@ export function BlockProposalDisplay({
     history?: ManuscriptEditorProps["history"]; commandRuns?: ManuscriptEditorProps["commandRuns"] } | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
-   * `undefined` for an incomplete list, a failed read, or a decision that stops input. The hand-over of Arrival Input waits
+   * `undefined` for an incomplete list or a failed read. The hand-over of Arrival Input waits
    * for it (ADR 0105). `refreshKey` is the key of the read that gave the answer.
    */
   onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
@@ -255,7 +258,7 @@ export function BlockProposalDisplay({
   const shownRevision = useRef(authoritativeRevisionId);
   shownRevision.current = authoritativeRevisionId;
   // The text of each Acceptance from the click until the editor shows a Revision other than the one at its answer, or the
-  // Revision of the answer (ADR 0123). The document has the earlier text under it, so the editor takes no input.
+  // Revision of the answer (ADR 0123). The document has the earlier text under it, so its Block takes no input.
   const shownHeld = [...away.filter(({ act }) => act.kind === "accept"), ...notShown].filter(({ accepted }) => accepted === undefined
     || accepted.shownRevisionId === authoritativeRevisionId && accepted.revisionId !== authoritativeRevisionId);
   const heldBlocks = shownHeld.flatMap(({ act, accepted }) => act.cards.filter(({ operationId }) =>
@@ -283,7 +286,7 @@ export function BlockProposalDisplay({
   const cardsToKeep = () => [...shownCards.current, ...decisions.snapshot().entries.filter(isDecision)
     .flatMap(({ act, phase }) => act.chapterId === chapterId && phase !== "applied" ? act.cards : [])];
   /** Opens the Project again after a decision. The next part shows the other cards and the sentences from its start. */
-  const onAccepted = async (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[]) => {
+  const opensAgain = async (settled: boolean, removed: readonly string[] = []) => {
     if (pageLeft?.() === true) return;
     const cards = cardsToKeep();
     if (histories !== undefined) histories.openCards = { chapterId, cards, proposals: [...lastProposals.current!.values()]
@@ -293,7 +296,7 @@ export function BlockProposalDisplay({
     const limit = new AbortController();
     const timer = setTimeout(() => { limit.abort(new DOMException("The open got no answer in time", "TimeoutError")); },
       DECISION_SEND_LIMIT_MS);
-    try { await onReopen(settled, accepted, removed, limit.signal); } finally { clearTimeout(timer); }
+    try { await onAccepted(settled, removed, limit.signal); } finally { clearTimeout(timer); }
   };
   /**
    * A read-only tab (ADR 0166), an Author Undo that runs, a press of ⌘Z that waits, or an accepted text that needs a
@@ -328,6 +331,8 @@ export function BlockProposalDisplay({
     settleOperations(proposalId, response.receipt.proposal_revision_id, accepted);
     releaseAcceptedCandidates(scope, proposalId, accepted);
   };
+  // An accepted text that needs a reload has the earlier text under it, and no text of the Server comes.
+  const editable = editorProps.editable && notShown.length === 0;
   const isTakenAway = (proposal: BlockProposalInspect, operationId: string) =>
     away.some(({ act }) => isOf(act, proposal.proposal_id, operationId));
   const settledEarlier = (proposal: BlockProposalInspect, operationId: string) => settledOperations.some((item) =>
@@ -474,12 +479,9 @@ export function BlockProposalDisplay({
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
     locators.map((locator) => locator.proposalId).join("|"),
     editorProps.baseUrl, editorProps.fetchImpl]);
-  // The part of the input rule of the editor below that does not depend on the input itself.
-  // A Withdrawal whose request went in an earlier display changes no text, so it stops no input here.
-  const takesInput = decided.every(({ key, phase }) => phase === "released" && !ran.current.has(key)) && shownHeld.length === 0;
   useEffect(() => {
     if (suggestionList === undefined) return;
-    onSuggestionListRef.current?.(takesInput ? suggestionList.heads : undefined, suggestionList.refreshKey);
+    onSuggestionListRef.current?.(suggestionList.heads, suggestionList.refreshKey);
   }, [suggestionList]);
 
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
@@ -597,7 +599,9 @@ export function BlockProposalDisplay({
   // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
   const allRead = listedIds !== undefined
     && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
-  const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal), chapterId, outcome);
+  // A Proposal whose last open part has a decision with an answer is not a head, also before the next read of it.
+  const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal?.operations.some((item) => item.resolution === "pending"
+    && !settledEarlier(proposal, item.operation_id)) === true ? proposal : undefined), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
   // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0135).
@@ -633,7 +637,7 @@ export function BlockProposalDisplay({
   // The facts of the display for one pending Operation of a read Proposal. A decision at its turn has its own `local`.
   const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
     condition: ProposalConditionKind, local = { allRead, sessionOpen: editorProps.persistWorkspace !== undefined,
-      editable: editorProps.editable && notShown.length === 0 }) => proposalCardControls({
+      editable }) => proposalCardControls({
     proposal: {
       generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
       receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
@@ -713,11 +717,14 @@ export function BlockProposalDisplay({
   const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
     runs: undoAtServer, pressWaits, pressable: pressable && !undoRuns && editorProps.editable,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
-    stopped: decided.length === 0 && !undoRuns && !(editorProps.editable && takesInput) && writing?.projection.save_state === "needs_attention",
+    stopped: decided.length === 0 && !undoRuns && !editable && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && writing?.undone?.cards.some(samePart(card)) !== true });
-  projections = shown.cards;
+  // The Server takes a letter in a candidate only with the open Proposals of the Chapter as they are now, and a decision
+  // changes them. So a candidate takes no letter from the press to the answer.
+  const candidatesChange = decided.some(({ phase }) => phase !== "back");
+  projections = !candidatesChange ? shown.cards : shown.cards.map((card) => ({ ...card, candidateEditable: false }));
   openCandidates.push(...shown.added.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
@@ -753,12 +760,13 @@ export function BlockProposalDisplay({
    */
   const decisionProposal = async ({ kind, target, proposal: atPress }: DecisionAct, holds: () => void):
     Promise<{ proposal: BlockProposalInspect; headRevisionId: string } | { sentence: string; silent?: boolean } | undefined> => {
-    await editorProps.writing?.flush();
+    // The decision needs the text from before its turn. A letter after that waits for its end. A save of such a letter
+    // that went out before `holds` moves the base, so its answer comes first.
+    const flushed = await editorProps.writing?.flush() === true;
     holds();
+    const saved = flushed && await editorProps.persistWorkspace?.texts.sendsEnd() === true;
     const now = editorProps.writing?.snapshot();
-    const saved = now?.chapterSaved === true && now.projection.unsettled_intent_count === 0;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
-    // The author can type during the flush, so the page asks again here.
     if (!saved && editorProps.writing?.stopsDecision() === true) return { sentence: "请先完成当前输入。" };
     // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && kind !== "withdraw") {
@@ -830,7 +838,7 @@ export function BlockProposalDisplay({
     if (sentence !== undefined) notApplied(proposalId, sentence);
     setSettlementRefresh((value) => value + 1);
     if (failure !== "no_answer" || failed.answers) {
-      await onAccepted(false).catch(() => {});
+      await opensAgain(false).catch(() => {});
       return;
     }
     setUnknownText(listReadStarts.current);
@@ -877,41 +885,39 @@ export function BlockProposalDisplay({
       });
   };
 
-  /** Shows an answer. */
+  /** Shows an answer. `checks`: the Server did not take the decision, and it can have a later text. */
   const shows: { [Kind in DecisionKind]: (entry: DecisionEntry, answer: DecisionAnswers[Kind], proposal: BlockProposalInspect)
-    => Promise<void> } = {
+    => Promise<"checks" | undefined> } = {
     accept: async (entry, response, proposal) => {
       const { effect, receipt } = response;
       if (effect.kind !== "applied") {
         comesBack(entry);
         notAccepted(receipt.proposal_id, response);
         setSettlementRefresh((value) => value + 1);
-        await onAccepted(true, response).catch(() => {});
-        return;
+        return "checks";
       }
       // A reference to the accepted candidate text now refers to the same text in the Chapter.
       acceptDraftCandidates(scope, receipt, acceptedCandidateTexts(proposal, receipt), effect.authoritative_revision.revision_id);
       appliedHeld(entry, response);
       const removed = proposal.operations.filter((operation) => operation.operation_kind === "removal"
         && receipt.selected_operation_ids.includes(operation.operation_id)).map((operation) => operation.manuscript_block_id);
-      // The reopen shows a new editor part, which reads the suggestions. This display reads them again when it stays (#1937).
-      try { await onAccepted(true, response, removed); } catch {
+      // This display reads the suggestions again when it stays (#1937).
+      try { if (pageLeft?.() !== true && await installs?.(response, removed) !== true) await opensAgain(true, removed); } catch {
         endPresses();
         acceptedNotShown(entry.key);
       }
       setSettlementRefresh((value) => value + 1);
+      return undefined;
     },
     // A resolved Rejection does not change the Chapter text, so the view reads the open suggestions again, and the rejected
-    // Operations do not show from the reads before it (#1979). A changed Chapter Head or a refusal opens the Project again:
-    // another tab can have applied the Operation. ⌘Z gives the cards of the press back (ADR 0153).
+    // Operations do not show from the reads before it (#1979). ⌘Z gives the cards of the press back (ADR 0153).
     reject: async (entry, { effect, receipt }) => {
       const { proposal_id: proposalId, selected_pending_operation_ids: operationIds } = receipt;
       if (effect.kind !== "resolved") {
         comesBack(entry);
         notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，拒绝结果请检查。" : REFUSED_SENTENCES.reject);
         setSettlementRefresh((value) => value + 1);
-        await onAccepted(true).catch(() => {});
-        return;
+        return "checks";
       }
       const { author_action_sequence: action } = effect;
       historyOfProposal(proposalId)?.decided(action);
@@ -922,6 +928,7 @@ export function BlockProposalDisplay({
       }
       resolved(entry, receipt.proposal_revision_id);
       setSettlementRefresh((value) => value + 1);
+      return undefined;
     },
     withdraw: async (entry, { effect }) => {
       const { proposalId } = entry.act.target;
@@ -935,7 +942,8 @@ export function BlockProposalDisplay({
       }
       setSettlementRefresh((value) => value + 1);
       // A withdrawal opens the Project with each check of the first open, as before #1875.
-      await onAccepted(false).catch(() => {});
+      await opensAgain(false).catch(() => {});
+      return undefined;
     },
   };
 
@@ -977,7 +985,11 @@ export function BlockProposalDisplay({
       // A read in flight can have the state before the answer.
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
-        await shows[kind](entry, end.answer, ready.proposal);
+        const next = await shows[kind](entry, end.answer, ready.proposal);
+        if (next === undefined) return;
+        // The text of the page stays, and it goes on. The Project opens again only on a later text of the Server.
+        sendsGo?.();
+        await checkTextRef.current?.().catch(() => {});
         return;
       }
       comesBack(entry);
@@ -1042,8 +1054,7 @@ export function BlockProposalDisplay({
   return (
     <>
       <ManuscriptEditor key="editor" {...editorProps}
-        editable={editorProps.editable && takesInput && writing?.undone?.answered !== false
-          && writing?.textUndone !== true}
+        editable={editable && writing?.undone?.answered !== false && writing?.textUndone !== true}
         proposals={projections}
         heldBlocks={heldBlocks}
         openCandidates={openCandidates}

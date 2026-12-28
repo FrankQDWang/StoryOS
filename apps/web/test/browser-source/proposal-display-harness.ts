@@ -44,8 +44,8 @@ export const decisionQueue = () => {
 };
 
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
-// `onAccepted` is the reopen after a decision; by default it does nothing. After an `onAccepted` of an applied
-// Acceptance that does not throw, the tab installs the Revision of the answer, as the app does (`stage1-view.tsx`).
+// `onAccepted` runs before the install of the text of an applied Acceptance, and as the check or the reopen after another decision; by
+// default it does nothing. When it does not throw, the tab installs the Revision of the answer, as the app does (`stage1-view.tsx`).
 // `props` are more props of the display, or a function that gives them from the writing controller of the tab.
 export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {},
@@ -59,13 +59,14 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   const more = typeof props === "function" ? props(writing) : props;
   type Installed = { revisionId: string; blocks: ManuscriptParagraph[] };
   let install: (installed: Installed) => void = () => {};
-  const reopen = async (settled: boolean, accepted?: AcceptProposalResponse) => {
-    await onAccepted(settled, accepted);
-    if (accepted?.effect.kind === "applied") {
+  const installs = async (accepted: AcceptProposalResponse) => {
+    await onAccepted(true, accepted);
+    if (accepted.effect.kind === "applied") {
       const { revision_id: revisionId, blocks } = accepted.effect.authoritative_revision;
       // As the app does (stage1-view.tsx), the editor takes the Blocks of the Revision with their kind and first line.
       install({ revisionId, blocks: editorParagraphs(blocks) });
     }
+    return true;
   };
   function View() {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
@@ -77,7 +78,7 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id,
       authoritativeRevisionId: installed?.revisionId ?? projection.authoritative_revision_id, decisions: queue,
-      locators, refreshKey: 0, safeToProject: true, onAccepted: reopen,
+      locators, refreshKey: 0, safeToProject: true, installs, onAccepted: (settled) => onAccepted(settled), checkText: () => onAccepted(true),
       blocks: installed?.blocks ?? projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); }, ...more });
   }

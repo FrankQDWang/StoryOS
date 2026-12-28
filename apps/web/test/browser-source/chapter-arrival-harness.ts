@@ -213,6 +213,8 @@ export function arrivalServer() {
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
     derived: [] as (readonly [proposalId: string, revisionId: string, chapterId?: string])[],
+    /** The answer of an Acceptance has no state of the Editor Session, so the page opens the Project again. */
+    noSessionState: false,
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
     listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false,

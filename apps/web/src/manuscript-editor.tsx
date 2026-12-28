@@ -41,7 +41,7 @@ import {
   type BlockProposalProjection, type DecisionTarget,
 } from "./block-proposal-decoration.ts";
 
-import type { BlockCaret } from "./accepted-removal-caret.ts";
+import { keptPlaces, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
 import { jumpEnded, showsJump } from "./chapter-open-focus.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
@@ -49,8 +49,8 @@ import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
 import type { HistoryControls } from "./manuscript-more.tsx";
-import { HISTORY_MOVE, candidateText, changedEnd, moveHistory, nextMove, selectedPlaces, undoClock,
-  type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark, type Selected } from "./chapter-edit-history.ts";
+import { HISTORY_MOVE, candidateText, changedEnd, moveHistory, nextMove, undoClock,
+  type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark } from "./chapter-edit-history.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
@@ -137,12 +137,8 @@ export interface ManuscriptEditorProps {
    * link. It takes them only by the rule of chapter-open-focus.ts.
    */
   initialSelection?: EditorSelection | undefined;
-  /**
-   * The caret of the reopen after an accepted removal (ADR 0116), one time only: the editor takes it from the holder at
-   * its mount and clears the holder. It puts the caret, with the focus, when it first accepts input after its
-   * suggestions show. A pointer down, or a key in another control, before that cancels it.
-   */
-  acceptedCaret?: { current: BlockCaret | undefined } | undefined;
+  /** The selection that the editor takes from the editor part before it when it starts. */
+  keptCaret?: KeptCaret | undefined;
   /**
    * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
    * `undefined` for each edit that it takes (ADR 0136).
@@ -205,7 +201,7 @@ export function ManuscriptEditor({
   referenceSource,
   arrival,
   initialSelection,
-  acceptedCaret,
+  keptCaret,
   onEditLimit,
 }: ManuscriptEditorProps) {
   const readOnlyTab = useReadOnlyTab();
@@ -492,7 +488,19 @@ export function ManuscriptEditor({
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
+    caret: () => editor === null ? undefined : { selected: selectedPlaces(editor.state.doc, editor.state.selection),
+      blocks: readManuscriptParagraphs(editor.state.doc) ?? [], focused: editor.view.hasFocus() },
+    showCaret,
   }));
+  /** Takes the selection of an earlier text of the Chapter. Its focus does not come from a place that the author went to. */
+  const showCaret = ({ selected, blocks: earlier, focused }: KeptCaret) => {
+    if (editor === null) return;
+    const places = keptPlaces(selected, earlier, blocks);
+    const { doc, tr } = editor.state;
+    const [anchor, head] = places === undefined ? [] : [positionOf(doc, places.anchor), positionOf(doc, places.head)];
+    if (anchor !== undefined && head !== undefined) editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
+    if (focused && showsJump()) editor.view.focus();
+  };
   /**
    * True when a press must wait for a result that the page does not have (ADR 0152): from an Author Undo to its outcome,
    * and during a read that the next step needs. After the answer of an Undo that already shows, only a step in a
@@ -687,45 +695,26 @@ export function ManuscriptEditor({
     else editor.view.dom.focus({ preventScroll: true });
   }, [editor]);
 
-  // The caret of an accepted removal waits until the editor accepts input. An act of the author elsewhere cancels it.
-  const acceptedCaretRef = useRef<BlockCaret | undefined>(undefined);
   useEffect(() => {
-    if (editor === null) return;
-    if (acceptedCaret?.current !== undefined) {
-      acceptedCaretRef.current = acceptedCaret.current;
-      acceptedCaret.current = undefined;
-      // A location link from before the Acceptance does not move the caret again. Each click of a link gives a new
-      // focus (proposal-location-links.tsx).
-      placedFocusRef.current = focusProposal;
-    }
-    if (acceptedCaretRef.current === undefined) return;
-    const cancel = (event: Event) => {
-      // While the editor is read-only the focus is on the page body, so a key there goes to no control.
-      if (event.type === "keydown" && (event.target === document.body
-        || (event.target instanceof Node && editor.view.dom.contains(event.target)))) return;
-      acceptedCaretRef.current = undefined;
-      stop();
-    };
-    const stop = () => {
-      document.removeEventListener("pointerdown", cancel, true);
-      document.removeEventListener("keydown", cancel, true);
-    };
-    document.addEventListener("pointerdown", cancel, true);
-    document.addEventListener("keydown", cancel, true);
-    return stop;
+    if (editor === null || keptCaret === undefined) return;
+    showCaret(keptCaret);
+    // A location link from before does not move the caret of the author again. Each click of a link gives a new focus
+    // (proposal-location-links.tsx).
+    if (keptCaret.focused) placedFocusRef.current = focusProposal;
   }, [editor]);
 
+  /** The references that a new text of the Server gives: a reference to accepted text finds its new Blocks in it. */
+  const takeReferences = () => {
+    if (referenceSource === undefined) return;
+    const { scope, chapterId, revisionId, tree } = referenceSource;
+    const shown = editor === null ? undefined : readManuscriptParagraphs(editor.state.doc);
+    if (shown !== undefined) showAcceptedSplits(scope, chapterId, revisionId, shown, tree);
+    for (const key of trackableDraftReferences(scope, chapterId, revisionId)) trackedReferencesRef.current.add(key);
+  };
   useEffect(() => {
     if (referenceSource === undefined) return;
-    const tracked = trackedReferencesRef.current;
-    tracked.clear();
-    const shown = editor === null ? undefined : readManuscriptParagraphs(editor.state.doc);
-    if (shown !== undefined) {
-      showAcceptedSplits(referenceSource.scope, referenceSource.chapterId, referenceSource.revisionId, shown,
-        referenceSource.tree);
-    }
-    for (const key of trackableDraftReferences(referenceSource.scope, referenceSource.chapterId,
-      referenceSource.revisionId)) tracked.add(key);
+    trackedReferencesRef.current.clear();
+    takeReferences();
   }, [editor, referenceSource?.chapterId]);
   useEffect(() => {
     if (referenceSource?.saved !== true) return;
@@ -736,8 +725,12 @@ export function ManuscriptEditor({
   const heldKey = JSON.stringify(heldBlocks);
   useEffect(() => {
     if (editor === null) return;
-    editor.view.dispatch(editor.state.tr.setMeta(heldBlocksKey, heldBlocks).setMeta("addToHistory", false));
-  }, [editor, heldKey]);
+    const holds = (held: readonly HeldBlock[]) =>
+      editor.view.dispatch(editor.state.tr.setMeta(heldBlocksKey, held).setMeta("addToHistory", false));
+    // The end of a refused composition in a held Block leaves the element of its text, so the Block is drawn new.
+    if (heldBlocks.length > 0 && refusedCompositions > 0) holds([]);
+    holds(heldBlocks);
+  }, [editor, heldKey, refusedCompositions]);
 
   const openKey = JSON.stringify(openCandidates);
   // A layout effect, so that no input between the commit and the paint gets the earlier list.
@@ -779,16 +772,6 @@ export function ManuscriptEditor({
     const shown = jumpShown();
     showCards(writing?.snapshot().undoing);
     if (!editable) { focusedProposalRef.current = undefined; return; }
-    const caret = acceptedCaretRef.current;
-    acceptedCaretRef.current = undefined;
-    if (caret !== undefined && showsJump()) {
-      editor.state.doc.forEach((node, position) => {
-        if (node.type.name === "blockProposal" || node.attrs.id !== caret.blockId) return;
-        editor.view.dispatch(editor.state.tr.setSelection(
-          TextSelection.create(editor.state.doc, position + 1 + Math.min(caret.offset, node.content.size))));
-        editor.view.focus();
-      });
-    }
     // A jump that landed keeps its mark, and the view follows its candidate until a later act of the author.
     if (!shown || focusProposal === undefined || focusProposal === placedFocusRef.current
       || jumpEnded(focusProposal)) return;
@@ -915,8 +898,10 @@ export function ManuscriptEditor({
   const inputAtRender = capturedInputRef.current;
   const textGiven = written?.textsGiven ?? 0;
   const textTakenRef = useRef(textGiven);
+  const undidRef = useRef(false);
   useEffect(() => {
     if (editor === null || editor.view.composing || composingRef.current) return;
+    const undoes = written?.undoing === true || written?.undone !== undefined;
     const identityKey = blocks.map(blockForm).join(" ");
     const rendered = readManuscriptParagraphs(editor.state.doc);
     const renderedKey = rendered?.map(blockForm).join(" ");
@@ -924,11 +909,20 @@ export function ManuscriptEditor({
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && (readOnlyTab || textTakenRef.current !== textGiven
         || written?.chapterSaved === true && written.projection.unsettled_intent_count === 0)))) {
-      hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
-        written?.undoing === true || written?.undone !== undefined);
+      // An Undo shows its change, and so does its failure. Each other new text keeps the caret where the author writes.
+      const end = (undoes || undidRef.current) && rendered !== undefined ? changedEnd(rendered, blocks) : undefined;
+      hydrateManuscriptBlocks(editor, blocks, end !== undefined ? { anchor: end, head: end }
+        : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), rendered ?? [], blocks), undoes);
       showCards();
     }
+    if (textTakenRef.current !== textGiven && referenceSource !== undefined) {
+      takeReferences();
+      if (referenceSource.saved) {
+        rebaseDraftReferences(referenceSource.scope, referenceSource.chapterId, trackedReferencesRef.current, referenceSource.revisionId);
+      }
+    }
     textTakenRef.current = textGiven;
+    undidRef.current = undoes;
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);

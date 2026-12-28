@@ -85,7 +85,7 @@ it.each(CONTROLS.flatMap((control) => [[control, 1], [control, 2]] as const))(
     const keys = lose(workspace, control, (request) => request <= lost, true);
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => shows(workspace)).toEqual(result(control));
-    expect([keys.length, new Set(keys).size]).toEqual([lost + 1, 1]);
+    await expect.poll(() => [keys.length, new Set(keys).size]).toEqual([lost + 1, 1]);
     await takesInput(workspace);
   });
 
@@ -94,7 +94,7 @@ it.each(CONTROLS)("shows the state of the Server with no sentence when each answ
   const keys = lose(workspace, control, () => true, true);
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => shows(workspace)).toEqual(result(control));
-  expect([keys.length, new Set(keys).size]).toEqual([3, 1]);
+  await expect.poll(() => [keys.length, new Set(keys).size]).toEqual([3, 1]);
   await takesInput(workspace);
 });
 
@@ -251,16 +251,21 @@ it.each(CONTROLS)("gives the candidate of %s back with its sentence on a later t
     reject: "正文已变化，拒绝结果请检查。", withdraw: "正文已变化，撤回未完成。" }[control], "Third elsewhere"));
 });
 
-it.each(CONTROLS)("shows 保存中 while %s waits a long time for its answer", async (control) => {
+it.each([...CONTROLS.map((control) => [control, ""] as const), ["accept", ", with a letter in another paragraph"] as const])(
+  "shows 保存中 while %s waits a long time for its answer%s", async (control, letter) => {
   const workspace = await start(control);
   shortLimits();
   SHORT.delete(DECISION_SEND_LIMIT_MS);
   const line = () => element("[data-save-state]")?.textContent;
   await decide(workspace, control);
+  if (letter !== "") {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard("w");
+  }
   await expect.poll(line).toBe("保存中");
   await answer(workspace, control);
   await expect.poll(line).toBe("");
-  await expect.poll(() => shows(workspace)).toEqual(result(control));
+  await expect.poll(() => shows(workspace)).toEqual(result(control, letter === "" ? undefined : "Thirdw"));
 });
 
 it.each(["no result", "a refusal"])("changes nothing of the Chapter where the author went before a 撤回 ends with %s", async (end) => {

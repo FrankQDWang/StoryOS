@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { BrowserContext, Page, Request } from "playwright";
+import type { BrowserContext, Locator, Page, Request } from "playwright";
 import { expect } from "playwright/test";
 
 import { applyAuthorEdit, createChapter, createEditorSession,
@@ -241,12 +241,19 @@ async function selectChapter(page: Page, chapterId: string) {
   await page.mouse.move(0, 0);
 }
 
+/** Presses 接受 or 拒绝 of the card, and waits for the answer. The card goes and the editor takes input before it. */
+async function press(page: Page, card: Locator, control: "accept" | "reject") {
+  const answered = page.waitForResponse((response) => response.request().method() === "POST"
+    && response.url().endsWith(control === "accept" ? "/acceptances" : "/rejections"));
+  await card.locator(`button[data-proposal-${control}]`).click();
+  assert.equal((await answered).status(), 200);
+}
+
 /** Rejects or accepts each listed Proposal in the page, and waits until the editor shows it no more. */
 async function decide(page: Page, projectId: string, proposals: readonly string[], accepted: number) {
   for (const [index, proposal] of proposals.entries()) {
     const candidate = page.locator(`[data-proposal-id="${proposal}"][data-proposal-eligibility="eligible"]`);
-    const control = index < proposals.length - accepted ? "reject" : "accept";
-    await candidate.locator(`button[data-proposal-${control}]`).click();
+    await press(page, candidate, index < proposals.length - accepted ? "reject" : "accept");
     await expect(page.locator(`[data-proposal-id="${proposal}"]`)).toHaveCount(0);
     await page.locator(EDITOR).waitFor();
   }
@@ -427,13 +434,13 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
       rejected = await suggestion(fresh[0]!);
     });
     await step(async () => {
-      await rejected.locator("button[data-proposal-reject]").click();
+      await press(page, rejected, "reject");
       await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
       await page.locator(EDITOR).waitFor();
     });
     await step(async () => {
       const accepted = await suggestion(fresh[1]!);
-      await accepted.locator("button[data-proposal-accept]").click();
+      await press(page, accepted, "accept");
       await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
       await expect(page.locator("[data-manuscript-editor] > p").nth(made.decided + 1)).toHaveText(PROSE);
       await page.locator(EDITOR).waitFor();

@@ -181,8 +181,11 @@ it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
   const workspace = await decided(["reject", "reject"]);
   const read = `GET ${P}/chapters/${CHAPTER}`;
   workspace.server.hold(read);
-  document.dispatchEvent(new Event("visibilitychange"));
-  await expect.poll(() => workspace.server.isHeld(read)).toBe(true);
+  // The page does not check the text while a decision runs.
+  await expect.poll(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    return workspace.server.isHeld(read);
+  }).toBe(true);
   await pressed(workspace, 2);
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);

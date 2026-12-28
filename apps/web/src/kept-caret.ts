@@ -1,0 +1,53 @@
+import type { Node } from "@tiptap/pm/model";
+
+type Block = { manuscript_block_id: string; text: string };
+
+/** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
+export type Place = { readonly owner: string; readonly offset: number };
+export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
+
+/** The selection of an editor part for the next one: `blocks` is the text that it is in, and `focused` gives the focus. */
+export interface KeptCaret { readonly selected: Selected; readonly blocks: readonly Block[]; readonly focused: boolean }
+
+export const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
+export const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
+
+export function selectedPlaces(doc: Node, selection: { readonly anchor: number; readonly head: number }): Selected {
+  const place = (position: number): Place | undefined => {
+    const at = doc.resolve(position);
+    return at.depth === 0 ? undefined : { owner: ownerOf(at.parent), offset: at.parentOffset };
+  };
+  const [anchor, head] = [place(selection.anchor), place(selection.head)];
+  return anchor === undefined || head === undefined ? undefined : { anchor, head };
+}
+
+export function positionOf(doc: Node, { owner, offset }: Place): number | undefined {
+  let found: number | undefined;
+  doc.forEach((node, start) => {
+    if (ownerOf(node) === owner) found = start + 1 + Math.min(offset, node.content.size);
+  });
+  return found;
+}
+
+/**
+ * The place of a caret whose Block `gone` left the text, as after a Block Join (ADR 0116): the end of the nearest Block
+ * before it that stays, also when that Block got new Blocks after it, or the start of the first Block.
+ */
+export function placeAfterRemoval(before: readonly Block[], after: readonly Block[], gone: string): Place | undefined {
+  if (after.length === 0) return undefined;
+  const earlier = before.map((block) => block.manuscript_block_id);
+  const indexOf = (id: string) => after.findIndex((block) => block.manuscript_block_id === id);
+  const previous = earlier.slice(0, Math.max(earlier.indexOf(gone), 0)).reverse().find((id) => indexOf(id) >= 0);
+  if (previous === undefined) return { owner: after[0]!.manuscript_block_id, offset: 0 };
+  let index = indexOf(previous);
+  // The new Blocks of a split follow the Block that keeps its ID.
+  while (index + 1 < after.length && !earlier.includes(after[index + 1]!.manuscript_block_id)) index += 1;
+  return { owner: after[index]!.manuscript_block_id, offset: after[index]!.text.length };
+}
+
+/** `selected` of the text `before` in the text `after`: each end stays at its place in its Block or candidate, or goes as after a removal. */
+export function keptPlaces(selected: Selected, before: readonly Block[], after: readonly Block[]): Selected {
+  const place = (at: Place) => before.some((block) => block.manuscript_block_id === at.owner)
+    && !after.some((block) => block.manuscript_block_id === at.owner) ? placeAfterRemoval(before, after, at.owner) ?? at : at;
+  return selected && { anchor: place(selected.anchor), head: place(selected.head) };
+}

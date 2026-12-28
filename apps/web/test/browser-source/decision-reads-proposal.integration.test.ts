@@ -509,14 +509,14 @@ it.each(DECISIONS)("sends no %s that waits when a Run gives its candidate anothe
   }, undefined, { otherConflict: control === "withdraw" });
 });
 
-it("takes no input while a decision reads", async () => {
+it("holds the save of a letter while a decision reads", async () => {
   await withCards("reject", async (view) => {
     await view.listAhead();
     await clickThatReads(view, "reject");
     await view.caretInThird();
     await userEvent.keyboard("?");
     expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, reads: view.fake.heldProposalReads() })
-      .toEqual({ third: "Third", reads: 2 });
+      .toEqual({ third: "Third?", reads: 2 });
     view.fake.releaseRead(-1);
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect({ decided: view.decided, other: view.card(OTHER) !== null, edits: view.fake.edits })

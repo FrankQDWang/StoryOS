@@ -375,7 +375,7 @@ describe("in the full workspace", () => {
   });
 
   // The card of the selected text shows for a selection in a focused editor.
-  it("keeps the selection, and shows its card again after 复制 and not after 拒绝", async () => {
+  it("keeps the selection, and shows its card again after 复制 and after 拒绝", async () => {
     await updateClipboardPermission({ action: "grant" });
     const { workspace } = await open((fake) => {
       fake.routes.set(`POST ${P}/proposals/${PROPOSAL}/rejections`, async (init) => {
@@ -397,6 +397,6 @@ describe("in the full workspace", () => {
     await press.mouse.up();
     await expect.poll(() => workspace.server.answered.some((name) => name.endsWith("/rejections"))).toBe(true);
     await expect.poll(() => document.querySelector(".block-proposal")).toBeNull();
-    expect(shown().card).toBe(false);
+    await expect.poll(shown).toEqual({ card: true, selected: "on" });
   });
 });

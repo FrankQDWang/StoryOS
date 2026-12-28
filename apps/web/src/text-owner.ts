@@ -432,6 +432,11 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         saves.wake();
       };
     },
+    /** After `pause`: waits for the saves that went out. True when the Server has no text that the page has no answer for. */
+    async sendsEnd(): Promise<boolean> {
+      await saves.rests();
+      return !server.isBehind && !ofChapter().some(isSent);
+    },
     /** The Session of the open Chapter after a decision or an Author Undo of the page. The texts go on its text. */
     installs(read: GetEditorSessionResponse): void {
       server.install(read);

@@ -37,6 +37,7 @@ export function ManuscriptStatisticsPanel({
   fetchImpl,
   currentChapterId,
   saveState,
+  acceptedRevision,
   treeRevision,
   openTree,
   open,
@@ -47,6 +48,8 @@ export function ManuscriptStatisticsPanel({
   fetchImpl: typeof fetch;
   currentChapterId: string;
   saveState: string;
+  /** The Revision of the last 接受 whose text came into this editor part, with no save. */
+  acceptedRevision?: string | undefined;
   /** The revision of the tree of this open, or `undefined` before the tree read of this open gave it. */
   treeRevision: string | undefined;
   /** `true` when `treeRevision` is of the tree read of this open, and not of a later tree read, for example after a
@@ -61,7 +64,7 @@ export function ManuscriptStatisticsPanel({
   const outcome = answer?.projectId === projectId ? answer.outcome : undefined;
   const shownCount = useShownChapterCharacterCount();
   const last = useRef<{ projectId: string; open: unknown; chapterId: string; treeRevision: string | undefined;
-    saveState: string; saving: boolean }>(undefined);
+    acceptedRevision: string | undefined; saveState: string; saving: boolean }>(undefined);
   const reading = useRef<Reading>(undefined);
   useEffect(() => () => {
     stop(reading.current);
@@ -87,11 +90,11 @@ export function ManuscriptStatisticsPanel({
     // The open starts its statistics and tree reads together. Its first tree needs no second read.
     const sameTree = sameChapter && (earlier.treeRevision === treeRevision
       || earlier.treeRevision === undefined && treeRevision !== undefined && openTree);
-    if (sameTree && earlier.saveState === saveState && !earlier.saving) {
+    if (sameTree && earlier.acceptedRevision === acceptedRevision && earlier.saveState === saveState && !earlier.saving) {
       last.current = { ...earlier, treeRevision };
       return;
     }
-    last.current = { projectId, open, chapterId: currentChapterId, treeRevision, saveState, saving: false };
+    last.current = { projectId, open, chapterId: currentChapterId, treeRevision, acceptedRevision, saveState, saving: false };
 
     const read = async () => {
       const { page, cancel } = early ?? startStatisticsRead({ baseUrl, projectId, fetchImpl });
@@ -126,7 +129,7 @@ export function ManuscriptStatisticsPanel({
       current.cancel();
       void read();
     }, AUTHOR_EDIT_BATCH_IDLE_MS);
-  }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
+  }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, acceptedRevision, treeRevision, openTree, open]);
 
   // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
   const count = <span>本章 {shownCount ?? "—"} 字</span>;

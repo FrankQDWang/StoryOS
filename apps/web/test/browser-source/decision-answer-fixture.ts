@@ -27,7 +27,7 @@ const project = (workspace: AnswerWorkspace) => ({ project_id: workspace.partiti
  * and each other effect keeps the expected head and no Commit (crates/storyos-server/src/accept_proposal.rs:85-123).
  */
 export async function acceptanceAnswer(body: string, key: string, workspace: AnswerWorkspace, proposalId: string,
-  effect: { kind: string; reason?: string; authoritative_commit_id?: string;
+  effect: { kind: string; reason?: string; authoritative_commit_id?: string; project_activity_position?: string;
     authoritative_revision?: { revision_id: string; body?: string; blocks?: readonly object[] } }) {
   const request = JSON.parse(body) as AcceptProposalRequest;
   const input = request.accept_proposal_input;

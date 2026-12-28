@@ -65,85 +65,43 @@ it("keeps the match of a search result in view when the Proposal focus of an ear
       .toEqual({ selected: "星辰", inView: true });
   });
 
-it("gives the caret of an accepted removal when the editor accepts input, and not after an act of the author", async () => {
-  const two = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Two." }];
-  // A second open Proposal shows its candidate after the mount, and its projection replaces the document.
+it("gives the next editor part the caret of the earlier one, but no focus that the author has elsewhere", async () => {
+  const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Two." }];
+  const earlier = [blocks[0]!, { manuscript_block_id: BLOCKS[1]!, text: "Removed." }, blocks[1]!];
+  // An open Proposal shows its candidate after the mount, and its projection replaces the document.
   const second: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Two, again.", eligible: true,
     candidateEditable: true, expectedHeads: [PROPOSAL] };
-  const end = { blockId: BLOCKS[0]!, offset: 4 };
-  type Act = "none" | "late" | "pointer" | "key" | "body key" | "focus";
-  const rows: { name: string; blocks: typeof two; caret?: typeof end; act: Act; earlier?: Act }[] = [
-    { name: "a second open Proposal", blocks: two, caret: end, act: "none" },
-    { name: "a second open Proposal after the start of input", blocks: two, caret: end, act: "late" },
-    { name: "the only Block", blocks: [{ manuscript_block_id: BLOCKS[1]!, text: "" }],
-      caret: { blockId: BLOCKS[1]!, offset: 0 }, act: "none" },
-    { name: "a key on the page body during the read-only time", blocks: two, caret: end, act: "body key" },
-    { name: "a new Chapter", blocks: two, act: "none" },
-    { name: "a pointer down", blocks: two, caret: end, act: "pointer" },
-    { name: "a key in another control", blocks: two, caret: end, act: "key" },
-    // #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts).
-    { name: "a move of the focus to another control by the page", blocks: two, caret: end, act: "focus" },
-    // The same Chapter again in the same editor part, after an earlier editor took the caret or cancelled it.
-    { name: "a later editor after the caret was taken", blocks: two, caret: end, earlier: "none", act: "none" },
-    { name: "a later editor after a cancel", blocks: two, caret: end, earlier: "pointer", act: "none" },
-  ];
-  const mount = async (blocks: typeof two, holder: { current: typeof end | undefined }, act_: Act) => {
+  const at = (owner: string, anchor: number, head = anchor) => ({ anchor: { owner, offset: anchor }, head: { owner, offset: head } });
+  const observed = [];
+  for (const { name, selected, focused = true, elsewhere = false } of [
+    { name: "a caret in a Block", selected: at(BLOCKS[2]!, 2) },
+    { name: "a selection", selected: at(BLOCKS[2]!, 1, 3) },
+    { name: "a caret in a Block that left", selected: at(BLOCKS[1]!, 3) },
+    { name: "an editor with no focus", selected: at(BLOCKS[2]!, 2), focused: false },
+    { name: "a focus in another control", selected: at(BLOCKS[2]!, 2), elsewhere: true },
+  ]) {
     const host = document.createElement("div");
     const other = document.createElement("input");
     document.body.append(host, other);
     const root = createRoot(host);
-    const show = (editable: boolean, proposals: BlockProposalProjection[]) => withActEnvironment(async () => {
-      await act(async () => {
-        root.render(createElement(ManuscriptEditor, { blocks, editable, proposals, acceptedCaret: holder }));
+    if (elsewhere) other.focus();
+    for (const proposals of [[], [second]]) {
+      await withActEnvironment(async () => {
+        await act(async () => { root.render(createElement(ManuscriptEditor, { blocks, editable: true, proposals,
+          keptCaret: { selected, blocks: earlier, focused } })); });
       });
-    });
-    try {
-      await show(false, []);
-      if (act_ !== "late") await show(false, [second]);
-      else await show(true, []);
-      if (act_ === "pointer") document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-      if (act_ === "body key") document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-      if (act_ === "key") {
-        other.focus();
-        other.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-        other.blur();
-      }
-      if (act_ === "focus") other.focus();
-      await show(true, [second]);
-      const editor = host.querySelector("[data-manuscript-editor]");
-      const selection = getSelection()!;
-      const focused = document.activeElement === editor;
-      // The caret as the paragraph of the manuscript and the offset in it.
-      const anchor = selection.anchorNode;
-      const paragraph = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("p");
-      const index = Array.from(editor?.querySelectorAll(":scope > p") ?? []).indexOf(paragraph!);
-      return [focused, focused ? [index, selection.anchorOffset] : null];
-    } finally {
-      await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
-      host.remove();
-      other.remove();
-      (document.activeElement as HTMLElement | null)?.blur();
     }
-  };
-  const observed = [];
-  for (const row of rows) {
-    const holder = { current: row.caret };
-    if (row.earlier !== undefined) await mount(row.blocks, holder, row.earlier);
-    observed.push([row.name, ...await mount(row.blocks, holder, row.act)]);
+    const selection = getSelection()!;
+    const paragraph = selection.anchorNode?.parentElement?.closest("p")?.textContent;
+    observed.push([name, document.activeElement === host.querySelector("[data-manuscript-editor]")
+      ? [paragraph, selection.anchorOffset, selection.focusOffset] : document.activeElement === other]);
+    await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
+    host.remove();
+    other.remove();
   }
-  expect(observed).toEqual([
-    ["a second open Proposal", true, [0, 4]],
-    ["a second open Proposal after the start of input", true, [0, 4]],
-    ["the only Block", true, [0, 0]],
-    ["a key on the page body during the read-only time", true, [0, 4]],
-    ["a new Chapter", false, null],
-    ["a pointer down", false, null],
-    ["a key in another control", false, null],
-    ["a move of the focus to another control by the page", false, null],
-    ["a later editor after the caret was taken", false, null],
-    ["a later editor after a cancel", false, null],
-  ]);
+  expect(observed).toEqual([["a caret in a Block", ["Two.", 2, 2]], ["a selection", ["Two.", 1, 3]],
+    ["a caret in a Block that left", ["One.", 4, 4]], ["an editor with no focus", false], ["a focus in another control", true]]);
 });
 
 it("puts the caret and the focus mark of a location link to a removal on its target Block and its card", async () => {
@@ -199,14 +157,15 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   expect(observed).toEqual([["the removal card", expected], ["a replacement card, then the removal card", expected]]);
 });
 
-it("keeps the caret of an accepted removal after an earlier location link, and follows a new location link", async () => {
+it("keeps the caret of the earlier editor part after an earlier location link, and follows a new location link", async () => {
   // Blocks A and C stay after the removal of B, and an open replacement of C has the location focus of an earlier link.
   const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Three." }];
   const replacement: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Three, again.", eligible: true,
     candidateEditable: true, expectedHeads: [PROPOSAL] };
   const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[2]! };
-  const holder = { current: { blockId: BLOCKS[0]!, offset: 4 } as { blockId: string; offset: number } | undefined };
+  const end = { owner: BLOCKS[0]!, offset: 4 };
+  const keptCaret = { selected: { anchor: end, head: end }, blocks, focused: true };
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -214,7 +173,7 @@ it("keeps the caret of an accepted removal after an earlier location link, and f
   const show = (editable: boolean, focusProposal: ProposalFocus) => withActEnvironment(async () => {
     await act(async () => {
       root.render(createElement(ManuscriptEditor, { blocks, editable, proposals: [replacement], focusProposal,
-        acceptedCaret: holder }));
+        keptCaret }));
     });
   });
   const caret = () => {
@@ -224,7 +183,7 @@ it("keeps the caret of an accepted removal after an earlier location link, and f
     return [element?.closest(".block-proposal") === null ? element?.closest("p")?.textContent : "candidate",
       selection.anchorOffset];
   };
-  await show(false, earlier);
+  await show(true, earlier);
   await show(true, earlier);
   const afterReopen = caret();
   // A new location action on the same link.

@@ -35,8 +35,8 @@ export async function start(fields: object = ONE, prepare: (server: Workspace["s
 }
 export async function accepted(workspace: Workspace, text = NEW) {
   await click("[data-proposal-accept]");
-  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
-    .toEqual([[], text, "saved", true]);
+  await expect.poll(() => [cards(), body(workspace), serverText(workspace), document.querySelector("[data-accepted-text]"),
+    workspace.saveState(), workspace.shown().editable]).toEqual([[], text, text, null, "saved", true]);
 }
 /** The page in the first frame after the key Z of `press`. */
 export async function frameOfUndo<Seen>(seen: () => Seen, press = undo) {
