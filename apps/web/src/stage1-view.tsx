@@ -24,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView, shownWith } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isDecision, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -405,9 +405,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       void readTree();
       const { current } = chosen;
       if (current?.chapterId !== chapterId || current.selection === undefined) return;
-      // An act that waits can delete the Chapter.
-      const { confirmed, entries } = props.authorQueue.snapshot();
-      if (confirmed === undefined || chapterName(shownWith(confirmed, entries), chapterId) === undefined) return;
       caretStore.current = { chapterId, selection: current.selection };
       editor.current?.openCreatedChapter(chapterId);
     };
