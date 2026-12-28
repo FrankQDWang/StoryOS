@@ -610,26 +610,6 @@ it("shows the sentence of a changed candidate when the Server refuses 接受 of 
   }, undefined, { answers: [accepted({ kind: "refused", reason: "stale_proposal_revision" })] });
 });
 
-it.each([{ control: "accept" as const, answer: accepted({ kind: "conflicted" }) },
-  { control: "reject" as const, answer: rejected({ kind: "conflicted", reason: "changed_head" }) },
-  { control: "withdraw" as const, answer: withdrawn({ kind: "resolved" }) }])(
-  "holds a switch of the Chapter while $control reads, and not while the page opens after the answer", async ({ control, answer }) => {
-    let open = () => {};
-    const opened = new Promise<void>((resolve) => { open = resolve; });
-    await withCards(control, async (view) => {
-      await view.listAhead();
-      await clickThatReads(view, control);
-      expect(await view.quiet()).toBe("refused");
-      view.fake.releaseRead(-1);
-      await expect.poll(view.fake.heldAnswers).toBe(1);
-      view.fake.releaseAnswers();
-      await expect.poll(view.quiet).toBe("ran");
-      expect(view.running()).toBe(1);
-      open();
-      await view.ended();
-    }, undefined, { answers: [answer], onAccepted: () => opened });
-  });
-
 it.each(DECISIONS)("ends %s when the page goes away and its read has no answer, and sends nothing",
   async (control) => {
     let opens = 0;

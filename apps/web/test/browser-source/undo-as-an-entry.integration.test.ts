@@ -39,10 +39,9 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   ["a click on another Chapter", ({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH],
   ["the return to a candidate in another Chapter", () => click("[data-proposal-return]"), SWITCH],
   ["a command of the tree", async () => {
-    await click(`[data-chapter-menu="${CHAPTER_C}"]`);
-    await click('[data-menu-row="rename"]');
-    await userEvent.keyboard("{End}?{Enter}");
-  }, `PATCH ${P}/chapters/${CHAPTER_C}`],
+    await click(`[data-chapter-menu="${CHAPTER_B}"]`);
+    await click('[data-menu-row="up"]');
+  }, RENAME_B],
 ])("does %s after an Author Undo and the letter after it", async (_name, act, command) => {
   const workspace = await start(ONE, withReturn);
   await rename();
