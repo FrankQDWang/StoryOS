@@ -929,9 +929,9 @@ function ProjectEditorView({
 
   const readOnlyPart = editorState.kind === "editor-in-other-tab";
   // A read-only editor has no writing controller and no input to wait for.
-  const runWhenQuiet = <Result,>(command: (projection: PendingEditProjection | null) => Promise<Result>, queued = false) =>
+  const runWhenQuiet = <Result,>(command: (projection: PendingEditProjection | null) => Promise<Result>, options?: { queued: boolean }) =>
     writing === undefined ? command(null).then((result) => ({ kind: "ran" as const, result }))
-      : writing.runAfterQuiesce(command, { queued });
+      : writing.runAfterQuiesce(command, options);
 
   // Without a ready editor, a selected Chapter opens read-only.
   const browseChapter = (chapterId: string) => {
@@ -1389,7 +1389,7 @@ function ProjectEditorView({
         replaced = true;
         // The next command of the queue finds the new part.
         flushSync(() => { onReopened(next); });
-      }, true);
+      }, { queued: true });
       // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
       // not for a save that gets no answer.
       await writing?.whenComposed();

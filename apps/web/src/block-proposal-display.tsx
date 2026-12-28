@@ -269,16 +269,14 @@ export function BlockProposalDisplay({
   const pressWaits = editorProps.history?.waiting.undoWaits === true;
   // The cards at the click of a decision or at the press of an Author Undo that goes through the Server, and the ones
   // that ⌘Z gave back, until the page has them from the Server and can take a decision (ADR 0153): a read can fail.
-  const [keptCards, setKeptCards] = useState<readonly BlockProposalProjection[]>(() => {
-    const given = histories?.openCards;
-    return given?.chapterId === chapterId ? given.cards : [];
-  });
+  const [given] = useState(() => histories?.openCards?.chapterId === chapterId ? histories.openCards : undefined);
+  const [keptCards, setKeptCards] = useState<readonly BlockProposalProjection[]>(given?.cards ?? []);
   useEffect(() => { if (histories !== undefined) histories.openCards = undefined; }, []);
   // A decision kept these cards, and not an Author Undo: they keep their buttons.
   const [pressable, setPressable] = useState(keptCards.length > 0);
   /** The last read of each Proposal, also of an earlier display. */
   const lastProposals = useRef<Map<string, BlockProposalInspect>>(undefined);
-  lastProposals.current ??= new Map((histories?.openCards?.proposals ?? []).map((proposal) => [proposal.proposal_id, proposal]));
+  lastProposals.current ??= new Map((given?.proposals ?? []).map((proposal) => [proposal.proposal_id, proposal]));
   for (const { proposal } of reads) if (proposal !== undefined) lastProposals.current.set(proposal.proposal_id, proposal);
   const shownCards = useRef<readonly BlockProposalProjection[]>([]);
   /** The cards of the page, also the ones that a decision with no answer took away: it can give them back. */
@@ -487,25 +485,27 @@ export function BlockProposalDisplay({
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);
   const [readAgainCount, setReadAgainCount] = useState(0);
+  /** The cache of this scope, Chapter, and Server. A decision can need it before the first reads of the display. */
+  const readCache = () => {
+    const identity = [scope.owner_user_id, scope.project_id, chapterId, editorProps.baseUrl, editorProps.fetchImpl];
+    if (proposalReads.current?.matches(identity) !== true) {
+      proposalReads.current = new ProposalReadCache(identity, (locator) => readProposal(scope, locator, editorProps.baseUrl,
+        editorProps.fetchImpl), () => setReadAgainCount((value) => value + 1));
+    }
+    return proposalReads.current;
+  };
   // The reads of decisions (#2541). A run of the reads that started before the last one changes nothing.
   const decisionReads = useRef(0);
   const listHeads = openList.kind === "listed" && !listFailed ? openList.heads.join("|") : "";
   useEffect(() => {
     let active = true;
-    const identity = [scope.owner_user_id, scope.project_id, chapterId, editorProps.baseUrl, editorProps.fetchImpl];
-    let cache = proposalReads.current;
-    if (cache === undefined || !cache.matches(identity)) {
-      cache = new ProposalReadCache(identity, (locator) => readProposal(scope, locator, editorProps.baseUrl,
-        editorProps.fetchImpl), () => setReadAgainCount((value) => value + 1));
-      proposalReads.current = cache;
-    }
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
     // A failed list gives no heads. A truncated list gives the heads that it has.
     const outcomeCount = outcome.count;
     const decisionRead = decisionReads.current;
     // The read of an outcome takes no read in flight, which can have started before the outcome.
-    void cache.readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
+    void readCache().readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
       heads: openList.kind === "reading" ? undefined : openList.kind === "listed" && !listFailed ? openList.heads : [],
     }).then(async (result) => {
@@ -766,11 +766,11 @@ export function BlockProposalDisplay({
     }
     // A new editor part can have no read yet. A save of the earlier part can have changed the Proposal, so this one reads it.
     const shown = shownRead(target.proposalId);
-    const displayed = shown?.proposal ?? atPress;
     const current = shown !== undefined && revisionsAtClick(target.proposalId, target.revisionId).every((head) => currentRead(shown, head))
-      && displayed.operations.every((operation) => {
-        const revisions = now?.candidates.get(`${displayed.proposal_id}:${operation.operation_id}`)?.revisions ?? [];
-        return !revisions.includes(displayed.revision_id) || revisions.at(-1) === displayed.revision_id;
+      && shown.proposal.operations.every((operation) => {
+        const { proposal_id: id, revision_id: revision } = shown.proposal;
+        const revisions = now?.candidates.get(`${id}:${operation.operation_id}`)?.revisions ?? [];
+        return !revisions.includes(revision) || revisions.at(-1) === revision;
       });
     // The decision is for what the author saw at the press, also when the page read a later Revision while it waited.
     const forDecision = (proposal: BlockProposalInspect) => {
@@ -783,11 +783,10 @@ export function BlockProposalDisplay({
       });
       return fits === undefined ? { sentence: CHANGED_SENTENCE } : { proposal: fits, headRevisionId };
     };
-    const cache = proposalReads.current;
-    if (current || cache === undefined) {
-      return displayed.revision_id === atPress.revision_id ? { proposal: displayed, headRevisionId } : forDecision(displayed);
+    if (current) {
+      return shown.proposal.revision_id === atPress.revision_id ? { proposal: shown.proposal, headRevisionId } : forDecision(shown.proposal);
     }
-    const answer = displayEnded.current ? undefined : await Promise.race([cache.readForDecision(shown?.locator
+    const answer = displayEnded.current ? undefined : await Promise.race([readCache().readForDecision(shown?.locator
       ?? proposalLocatorOf(target.proposalId, atPress.source) ?? { proposalId: target.proposalId, runId: "", decisionId: "" }),
       new Promise<undefined>((resolve) => { endRead.current = () => resolve(undefined); })]);
     if (answer === undefined) return undefined;
@@ -796,6 +795,7 @@ export function BlockProposalDisplay({
     // The display takes the latest read.
     decisionReads.current += 1;
     setReadAgainCount((value) => value + 1);
+    // With no read of it yet, the list of the new part gives the Proposal, and the display then reads it.
     setReads((items) => items.map((item) => item.locator.proposalId === target.proposalId
       ? answer.latest : item));
     return forDecision(proposal);
@@ -841,6 +841,10 @@ export function BlockProposalDisplay({
   const decide = (kind: DecisionKind, target: DecisionTarget) => {
     if (busy()) return;
     const { proposalId } = target;
+    const operationIds = kind === "withdraw" ? "*" : target.operationIds ?? [target.operationId];
+    // A second click can come before the first one took the card away.
+    if (decisions.snapshot().entries.some((entry) => isDecision(entry) && entry.phase !== "back"
+      && [target.operationId, ...operationIds].some((id) => isOf(entry.act, proposalId, id)))) return;
     const card: Partial<BlockProposalProjection> | undefined = [...projections, ...kind === "reject" ? absentTargets : []]
       .find((item) => item.proposalId === proposalId && item.operationId === target.operationId);
     const proposal = lastProposals.current!.get(proposalId);
@@ -859,7 +863,6 @@ export function BlockProposalDisplay({
     setKeptCards(cardsToKeep());
     setPressable(true);
     histories?.proposalChapters.set(proposalId, proposal.chapter_id);
-    const operationIds = kind === "withdraw" ? "*" : target.operationIds ?? [target.operationId];
     holdCandidateReferences(scope, proposalId, operationIds);
     onDecisionPress?.();
     const work = shownWork?.start();
