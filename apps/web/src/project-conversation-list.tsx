@@ -15,7 +15,7 @@ const MENU_MAX_HEIGHT = 405;
 
 /**
  * The menu of 历史对话: the Project Conversations of the Project, the newest first, each with the relative time of its
- * newest Run (ADR 0094). The open Conversation has the check, and a choice of it reads it again, as an open does. The
+ * newest Run. The open Conversation has the check, and a choice of it reads it again, as an open does. The
  * menu reads the Host each time it opens. An entry has no rename control, no delete control, and no other control of a
  * Conversation.
  */

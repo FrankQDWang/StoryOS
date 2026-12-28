@@ -19,7 +19,7 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// instructions (ADR 0103), the sentences of the limit of RunSteps (ADR 0103),
 /// the request of a Subrun (ADR 0103), the Host Tool `start_subrun` with its paragraph
 /// of the Host instructions (ADR 0103), the Host sentence after a response with no
-/// function call (ADR 0110), the `finish` call with the final answer in its argument
+/// function call (ADR 0111), the `finish` call with the final answer in its argument
 /// `answer` (ADR 0111), the `propose_edit` text of the removal of a block (ADR 0116), the
 /// text of the Blocks that a `propose_edit` call can change (ADR 0117), the list
 /// `used_memory` of the `finish` call of a Run of the author with its Host sentences (ADR 0131),

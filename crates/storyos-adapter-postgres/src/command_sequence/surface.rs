@@ -166,7 +166,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 /// those rows in one fixed order.
 ///
 /// A command settles in three round trips: its reads go with the claim of its key, its writes go in
-/// one group, and the `COMMIT` goes alone. Some commands have more (ADR 0165).
+/// one group, and the `COMMIT` goes alone (ADR 0165). Some commands have more.
 pub(crate) trait ProjectCommand: Sync {
     const SPEC: CommandSpec<Self::Error>;
     /// The settlement error. A command that refuses before its Admission declares

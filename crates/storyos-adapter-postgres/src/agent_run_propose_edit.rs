@@ -37,7 +37,7 @@ pub(crate) async fn screen(
     }) {
         return Ok(batch);
     }
-    // A steering input permits the next call, as a steering decision does (ADR 0091).
+    // A steering input permits the next call, as a steering decision does.
     let active: String = client
         .query_one(
             "SELECT active_decision_position::text FROM storyos.agent_runs

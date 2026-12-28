@@ -66,7 +66,7 @@ pub type CreateAgentRunOutcome = TransitionOutcome<(), Infallible, Infallible, I
 
 /// Classify one createAgentRun against assistance, conversation, and Working Target.
 ///
-/// Each refusal comes before the Admission of the command. The order (ADR 0138, ADR 0140):
+/// Each refusal comes before the Admission of the command. The order:
 /// assistance; the Conversation is missing; the named Run is outside it; the named Run of a
 /// branch has no final answer; the named Run has a following turn; the Chapter; busy. A page
 /// with an old view of the Conversation so gets 409 each time. The Skill selection comes after

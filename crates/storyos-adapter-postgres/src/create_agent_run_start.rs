@@ -47,7 +47,7 @@ pub(crate) struct StartPlan {
 
 impl StartPlan {
     /// Writes the rows of the start in one group. The first start after a change of the
-    /// destination of the deployment writes its new binding first (ADR 0165).
+    /// destination of the deployment writes its new binding first.
     pub(super) async fn write(
         mut self,
         client: &Client,

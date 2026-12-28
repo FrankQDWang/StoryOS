@@ -507,7 +507,7 @@ test("guidance after a candidate Decision revises that Run's exact output and pr
     const after = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     assert.equal(current.status, "completed");
     assert.equal(current.conversation_id, created.conversation_id);
-    // The guidance starts a new RunStep, and that RunStep sends the candidate of the first revision (ADR 0091).
+    // The guidance starts a new RunStep, and that RunStep sends the candidate of the first revision.
     const guided = await inspectRun(started.baseUrl, { projectId, fetchImpl }, created.effect.run_id,
       await queryPostgres(`SELECT model_attempt_id::text FROM storyos.model_attempts
         WHERE run_id = '${created.effect.run_id}'::uuid AND decision_position = 2;`));
@@ -523,7 +523,7 @@ test("guidance after a candidate Decision revises that Run's exact output and pr
     assert.deepEqual(current.decision.locations?.[0]?.outcome, { kind: "revised", proposal_id: proposalId,
       operation_id: before.proposal.operation_id, revision_id: after.proposal.revision_id,
       prior_revision_id: revised.proposal.revision_id, validation_receipt_id: after.proposal.validation_receipt.validation_receipt_id });
-    // The Run read gives each Proposal of the Run in its order, and the last one is the derived decision (ADR 0091).
+    // The Run read gives each Proposal of the Run in its order, and the last one is the derived decision.
     assert.deepEqual(current.results?.map((result) => result.kind === "proposal"
       && result.locations.map(({ outcome }) => outcome.kind === "revised" && outcome.revision_id)),
     [[revised.proposal.revision_id], [after.proposal.revision_id], false]);

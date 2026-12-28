@@ -53,7 +53,7 @@ pub(crate) async fn session_after_command(
         ),
         latest_open_author_action(client, scope),
     );
-    // The first error in the order of the statements is the error of the one that failed (ADR 0165).
+    // The first error in the order of the statements is the error of the one that failed.
     let row = row.map_err(session_database_error)?;
     let members: Vec<String> = members
         .map_err(session_database_error)?

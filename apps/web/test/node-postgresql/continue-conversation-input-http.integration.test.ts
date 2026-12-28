@@ -119,7 +119,7 @@ test("author messages are limited by characters, not UTF-8 bytes", async () => {
 test("continuation consumes an eligible prior binding and keeps current input inspectable", async () => {
   await drainLeftoverWork();
   const prepared = await prepare(started.baseUrl, id("c411"), "Continue Novel", "c42");
-  // The continuation of a Run belongs to its first RunStep. The default read shows the closing RunStep (ADR 0091).
+  // The continuation of a Run belongs to its first RunStep. The default read shows the closing RunStep.
   const step = (runId: string) => inspectFirstRunStep(started.baseUrl, prepared, runId);
   const first = await admit(started.baseUrl, prepared, id("c431"), FIRST);
   const firstInspect = await inspectRun(started.baseUrl, prepared, first.effect.run_id);

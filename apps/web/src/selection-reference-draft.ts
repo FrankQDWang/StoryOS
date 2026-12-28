@@ -99,7 +99,7 @@ export function draftEntries(scope: ProjectScope): DraftReference[] {
 
 /**
  * The references that a message sends. A reference that waits for the new blocks of an accepted candidate is not
- * sent: its candidate is decided, and the Host refuses a reference to it (ADR 0106).
+ * sent: its candidate is decided, and the Host refuses a reference to it.
  */
 export function sentDraftEntries(entries: readonly DraftReference[]): DraftReference[] {
   return entries.filter((entry) => entry.split === undefined);
@@ -265,8 +265,7 @@ export function draftLabels(entries: readonly Pick<DraftReference, "label">[]): 
  * - Else the reference leaves the draft, because the accepted Revision does not have the parts.
  * - A document of the Revision before the acceptance changes nothing: the editor can show it before it loads the
  *   accepted Revision.
- * - A document of another Revision shows first: the reference leaves with no sentence, as for deleted text
- *   (ADR 0106).
+ * - A document of another Revision shows first: the reference leaves with no sentence, as for deleted text.
  */
 export function showAcceptedSplits(scope: ProjectScope, chapterId: string, revisionId: string,
   blocks: readonly { manuscript_block_id: string; text: string }[], tree: ChapterOrder | undefined): void {

@@ -37,7 +37,7 @@ test("the Run read gives each result in the order in which the model made them",
     const [researchArtifactId, researchDecisionId] = (await queryPostgres(`
       SELECT research_artifact_id::text || '|' || decision_id::text FROM storyos.research_artifacts
        WHERE run_id = '${created.effect.run_id}'::uuid`)).split("|");
-    // The derived decision keeps the Proposal for a client that reads one kind (ADR 0091).
+    // The derived decision keeps the Proposal for a client that reads one kind.
     assert.ok(run.decision.kind === "prose_change" && run.decision.opened_proposal.kind === "present");
     const proposalId = run.decision.opened_proposal.proposal_id;
     assert.deepEqual(run.results?.map((result) => result.kind), ["research_artifact", "proposal", "answer"]);

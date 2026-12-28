@@ -104,7 +104,7 @@ impl PriorResponse {
     }
 
     /// The stored facts of the response for a request of the claimed Run at `place`. Core decides
-    /// (ADR 0110).
+    /// (ADR 0111).
     pub(crate) fn calls(
         &self,
         claim: &ClaimedAgentRun,
@@ -120,7 +120,7 @@ impl PriorResponse {
 
     /// The count of the calls of the response, or 0 for the response of the last RunStep of an
     /// earlier Run. That response is not a function request, and the Host executed none of its
-    /// calls, so the request answers them as unexecuted calls (ADR 0091).
+    /// calls, so the request answers them as unexecuted calls.
     fn earlier_or_own_calls(&self, claim: &ClaimedAgentRun) -> usize {
         match self.run_id == claim.run_id || self.function_request {
             true => self.calls.len(),
@@ -151,7 +151,7 @@ impl PriorResponse {
     }
 
     /// The output text that a request at `place` gives each call of the response when the response
-    /// is not a function request: the sentence of an unexecuted call (ADR 0091). The Host executed
+    /// is not a function request: the sentence of an unexecuted call. The Host executed
     /// no call of such a response. The compaction estimate counts these texts, as the request
     /// sends them.
     pub(crate) fn unexecuted_call_outputs(&self, place: storyos_core::RunStepPlace) -> Vec<String> {
@@ -163,7 +163,7 @@ impl PriorResponse {
 
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`
     /// answers. The Host executed none of them: they are the calls of the last RunStep of the
-    /// limit (ADR 0091). A function request has a ToolCall for each call, so each of
+    /// limit (ADR 0111). A function request has a ToolCall for each call, so each of
     /// its calls must have its output.
     pub(crate) fn unexecuted_calls(
         &self,

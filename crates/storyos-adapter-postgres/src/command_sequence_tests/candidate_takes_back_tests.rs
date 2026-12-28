@@ -493,7 +493,7 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
 }
 
 /// The membership and the reservation of the Block, and the pending Operation, go in a second group
-/// of reads, so a save of a candidate has one more round trip than a save of the Chapter (ADR 0165).
+/// of reads, so a save of a candidate has one more round trip than a save of the Chapter.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_of_a_candidate_takes_four_round_trips_on_a_warm_connection() {

@@ -1,4 +1,4 @@
-/* The settings card of a Project (ADR 0094). */
+/* The settings card of a Project. */
 /* The settings card: 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge. Only the
    section scrolls; in 人物, the list and the file scroll alone. */
 .settings-card { width: min(920px, calc(100vw - 80px)); height: min(680px, calc(100vh - 80px)); padding: 0; }

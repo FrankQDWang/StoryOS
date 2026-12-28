@@ -41,7 +41,7 @@ pub(crate) fn run_step_place(
 /// with the `tool_choice` of that RunStep, as for a created response (ADR 0091, ADR 0088). The
 /// Host executes no call of the last RunStep. A response of that RunStep that advances the
 /// continuation keeps its calls as evidence, because the request that names it answers each of
-/// them (ADR 0091). The calls of another response leave the items.
+/// them. The calls of another response leave the items.
 pub(crate) fn recovered_outcome(
     run: &RunPhaseRow,
     response: &mut storyos_application::ModelResponse,

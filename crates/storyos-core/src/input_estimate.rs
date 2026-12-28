@@ -33,7 +33,7 @@ pub struct InputEstimateFacts<'a> {
     /// The output of each call of the response with the `finish` call of an earlier Run. The Run
     /// of the request has no ToolCall for those calls (ADR 0111).
     pub earlier_run_outputs: &'a [String],
-    /// The output of each call of the prior response that the Host did not execute (ADR 0091).
+    /// The output of each call of the prior response that the Host did not execute.
     pub unexecuted_call_outputs: &'a [String],
     /// The call of each function output of `record`, in item order. Only a full input sends a
     /// call.

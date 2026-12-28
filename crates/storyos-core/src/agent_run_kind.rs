@@ -5,7 +5,7 @@ use crate::{
 };
 
 /// The most RunSteps of one capture. It is an initial value, and S7-D7 can change it. A Run of
-/// the author keeps `MAX_RUN_STEPS` (ADR 0091).
+/// the author keeps `MAX_RUN_STEPS`.
 pub const MEMORY_CAPTURE_MAX_RUN_STEPS: u64 = 8;
 
 /// The most RunSteps of one Subrun (ADR 0103).
@@ -98,7 +98,7 @@ impl AgentRunKind {
     }
 
     /// Whether the dispatch of the Run rebuilds an expired prior response. A background Run has
-    /// no Conversation, so it has no prior response (ADR 0091).
+    /// no Conversation, so it has no prior response.
     pub fn rebuilds_expired_reference(self) -> bool {
         self.has_conversation()
     }
@@ -176,7 +176,7 @@ impl AgentRunKind {
 
     /// The one operation that the Host executes in the last RunStep of a Run of the kind: the
     /// output Tool of a background Run. The Host executes no call of the last RunStep of a Run of
-    /// the author (ADR 0091).
+    /// the author (ADR 0111).
     fn last_step_operation(self) -> Option<ToolOperation> {
         match self {
             Self::MemoryCapture => Some(ToolOperation::RecordMemoryObservations),

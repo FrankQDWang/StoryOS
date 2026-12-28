@@ -183,7 +183,7 @@ test("a second growth over a Block that is not adjacent to the run is refused", 
     { reference: added, manuscript_block_ids: seeded.chapter.current_revision.blocks.slice(2)
       .map((block) => block.manuscript_block_id), availability: { kind: "current" } }]);
   // The Host refuses the `propose_edit` call and returns the reason to the model. The Run decision stays the first
-  // growth, and the final text is advice (ADR 0091).
+  // growth, and the final text is advice.
   assert.equal(await queryPostgres(`SELECT string_agg(state || ':' || coalesce(refusal, ''), ' ' ORDER BY decision_position)
     FROM storyos.tool_calls WHERE run_id = '${run.run_id}'::uuid AND function_name = 'propose_edit';`),
   "settled: refused:change_shape");

@@ -217,7 +217,7 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
       assert.equal(later.successor_settles_predecessor, false);
       if (disposition === "dispatched") {
         assert.equal(run.status, "completed");
-        // The default read shows the closing RunStep. The lost create of the first RunStep stays uncertain (ADR 0091).
+        // The default read shows the closing RunStep. The lost create of the first RunStep stays uncertain.
         const predecessor = await getAgentRun({ baseUrl: server.baseUrl, projectId: setup.projectId, runId,
           fetchImpl: setup.fetchImpl, modelAttemptId: later.predecessor_model_attempt_id });
         assert.ok(predecessor.model_attempt.kind === "present");

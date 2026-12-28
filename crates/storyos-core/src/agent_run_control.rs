@@ -120,7 +120,7 @@ pub fn classify_cancel_agent_run(
     }
 }
 
-/// The RunStep that would read a steering input (ADR 0091).
+/// The RunStep that would read a steering input.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SteeringReader {
     OrdinaryRunStep,

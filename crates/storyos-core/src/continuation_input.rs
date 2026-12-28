@@ -16,7 +16,7 @@ pub enum PriorInput {
 }
 
 /// What the prior response of a request called, and so the Host sentence of the request (ADR
-/// 0110). Only a Run of the author has a Conversation, so only its requests name a prior response:
+/// 0111). Only a Run of the author has a Conversation, so only its requests name a prior response:
 /// a Subrun and a background Run send the full input in each request (ADR 0085).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PriorResponseCalls {

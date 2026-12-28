@@ -15,7 +15,7 @@ use crate::statement_cache::Client;
 
 /// Writes the Admission, the Domain Receipt, the counters, the profile or zero-authority records, and
 /// the fence of one classified command in one group. The database runs them in their order, and the
-/// first error in this order is the error of the command (ADR 0165).
+/// first error in this order is the error of the command.
 pub(super) async fn settle_classified<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,

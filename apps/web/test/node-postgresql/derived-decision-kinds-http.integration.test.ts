@@ -31,7 +31,7 @@ test("the tool loop fake derives advisory, prose_change with locations, and rese
       return run.decision;
     };
 
-    // A final answer with no Proposal and no Research Artifact is advisory (ADR 0091).
+    // A final answer with no Proposal and no Research Artifact is advisory.
     const advisory = await settled("e1", "Help with this passage.");
     assert.ok(advisory.kind === "advisory");
     assert.equal(advisory.text, ADVISORY);

@@ -597,7 +597,7 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
     assert_eq!((sent, list_tokens), (without_list + 50, Some(50)));
 }
 
-/// ADR 0056 and ADR 0110: after a response of the Run with no function call, the
+/// ADR 0056 and ADR 0111: after a response of the Run with no function call, the
 /// expected input is the Host sentence of the RunStep, after the current input only when it
 /// replaced the earlier input. The last RunStep counts only the two facts.
 #[test]

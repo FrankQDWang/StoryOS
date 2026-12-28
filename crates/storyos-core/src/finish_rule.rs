@@ -14,7 +14,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolChoice {
     /// A request before the last RunStep. The route does not enforce it, so a response can have
-    /// a text and no function call (ADR 0110, ADR 0111).
+    /// a text and no function call (ADR 0111).
     Required,
     /// The request of the last RunStep and a compaction summary request. The route does not
     /// enforce it.
@@ -40,7 +40,7 @@ macro_rules! no_answer_facts {
 
 /// The one input of a request of a Run of the author after a response of its Run with no function
 /// call and no final answer, after the current input when that input replaced the earlier input
-/// (ADR 0110, ADR 0111). A Subrun and a background Run name no prior response, so they get no Host
+/// (ADR 0111). A Subrun and a background Run name no prior response, so they get no Host
 /// sentence: each of their requests sends the full input again.
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_answer_facts!(),
@@ -48,7 +48,7 @@ pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
-/// request give the one action that is left (ADR 0110).
+/// request give the one action that is left (ADR 0111).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_answer_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
@@ -123,7 +123,7 @@ impl RunStepPlace {
     }
 
     /// The output of each function call of a response of the last RunStep. The request that
-    /// names that response sends it, because each function call needs an output (ADR 0091).
+    /// names that response sends it, because each function call needs an output.
     pub fn unexecuted_call_output(self) -> String {
         format!(
             "StoryOS did not execute this call, because the Run reached its limit of {} \

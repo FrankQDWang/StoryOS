@@ -1,5 +1,5 @@
 //! The input items that one model request sends, from the facts of the request (ADR 0085,
-//! ADR 0089, ADR 0091, ADR 0102, ADR 0110, ADR 0111). A Model Provider Adapter changes each item
+//! ADR 0089, ADR 0091, ADR 0102, ADR 0111). A Model Provider Adapter changes each item
 //! into its wire form, and it decides nothing about which item goes.
 
 use crate::{PriorInput, PriorResponseCalls};

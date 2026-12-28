@@ -265,7 +265,7 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     );
 }
 
-/// Only a branch reads the final answer of the named Run (ADR 0140, "The Refusals"). The proof is
+/// Only a branch reads the final answer of the named Run (ADR 0140). The proof is
 /// the plan of the admission query: a test of the answer cannot show it, because Core ignores the
 /// fact for a version and for a message after a named Run. The final answer read is the only part
 /// of the query that reads `storyos.model_attempts` and `storyos.tool_calls` (its two sources, the

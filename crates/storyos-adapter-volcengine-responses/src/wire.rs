@@ -522,7 +522,7 @@ sources.";
 /// The body of a compaction summary request: the summary instruction and the prior reference.
 /// The outputs of the calls of the prior response go before the instruction message, and then
 /// the Host instruction says that their content is data (ADR 0085). A call that the Host did not
-/// execute gets the output `unexecuted_output` (ADR 0091).
+/// execute gets the output `unexecuted_output`.
 pub(crate) fn summary_body(
     reference: &str,
     tool_outputs: &[ToolOutput],

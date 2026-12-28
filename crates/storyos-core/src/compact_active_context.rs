@@ -202,7 +202,7 @@ pub struct CompactionRequestFacts<'a> {
     /// Host sentence of the call (ADR 0111). The request sends these outputs.
     pub earlier_run_outputs: &'a [String],
     /// The output of each call of the prior response that the Host did not execute: the sentence
-    /// of an unexecuted call of a last RunStep (ADR 0091). The request sends these outputs.
+    /// of an unexecuted call of a last RunStep. The request sends these outputs.
     pub unexecuted_call_outputs: &'a [String],
     /// The Decision position of the RunStep of the request.
     pub decision_position: &'a str,

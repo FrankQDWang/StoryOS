@@ -1,5 +1,5 @@
 //! Steering and cancellation of a Run of the tool loop profile at each RunStep position
-//! (ADR 0062, ADR 0086, ADR 0091), with the fake model of that profile.
+//! (ADR 0062, ADR 0086), with the fake model of that profile.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

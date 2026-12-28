@@ -130,7 +130,7 @@ pub(crate) async fn persist_uncertain_attempt(
             }
         }
     }
-    // The Step Snapshot of the Tool Exposure (ADR 0084). A later validation reads it, never the
+    // The Step Snapshot of the Tool Exposure. A later validation reads it, never the
     // current Registration.
     payload["step_snapshot"] = serde_json::json!({
         "tool_exposure": request.tool_exposure.snapshot(),
