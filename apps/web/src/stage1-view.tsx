@@ -1678,6 +1678,8 @@ function ProjectEditorView({
                 opened }) : openControlledProject({ baseUrl, projectId: state.project.project.project_id,
                 fetchImpl: read, cryptoImpl }));
               limit.throwIfAborted();
+              // A switch of the Chapter ended before this open, so its Chapter stays.
+              if (shownChapterRef.current !== selectedChapter.chapter.chapter_id) return;
               // The next act of the queue finds the new part.
               flushSync(() => { onReopened(next); });
             });
