@@ -212,6 +212,7 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
     };
   }, [shown]);
   useLayoutEffect(() => { if (given !== undefined && hasChapter(confirmed, given.chapterId)) applied.current = given.chapterId; });
+  useLayoutEffect(() => { if (confirmed !== undefined) texts?.treeHas((id) => hasChapter(confirmed, id)); }, [confirmed, texts]);
   return { shown, now: () => now.current,
     opens: wanted && hasChapter(confirmed, given.chapterId) && !createOf(entries, given.chapterId),
     show(next) {

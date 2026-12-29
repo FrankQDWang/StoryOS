@@ -69,8 +69,6 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let part: TextsPart | undefined;
   // It takes text beside the Chapter of the part. Nothing of it goes before its Session, because the Server can refuse it.
   let made: MadeChapter | undefined;
-  // The saved text of `made` when another part adopted after it was the open Chapter.
-  let madeBase: readonly ManuscriptParagraph[] | undefined;
   let asked = false;
   // The texts up to `through` go. A later one waits for a pause of the input.
   let through = texts.last;
@@ -388,16 +386,17 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     });
   };
 
+  /** The text of the open Chapter, or of the one of `makes`, before the text with the sequence `at`. */
+  const textBefore = (id: string, at = Infinity) => {
+    const last = textsOf(id).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
+    return { last, blocks: last?.after ?? (id === chapterId ? server.blocks : made!.blocks()!) };
+  };
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
   const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
-    const last = textsOf(into).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
-    const before = last?.after ?? (into === chapterId ? server.blocks : madeBase ?? made!.blocks()!);
+    const { last, blocks: before } = textBefore(into, at);
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
   };
-  /** The text of the Chapter of `makes`. */
-  const madeText = (): readonly ManuscriptParagraph[] | undefined => made && (textsOf(made.chapterId).filter(inChapter).at(-1)?.after
-    ?? (made.chapterId === chapterId ? server.blocks : madeBase ?? made.blocks()));
   const candidateInput = ({ target, priorText, resultingBody }: CandidateSelectionEdit) => {
     const candidate = { ...target, revision_id: server.latest(target.revision_id) };
     const owner = ownerOf(candidate);
@@ -437,7 +436,6 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     adopt(read: GetEditorSessionResponse | undefined, next?: TextsPart): () => void {
       part = next;
       [asked, halted, unreadable] = [false, false, false];
-      if (made !== undefined && made.chapterId === chapterId) madeBase = server.blocks;
       if (read === undefined) server.clear();
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
@@ -456,7 +454,6 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
      */
     makes(next: MadeChapter): (end: MadeEnd) => boolean {
       made = next;
-      madeBase = undefined;
       view = undefined;
       return (end) => {
         if (made === next) made = undefined;
@@ -468,8 +465,17 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       };
     },
 
+    /** The Chapters that the tree has now. The letters that wait for another one go into the list. */
+    treeHas(has: (id: string) => boolean): void {
+      for (const id of forOpen) {
+        if (has(id)) continue;
+        forOpen.delete(id);
+        void change(toList(textsOf(id), place, { chapterRemoved: true }));
+      }
+    },
+
     /** The text of the Chapter `id` of `makes`, with its letters. */
-    textOf: (id: string) => made?.chapterId === id ? madeText() : undefined,
+    textOf: (id: string) => made?.chapterId === id ? textBefore(id).blocks : undefined,
 
     /**
      * Takes one input of the open Chapter, or of the Chapter `into` of `makes`. Gives the key of its text, or `undefined` when the page takes no more input: then the text of the

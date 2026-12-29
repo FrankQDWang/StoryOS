@@ -210,21 +210,22 @@ is open.
 
 Before a chapter switch, the client saves the text of the open Chapter, or it
 refuses the switch with a sentence. A text with no answer waits in the store, and
-returning to a chapter shows it again. A match of the search, a source link, a
-candidate of another Chapter, and a new Chapter show the other Chapter only at
-the end of the switch. Until then the editor takes no input, because no save could
-go. A switch that fails gives the input back.
+returning to a chapter shows it again. A candidate of another Chapter shows that
+Chapter only at the end of the switch. Until then the editor takes no input,
+because no save could go. A switch that fails gives the input back.
 
-A tab shows the selected chapter at once as an Arriving
-Chapter, from a copy in the memory of the tab, while the switch above runs with
-no change
+A tab shows a new Chapter, a selected one, or the one that ⌘Z opens at once as an
+Arriving Chapter, a selected one from a copy in the memory of the tab, while the
+switch above runs with no change
 ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
 Its letters go into the Journal from the first one, with the Chapter and the text
 before them, and the open of the Chapter sends them on the text of the Server.
 When the switch fails, the Chapter stays with its letters, and the open goes
-again. After a load before the open, the letters wait in the Journal for the open
-of their Chapter, and that open puts them on its text by the rule of section 3.
-They go into the recovery list when the Server does not have the Chapter.
+again. After a conflict that names another Current Chapter, that open reads the
+Project before its command. After a load before the open, the letters wait in the
+Journal for the open of their Chapter, and that open puts them on its text by the
+rule of section 2.2.1. They go into the recovery list when the Server does not
+have the Chapter any more.
 
 ## 5. Activity convergence, Snapshot, and resync
 

@@ -70,7 +70,7 @@ export function ManuscriptTree({
   focusText?: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
-  /** The new Chapter that shows. */
+  /** The Arriving Chapter that shows. */
   arriving?: Pick<ArrivingChapter, "chapterId" | "hasInput" | "controls"> | undefined;
 }) {
   const arrivingRef = useRef(arriving);

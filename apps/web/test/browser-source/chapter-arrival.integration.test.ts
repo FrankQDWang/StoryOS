@@ -1283,12 +1283,13 @@ it("keeps an Arriving Chapter with an open IME composition when the switch fails
   focusManuscriptEnd(editor, window);
   await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
   await expect.poll(() => manuscriptBody(editor)).toBe("Betazhong");
-  const answered = workspace.server.answered.length;
+  workspace.stopIdle();
   workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([READ_B]);
-  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  await expect.poll(workspace.idles).toBe(1);
   const during = { ...workspace.shown(), same: workspace.editor() === editor };
   workspace.server.refuse.delete(READ_B);
+  workspace.stopIdle(false);
+  workspace.runIdle();
   await applyTrustedInput({ operation: "insert_text", text: "中" });
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }), { timeout: 5_000 }).toEqual({ ...READY, body: "Beta中", save: "saved" });

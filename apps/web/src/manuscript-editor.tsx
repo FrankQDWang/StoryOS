@@ -588,7 +588,7 @@ export function ManuscriptEditor({
   useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
     goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined });
 
-  // A new Chapter, a source link, or ⌘Z opens its Chapter at the start.
+  // A new Chapter and a source link open their Chapter at the start.
   useEffect(() => {
     if (editor === null || initialSelection === undefined || !showsJump(initialSelection)) return;
     const size = editor.state.doc.content.size;

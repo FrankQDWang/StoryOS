@@ -1137,6 +1137,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     }
     return live.length > 0;
   };
+  /** The number of the idle timers that wait. */
+  const idleCount = () => idles.filter((idle) => !idle.cleared).length;
   const writingTimers: Parameters<typeof mountStage1View>[1]["writingTimers"] = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
@@ -1298,7 +1300,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy,
     holdPauses, pause,
     saveState, failure, activity, footer,
-    typeAtEnd, stopIdle, runIdle, reload, page: () => root,
+    typeAtEnd, stopIdle, runIdle, idles: idleCount, reload, page: () => root,
     /** The workspace of the Editor Session of the last load of the page. */
     workspace: () => {
       if (lastLoad.state.kind !== "project-ready" || lastLoad.state.editor.kind !== "editor-ready") {

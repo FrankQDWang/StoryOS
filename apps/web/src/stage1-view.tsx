@@ -138,7 +138,7 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   /** The events of the Activity of the Project after the position of the tab. */
   onProjectActivity: (events: readonly ProjectActivityEvent[]) => void;
   authorQueue: AuthorQueue;
-  /** The new Chapter that the author sees in the place of the one of the Editor Session. */
+  /** The Arriving Chapter, which the author sees in the place of the one of the Editor Session. */
   arrivals: Arrivals;
   /** The undo and redo steps of each Chapter. They live longer than each editor part. */
   histories: ChapterHistories;
@@ -244,6 +244,9 @@ type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPl
 const noChanges = () => () => {};
 
 /** The Chapter that a state opens. */
+/** True for an open with no answer to one of its reads. The open of an Arriving Chapter with letters then goes again. */
+const openStopped = (state: ControlledProjectState): boolean => state.kind === "project-blocked"
+  || state.kind === "project-ready" && state.editor.kind === "editor-read-only-recovery";
 const openChapterOf = ({ project: { project }, chapter }: ProjectReadyState): string =>
   project.open.kind === "current_chapter" ? project.open.current_chapter_id : chapter.chapter.chapter_id;
 
@@ -667,6 +670,8 @@ function ProjectEditorView({
   const newestRef = useRef<string | undefined>(undefined);
   // The Current Chapter of the Server as this tab knows it. Each Set Current Chapter command expects it.
   const serverChapterRef = useRef(currentChapterId);
+  // True after a conflict told that the Server has another one. The next switch reads it before its command.
+  const serverMovedRef = useRef(false);
   // True after a command of this editor part had an effect. The Server then gave the Editor Session a new base, also
   // when the Current Chapter is again the Chapter of this editor.
   const movedRef = useRef(false);
@@ -1122,16 +1127,18 @@ function ProjectEditorView({
           keepsCopy(settled);
           for (;;) {
             const chapter = goal();
-            // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
-            // sends a command. The read is the reopen when the goal is that Chapter (ADR 0168).
-            if (resultUnknownRef.current) {
+            // After an unknown result, or a conflict, the tab reads the Project to learn the Current Chapter of the Server
+            // before it sends a command. The read is the reopen when the goal is that Chapter (ADR 0168).
+            if (resultUnknownRef.current || serverMovedRef.current) {
               const next = await reopen(chapter);
               if (generation !== switchGenerationRef.current) return;
-              if (next.kind !== "project-ready" && next.kind !== "empty-project-ready") {
+              if (next.kind !== "project-ready" && next.kind !== "empty-project-ready"
+                || openStopped(next) && arrivals.now()?.hasInput() === true) {
                 setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
                 return;
               }
               setResultUnknown(false);
+              serverMovedRef.current = false;
               const open = next.project.project.open;
               const current = next.kind === "project-ready" && open.kind === "current_chapter"
                 ? open.current_chapter_id : undefined;
@@ -1165,7 +1172,6 @@ function ProjectEditorView({
               if (target === undefined) {
                 // With no fact "no open suggestion", the tab reads the open suggestions together with the Chapter
                 // read, so that the Arriving Chapter can accept input before the switch ends (ADR 0168).
-                // Only a selection in the contents has an Arriving Chapter.
                 if (arrivals.now()?.selected === true && copies.get(chapter)?.noOpenSuggestion !== true) void copies.readSuggestions(chapter);
                 const write = copies.chapterRead(chapter);
                 const opened = await openSelectedChapter({
@@ -1212,6 +1218,7 @@ function ProjectEditorView({
               if (switched === undefined) continue;
               if (switched.effect.kind !== "authoritative_applied"
                 && switched.effect.kind !== "no_effect") {
+                serverMovedRef.current = switched.effect.kind === "conflicted" && switched.effect.reason === "stale_current_chapter";
                 // The command had no effect, so the switch goes on to the newest selection from the Current Chapter
                 // that the tab knows (ADR 0168).
                 if (generation === switchGenerationRef.current && chapter !== goal()) continue;
@@ -1252,7 +1259,7 @@ function ProjectEditorView({
             if (chapter !== goal()) continue;
             // The failure screen has no way back to the workspace, so a waiting selection runs from this editor part, and the
             // open of an Arriving Chapter with letters goes again.
-            if (next.kind === "project-blocked" && (waitingStore.current !== undefined || arrivals.now()?.hasInput() === true)) {
+            if (openStopped(next) && (waitingStore.current !== undefined || arrivals.now()?.hasInput() === true)) {
               setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
               return;
             }
@@ -1284,7 +1291,8 @@ function ProjectEditorView({
       } finally {
         stays?.();
         void endStructure(handedOff);
-        // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
+        // A switch that reached the editor starts this part again. After each other end, the
+        // Arriving Chapter with letters stays, and the earlier Chapter shows again without them.
         if (generation === switchGenerationRef.current) {
           newestRef.current = undefined;
           // The Server gave the Editor Session a new base, so this editor accepts no input until a reopen.
@@ -1317,7 +1325,7 @@ function ProjectEditorView({
     openWaitsRef.current = false;
     setOpenTries((count) => count + 1);
   };
-  // The new Chapter opens when the Server has it and no other step runs. Each of these waits ends with a draw: the queue tells the
+  // The Arriving Chapter opens when the Server has it and no other step runs. Each of these waits ends with a draw: the queue tells the
   // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
     if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureRuns() || decisionsHold() || undoRuns()
@@ -1673,7 +1681,7 @@ function ProjectEditorView({
               const next = await (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
                 projectId: state.project.project.project_id, fetchImpl, cryptoImpl }));
               // One lost answer does not take the letters off the page, so the open goes again.
-              if (next.kind === "project-blocked" && chapterId !== null && arrivals.now()?.hasInput() === true) {
+              if (openStopped(next) && chapterId !== null && arrivals.now()?.hasInput() === true) {
                 serverChapterRef.current = chapterId;
                 movedRef.current = goesAgain = true;
                 return;
@@ -1925,7 +1933,7 @@ function EmptyProjectReadyView({
             search={search} />
           {search.matches}
           {failure === undefined ? null : <p role="alert">{failure}</p>}
-              <ManuscriptTree
+          <ManuscriptTree
             plusSlot={plusSlot}
             hidden={search.showsMatches}
             projectId={project.project.project_id}
@@ -2427,7 +2435,7 @@ function Stage1View({
           const opens = () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl, cryptoImpl });
           let next = await opens();
           // One lost answer does not take the letters off the page.
-          while (next.kind === "project-blocked" && open.current && arrivals.now()?.hasInput() === true) {
+          while (openStopped(next) && open.current && arrivals.now()?.hasInput() === true) {
             await openPauses.wait();
             next = await opens();
           }

@@ -1,6 +1,6 @@
 # Put the Letters of an Arriving Chapter into the Store at Once
 
-The author types at once after the choice of a Chapter, but its Editor Session needs some seconds. The page kept these letters in memory. A crash lost them. A row of the store has its Chapter and its whole text since [ADR 0167](0167-store-the-unsaved-text-as-the-whole-text.md), so that reason is gone.
+The author types at once after the choice of a Chapter, but its Editor Session needs some seconds. The page kept these letters in memory, because a row of the store had no Chapter of its own. A crash lost them. Since [ADR 0167](0167-store-the-unsaved-text-as-the-whole-text.md) a row has its Chapter and its whole text.
 
 The page shows an Arriving Chapter from its copy in memory: a new Chapter, a clicked one, or the one that ⌘Z opens. Its letters go into the owner of the unsaved text at once, and the open sends them. After a failed open, they stay, and the open goes again.
 

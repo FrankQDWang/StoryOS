@@ -58,7 +58,3 @@ _Avoid_: Optimistic authority, hidden pending state, network acknowledgement as 
 **Arriving Chapter**:
 The Chapter that the author made, selected, or gets back with ⌘Z, on the page from that press until its editor is open, or until the page goes to another Chapter. The page shows it at once, a selected one from a copy in the memory of the tab. Its letters go into the Local Edit Journal at once ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
 _Avoid_: Current Chapter, provisional Chapter, preview Chapter
-
-**Arrival Input**:
-The author input in an Arriving Chapter. It is ordinary unsaved text: the open of the Chapter sends it, and what the Server cannot take goes into 本地恢复内容 (ADR 0168).
-_Avoid_: held input, draft, a notice of its own

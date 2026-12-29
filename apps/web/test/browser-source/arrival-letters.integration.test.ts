@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { AUTHOR_EDITS, CHAPTER_B, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { undo } from "./undo-decision-page.ts";
@@ -19,6 +19,7 @@ const start = (setup: (server: Page["server"]) => void = () => {}) => openWorksp
   Object.assign(server, { acceptEdits: true, sessionBases: true });
   setup(server);
 });
+const list = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim());
 const saves = (page: Page) => page.server.requests.filter((name) => name === AUTHOR_EDITS).length;
 const held = (page: Page, name: string) => expect.poll(() => page.server.isHeld(name)).toBe(true);
 const ends = (page: Page, title: string, body: string) => expect.poll(() => ({ ...page.ready(), save: page.saveState() }),
@@ -69,14 +70,16 @@ it("saves a letter in A when the way back from B fails one time", async () => {
   await expect.poll(() => page.shown().title).toBe("Chapter A");
   await page.typeAtEnd("?");
   page.server.conflicts.add(CHAPTER);
+  page.stopIdle();
   page.server.release(SWITCH);
-  await expect.poll(() => page.server.switches.length).toBe(2);
-  await frames(60);
-  const during = { ...page.shown(), saves: saves(page) };
+  await expect.poll(() => [page.server.switches.length, page.idles(), saves(page)]).toEqual([2, 1, 1]);
+  const during = page.shown();
   page.server.conflicts.delete(CHAPTER);
+  page.stopIdle(false);
+  page.runIdle();
   await ends(page, "Chapter A", "Base?");
   expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ stored: "Base?",
-    during: { title: "Chapter A", body: "Base?", editable: true, alert: undefined, saves: 1 } });
+    during: { title: "Chapter A", body: "Base?", editable: true, alert: undefined } });
 });
 
 it("a letter in A just before the click on B, then A again", async () => {
@@ -151,14 +154,52 @@ it("the switch to B is refused one time after a letter: B stays, and the open go
   page.button(CHAPTER_B).click();
   await held(page, SWITCH);
   await page.typeAtEnd("!");
+  page.stopIdle();
   page.server.release(SWITCH);
-  await expect.poll(() => page.server.switches.length).toBe(1);
-  await frames(30);
+  await expect.poll(() => [page.server.switches.length, page.idles()]).toEqual([1, 1]);
   const during = page.shown();
   page.server.conflicts.delete(CHAPTER_B);
+  page.stopIdle(false);
+  page.runIdle();
   await ends(page, "Chapter B", "Beta!");
   expect({ during, stored: page.server.texts[CHAPTER_B]!.body }).toEqual({ stored: "Beta!",
     during: { title: "Chapter B", body: "Beta!", editable: true, alert: undefined } });
+});
+
+it.each([["Chapter C", CHAPTER_C, [[CHAPTER, CHAPTER_B], [CHAPTER_C, CHAPTER_B]]], ["Chapter B", CHAPTER_B, [[CHAPTER, CHAPTER_B]]]])(
+  "opens Chapter B and saves its letter when another browser moved the Project to %s", async (_name, current, switches) => {
+    const page = await start();
+    await page.copy(CHAPTER_B);
+    page.server.moveTo(current);
+    page.server.hold(SWITCH);
+    page.button(CHAPTER_B).click();
+    await held(page, SWITCH);
+    await page.typeAtEnd("!");
+    page.server.release(SWITCH);
+    await ends(page, "Chapter B", "Beta!");
+    expect([page.server.switches, page.server.texts[CHAPTER_B]!.body, list()]).toEqual([switches, "Beta!", []]);
+  });
+
+it("opens Chapter B again with its letter when the read of the Editor Session fails", async () => {
+  const page = await start();
+  await page.copy(CHAPTER_B);
+  page.server.hold(SWITCH);
+  page.button(CHAPTER_B).click();
+  await held(page, SWITCH);
+  await page.typeAtEnd("!");
+  const names = page.server.sessionIds().map((id) => `GET ${P}/editor-sessions/${id}`);
+  for (const name of names) page.server.refuse.add(name);
+  page.stopIdle();
+  const before = page.server.requests.length;
+  page.server.release(SWITCH);
+  await expect.poll(() => names.some((name) => page.server.requests.slice(before).includes(name))).toBe(true);
+  await expect.poll(() => page.idles()).toBe(1);
+  const during = page.shown();
+  page.server.refuse.clear();
+  page.stopIdle(false);
+  page.runIdle();
+  await ends(page, "Chapter B", "Beta!");
+  expect(during).toEqual({ title: "Chapter B", body: "Beta!", editable: true, alert: undefined });
 });
 
 it("the title and the text at each frame after a click, and a letter at once", async () => {
@@ -187,7 +228,6 @@ it("the title and the text at each frame after a click, and a letter at once", a
     "Chapter B: !Beta", "Chapter B: !Beta", "!Beta", false]);
 });
 
-const list = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim());
 it.each([
   { text: "stays", stored: "Beta!" },
   { text: "changes before the load", change: "load", stored: "Beta two!" },
@@ -211,4 +251,30 @@ it.each([
   page.button(CHAPTER_B).click();
   await ends(page, "Chapter B", stored);
   expect([list(), page.server.texts[CHAPTER_B]!.body]).toEqual([[], stored]);
+});
+
+it.each(["the author", "another browser"])("puts a letter that waits for B into the list when %s deletes B", async (who) => {
+  const page = await start((server) => { server.deleteChapter = true; });
+  await page.copy(CHAPTER_B);
+  page.server.hold(READ_B);
+  page.button(CHAPTER_B).click();
+  await held(page, READ_B);
+  await page.typeAtEnd("!");
+  await frames(5);
+  await page.reload(true);
+  page.server.release(READ_B);
+  await ends(page, "Chapter A", "Base");
+  expect(list()).toEqual([]);
+  if (who === "the author") {
+    for (const row of [`[data-chapter-menu="${CHAPTER_B}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) {
+      await expect.poll(() => document.querySelector(row)).not.toBeNull();
+      await userEvent.click(document.querySelector(row)!);
+    }
+  } else {
+    page.server.deleteElsewhere(CHAPTER_B);
+    await page.reload(true);
+  }
+  await expect.poll(list).toEqual(["Beta!"]);
+  expect(document.body.textContent).toContain("所在章节已被删除");
+  await ends(page, "Chapter A", "Base");
 });

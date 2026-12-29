@@ -207,23 +207,26 @@ it.each([["no letter", ""], ["a letter", "!"]])("opens a Chapter that the author
   expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ during: "Chapter A", stored: `Ba${letter}se` });
 });
 
-it("keeps the letters on the page, and opens Chapter A later, when its open after the answer fails one time", async () => {
-  const page = await start();
-  await creates(page);
-  page.server.hold(UNDO);
-  await undo();
-  await held(page, UNDO);
-  await userEvent.keyboard("!");
-  page.server.refuse.add(READ_A);
-  const answered = page.server.answered.length;
-  page.server.release(UNDO);
-  await expect.poll(() => page.server.answered.slice(answered).includes(READ_A)).toBe(true);
-  await frames(5);
-  const during = { title: page.shown().title, body: page.shown().body };
-  page.server.refuse.delete(READ_A);
-  await saved(page, "Chapter A", "Ba!se");
-  expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ during: { title: "Chapter A", body: "Ba!se" }, stored: "Ba!se" });
-});
+it.each(["the read of the Chapter", "the read of the Editor Session"])(
+  "keeps the letters on the page, and opens Chapter A later, when %s after the answer fails", async (step) => {
+    const page = await start();
+    await creates(page);
+    page.server.hold(UNDO);
+    await undo();
+    await held(page, UNDO);
+    await userEvent.keyboard("!");
+    const names = step === "the read of the Chapter" ? [READ_A] : page.server.sessionIds().map((id) => `GET ${P}/editor-sessions/${id}`);
+    for (const name of names) page.server.refuse.add(name);
+    page.stopIdle();
+    page.server.release(UNDO);
+    await expect.poll(() => page.idles()).toBe(1);
+    const during = { title: page.shown().title, body: page.shown().body };
+    page.server.refuse.clear();
+    page.stopIdle(false);
+    page.runIdle();
+    await saved(page, "Chapter A", "Ba!se");
+    expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ during: { title: "Chapter A", body: "Ba!se" }, stored: "Ba!se" });
+  });
 
 it("reads the tree and the Chapter together after the answer", async () => {
   const page = await start();
