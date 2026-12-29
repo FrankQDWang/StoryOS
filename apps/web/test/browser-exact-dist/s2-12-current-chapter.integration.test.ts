@@ -19,6 +19,7 @@ import {
   openProjectWithChapters,
   reloadProject,
   typeIntoCurrent,
+  waitSaved,
 } from "../support/exact-dist-frame.ts";
 
 afterEach(async () => {
@@ -62,6 +63,7 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
   await selectEditable("Chapter A");
   expect(manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame)))).toBe("Alpha prose");
   await typeIntoCurrent(frame, ", again", "Alpha prose, again");
+  const typedAgain = await waitSaved(appRoot(frame));
 
   // No Author Undo takes a switch back. The latest action is in Chapter A, so the page of Chapter B names it.
   await selectEditable("Chapter B");
@@ -86,6 +88,8 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame))), { timeout: 15_000 })
     .toBe("Alpha prose");
+  // The undo shows at the key, and its save goes after it.
+  await waitSaved(appRoot(frame), typedAgain);
 
   const childWindow = applicationWindow(frame);
   const authoritativeA = await getChapter({
