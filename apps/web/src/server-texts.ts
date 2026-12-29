@@ -28,6 +28,14 @@ export function createServerTexts() {
     return revisions;
   };
 
+  /** The next Revision of the Proposal of `from` is `to`: a save or an Author Undo made it. Its other candidates keep their texts. */
+  const follows = (from: string, to: string): void => {
+    successors.set(from, to);
+    for (const [owner, item] of candidates) {
+      if (item.revisions.includes(from)) candidates.set(owner, { ...item, revisions: [...item.revisions, to] });
+    }
+  };
+
   /**
    * Takes a read of a Session. An earlier read of the Chapter that the page has changes nothing. When the page changes to
    * another Chapter, an earlier read gives its Session, and the text stays the one of the save.
@@ -81,12 +89,10 @@ export function createServerTexts() {
     revised({ candidate, after, chapter_id: chapter }: UnsavedCandidateText, to: string, read?: GetEditorSessionResponse): void {
       if (read !== undefined && chapter === session?.base_snapshot.chapter_id) install(read);
       const from = candidate.revision_id;
-      successors.set(from, to);
-      for (const [owner, item] of candidates) {
-        if (item.revisions.includes(from)) candidates.set(owner, { ...item, revisions: [...item.revisions, to] });
-      }
+      follows(from, to);
       candidates.set(ownerOf(candidate), { revisions: candidates.get(ownerOf(candidate))?.revisions ?? [from, to], text: after });
     },
+    follows,
     /** The latest Revision that the saves of the page made from `head`. An editor can have an earlier one for a moment. */
     latest: (head: string): string => revisionsFrom(head).at(-1)!,
     /** The candidates with the unsaved `texts` on them. */

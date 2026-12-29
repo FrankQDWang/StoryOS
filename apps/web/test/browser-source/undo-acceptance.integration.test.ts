@@ -529,7 +529,7 @@ it("keeps the card in each frame when the Server gives a new Proposal in its pla
   expect(shown()).toEqual([[OLD, PART, ["接受", "拒绝"]]]);
 });
 
-it("does nothing at a letter in another card from ⌘Z to the end of the reads", async () => {
+it("takes each letter in another card from ⌘Z to the end of the reads", async () => {
   const workspace = await start({ ...TWO, bundle_policy: "independent" });
   const card = ({ operation_id: id }: typeof FIRST_PART, inside = "") =>
     `.block-proposal[data-proposal-operation-id="${id}"] ${inside}`;
@@ -542,17 +542,17 @@ it("does nothing at a letter in another card from ⌘Z to the end of the reads",
   const text = () => document.querySelector(card(FIRST_PART, ".block-proposal-text"))?.textContent;
   await userEvent.click(document.querySelector(card(FIRST_PART, ".block-proposal-text"))!);
   await userEvent.keyboard("{End}y");
-  expect(text()).toBe("First new.");
+  expect(text()).toBe("First new.y");
   const list = openProposals(CHAPTER);
   workspace.server.hold(list);
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.server.isHeld(list), workspace.shown().editable]).toEqual([true, true]);
   await userEvent.click(document.querySelector(card(FIRST_PART, ".block-proposal-text"))!);
   await userEvent.keyboard("{End}y");
-  expect(text()).toBe("First new.");
+  expect(text()).toBe("First new.yy");
   workspace.server.release(list);
-  await expect.poll(() => [body(workspace), buttons(), workspace.saveState(), text(), count(workspace, AUTHOR_EDITS)])
-    .toEqual([OLD, [...READY, ...READY], "saved", "First new.", 0]);
+  await expect.poll(() => [body(workspace), buttons(), workspace.saveState(), text()])
+    .toEqual([OLD, [...READY, ...READY], "saved", "First new.yy"]);
 });
 
 it("exports after the undo", async () => {

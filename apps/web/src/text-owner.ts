@@ -536,6 +536,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       publish();
       saves.wake();
     },
+    /** An Author Undo of a decision gave the Proposal of the Revision `of` its next one `to`: the letters in its other candidates go on that. */
+    follows(of: string, to: string): void {
+      const from = server.latest(of);
+      if (from === to) return;
+      server.follows(from, to);
+      void change({ put: afterRevision(texts.all, from, to) });
+    },
     tryNow,
     /** True from the call of `close`, until no place takes the last letters. */
     get closes(): boolean { return closing !== undefined; },

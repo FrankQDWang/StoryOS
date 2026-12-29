@@ -173,6 +173,11 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
         return { kind: "applied", session: next, noCard: false, reversal: true };
       case "compensated": {
         history.acts.frontierIs(effect.author_undo_frontier_sequence);
+        // The answer names the Proposal only for the Undo of an Acceptance. The cards of a decision are of one Proposal.
+        const decided = history.decisions.get(effect.source_sequence)?.cards[0];
+        if (decided !== undefined && answer.proposal_revision_id != null && [undefined, null, decided.proposalId].includes(answer.proposal_id)) {
+          workspace.texts.follows(decided.revisionId, answer.proposal_revision_id);
+        }
         // The Undo of an Acceptance can give the change to a new Proposal, and an Undo can give no card. Then the change stays decided.
         const givesBack = effect.authoritative_commit_id == null ? !givesNoCard(answer)
           : history.decisions.get(effect.source_sequence)?.cards.some((card) => card.proposalId === answer.proposal_id);

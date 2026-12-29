@@ -44,6 +44,13 @@ test("a kept card takes no input and no decision, and in 需要处理 it has no 
   assert.deepEqual(keptCard(conflict, true), { ...kept, waits: undefined });
 });
 
+test("a kept card that no read gives takes input as before, and none in 需要处理 or while it waits", () => {
+  const kept = (card: BlockProposalProjection, fields: object) => withKeptCards({ cards: [], kept: [card], undone: [], openCandidates: [], stopped: false,
+    stops: false, isGone: () => false, ...fields }).cards.map((item) => item.candidateEditable);
+  assert.deepEqual([kept(CARD, {}), kept({ ...CARD, candidateEditable: false }, {}), kept(CARD, { stopped: true }), kept(CARD, { stops: true }),
+    kept(CARD, { undone: [CARD] })], [[true], [false], [false], [false], [false]]);
+});
+
 test("a decision leaves the other cards, with no decided Operation in their lists", () => {
   const other = { ...CARD, operationId: "o2", blockId: "b2" };
   const cards = [CARD, other, { ...CARD, proposalId: "p2" }];

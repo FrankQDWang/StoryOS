@@ -262,6 +262,8 @@ export function arrivalServer() {
         : { blocks: blocks.map((block, index) => ({ ...block, text: after[index]! })) } };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
+    /** The page will not know the Revision after `head`, so an edit of `head` gets a conflict and is no unexpected request. */
+    leavesHead(head: string) { earlierHeads.add(head); },
     /** Another tab puts `text` before the text of a candidate. An edit of the Revision from before it then conflicts. */
     async editCandidateElsewhere(operationId: string, text: string) {
       const { head, revise } = await server.candidateEdit!(operationId, [{ kind: "replace_selection", from: 0, to: 0, text } as Primitive]);
@@ -585,7 +587,7 @@ export function arrivalServer() {
         const tree = action.act === "tree";
         if (tree) treeRevision += 1;
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
-          ...tree || back === "no_card" ? {} : { proposal_revision_id: "018f0000-0000-7001-8000-000000256301" },
+          ...tree || back === "no_card" ? {} : { proposal_revision_id: typeof back === "string" ? back : "018f0000-0000-7001-8000-000000256301" },
           receipt: { ...undoFixture.receipt, authoritative_revision_ids: [], ...tree ? {} : { authoritative_commit_ids: [] } },
           effect: { ...effect, ...tree ? { authoritative_commit_id: commit } : {}, author_undo_frontier_sequence, source_sequence: action.sequence } });
       }
@@ -594,8 +596,10 @@ export function arrivalServer() {
       texts[current] = { ...action.prior, revision };
       const position = String(nextAction());
       snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
+      server.moveBase(String((request.undo_latest_author_action_input as { editor_session_id?: string }).editor_session_id));
       return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
-        ...action.act === "acceptance" ? { proposal_id: typeof back === "string" ? back : PROPOSAL } : {},
+        ...action.act === "acceptance" ? { proposal_id: typeof back === "string" ? back : PROPOSAL,
+          proposal_revision_id: server.derived.find(([id]) => id === back)?.[1] ?? server.lists[current] } : {},
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
         receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
           .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],

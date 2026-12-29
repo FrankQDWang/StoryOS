@@ -748,18 +748,21 @@ export function BlockProposalDisplay({
   const givenCards = [...undoneCards, ...returned];
   const ended = (card: BlockProposalProjection) => unknownText === undefined && endedInRead(card,
     reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
-  const shown = withKeptCards({ cards: projections, kept: keptCards, undone: givenCards, openCandidates, stops: unknownUndoWaits,
+  /** A kept card shows the letters of after its read. */
+  const withLetters = (card: BlockProposalProjection): BlockProposalProjection => {
+    const own = writing?.candidates.get(`${card.proposalId}:${card.operationId}`);
+    return own?.revisions.includes(card.revisionId) === true ? { ...card, text: own.text, localPending: true } : card;
+  };
+  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: unknownUndoWaits,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: decided.length === 0 && undos.length === 0 && !editable && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && !givenCards.some(samePart(card)) });
-  // A decision closes the other candidates of its Proposal to letters from the press to the answer. A letter in a candidate of
-  // another Proposal goes after the answer. An Author Undo of a decision or of the text can give a card back with another
-  // Revision, so no candidate takes a letter before the read of the cards. The Undo of a command of the tree gives none back.
-  const undoCloses = returned.length > 0 || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
-  const inDecision = new Set(decided.filter(({ phase }) => phase !== "back").map(({ act }) => act.target.proposalId));
-  projections = shown.cards.map((card) => undoCloses || inDecision.has(card.proposalId) ? { ...card, candidateEditable: false } : card);
+  // A decision, and an Author Undo of one, close only the candidates of their own Operations. A letter in each other candidate
+  // goes after the answer. The page does not show the result of a waiting step of the text, so no candidate takes a letter then.
+  const undoCloses = undos.some((entry) => entry.step !== undefined || entry.closes);
+  projections = undoCloses ? shown.cards.map((card) => ({ ...card, candidateEditable: false })) : shown.cards;
   // A Reversal Proposal stands against its Chapter (ADR 0158).
   openCandidates.push(...[...shown.added, ...hiddenCards].flatMap(({ blockId, proposalId, operationId, reversal }) => (reversal === true
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
