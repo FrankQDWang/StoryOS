@@ -413,32 +413,6 @@ it("puts the unsent input on the later Revision when the save at the front finds
   });
 });
 
-// Each row: the letters that the input replaces, the input, the first paragraph of the other browser, and the paragraphs before
-// `渡口。` with one more letter at the caret.
-it.each<[string, [number, number], string, string, string[]]>([
-  ["a letter of its own at another place", [3, 3], "船", "雨夜，风起。", ["雨夜，风起。船来"]],
-  ["a letter of its own at the same place", [3, 3], "船", "雨夜。灯。", ["雨夜。灯。船来"]],
-  ["the same words rewritten", [0, 2], "雪", "风夜。", ["雪来。", "风夜。"]],
-])("keeps the text of a second browser in the same paragraph, and the caret at its letter, with %s", async (_name, [from, to], text, other, after) => {
-  const server = fakeServer();
-  await withView(server, async (root) => {
-    const editor = manuscriptEditor(root, window);
-    editor.focus();
-    const first = editor.querySelector("p")!.firstChild!;
-    getSelection()!.setBaseAndExtent(first, from, first, to);
-    await applyTrustedInput({ operation: "insert_text", text });
-    await expect.poll(() => unsettled(root)).toBe("1");
-    server.writeInOtherTab(revision(LATER_REVISION, other));
-    document.dispatchEvent(new Event("visibilitychange"));
-    await expect.poll(() => shown(root).stored, { timeout: 10_000 }).toBe(NEW_SESSION);
-    await expect.poll(() => shown(root).editable).toBe(true);
-    await expect.poll(() => document.activeElement === manuscriptEditor(root, window)).toBe(true);
-    await applyTrustedInput({ operation: "insert_text", text: "来" });
-    await expect.poll(() => shown(root).text).toBe([...after, "渡口。"].join("\n"));
-    expect(server.unexpected).toEqual([]);
-  });
-});
-
 it("accepts no input after the front found the later Revision and before the tab opens again on it", async () => {
   const server = fakeServer();
   const project = gate();

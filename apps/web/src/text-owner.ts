@@ -198,6 +198,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       else {
         // The texts from before and after the press of a decision that waits stay two texts.
         let [blocks, from] = [server.blocks, 0];
+        const [inputs, shown] = [inputsOf(own.at(-1)!), own.at(-1)!.after];
         for (const to of [...holdsHere(), texts.last]) {
           const part = own.filter(({ sequence }) => sequence > from && sequence <= to);
           if (part.length === 0) continue;
@@ -206,6 +207,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
           blocks = step.remove === undefined ? part.at(-1)!.after : step.put?.filter(inChapter).at(-1)?.after ?? blocks;
           from = to;
         }
+        inputs.history?.edits.merged(server.blocks, shown, blocks);
       }
     }
     for (const text of ofChapter().filter(inCandidate)) {

@@ -242,6 +242,25 @@ export class ChapterEditHistory {
     this.#put(otherMove(move), step);
   }
 
+  /**
+   * The page shows `merged` in the place of `shown`, because another browser saved `saved` (ADR 0107). The steps of a
+   * paragraph that has the changes of the two become one step, which takes only the changes of this page back.
+   */
+  merged(saved: Blocks, shown: Blocks, merged: Blocks): void {
+    for (const to of merged) {
+      const is = (block: ManuscriptParagraph) => block.manuscript_block_id === to.manuscript_block_id;
+      const [from, had] = [saved.find(is), shown.find(is)];
+      if (from === undefined || had === undefined || paragraphsEqual([from], [to]) || paragraphsEqual([had], [to])) continue;
+      const steps = this.#steps.undo.filter(({ candidate, before, after }) => !candidate
+        && [before, after].every((blocks) => blocks.length === 1 && is(blocks[0]!)));
+      if (steps.length === 0) continue;
+      for (const step of steps) this.drop(step);
+      const [selectedBefore, selectedAfter] = [changedEnd([to], [from]), changedEnd([from], [to])]
+        .map((place) => place && { anchor: place, head: place });
+      this.#put("undo", { ...steps.at(-1)!, before: [from], after: [to], selectedBefore, selectedAfter });
+    }
+  }
+
   /** Takes a step off its list, because the page does not have its text now. */
   drop(step: HistoryStep): void {
     this.#runs = false;

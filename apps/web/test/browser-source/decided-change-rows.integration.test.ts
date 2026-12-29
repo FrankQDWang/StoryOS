@@ -32,6 +32,29 @@ it.each(["applied", "rejected"])("shows no jump for a part that was %s before th
   await expect.poll(jumps).toEqual([false, true]);
 });
 
+// The next message put the Run into the history of the record, with the state of its changes at that time. A load reads the
+// Run again, so the rows show the later decisions.
+it.each([["拒绝", "rejected"], ["接受", "applied"], ["no decision", "pending"]] as const)(
+  "shows the jumps of an earlier turn as the Server has them at a load after %s", async (_name, resolution) => {
+    const earlier = "018f0000-0000-7001-8000-000000002657";
+    let read = "";
+    const { server } = await openRows((fake) => {
+      const run = { ...fake.run!, run_id: earlier };
+      // An Undo and a second decision make a later Revision (ADR 0157).
+      const now = JSON.stringify(run).replaceAll('"resolution":"pending"', `"resolution":"${resolution}"`)
+        .replaceAll(`"revision_id":"${RETURN_C.outcome.revision_id}","generation"`, '"revision_id":"018f0000-0000-7001-8000-000000002658","generation"');
+      read = `GET ${P}/agent-runs/${earlier}`;
+      fake.routes.set(read, () => jsonResponse(JSON.parse(now)));
+      fake.run = { ...run, run_id: fake.run!.run_id, results: [], decision: { kind: "absent" } };
+      const [key, stored] = Object.entries({ ...sessionStorage }).find(([name]) => name.startsWith("prose_request:"))!;
+      const record = JSON.parse(String(stored)) as { conversationId: string };
+      sessionStorage.setItem(key, JSON.stringify({ ...record, history: [{ requestId: "018f0000-0000-7001-8000-000000002659",
+        chapterId: CHAPTER, conversationId: record.conversationId, runId: earlier, run, message: "Change two places.", status: "completed" }] }));
+    });
+    await expect.poll(() => server.answered.includes(read)).toBe(true);
+    await expect.poll(jumps).toEqual(resolution === "pending" ? [true, true] : [false, false]);
+  });
+
 it.each(["accept", "reject"] as const)("takes the jump of a change away at the press of %s, and ⌘Z gives it back", async (control) => {
   const { server } = await openRows();
   await expect.poll(jumps).toEqual([true, true]);

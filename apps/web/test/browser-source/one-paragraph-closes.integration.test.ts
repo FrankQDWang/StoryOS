@@ -421,7 +421,7 @@ it("does a 接受 with a letter that comes during the save before it", async () 
   await rests(workspace, ["First new.", "Second2", "Third1"]);
   expect([sends(workspace, ROUTES.accept), cards()]).toEqual([1, []]);
 });
-it("takes no letter in another candidate from the press of a decision to its answer", async () => {
+it("takes a letter in another candidate between the press of a decision and its answer", async () => {
   const workspace = await open(ONE, (server) => { suggestOther(server); });
   await expect.poll(() => cards().length).toBe(2);
   const other = `[data-proposal-operation-id="${THIRD_PART.operation_id}"] .block-proposal-text`;
@@ -429,13 +429,10 @@ it("takes no letter in another candidate from the press of a decision to its ans
   await userEvent.click(element(other)!);
   await userEvent.keyboard("{End}1");
   await frames(5);
-  expect(element(other)!.textContent).toBe("Third new.");
+  expect(element(other)!.textContent).toBe("Third new.1");
   await answer(workspace, "accept");
   await rests(workspace, ["First new.", "Second", "Third"]);
-  await expect.poll(() => element(".block-proposal")?.getAttribute("contenteditable")).toBeNull();
-  await userEvent.click(element(other)!);
-  await userEvent.keyboard("{End}1");
-  await expect.poll(() => element(other)!.textContent).toBe("Third new.1");
+  expect(element(other)!.textContent).toBe("Third new.1");
   await expect.poll(workspace.saveState).toBe("saved");
   expect(recovered()).toBeUndefined();
 });
