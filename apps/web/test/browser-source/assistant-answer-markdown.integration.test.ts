@@ -340,7 +340,7 @@ it("shows the candidate text of a Proposal with its Markdown characters as they 
   const id = "018f0000-0000-7001-8000-000000000f68";
   try {
     projectBlockProposals(editor, [{ proposalId: id, operationId: id, revisionId: id, blockId: BLOCK, sourceRunId: id,
-      sourceDecisionId: id, text, eligible: true, expectedHeads: [id] }]);
+      sourceDecisionId: id, text, eligible: true }]);
     const candidate = editor.view.dom.querySelector(".block-proposal .block-proposal-text")!;
 
     expect({ text: candidate.textContent, elements: candidate.querySelectorAll("strong, em, b, h1").length })

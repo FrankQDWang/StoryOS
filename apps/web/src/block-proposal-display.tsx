@@ -22,7 +22,7 @@ import { closesEditor, type DecisionEntry, type DecisionQueue, isBlind, isDecisi
 import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
-import { authorEditHeads, hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
+import { hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
@@ -638,12 +638,9 @@ export function BlockProposalDisplay({
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
-  // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
+  // The decisions depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
   const allRead = listedIds !== undefined
     && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
-  // A Proposal whose last open part has a decision with an answer is not a head, also before the next read of it.
-  const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal?.operations.some((item) => item.resolution === "pending"
-    && !settledEarlier(proposal, item.operation_id)) === true ? proposal : undefined), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
   // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0158).
@@ -743,7 +740,6 @@ export function BlockProposalDisplay({
       reversal: proposal.kind === "reversal",
       conditionKind: condition,
       validity: proposal.validation,
-      expectedHeads,
       localPending: localText !== undefined,
     });
   }
@@ -1030,8 +1026,7 @@ export function BlockProposalDisplay({
     free: () => ({ blockId: editorProps.blocks.find(({ manuscript_block_id: id }) => !openCandidates.some((open) => open.blockId === id
       && !undone.some(({ cards }) => cards.some((card) => card.blockId === id && card.operationId === open.operationId))))?.manuscript_block_id,
       candidates: readCards.filter(({ candidateEditable }) => candidateEditable === true).map((card) => ({ text: card.text,
-        expectedProposalHeads: card.expectedHeads ?? [], target: { proposal_id: card.proposalId, operation_id: card.operationId,
-          revision_id: card.revisionId, manuscript_block_id: card.blockId } })) }),
+        target: { proposal_id: card.proposalId, operation_id: card.operationId, revision_id: card.revisionId, manuscript_block_id: card.blockId } })) }),
     candidatesRest, cardsWait: () => returned.length > 0,
     candidatesShow: () => readsEnded() && (returned.length === 0 || !candidatesRest()) ? Promise.resolve(candidatesRest())
       : new Promise((end) => { showWaits.current.push(end); }),

@@ -43,7 +43,7 @@ function paragraphs(...texts: string[]): ManuscriptParagraph[] {
 
 function candidateOf(blockId: string, text: string, candidateEditable = true): BlockProposalProjection {
   return { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId, sourceRunId: PROPOSAL,
-    sourceDecisionId: PROPOSAL, text, eligible: true, candidateEditable, expectedHeads: [PROPOSAL] };
+    sourceDecisionId: PROPOSAL, text, eligible: true, candidateEditable };
 }
 
 /** Shows the editor in the editor panel of a workspace of 600 px height, with the title and the status line. */

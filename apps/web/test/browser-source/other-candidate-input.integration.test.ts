@@ -2,10 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, asksToStay, refusedSave } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, P, asksToStay, refusedSave } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, OTHER_PART, PROPOSAL_READ, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2597: the save of one candidate does not stop the input in another open candidate.
 useDecisionPage();
@@ -21,9 +21,9 @@ async function open(fields: object = {}) {
   await saves(workspace, ["First new.", "Second new.", "Third new."]);
   return workspace;
 }
-const typeIn = async (part: number, text: string) => {
+const typeIn = async (part: number, text: string, shown = 3) => {
   const editor = () => document.querySelector<HTMLElement>("[data-manuscript-editor]");
-  await expect.poll(() => [parts().length, editor()?.isContentEditable]).toEqual([3, true]);
+  await expect.poll(() => [parts().length, editor()?.isContentEditable]).toEqual([shown, true]);
   // The caret goes there with no click: the editor takes fast clicks at one place as a double click, which selects text.
   // For 50 ms after a new card, the editor library puts back a caret that a script moved.
   await expect.poll(async () => {
@@ -66,6 +66,27 @@ it.each([["another part", 1, OTHER_PART], ["another Proposal", 2, THIRD_PART]] a
     await workspace.reload();
     await saves(workspace, all);
   });
+
+// The page reads the other Proposal with no end, or its read fails for good. Only the decisions need that read.
+it.each(["has no answer", "fails"])("saves a letter in a candidate while the read of another Proposal %s", async (end) => {
+  let read = "";
+  const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
+    Object.assign(server, { undoEdits: true });
+    suggestOther(server);
+    read = `GET ${P}/proposals/${server.derived[0]![0]}`;
+    if (end === "fails") server.routes.set(read, () => jsonResponse({}, 404));
+    else server.hold(read);
+  }, ".block-proposal");
+  const { server } = workspace;
+  const accept = () => document.querySelector("[data-proposal-accept]:not(:disabled)");
+  await typeIn(0, "a", 2);
+  await saves(workspace, ["First new.a", "Second new."]);
+  expect([accept(), server.unexpected]).toEqual([null, []]);
+  if (end === "fails") return;
+  server.release(read);
+  await saves(workspace, ["First new.a", "Second new.", "Third new."]);
+  await expect.poll(accept).not.toBeNull();
+});
 
 it("keeps the letters in the second part over a reload when the save of the first one stops the editor", async () => {
   const workspace = await open();

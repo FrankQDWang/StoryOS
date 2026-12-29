@@ -62,7 +62,7 @@ async function editorHost() {
 }
 
 const other: BlockProposalProjection = { proposalId: OTHER, operationId: OTHER, revisionId: OTHER, blockId: FIRST,
-  sourceRunId: OTHER, sourceDecisionId: OTHER, text: "Other text.", eligible: false, expectedHeads: [OTHER] };
+  sourceRunId: OTHER, sourceDecisionId: OTHER, text: "Other text.", eligible: false };
 
 const NEW = ["018f0000-0000-7001-8000-000000229605", "018f0000-0000-7001-8000-000000229606"];
 const paragraph = (manuscript_block_id: string, text: string): ManuscriptParagraph => ({ manuscript_block_id, text });

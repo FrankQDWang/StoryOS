@@ -220,7 +220,6 @@ export type ControlledProjectState =
 export interface CandidateSelectionEdit {
   kind: "candidate_selection";
   target: AuthorEditProposalTarget;
-  expectedProposalHeads: string[];
   priorText: string;
   from: number;
   to: number;

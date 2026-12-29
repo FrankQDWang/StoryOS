@@ -52,8 +52,8 @@ export function createTextServer(projectId = PROJECT) {
     const conflict = (reason: "stale_authoritative_head" | "proposal_head_present"): Effect =>
       ({ kind: "conflicted", reason, current_authoritative_revision_id: chapter.revision });
     if (chapter.revision !== request.expected_authoritative_revision_id) return conflict("stale_authoritative_head");
-    // `load_chapter_proposal_heads`: an edit of a candidate names each open head, and an edit of the Chapter the ones of its Blocks.
-    const heads = [...candidates.values()].filter((item) => target != null
+    // `load_chapter_proposal_heads`: an edit of a candidate names the head of its Proposal, and an edit of the Chapter the ones of its Blocks.
+    const heads = [...candidates.values()].filter((item) => target?.proposal_id === item.target.proposal_id
       || request.expected_proposal_head_revision_ids.includes(item.target.revision_id)
       || JSON.stringify(primitives).includes(item.target.manuscript_block_id!)).map((item) => item.target.revision_id).sort();
     if (String(heads) !== String(request.expected_proposal_head_revision_ids)) return conflict("proposal_head_present");
@@ -151,8 +151,7 @@ export function createTextServer(projectId = PROJECT) {
       if (operation !== undefined) {
         return server.on("candidate", async () => {
           const item = candidates.get(operation);
-          return jsonResponse(item === undefined ? null : { revision: item.target.revision_id, text: item.text,
-            heads: [...candidates.values()].map(({ target }) => target.revision_id).sort() });
+          return jsonResponse(item === undefined ? null : { revision: item.target.revision_id, text: item.text });
         });
       }
       if (route === "GET test-chapters") return server.on("chapters", async () => jsonResponse([...chapters.keys()]));

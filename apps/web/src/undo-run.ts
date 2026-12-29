@@ -40,7 +40,7 @@ export class AuthorUndoUnchangedError extends Error {
 /** The places of a save with no change: a Block of the Chapter with no open candidate, and each candidate that takes input. */
 export interface FreePlaces {
   readonly blockId: string | undefined;
-  readonly candidates: readonly (Pick<CandidateSelectionEdit, "target" | "expectedProposalHeads"> & { readonly text: string })[];
+  readonly candidates: readonly (Pick<CandidateSelectionEdit, "target"> & { readonly text: string })[];
 }
 
 /** The editor part that shows the page at the turn of an Author Undo. */

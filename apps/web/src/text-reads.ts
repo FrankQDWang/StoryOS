@@ -14,11 +14,10 @@ export function createTextReads(baseUrl: string, projectId: string): TextReads {
         .map((operation) => operation.manuscript_block_id)));
     },
     async candidate(target, fetchImpl) {
-      const { closure, chapter_id: chapterId, operations, revision_id: revision } = await proposal(target.proposal_id, fetchImpl);
+      const { closure, operations, revision_id: revision } = await proposal(target.proposal_id, fetchImpl);
       const own = operations.find((operation) => operation.operation_id === target.operation_id && operation.resolution === "pending");
       if (closure !== "open" || own === undefined) return undefined;
-      const heads = (await list(chapterId, fetchImpl)).map((entry) => entry.revision_id).sort();
-      return { revision, heads, text: own.candidate_text };
+      return { revision, text: own.candidate_text };
     },
     async chapters(fetchImpl) {
       const tree = await getManuscriptTree({ baseUrl, projectId, fetchImpl });

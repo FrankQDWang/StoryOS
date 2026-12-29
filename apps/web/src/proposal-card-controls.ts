@@ -18,7 +18,7 @@ export type ProposalCardFacts = {
     targetChanged: boolean;
   };
   local: {
-    /** The page read each listed Proposal. */
+    /** The page read each listed Proposal. A decision waits for this, and a letter in the candidate does not. */
     allRead: boolean;
     sessionOpen: boolean;
     editable: boolean;
@@ -44,7 +44,8 @@ const acceptableValidation = (result: string | undefined) => result === "valid" 
  */
 export function proposalCardControls({ proposal, operation, local }: ProposalCardFacts): ProposalCardControls {
   // A click with a read that is not current reads its Proposal itself (#2541).
-  const controlsReady = local.allRead && local.sessionOpen && local.editable;
+  const inputReady = local.sessionOpen && local.editable;
+  const controlsReady = inputReady && local.allRead;
   const open = proposal.closure === "open";
   const recoveryConflict = proposal.condition === "proposal_recovery_conflict";
   const eligible = controlsReady
@@ -55,7 +56,7 @@ export function proposalCardControls({ proposal, operation, local }: ProposalCar
   return {
     eligible,
     // A removal has no candidate to edit (decision 13 of #2215).
-    candidateEditable: controlsReady && open && !operation.removal && !recoveryConflict
+    candidateEditable: inputReady && open && !operation.removal && !recoveryConflict
       && proposal.generation === "ready" && proposal.validation !== "invalid",
     rejectEligible: controlsReady && open,
     // The note of a removal says that Accept removes the current text of its Block (ADR 0064).

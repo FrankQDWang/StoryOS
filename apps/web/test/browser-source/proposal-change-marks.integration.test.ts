@@ -43,7 +43,7 @@ afterEach(() => {
 
 function candidate(text: string, overrides: Partial<BlockProposalProjection> = {}): BlockProposalProjection {
   return { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCK, sourceRunId: PROPOSAL,
-    sourceDecisionId: PROPOSAL, text, eligible: true, expectedHeads: [PROPOSAL], ...overrides };
+    sourceDecisionId: PROPOSAL, text, eligible: true, ...overrides };
 }
 
 function openEditor(blockText: string, proposals: readonly BlockProposalProjection[]): Editor {
@@ -162,8 +162,7 @@ it("marks a word that the author types into an editable candidate and captures t
       proposal: { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCK,
         sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: resultingBody, eligible: true,
         candidateEditable: true, rejectEligible: false, earlierBase: false, withdrawEligible: false,
-        copyEligible: false, conditionKind: "absent", validity: "", sessionEligible: false,
-        expectedHeads: [PROPOSAL] },
+        copyEligible: false, conditionKind: "absent", validity: "", sessionEligible: false },
       priorText: ROW_1.new, from: 40, to: 40, text: "他", resultingBody,
     }],
   });

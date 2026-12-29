@@ -183,7 +183,6 @@ function focusText(view: EditorView) {
   else view.dom.focus({ preventScroll: true });
 }
 
-const blockIdsOf = (blocks: readonly ManuscriptParagraph[] | undefined) => (blocks ?? []).map((block) => block.manuscript_block_id);
 
 export function ManuscriptEditor({
   blocks,
@@ -219,7 +218,6 @@ export function ManuscriptEditor({
       kind: "candidate_selection",
       target: { proposal_id: proposal.proposalId, operation_id: proposal.operationId, revision_id: proposal.revisionId,
         manuscript_block_id: proposal.blockId },
-      expectedProposalHeads: proposal.expectedHeads,
       priorText, from, to, text, resultingBody,
     }, origin, mark);
   };
@@ -390,7 +388,7 @@ export function ManuscriptEditor({
       syncManuscriptSurface(current.view.dom, nextBlocks);
       const selectedBefore = selectedRef.current;
       const selectedAfter = selectedPlaces(current.state.doc, current.state.selection);
-      arrivalRef.current?.select({ selected: selectedAfter, blocks: blockIdsOf(nextBlocks), focused: true });
+      arrivalRef.current?.select({ selected: selectedAfter, blocks: nextBlocks, focused: true });
       if (!composingRef.current) {
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
@@ -494,13 +492,13 @@ export function ManuscriptEditor({
       // A card with no text closes when the editor takes no input. A card with text stays, and `takeCard` gives it later.
       const card = cardRef.current?.card();
       return { selected: kept === undefined ? selectedPlaces(editor.state.doc, editor.state.selection) : { anchor: kept, head: kept },
-        blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), focused: editor.view.hasFocus(), card: card?.text === "" ? card : undefined };
+        blocks: readManuscriptParagraphs(editor.state.doc) ?? [], focused: editor.view.hasFocus(), card: card?.text === "" ? card : undefined };
     },
     takeCard: () => {
       const card = cardRef.current?.take();
       return editor === null || card === undefined ? undefined : { card, focused: editor.view.hasFocus(),
         selected: selectedPlaces(editor.state.doc, { anchor: card.from, head: card.to }),
-        blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)) };
+        blocks: readManuscriptParagraphs(editor.state.doc) ?? [] };
     },
     showCaret,
   }));
@@ -852,14 +850,14 @@ export function ManuscriptEditor({
         && JSON.stringify(selectedPlaces(editor.state.doc, editor.state.selection)) === JSON.stringify(undidRef.current)
         ? changedEnd(rendered, blocks) : undefined;
       hydrateManuscriptBlocks(editor, blocks, end !== undefined ? { anchor: end, head: end }
-        : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), blockIdsOf(rendered), blocks), end !== undefined);
+        : keptPlaces(selectedPlaces(editor.state.doc, editor.state.selection), rendered ?? [], blocks), end !== undefined);
       showCards();
     }
     textTakenRef.current = textGiven;
     if (undone === undefined) undidRef.current = undefined;
     const kept = keptPlaceKey.getState(editor.state);
     if (kept !== undefined) {
-      const place = keptPlaces({ anchor: kept, head: kept }, blockIdsOf(rendered), blocks)!.head;
+      const place = keptPlaces({ anchor: kept, head: kept }, rendered ?? [], blocks)!.head;
       editor.view.dispatch(undone === undefined && !isHeld(editor.state, kept.owner) ? landsPlace(editor.state, place) : keepsPlace(editor.state, kept));
     }
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
@@ -965,8 +963,8 @@ export function ManuscriptEditor({
           return;
         }
         if (captured.edit !== undefined) {
-          const { proposal, from, to, text, resultingBody } = captured.edit;
-          if (candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody) !== undefined) {
+          const { from, to, text, resultingBody } = captured.edit;
+          if (candidateEditLimit(from, to, text, resultingBody) !== undefined) {
             refuseComposed(event.data);
             return;
           }

@@ -37,7 +37,7 @@ it("keeps the match of a search result in view when the Proposal focus of an ear
       { manuscript_block_id: BLOCKS[2]!, text: "开头星辰结尾" }];
     const candidate: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
       blockId: BLOCKS[0]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "开头，改写。", eligible: true,
-      candidateEditable: true, expectedHeads: [PROPOSAL] };
+      candidateEditable: true };
     const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL,
       blockId: BLOCKS[0]! };
     const place: ManuscriptPlace = { blockId: BLOCKS[2]!, start: 2, end: 4, text: "星辰" };
@@ -71,7 +71,7 @@ it("gives the next editor part the caret of the earlier one, but no focus that t
   // An open Proposal shows its candidate after the mount, and its projection replaces the document.
   const second: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Two, again.", eligible: true,
-    candidateEditable: true, expectedHeads: [PROPOSAL] };
+    candidateEditable: true };
   const at = (owner: string, anchor: number, head = anchor) => ({ anchor: { owner, offset: anchor }, head: { owner, offset: head } });
   const observed = [];
   for (const { name, selected, focused = true, elsewhere = false } of [
@@ -86,7 +86,7 @@ it("gives the next editor part the caret of the earlier one, but no focus that t
     document.body.append(host, other);
     const root = createRoot(host);
     if (elsewhere) other.focus();
-    const keptCaret = { current: { selected, blocks: earlier.map((block) => block.manuscript_block_id), focused } };
+    const keptCaret = { current: { selected, blocks: earlier, focused } };
     for (const proposals of [[], [second]]) {
       await withActEnvironment(async () => {
         await act(async () => { root.render(createElement(ManuscriptEditor, { blocks, editable: true, proposals, keptCaret })); });
@@ -111,8 +111,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   await loaded;
   const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[1]!, text: "Two." }];
   const removal: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
-    blockId: BLOCKS[1]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "", eligible: true,
-    expectedHeads: [PROPOSAL], removal: true, explanation: "Why.", focused: true };
+    blockId: BLOCKS[1]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "", eligible: true, removal: true, explanation: "Why.", focused: true };
   // A replacement of another Proposal on the same Block: its card comes before the removal card.
   const replacement: BlockProposalProjection = { ...removal, proposalId: BLOCKS[2]!, operationId: BLOCKS[2]!,
     revisionId: BLOCKS[2]!, text: "Two, again.", candidateEditable: true, removal: false, explanation: "",
@@ -162,10 +161,10 @@ it("keeps the caret of the earlier editor part after an earlier location link, a
   const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Three." }];
   const replacement: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Three, again.", eligible: true,
-    candidateEditable: true, expectedHeads: [PROPOSAL] };
+    candidateEditable: true };
   const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[2]! };
   const end = { owner: BLOCKS[0]!, offset: 4 };
-  const keptCaret = { current: { selected: { anchor: end, head: end }, blocks: blocks.map((block) => block.manuscript_block_id), focused: true } };
+  const keptCaret = { current: { selected: { anchor: end, head: end }, blocks, focused: true } };
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

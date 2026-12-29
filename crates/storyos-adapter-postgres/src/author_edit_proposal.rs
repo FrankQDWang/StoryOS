@@ -145,7 +145,13 @@ pub(crate) async fn load_chapter_proposal_heads(
                     AuthorEditPrimitive::ReplaceSelection { .. } => false,
                 })
         });
-        if kind == "block_edit" && versioned && !acknowledged && !mentions_block {
+        // An edit of a candidate changes no other Proposal, so it conflicts with none that it does not name.
+        let other_than_target = command
+            .proposal_target
+            .as_ref()
+            .is_some_and(|target| target.proposal_id != proposal_id);
+        let apart = kind == "block_edit" && versioned && !mentions_block;
+        if !acknowledged && (other_than_target || apart) {
             continue;
         }
         heads.push(revision_id);

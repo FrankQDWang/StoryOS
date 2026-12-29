@@ -810,7 +810,7 @@ function ProjectEditorView({
   /** The caret of an accepted removal (ADR 0116), when the author has none elsewhere. */
   const removalCaret = (removed: readonly string[]): KeptCaret | undefined => {
     const blocks = historyControls.current?.caret?.()?.blocks ?? [];
-    const first = blocks.find((id) => removed.includes(id));
+    const first = blocks.find((block) => removed.includes(block.manuscript_block_id))?.manuscript_block_id;
     if (first === undefined || !focusIsFree()) return undefined;
     const place = { owner: first, offset: 0 };
     return { selected: { anchor: place, head: place }, blocks, focused: true };

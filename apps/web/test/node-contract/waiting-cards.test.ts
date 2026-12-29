@@ -5,7 +5,7 @@ import type { BlockProposalProjection } from "../../src/block-proposal-decoratio
 import { cardAtClick, keptCard, ofDecision, otherCards, undoneCard, withKeptCards } from "../../src/waiting-cards.ts";
 
 const CARD: BlockProposalProjection = { proposalId: "p1", operationId: "o1", revisionId: "r1", blockId: "b1", sourceRunId: "",
-  sourceDecisionId: "", text: "New.", eligible: true, rejectEligible: true, candidateEditable: true, expectedHeads: [],
+  sourceDecisionId: "", text: "New.", eligible: true, rejectEligible: true, candidateEditable: true,
   pendingOperationIds: ["o1", "o2"] };
 const NO_BUTTON = { ...CARD, eligible: false, rejectEligible: false, candidateEditable: false };
 const BOTH = { accept: true, reject: true, withdraw: false, copy: false, note: false };
