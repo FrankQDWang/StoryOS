@@ -127,7 +127,7 @@ it("gives each paragraph and each Proposal candidate a first-line indent of two 
       heading: "0px",
       paragraphs: [{ indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` },
         { indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` }],
-      candidate: { indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` },
+      candidate: { indent: `${2 * fontSize}px each-line`, gap: `${lineHeight / 2}px` },
     });
   });
 

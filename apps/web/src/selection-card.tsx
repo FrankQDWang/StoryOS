@@ -10,6 +10,7 @@ import { changesParagraphFirstLine, retypeCurrentBlock, setCurrentFirstLine, sho
   from "./manuscript-tiptap-adapter.ts";
 import type { KeptCard } from "./kept-caret.ts";
 import { placeInWindow } from "./menu.tsx";
+import { besideShown } from "./candidate-lines.ts";
 import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
 import {
@@ -58,8 +59,8 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
   // 正文 and 小标题 are only for a selection in one paragraph or small heading, because one press is one edit.
   const kind = block === $to.parent && (block.type.name === "paragraph" || block.type.name === "heading")
     && editor.isEditable && refusedBlocks(editor.state, { from, to }).length === 0 ? block.type.name : undefined;
-  const start = editor.view.coordsAtPos(from, 1);
-  const end = editor.view.coordsAtPos(to, -1);
+  const start = editor.view.coordsAtPos(besideShown(editor.state, from, 1), 1);
+  const end = editor.view.coordsAtPos(besideShown(editor.state, to, -1), -1);
   const view = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
   const inView = end.bottom > Math.max(0, view?.top ?? 0)
     && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);

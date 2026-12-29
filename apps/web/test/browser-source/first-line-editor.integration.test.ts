@@ -50,11 +50,15 @@ function withFirstLines(shown: ManuscriptParagraph[], firstLines: (FirstLine | u
     : { ...block, first_line: firstLines[index] });
 }
 
-/** The first line that each Block and candidate text shows: `2em` or `0`, as `text-indent` gives it. */
+/** The first line that each Block and candidate text shows, by the place of its first character. */
 function indents(editor: HTMLElement) {
-  return [...editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1), .block-proposal-text")].map((element) =>
-    `${element.matches(".block-proposal-text") ? "c" : element.tagName === "H1" ? "h" : "p"}:${
-      parseFloat(getComputedStyle(element).textIndent) > 0 ? "indented" : "flush"}`);
+  return [...editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1), .block-proposal-text")].map((element) => {
+    const first = document.createRange();
+    first.selectNodeContents(element);
+    const edge = editor.getBoundingClientRect().left + parseFloat(getComputedStyle(editor).paddingLeft);
+    return `${element.matches(".block-proposal-text") ? "c" : element.tagName === "H1" ? "h" : "p"}:${
+      first.getClientRects()[0]!.left > edge + 1 ? "indented" : "flush"}`;
+  });
 }
 
 /** A paragraph and a small heading of the editor at the place `index` of `BLOCK_IDS`. */

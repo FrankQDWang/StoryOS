@@ -69,23 +69,27 @@
 /* A first-line indent of two characters and a gap of half a line. */
 .manuscript-editor > p {
   margin-bottom: 1em;
-}
-
-.manuscript-editor > p,
-.manuscript-editor .block-proposal-text {
   text-indent: 2em;
 }
 
-/*
- * A paragraph shows its own first line, or the default of the Project when it has none (ADR 0126). A candidate shows the
- * first line of its target Block, and a candidate of a small heading has none.
- */
+/* A paragraph shows its own first line, or the default of the Project when it has none (ADR 0126). */
 .manuscript-editor > p[data-first-line="flush"],
-.manuscript-editor[data-paragraph-first-line="flush"] > p:not([data-first-line="indented"]),
-.manuscript-editor .block-proposal:is([data-first-line="flush"], [data-first-line="none"]) .block-proposal-text,
-.manuscript-editor[data-paragraph-first-line="flush"] .block-proposal:not([data-first-line]) .block-proposal-text {
+.manuscript-editor[data-paragraph-first-line="flush"] > p:not([data-first-line="indented"]) {
   text-indent: 0;
 }
+
+/*
+ * Each line of a candidate has the look of the paragraph that 接受 makes of it. A later line has no first line of its own
+ * (ADR 0106), so it shows the default of the Project. The first line moves from this default to that of its Block. A
+ * candidate of a small heading has no indent. A browser with no `each-line` indents only the first line.
+ */
+.manuscript-editor:not([data-paragraph-first-line="flush"]) .block-proposal:not([data-first-line="none"]) .block-proposal-text { text-indent: 2em; text-indent: 2em each-line; }
+.manuscript-editor:not([data-paragraph-first-line="flush"]) .block-proposal[data-first-line="flush"] .block-proposal-text::before { margin-left: -2em; content: ""; }
+.manuscript-editor[data-paragraph-first-line="flush"] .block-proposal[data-first-line="indented"] .block-proposal-text::before { margin-left: 2em; content: ""; }
+
+/* The border of two lines: the last line box of a paragraph also has the space after it, and the text keeps its place. */
+.manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + 1em); content: ""; vertical-align: top; }
+.manuscript-editor :is(.candidate-line-hidden, .candidate-last-line-end ~ .ProseMirror-trailingBreak) { display: none; }
 
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;
@@ -95,9 +99,9 @@
 }
 
 .manuscript-editor .block-proposal-text {
-  position: relative;
   margin: 0 -37px 0 -33px;
-  padding: 12px 33px 13px;
+  border-left: 1px solid var(--faint);
+  padding: 12px 37px 13px 32px;
   min-height: 1.9em;
   background: var(--fill);
   white-space: pre-wrap;
@@ -105,18 +109,8 @@
   cursor: text;
 }
 
-.manuscript-editor .block-proposal-text::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--faint);
-}
-
-.manuscript-editor [data-proposal-focused="true"] .block-proposal-text::before {
-  background: var(--muted);
+.manuscript-editor [data-proposal-focused="true"] .block-proposal-text {
+  border-left-color: var(--muted);
 }
 
 .manuscript-editor .proposal-change-mark {
