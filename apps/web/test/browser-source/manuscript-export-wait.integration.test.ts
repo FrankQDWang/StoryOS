@@ -176,7 +176,7 @@ it.each([
       await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
       await userEvent.keyboard("{Backspace}");
       await applyTrustedInput({ operation: "undo_latest_author_action" });
-      await expect.poll(() => workspace.footer()).toBe("正在撤销…");
+      await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
       await workspace.typeAtEnd("!");
     } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.

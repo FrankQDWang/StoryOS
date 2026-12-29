@@ -39,7 +39,7 @@ import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./ar
 import type { KeptCaret } from "./kept-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
-import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
+import { leavesEmptyProject, type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { UndoPresses } from "./undo-presses.ts";
@@ -345,9 +345,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go();
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
     begins: () => { actBegins({}); },
-    applied: ({ act, place }, action) => {
-      if (action !== null) histories.acts.add({ action: BigInt(action), place, command: act, leaves: leavesOf(act, currentChapterId) });
-    } });
+    applied: (entry, action) => { histories.acts.addCommand(entry, action, leavesOf(entry.act, currentChapterId)); } });
   const { tree, shown: shownTree } = changes;
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
   // before it. A Chapter keeps the latest name that the tree had for it, because it leaves the tree at the click of its
@@ -391,7 +389,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
   }, [shownTree, state.project.project_scope]);
 
-  const isNew = (chapterId: string) => changes.creates().some(({ target }) => target === chapterId);
   const selectChapter: ProjectEditorHandle["selectChapter"] = (...selection) =>
     editor.current?.selectChapter(...selection) ?? Promise.resolve(false);
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
@@ -465,7 +462,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               selectedChapterId={seenChapterId}
               onSelectChapter={(chapterId, toField) => { void selectChapter(chapterId, true, toField); }}
               onChapterPointer={(chapterId, inside) => {
-                if (opensChapters && !isNew(chapterId)) copies.pointer(chapterId, inside);
+                // The Server does not have a new Chapter, or one that ⌘Z shows again, before its answer.
+                if (opensChapters && chapterName(tree, chapterId) !== undefined) copies.pointer(chapterId, inside);
               }}
               newChapter={newChapter}
               onVolumeUpdated={readTree}
@@ -1931,6 +1929,7 @@ function EmptyProjectReadyView({
   onApplied,
   open,
   presses,
+  acts,
   authorQueue,
   newChapters,
   waitingStore,
@@ -1941,6 +1940,7 @@ function EmptyProjectReadyView({
 }: {
   paragraphFirstLine: FirstLine;
   presses: UndoPresses;
+  acts: ChapterHistories["acts"];
   authorQueue: AuthorQueue;
   newChapters: NewChapters;
   waitingStore: { current: WaitingSelection | undefined };
@@ -1982,11 +1982,12 @@ function EmptyProjectReadyView({
         : act.item === "chapter" ? "无法删除章节。" : "无法删除卷。");
     }
   };
-  const ownChanges = useTreeChanges(authorQueue, { steps }, openedTree);
+  const ownChanges = useTreeChanges(authorQueue, { steps,
+    applied: (entry, action) => { acts.addCommand(entry, action, leavesEmptyProject(entry.act)); } }, openedTree);
   const remove = (item: TreeItem, target: string) => { changes.add({ kind: "delete", item, target }, () => {}); };
   useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
-    open, presses, covered: newChapter !== undefined, authorQueue, baseUrl, fetchImpl, cryptoImpl });
+    acts, open, presses, covered: newChapter !== undefined, authorQueue, baseUrl, fetchImpl, cryptoImpl });
   const { changes } = undo;
   const { tree } = changes;
   const newTitle = newChapter && (chapterName(changes.shown, newChapter.chapterId) ?? newChapter.title);
@@ -2305,7 +2306,7 @@ function Stage1View({
     fields.take(next);
     if (next.kind === "empty-project-ready") {
       // The steps of the Chapters went with them. A new Chapter that shows keeps its own ones.
-      if (newChapters.now() === undefined) setHistories(createChapterHistories(presses));
+      if (newChapters.now() === undefined) setHistories(({ acts }) => createChapterHistories(presses, acts.ofTree()));
       if (waitingStore.current?.press === undefined) waitingStore.current = undefined;
     }
     setCurrent(next);
@@ -2541,6 +2542,7 @@ function Stage1View({
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
         presses={presses}
+        acts={histories.acts}
         authorQueue={authorQueue}
         newChapters={newChapters}
         waitingStore={waitingStore}

@@ -268,10 +268,11 @@ it.each(["the manuscript", "the page body"])("takes the rename back, and no earl
   const reads = sent(workspace, SESSION_READ);
   if (place === "the manuscript") await caretAtEnd();
   await press();
-  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO), workspace.footer()]).toEqual([reads, 0, "正在撤销…"]);
+  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO), workspace.footer(), workspace.button(CHAPTER_B).textContent])
+    .toEqual([reads, 0, "", "Chapter B"]);
   server.release(RENAME_B);
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
-  expect([sent(workspace, UNDO), workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual([1, "Basex", "Basex"]);
+  await expect.poll(() => [sent(workspace, UNDO), workspace.saveState()]).toEqual([1, "saved"]);
+  expect([workspace.button(CHAPTER_B).textContent, workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual(["Chapter B", "Basex", "Basex"]);
 });
 
 // Row 10: the Undo of a new Chapter opens the earlier Chapter.

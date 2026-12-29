@@ -1216,6 +1216,11 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     const arriving = root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion");
     return { ...shown(), ...(arriving === "" ? {} : { arriving }) };
   };
+  /** Waits until the own editor of the Chapter `title` takes input. */
+  const opened = (title: string) => expect.poll(() => {
+    const now = ready();
+    return [now.title, now.editable, "arriving" in now];
+  }, { timeout: 5_000 }).toEqual([title, true, false]);
   /** The fact "no open suggestion" of the Arriving Chapter on the screen. */
   const fact = () => root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion");
   const pointer = (chapterId: string, inside: boolean) => button(chapterId)
@@ -1299,7 +1304,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     for (const timer of waiting) { timer.fired = true; timer.callback(); }
     return waiting.length;
   };
-  return { server, fetchImpl, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+  return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
     holdPauses, pause,
     saveState, failure, activity, footer,
     typeAtEnd, stopIdle, runIdle, reload, page: () => root,

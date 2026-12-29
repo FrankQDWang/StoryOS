@@ -168,7 +168,7 @@ it("goes back to the open Chapter at a click while the new one has no letter, an
   const workspace = await open();
   await creates(workspace);
   await userEvent.click(workspace.button(CHAPTER));
-  expect(workspace.ready()).toMatchObject({ title: "Chapter A", body: "Base", editable: true });
+  expect(workspace.shown()).toMatchObject({ title: "Chapter A", body: "Base", editable: true });
   workspace.server.release(CREATE);
   await expect.poll(() => element("[aria-busy]")).toBeNull();
   await frames(20);
@@ -184,7 +184,7 @@ it.each([["the open Chapter", CHAPTER, "Chapter A"], ["another Chapter", CHAPTER
     await frames(5);
     expect(workspace.shown()).toMatchObject({ title: "New", body: "new" });
     workspace.server.release(CREATE);
-    await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title, editable: true });
+    await workspace.opened(title);
     expect([newText(workspace), workspace.server.switches.length, recovery()]).toEqual(["new", 2, NONE]);
   });
 
@@ -195,7 +195,7 @@ it("goes to a clicked Chapter when the create of the new one with letters is ref
   await userEvent.click(workspace.button(CHAPTER_B));
   workspace.server.treeElsewhere();
   workspace.server.release(CREATE);
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await workspace.opened("Chapter B");
   await expect.poll(recovery).toEqual({ texts: ["new"], removed: false });
 });
 
@@ -454,7 +454,7 @@ it.each([["with no new Chapter", false], ["with a new Chapter", true]])("goes to
   await frames(5);
   expect(workspace.shown().title).toBe(isNew ? "New" : "Chapter A");
   workspace.server.release(remove);
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await workspace.opened("Chapter B");
   await expect.poll(() => element("[aria-busy]")).toBeNull();
   await frames(10);
   expect([workspace.shown().title, chapters()]).toEqual(["Chapter B", isNew ? ["Chapter A", "Chapter B", "New"] : ["Chapter A", "Chapter B"]]);

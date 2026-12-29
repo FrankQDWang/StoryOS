@@ -64,6 +64,11 @@ const undoGoes = async (workspace: Workspace) => {
   await undo();
   await heldUndo(workspace);
 };
+/** A press of ⌘Z for a command of the tree. The tree shows `tree` at once, with no 正在撤销…. */
+const pressShows = async (workspace: Workspace) => {
+  await undo();
+  expect([workspace.footer(), titles()]).toEqual(["", TREE]);
+};
 const pressWaits = async (workspace: Workspace) => {
   await undo();
   expect(workspace.footer()).toBe(UNDOING);
@@ -74,10 +79,10 @@ const createChapter = async () => {
   await userEvent.keyboard("Chapter D{Enter}");
 };
 
-it("takes a rename back that is on its way at the press, and shows 正在撤销… from the press", async () => {
+it("takes a rename back that is on its way at the press, and shows the title of before it", async () => {
   const workspace = await heldRename();
   await undo();
-  expect([workspace.footer(), titles(), count(workspace, UNDO)]).toEqual([UNDOING, RENAMED, 0]);
+  expect([workspace.footer(), titles(), count(workspace, UNDO)]).toEqual(["", TREE, 0]);
   workspace.server.release(RENAME_B);
   await rests(workspace, { text: `${OLD}x`, undos: 1 });
 });
@@ -133,7 +138,7 @@ it("takes a new Volume that waits for a rename back after its command, and keeps
   await createVolume();
   await expect.poll(titles).toEqual([...RENAMED, "New"]);
   await undo();
-  expect([workspace.footer(), count(workspace, VOLUMES)]).toEqual([UNDOING, 0]);
+  expect([workspace.footer(), titles(), count(workspace, VOLUMES)]).toEqual(["", RENAMED, 0]);
   workspace.server.release(RENAME_B);
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED, undos: 1 });
   expect(count(workspace, VOLUMES)).toBe(1);
@@ -144,7 +149,7 @@ it("ends a press with no sentence of its own when the Server refuses the command
   workspace.server.hold(VOLUMES);
   await createVolume();
   await held(workspace, VOLUMES);
-  await pressWaits(workspace);
+  await pressShows(workspace);
   workspace.server.treeElsewhere();
   workspace.server.release(VOLUMES);
   await expect.poll(() => document.querySelector("[data-create-volume-error]")).not.toBeNull();
@@ -157,7 +162,7 @@ it.each<[string, () => Promise<unknown>, object]>([
   ["a new Volume", createVolume, { text: `${OLD}x`, tree: [...TREE, "New"] }],
 ])("does a press during a rename, and then %s", async (_name, act, expected) => {
   const workspace = await heldRename();
-  await pressWaits(workspace);
+  await pressShows(workspace);
   await act();
   workspace.server.release(RENAME_B);
   await rests(workspace, { ...expected, undos: 1 });
@@ -181,8 +186,8 @@ it.each([["cancels it", ""], ["confirms it", "你"]])("cuts no composition with 
   await undo();
   const composed = await mark(workspace, "ni");
   workspace.server.release(RENAME_B);
-  await expect.poll(titles).toEqual(TREE);
-  expect([body(workspace), workspace.shown().editable, workspace.footer(), count(workspace, UNDO)]).toEqual([composed, true, UNDOING, 1]);
+  await expect.poll(() => count(workspace, UNDO)).toBe(1);
+  expect([titles(), body(workspace), workspace.shown().editable, workspace.footer()]).toEqual([TREE, composed, true, ""]);
   if (text === "") await applyImeComposition({ operation: "cancel" });
   else await applyTrustedInput({ operation: "insert_text", text });
   await rests(workspace, { text: text === "" ? `${OLD}x` : composed.replace("ni", text), undos: 1 });
@@ -350,7 +355,7 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
   await held(workspace, remove);
-  await pressWaits(workspace);
+  await pressShows(workspace);
   workspace.server.release(remove);
   await treeRests();
   await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
@@ -364,9 +369,9 @@ it("does a command of the tree after an Undo that did not go out before it", asy
   await userEvent.keyboard("q");
   await held(workspace, AUTHOR_EDITS);
   await userEvent.keyboard("{Backspace}");
-  await undo();
-  await expect.poll(() => workspace.footer()).toBe(UNDOING);
+  await pressShows(workspace);
   await createVolume();
+  expect(count(workspace, UNDO)).toBe(0);
   workspace.server.release(AUTHOR_EDITS);
   await rests(workspace, { text: `${OLD}x`, tree: [...TREE, "New"], undos: 1 });
 });
@@ -378,7 +383,7 @@ it("takes a letter back at the press while the undo from before it still runs", 
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(`${OLD}xq`);
   await undo();
-  expect([body(workspace), workspace.footer(), count(workspace, UNDO)]).toEqual([`${OLD}x`, UNDOING, 1]);
+  expect([body(workspace), workspace.footer(), count(workspace, UNDO)]).toEqual([`${OLD}x`, "", 1]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual([`${OLD}x`, "saved"]);
 });

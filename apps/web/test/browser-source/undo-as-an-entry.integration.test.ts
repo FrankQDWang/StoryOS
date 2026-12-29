@@ -54,7 +54,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   await act(workspace);
   await frames(10);
   expect([count(workspace, command) - before, title(workspace), workspace.shown().alert])
-    .toEqual([0, "Chapter B!", undefined]);
+    .toEqual([0, "Chapter B", undefined]);
   workspace.server.release(UNDO);
   await expect.poll(() => count(workspace, command) - before).toBeGreaterThan(0);
   await expect.poll(() => [title(workspace), serverText(workspace)]).toEqual(["Chapter B", `${OLD}q`]);
