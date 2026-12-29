@@ -26,30 +26,30 @@ const successor = (disposition: string) => ({
 });
 
 it.each([
-  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT],
+  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, false],
   ["a paused successor", { status: "paused", original_result_retrieval: retrieval,
-    unknown_create_successor: successor("paused") }, NO_RESULT],
+    unknown_create_successor: successor("paused") }, NO_RESULT, false],
   // A continuation whose ToolCall effect is unknown pauses before its fence (ADR 0088).
   ["a paused continuation successor", { status: "paused", original_result_retrieval: retrieval,
     unknown_create_successor: { ...successor("paused"), pause_reason: "unresolved_effect",
-      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT],
+      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT, false],
   ["a successor with no result", { status: "completed", original_result_retrieval: retrieval,
-    unknown_create_successor: successor("dispatched") }, NO_RESULT],
+    unknown_create_successor: successor("dispatched") }, NO_RESULT, true],
   // A `finish` call with an empty answer gives the Run no result (ADR 0111).
-  ["a completed Run with no result", { status: "completed" }, NO_RESULT],
+  ["a completed Run with no result", { status: "completed" }, NO_RESULT, true],
   ["a request after one with no result", { status: "refused",
     decision: { kind: "execution_refused", capability: "expiry_rebuild_unknown_create" } },
-  "上一条请求还没有结果，请开始新对话。"],
+  "上一条请求还没有结果，请开始新对话。", false],
   ["a request that the model destination refused", { status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" } },
-  "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。"],
+  "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。", true],
   ["an input above the model window", { status: "refused",
     decision: { kind: "execution_refused", capability: "conversation_too_long" } },
-  "这段对话已经太长，请开始一个新对话。你可以继续手动写作。"],
+  "这段对话已经太长，请开始一个新对话。你可以继续手动写作。", false],
   ["a research request that no Tool can execute now", { status: "refused",
     decision: { kind: "execution_refused", capability: "research_tool_unavailable" } },
-  "联网检索现在不可用，正文没有改动。你可以重试，或继续手动写作。"],
-])("shows %s as a stopped request with one sentence and a new conversation", async (_, run, sentence) => {
+  "联网检索现在不可用，正文没有改动。你可以重试，或继续手动写作。", true],
+])("shows %s as a stopped request with one sentence and a new conversation", async (_, run, sentence, again) => {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   seedProseRequest({
     scope, message: "Help with this passage.", chapterId: CHAPTER,
@@ -96,6 +96,8 @@ it.each([
       newConversationEnabled: newConversation?.disabled === false,
       // The Run is settled, so the place of the send button has no stop square.
       stop: host.querySelector("[data-cancel-agent-run]") !== null,
+      // A turn whose next version gets the same refusal has no 重新生成.
+      again: host.querySelector("[data-regenerate-answer]") !== null,
       unexpected,
     }).toEqual({
       result: sentence,
@@ -104,6 +106,7 @@ it.each([
       runStatus: null,
       newConversationEnabled: true,
       stop: false,
+      again,
       unexpected: [],
     });
   } finally {

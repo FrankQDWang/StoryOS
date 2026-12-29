@@ -23,7 +23,8 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { shownPreview } from "./assistant-run-preview.ts";
 import type { TimerHandle } from "./page-timers.ts";
 import {
-  answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
+  answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
+  type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -625,6 +626,7 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
+              {exchange.run?.status !== "cancelled" ? null : <p className="assistant-result">{CANCELLED_SENTENCE}</p>}
               {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
                 ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
                   copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
@@ -686,6 +688,8 @@ export function WritingAssistantPanel({
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               </>}
+              {currentRun?.status !== "cancelled" ? null
+                : <p className="assistant-result" role="status">{CANCELLED_SENTENCE}</p>}
               {/* The end of the turn: the plan of a Run that works, then the row. The end of the Run puts the row in the
                 place of the plan in one render, and a row that shows with the plan stays. */}
               {!planShows && !rowShows ? null : <div className="assistant-turn-end">

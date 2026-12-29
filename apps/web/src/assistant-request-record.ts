@@ -9,8 +9,8 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
-  keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, refusesAgain, runResults,
+  settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -504,13 +504,14 @@ const unresolved = (state: State) => {
 };
 /**
  * True when the shown path ends at a Run of the shown Conversation that the Server counts as ended, and no step works.
+ * A turn whose next version gets the same refusal has no 重新生成.
  */
 const regenerable = (state: State) => {
   const { reference } = state;
   const run = recordRun(state);
   return reference?.runId !== undefined && reference.conversationId !== undefined
     && reference.conversationChoice === undefined && run?.run_id === reference.runId
-    && run.conversation_id === reference.conversationId && endedRun(run) && !state.sending
+    && run.conversation_id === reference.conversationId && endedRun(run) && !refusesAgain(run) && !state.sending
     && state.opening === undefined && !unresolved(state);
 };
 /**

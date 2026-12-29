@@ -278,10 +278,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
         say("");
         return;
       }
-      // A retained steering input has no sentence: its bubble shows at its place in the work (#2501).
+      // A retained steering input has no sentence: its bubble shows at its place in the work (#2501). The turn of a
+      // cancelled Run has its sentence.
       onStatus(response.effect.kind === "conflicted" ? "任务已结束，这次操作未执行。"
-        : intent.kind === "pause" ? "任务已暂停，候选文字保持原样。"
-        : intent.kind === "cancel" ? "任务已取消。" : "");
+        : intent.kind === "pause" ? "任务已暂停，候选文字保持原样。" : "");
     } catch (error) {
       if (viewChanges.current) return;
       const historical = historicalAcknowledgementUnavailable(error);
