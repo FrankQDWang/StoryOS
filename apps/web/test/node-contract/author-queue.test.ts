@@ -54,7 +54,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     if (request.kind === "delete-chapter") {
       sent.push(`${key} delete ${request.chapterId} at ${request.expectedTreeRevision}`);
       await new Promise<void>((resolve) => { gates.push(resolve); });
-      return { ...deleted, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
+      return { ...deleted, receipt: { ...deleted.receipt, author_action_sequence: String(action += 1) }, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
     }
     if (request.kind !== "update-chapter" && request.kind !== "create-chapter") throw new Error(`unexpected ${request.kind}`);
     const target = request.kind === "update-chapter" ? request.chapterId : "c";
@@ -282,6 +282,44 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     at.rename("a", "a", "AA");
     await at.rest();
     expect([at.shown(), at.ends]).toEqual(["AA b", { A: "refused", AA: "applied 41" }]);
+  });
+
+  it.each([["applied", "applied 41", "A b"], ["refused", "refused", "a b"]] as const)(
+    "ends a rename one time after its ⌘Z went away before the answer: %s", async (answer, end, shown) => {
+      const at = page({ answers: [answer], holds: true });
+      const { press } = undoes(at);
+      at.rename("a", "a", "A");
+      await vi.waitUntil(() => at.sent.length === 1);
+      press("k1");
+      at.queue.dropUndo(at.queue.snapshot().entries.find(isUndo)!.key, "gone");
+      await at.release();
+      await at.rest();
+      expect([at.sent, at.ends, at.shown()]).toEqual([["k1 a=A at 3"], { A: end }, shown]);
+    });
+
+  it("takes a rename back to the title that the Server had before it, after the Undo below it failed", async () => {
+    const at = page();
+    const backs: (Tree | undefined)[] = [];
+    at.around((_act, go) => go(), ({ back }, end) => { if (end.kind === "applied") backs.push(back?.(at.queue.snapshot().confirmed!)); });
+    const { press, answer } = undoes(at);
+    at.rename("a", "a", "A");
+    press("k1");
+    at.rename("a", "a", "AA");
+    await answer("fails");
+    await at.rest();
+    expect(backs.map((tree) => titles(tree!))).toEqual(["a b", "A b"]);
+  });
+
+  it("takes a delete back with the title that the Server had, also at a ⌘Z before the answers, after the rename below it failed", async () => {
+    const at = page({ answers: ["refused"] });
+    const { press } = undoes(at);
+    at.rename("b", "b", "B");
+    at.queue.add({ kind: "delete", item: "chapter", target: "b" }, () => {});
+    press("k2");
+    expect(at.shown()).toBe("a B");
+    await at.release();
+    await vi.waitUntil(() => at.queue.snapshot().entries.length === 1);
+    expect([at.shown(), at.queue.snapshot().entries.map((entry) => isUndo(entry) && entry.action !== undefined)]).toEqual(["a b", [true]]);
   });
 
   it("shows the command again when its Undo goes or fails", async () => {

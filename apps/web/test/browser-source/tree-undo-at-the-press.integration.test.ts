@@ -14,6 +14,7 @@ useDecisionPage();
 
 const TREE = `GET ${P}/manuscript/tree`;
 const CHAPTERS = `POST ${P}/volumes/${VOLUME}/chapters`;
+const RENAME_VOLUME = `PATCH ${P}/volumes/${VOLUME}`;
 const REMOVE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
 const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
 const sentence = () => element('.editor-panel [role="alert"]')?.textContent;
@@ -193,7 +194,7 @@ it("keeps the tree of the Server at ⌘Z of a move whose neighbour another tab d
   workspace.server.hold(TREE);
   await menu(CHAPTER_B, "down");
   await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
-  workspace.server.deleteElsewhere(CHAPTER_C);
+  workspace.server.deleteAsAction(CHAPTER_C);
   workspace.server.release(TREE);
   await expect.poll(titles).toEqual(["Chapter A", "Chapter B"]);
   const all = eachChange(titles);
@@ -201,7 +202,37 @@ it("keeps the tree of the Server at ⌘Z of a move whose neighbour another tab d
   await expect.poll(() => workspace.server.answered.includes(UNDO)).toBe(true);
   await rests(workspace);
   await frames(10);
-  expect([all(), sentence()]).toEqual([[["Chapter A", "Chapter B"]], undefined]);
+  // The delete of the other tab is the latest act, so the Server takes nothing back.
+  expect([all(), sentence()]).toEqual([[["Chapter A", "Chapter B"]], UNCHANGED]);
+});
+
+it.each(["applies", "fails"])("keeps the page after ⌘Z and ⇧⌘Z of a rename whose command waits for its answer and %s", async (way) => {
+  const workspace = await page();
+  const errors: unknown[] = [];
+  const caught = (event: ErrorEvent | PromiseRejectionEvent) => { errors.push("reason" in event ? event.reason : event.error); };
+  window.addEventListener("error", caught);
+  window.addEventListener("unhandledrejection", caught);
+  const volume = () => element("[data-volume-title]")?.textContent;
+  workspace.server.hold(RENAME_VOLUME);
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-menu-row="rename"]');
+  await userEvent.keyboard("{End}!{Enter}");
+  await expect.poll(() => workspace.server.isHeld(RENAME_VOLUME)).toBe(true);
+  await undo();
+  await expect.poll(volume).toBe("Volume A");
+  await redo();
+  await expect.poll(volume).toBe("Volume A!");
+  if (way === "fails") workspace.server.treeElsewhere();
+  workspace.server.release(RENAME_VOLUME);
+  await quiet();
+  await rests(workspace);
+  await frames(5);
+  window.removeEventListener("error", caught);
+  window.removeEventListener("unhandledrejection", caught);
+  // A command that failed gives the typed title back to its field.
+  expect([errors, count(workspace, RENAME_VOLUME), count(workspace, UNDO), workspace.server.volumeTitle,
+    volume() ?? element<HTMLInputElement>('[name="volume-title"]')?.value])
+    .toEqual([[], 1, 0, way === "fails" ? "Volume A" : "Volume A!", "Volume A!"]);
 });
 
 it("goes on typing over ⌘Z of a rename", async () => {
@@ -264,7 +295,7 @@ it("shows the row of the open Chapter that a move back keeps in its place in the
     element("[aria-current=true]")?.textContent]).toEqual([true, 0, "Chapter B", "Chapter B"]);
 });
 
-it("removes the row of the open new Chapter at the press, and shows 正在撤销… until the earlier Chapter opens", async () => {
+it("removes the row of the open new Chapter at the press, and shows 正在撤销… until the answer", async () => {
   const workspace = await page();
   await menu(CHAPTER, "after");
   await userEvent.keyboard("New{Enter}");

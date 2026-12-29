@@ -124,13 +124,16 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     undone: (from, act) => {
       const ids = listOf(from, act).map(idOf);
       const at = ids.indexOf(act.target);
-      const back = <Each extends Row>(rows: readonly Each[], row: Each) => between(rows, row, ids[at + 1], ids[at - 1]);
-      const volume = from.volumes.find((each) => act.item === "volume" ? each.volume_id === act.target
-        : each.chapters.some((chapter) => chapter.chapter_id === act.target));
-      const chapter = volume?.chapters.find((each) => each.chapter_id === act.target);
-      if (volume === undefined) return undefined;
-      return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: chapter === undefined ? back(tree.volumes, volume)
-        : tree.volumes.map((each) => each.volume_id === volume.volume_id ? { ...each, chapters: back(each.chapters, chapter) } : each) };
+      const [next, previous] = [ids[at + 1], ids[at - 1]];
+      const volume = from.volumes.find((each) => each.volume_id === act.target);
+      if (volume !== undefined) {
+        return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: between(tree.volumes, volume, next, previous) };
+      }
+      const [volumeId, chapter] = from.volumes.flatMap((each) => each.chapters.map((row) => [each.volume_id, row] as const))
+        .find(([, row]) => row.chapter_id === act.target) ?? [];
+      if (chapter === undefined) return undefined;
+      return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: tree.volumes.map((each) =>
+        each.volume_id === volumeId ? { ...each, chapters: between(each.chapters, chapter, next, previous) } : each) };
     },
   },
   "create-chapter": {

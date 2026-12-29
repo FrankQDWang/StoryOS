@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { element, FIRST_PART, open, ROUTES, SECOND, THIRD, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { element, FIRST_PART, open, OTHER_PART, ROUTES, SECOND, THIRD, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { undo } from "./undo-decision-page.ts";
@@ -12,7 +12,7 @@ import { undo } from "./undo-decision-page.ts";
 useDecisionPage();
 
 const part = (block: string, fields: object) => ({ ...FIRST_PART, manuscript_block_id: block, candidate_text: "New", ...fields });
-const only = (...parts: ReturnType<typeof part>[]) => ({ manuscript_block_id: parts[0]!.manuscript_block_id, operations: parts });
+const only = (...parts: ReturnType<typeof part>[]) => ({ manuscript_block_id: parts[0]!.manuscript_block_id, bundle_policy: "atomic", operations: parts });
 const REMOVAL = { operation_kind: "removal", candidate_text: "", explanation: "Long." };
 type Way = "accept" | "reject";
 /** The candidates, the paragraph with the caret when it is not in the card, the decision, and the text with `x` typed after it. */
@@ -22,6 +22,10 @@ const KINDS: Record<string, readonly [ReturnType<typeof only>, number | "card", 
   "接受 of two paragraphs": [only(part(SECOND, { candidate_text: "New\nmore" })), "card", "accept", ["Base", "New", "morex", "Third"]],
   "接受 of a removal": [only(part(SECOND, REMOVAL)), 1, "accept", ["Basex", "Third"]],
   "接受 of the removal of the first paragraph": [only(part(BLOCK, REMOVAL)), 0, "accept", ["xSecond", "Third"]],
+  "接受 of an empty paragraph": [only(part(SECOND, {})), "card", "accept", ["Base", "Newx", "Third"]],
+  "接受 of an empty paragraph with two paragraphs": [only(part(SECOND, { candidate_text: "New\nmore" })), "card", "accept", ["Base", "New", "morex", "Third"]],
+  "接受 of a removal after an accepted empty paragraph": [only(part(SECOND, {}), part(THIRD, { ...REMOVAL, operation_id: OTHER_PART.operation_id })),
+    2, "accept", ["Base", "Newx"]],
   "拒绝 of a removal": [only(part(SECOND, REMOVAL)), 1, "reject", ["Base", "Secondx", "Third"]],
 };
 const shown = () => [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")]
@@ -78,7 +82,13 @@ async function held(workspace: Workspace, way: Way) {
 it.each(Object.keys(KINDS).flatMap((kind) => (["a quick answer", "a held answer", "a new editor part"] as const).map((time) => [kind, time] as const)))(
   "puts the caret where the text goes on after %s, with %s", async (kind, time) => {
     const [fields, at, way, text] = KINDS[kind]!;
-    const workspace = await start(fields, at, (server) => { server.noSessionState = time === "a new editor part"; });
+    const workspace = await start(fields, at, (server) => {
+      server.noSessionState = time === "a new editor part";
+      if (!kind.includes("empty")) return;
+      const { blocks, ...chapter } = server.texts[CHAPTER]!;
+      server.texts[CHAPTER] = { ...chapter, body: "Base\n\nThird",
+        blocks: blocks!.map((block) => block.manuscript_block_id === SECOND ? { ...block, text: "" } : block) };
+    });
     const before = text.map((item) => item.replace("x", ""));
     const top = topOf(before[0]!);
     if (time === "a quick answer") await press(way);

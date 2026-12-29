@@ -133,17 +133,23 @@ const withEntry = (shown: Tree, entry: Entry): Tree => isCommand(entry) ? kindOf
   : isUndo(entry) ? entry.back?.(shown) ?? shown : shown;
 /** What the page shows: `state` with the acts that the Server did not confirm. */
 export const shownWith = (state: Tree, entries: readonly Entry[]): Tree => entries.reduce(withEntry, state);
-/** `entries` with no `gone`. A rename that was made on the title of its result goes on from the title that shows without it. */
+/**
+ * `entries` with no `gone`. A later rename that was made on the title of its result goes on from the title that shows
+ * without it. Each other entry stays the same object, also the one whose request is on its way: `end` finds it by that.
+ */
 const without = (state: Tree | undefined, entries: readonly Entry[], gone: UndoEntry): readonly Entry[] => {
+  const from = entries.indexOf(gone);
   const rest = entries.filter((entry) => entry !== gone);
   if (state === undefined || gone.back === undefined) return rest;
   return rest.map((entry, at) => {
-    if (!isCommand(entry) || entry.act.kind !== "rename") return entry;
+    if (at < from || !isCommand(entry)) return entry;
     const { act } = entry;
+    if (act.kind !== "rename") return entry;
     const title = (before: readonly Entry[]) => titleOf(shownWith(state, before), act);
     const before = title(rest.slice(0, at));
-    return before === undefined || act.before !== title(entries.slice(0, entries.indexOf(entry))) ? entry
-      : { ...entry, act: { ...act, before } };
+    if (before === undefined || before === act.before || act.before !== title(entries.slice(0, at + 1))) return entry;
+    const now = { ...act, before };
+    return { ...entry, act: now, back: kindOf(now).undone(state, now) };
   });
 };
 
@@ -240,11 +246,12 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     entry.ended(end, entry);
     tell();
   };
-  /** The entry `key` ended. An Undo of it gets its Author Action, or it has nothing to take back. */
-  const undosGo = (key: string, action: string | null | undefined) => {
+  /** The entry `key` ended. An Undo of it gets its Author Action and what it shows now, or it has nothing to take back. */
+  const undosGo = (key: string, action: string | null | undefined, back?: TreeChange) => {
     for (const each of state.entries.filter(isUndo).filter(({ of, action: known }) => of === key && known === undefined)) {
       if (action == null) dropUndo(each.key, "not_saved");
-      else state = { ...state, entries: state.entries.map((entry) => entry === each ? { ...each, action: BigInt(action) } : entry) };
+      else state = { ...state, entries: state.entries.map((entry) => entry !== each ? entry
+        : { ...each, action: BigInt(action), back: each.back && (back ?? each.back) }) };
     }
   };
 
@@ -278,14 +285,17 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = withEntry(shown, entry);
     }
+    const { confirmed: before } = state;
     const deletes = state.entries.flatMap((entry) => isCommand(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
     state = { ...state, confirmed, entries: state.entries.filter((entry) => !isCommand(entry) || !results.has(entry)) };
     for (const [entry, each] of results) {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
       entry.text?.end();
-      view?.ended(entry, each);
-      undosGo(entry.key, each.kind === "applied" ? each.action : undefined);
+      // An act before it can have another result than at the press, so its ⌘Z goes back to the tree of before its answer.
+      const back = entry === head && before !== undefined ? kindOf(entry.act).undone(before, entry.act) ?? entry.back : entry.back;
+      view?.ended({ ...entry, back }, each);
+      undosGo(entry.key, each.kind === "applied" ? each.action : undefined, back);
       ended(each.kind !== "applied" && isCreate(entry.act) && deletes.includes(entry.act.target) ? { kind: "deleted" } : each);
     }
     tell();

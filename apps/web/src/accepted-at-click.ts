@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-import { keptPlaces, ownerOf, type Place, positionOf } from "./kept-caret.ts";
+import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
 import { candidateParts } from "./selection-reference-draft.ts";
 import "./accepted-at-click.css";
 
@@ -60,14 +60,11 @@ const removedBlocks = (state: EditorState) =>
  */
 export function placeAfter(state: EditorState, blockId: string): Place {
   const removed = removedBlocks(state);
-  const blocks: { manuscript_block_id: string; text: string }[] = [];
-  state.doc.forEach((node) => {
-    if (node.type.name !== "blockProposal") blocks.push({ manuscript_block_id: String(node.attrs.id), text: node.textContent });
-  });
-  const end = { owner: blockId, offset: Infinity };
-  const place = keptPlaces({ anchor: end, head: end }, blocks.map((block) => block.manuscript_block_id),
-    blocks.filter((block) => !removed.has(block.manuscript_block_id)))!.head;
-  return place.offset > 0 ? { owner: place.owner, offset: Infinity } : place;
+  const ids: string[] = [];
+  state.doc.forEach((node) => { if (node.type.name !== "blockProposal") ids.push(String(node.attrs.id)); });
+  const stays = (id: string) => !removed.has(id);
+  const owner = ids.slice(0, ids.indexOf(blockId) + 1).reverse().find(stays);
+  return owner !== undefined ? { owner, offset: Infinity } : { owner: ids.find(stays) ?? blockId, offset: 0 };
 }
 /** Moves the caret out of a paragraph that an accepted removal hides, or gives undefined with none there. */
 export function leavesRemoved(state: EditorState): Transaction | undefined {
