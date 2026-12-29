@@ -19,13 +19,14 @@ import type {
   GetChapterResponse,
   GetManuscriptTreeResponse,
   GetProjectResponse,
+  ProjectOpenState,
   ProjectListItem,
   StoryOSQueryOptions,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
-import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
+import { DECISION_SEND_LIMIT_MS, limitedFetch, openFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
@@ -336,7 +337,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     editor.current?.endUndo(act !== undefined && histories.presses.end());
   }, [histories]);
   // A send waits for each decision and each Author Undo of the page, as for the save (#2425).
-  const actsRun = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot).entries.some((entry) => !isCommand(entry));
+  const { entries } = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot);
+  const actsRun = entries.some((entry) => !isCommand(entry));
+  const decided = new Set([...histories.decided(), ...entries.filter(isDecision).filter(({ phase }) => phase !== "back")
+    .flatMap(({ act }) => (act.operationIds === "*" ? act.proposal.operations.map((item) => item.operation_id) : act.operationIds)
+      .map((id) => `${act.target.proposalId}:${id}`))]);
   const steps: QueueView["steps"] = (act, go) =>
     act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go();
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
@@ -433,7 +438,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onRequestRecord={setRequestRecord}
       assistant={{
         scope: state.project.project_scope,
-        chapterId: currentChapterId, tree: shownTree,
+        chapterId: currentChapterId, tree: shownTree, decided,
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
         // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
         // the other one runs, and the message goes back to the input. A decision call waits in the same way.
@@ -801,7 +806,8 @@ function ProjectEditorView({
   };
   /** `kept` for the next editor part of this Chapter. */
   const caretHere = (kept: KeptCaret | undefined) => kept && { chapterId: state.chapter.chapter.chapter_id, kept };
-  const reopen = (chapterId?: string) => reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapterId });
+  const reopen = (chapterId?: string, open?: ProjectOpenState) =>
+    reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapterId, open });
 
   // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107).
   // One catch-up runs for each editor part. It waits for an open IME composition, ends input, and makes the editor
@@ -815,12 +821,12 @@ function ProjectEditorView({
   const staysRef = useRef(false);
   /** True while a catch-up runs or ran, and in a read-only tab: this part starts no catch-up then. */
   const opensAgain = () => catchUpRef.current !== undefined || !editsProject(projectId);
-  const catchUp = async (chapter?: GetChapterResponse) => {
+  const catchUp = async (chapter?: GetChapterResponse, open?: ProjectOpenState) => {
     if (opensAgain() || writing === undefined) return;
-    catchUpRef.current = runCatchUp(writing, chapter);
+    catchUpRef.current = runCatchUp(writing, chapter, open);
     await catchUpRef.current;
   };
-  const runCatchUp = async (writing: EditorSessionWritingController, chapter: GetChapterResponse | undefined) => {
+  const runCatchUp = async (writing: EditorSessionWritingController, chapter: GetChapterResponse | undefined, open?: ProjectOpenState) => {
     const front = frontReadRef.current;
     await writing.whenComposed();
     const caret = historyControls.current?.caret?.();
@@ -829,7 +835,7 @@ function ProjectEditorView({
     flushSync(() => { setCatchingUp(true); });
     // An Undo that went out moves the base. A save goes on in the owner of the texts.
     await queueRests(authorQueue, (entries) => undosOf(entries).every(({ out }) => out !== true));
-    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapter: chapter ?? await front });
+    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapter: chapter ?? await front, open });
     staysRef.current = !(next.kind === "project-ready" && next.editor.kind === "editor-ready") && editorState.kind === "editor-ready" && !await editorState.texts.written();
     if (staysRef.current) {
       setSaveState("needs_attention");
@@ -841,9 +847,10 @@ function ProjectEditorView({
     if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
       placeStore.current = unselected;
     }
+    const stays = next.kind === "project-ready" && next.editor.kind === "editor-ready" && openChapterOf(next) === currentChapterId;
     // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
     // The next command of the queue finds the new part.
-    await shows(next, { anew: true, caret: caretHere(caret) });
+    await shows(next, { anew: true, caret: caretHere((stays ? historyControls.current?.takeCard?.() : undefined) ?? caret) });
   };
   // The lock of the Project changed (`useProjectEdit`), and the Project opens again at the Chapter on the page. After a
   // loss, the input of this tab enters the store, which the other tab reads, and nothing goes to the Server after that.
@@ -875,10 +882,10 @@ function ProjectEditorView({
     else await catchUp(chapter);
   };
   onEarlierBaseRef.current = () => { void opensLater(); };
-  const endStructure = (replaced = false) => {
+  const endStructure = (replaced = false, open?: ProjectOpenState) => {
     structureInFlightRef.current = false;
     deleteRunsRef.current = false;
-    const caughtUp = catchUpWaitsRef.current && !replaced ? catchUp() : undefined;
+    const caughtUp = catchUpWaitsRef.current && !replaced ? catchUp(undefined, open) : undefined;
     catchUpWaitsRef.current = false;
     return caughtUp;
   };
@@ -922,7 +929,7 @@ function ProjectEditorView({
             // A decision checks the text itself.
             if (decisionsHold() || undoRuns()) return undefined;
             installed = writing.snapshot().projection.authoritative_revision_id;
-            return readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
+            return readCurrentChapter({ baseUrl, fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) } as StoryOSQueryOptions, state.project.project.project_id,
               currentChapterId, state.project.project_scope.owner_user_id);
           });
           if (quiet.kind === "ran") {
@@ -1486,6 +1493,7 @@ function ProjectEditorView({
   const deleteSteps: ProjectEditorHandle["deleteSteps"] = async (act, go) => {
     const noun = act.item === "chapter" ? "章节" : "卷";
     deleteRunsRef.current = true;
+    let open: ProjectOpenState | undefined;
     try {
       const remove = () => runWhenQuiet(async () => {
         const end = await go();
@@ -1494,11 +1502,13 @@ function ProjectEditorView({
           return;
         }
         keepUndoSentence();
+        // Without the answer, the page does not know the next Current Chapter, so it reads no Chapter before the Project.
+        open = end.open ?? (act.target === currentChapterId ? { kind: "empty" } : undefined);
         // A deletion moves only the bases on its Chapter, so another editor part stays. It opens again when a switch moved its
         // base or has no known result, and when the delete has no Author Action, which only the Editor Session then has.
         if (act.target === currentChapterId || end.action === null || movedRef.current || resultUnknownRef.current) catchUpWaitsRef.current = true;
         // The next command of the queue finds the new part.
-        if (writing === undefined) await shows(await reopen());
+        if (writing === undefined) await shows(await reopen(undefined, open));
       });
       // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
       // not for a save that gets no answer.
@@ -1523,7 +1533,7 @@ function ProjectEditorView({
     } catch {
       setSwitchRecovery(`无法删除${noun}。`);
     } finally {
-      await endStructure();
+      await endStructure(false, open);
     }
   };
 
@@ -2079,7 +2089,7 @@ async function createNewProject(
     const projectId = uuidV7(props.cryptoImpl);
     const created = await withOneRetry(() => createProject({
       baseUrl: props.baseUrl,
-      fetchImpl: props.fetchImpl,
+      fetchImpl: openFetch(props.fetchImpl),
       idempotencyKey,
       request: {
         command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
@@ -2291,6 +2301,8 @@ function Stage1View({
   const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
     ? current.project.project_scope : undefined;
   const take = (next: ControlledProjectState) => {
+    // An open can end after its page: the texts are then the ones of a later page.
+    if (!open.current) return;
     // A page that shows no Project lets another tab edit it.
     if (!("project" in next) && openScope !== undefined) void leaveProject(openScope.project_id);
     fields.take(next);
@@ -2411,7 +2423,9 @@ function Stage1View({
     const stop = onProjectDeleted((projectId) => { if (projectId === openScope.project_id) shut(); });
     return () => { document.removeEventListener("visibilitychange", front); stop(); };
   }, [openScope?.owner_user_id, openScope?.project_id, baseUrl, fetchImpl]);
-  useEffect(() => () => { void closeUnsavedTexts(); }, []);
+  useEffect(() => () => {
+    void closeUnsavedTexts();
+  }, []);
   useEffect(() => {
     if (deleted) return undefined;
     const prompt = (event: BeforeUnloadEvent) => {

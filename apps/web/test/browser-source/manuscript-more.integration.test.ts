@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { page as testPage, userEvent } from "vitest/browser";
 
+import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
@@ -13,7 +14,8 @@ const MORE = "[data-manuscript-more]";
 const element = (selector: string) => document.querySelector<HTMLElement>(selector);
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] [data-menu-row]")]
   .map((row) => [row.textContent, !row.disabled]);
-const menu = (undo: boolean, redo: boolean) => [["撤销⌘Z", undo], ["重做⇧⌘Z", redo]];
+const menu = (undo: boolean, redo: boolean) => MAC ? [["撤销⌘Z", undo], ["重做⇧⌘Z", redo]]
+  : [["撤销Ctrl+Z", undo], ["重做Ctrl+Shift+Z", redo]];
 const follows = (undo: boolean, redo: boolean) => expect.poll(rows).toEqual(menu(undo, redo));
 const choose = async (row: "undo" | "redo") => {
   await click(MORE);

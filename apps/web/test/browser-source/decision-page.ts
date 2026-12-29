@@ -140,6 +140,7 @@ export function suggest(server: Server, fields: object) {
         operation_resolution: "pending", reservation_state: "unresolved",
         validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision) } } });
     });
+    return id;
   };
   const replies = new Map<string, object>();
   const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {
@@ -362,8 +363,8 @@ export async function takesInput(workspace: Workspace, block = 2) {
 }
 
 /** The candidate comes from a Run whose result has a return to Chapter C. */
-export const withReturn = (server: Server) => {
-  seedRun(server, CHAPTER_C, [RETURN_C]);
+export const withReturn = (server: Server, chapterId = CHAPTER_C, locations: object[] = [RETURN_C]) => {
+  seedRun(server, chapterId, locations);
   const run = "018f0000-0000-7001-8000-000000000472";
   for (const [key, value] of Object.entries({ ...sessionStorage })) {
     sessionStorage.setItem(key, String(value).replaceAll(server.run!.run_id, run));

@@ -18,9 +18,11 @@ const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
  * The change locations of one Proposal, and a return to the source Chapter. A location that StoryOS refused has a row
  * with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
  */
-export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavigate }: {
+export function ProposalLocationLinks({ locations, tree, decided, sourceChapterId, onNavigate }: {
   locations: readonly ProseChangeLocationInspect[];
   tree?: GetManuscriptTreeResponse | undefined;
+  /** The changes that the author decided on this page, `proposalId:operationId`: `locations` has an earlier state. */
+  decided?: ReadonlySet<string> | undefined;
   sourceChapterId: string;
   onNavigate?: ((destination: ProposalDestination) => void) | undefined;
 }) {
@@ -38,8 +40,10 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
       const place = locations.slice(0, index + 1)
         .filter(item => item.chapter_id === location.chapter_id && item.outcome.kind !== "refused").length;
       const title = `${chapter} · 第${place}处修改`;
-      // A closed change has no candidate in the manuscript, so its row starts no jump.
-      if (location.current !== null && location.current.closure !== "open") {
+      // A decided or closed change has no candidate in the manuscript, so its row starts no jump.
+      const { current } = location;
+      if (current !== null && (current.closure !== "open" || current.resolution !== "pending" || current.reservation_state !== "unresolved")
+        || decided?.has(`${outcome.proposal_id}:${outcome.operation_id}`)) {
         return <p key={outcome.operation_id} data-proposal-location-closed={outcome.operation_id}>
           <span className="location-title">{title}</span>
           <span className="location-reason">{location.explanation}</span></p>;
@@ -48,7 +52,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
         data-proposal-location={outcome.operation_id}
         onClick={() => onNavigate?.({ chapterId: location.chapter_id, focus: {
           proposalId: outcome.proposal_id, operationId: outcome.operation_id,
-          revisionId: location.current?.revision_id ?? outcome.revision_id, blockId: location.manuscript_block_id,
+          blockId: location.manuscript_block_id,
         } })}><span className="location-title">{title}<OpenSymbol /></span>
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}

@@ -38,7 +38,7 @@ it("keeps the match of a search result in view when the Proposal focus of an ear
     const candidate: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
       blockId: BLOCKS[0]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "开头，改写。", eligible: true,
       candidateEditable: true, expectedHeads: [PROPOSAL] };
-    const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
+    const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL,
       blockId: BLOCKS[0]! };
     const place: ManuscriptPlace = { blockId: BLOCKS[2]!, start: 2, end: 4, text: "星辰" };
     const host = document.createElement("div");
@@ -117,7 +117,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   const replacement: BlockProposalProjection = { ...removal, proposalId: BLOCKS[2]!, operationId: BLOCKS[2]!,
     revisionId: BLOCKS[2]!, text: "Two, again.", candidateEditable: true, removal: false, explanation: "",
     focused: false };
-  const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[1]! };
+  const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[1]! };
   const observed = [];
   let muted = "";
   try {
@@ -163,7 +163,7 @@ it("keeps the caret of the earlier editor part after an earlier location link, a
   const replacement: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Three, again.", eligible: true,
     candidateEditable: true, expectedHeads: [PROPOSAL] };
-  const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[2]! };
+  const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[2]! };
   const end = { owner: BLOCKS[0]!, offset: 4 };
   const keptCaret = { current: { selected: { anchor: end, head: end }, blocks: blocks.map((block) => block.manuscript_block_id), focused: true } };
   const host = document.createElement("div");

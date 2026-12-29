@@ -2,6 +2,7 @@ import type { GetProposalResponse, ProjectScope, SetCurrentChapterResponse } fro
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openControlledProject } from "./boot.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
+import { openFetch } from "./decision-request-limit.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import { setOwnedCurrentChapter, UnknownCurrentChapterResultError }
   from "./set-current-chapter.ts";
@@ -9,7 +10,8 @@ import type { ProjectReadyState, ControlledProjectState } from "./editor-types.t
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { proposalLocatorOf } from "./proposal-read-cache.ts";
 
-export type ProposalFocus = { proposalId: string; operationId: string; revisionId: string; blockId: string };
+/** A change in the manuscript. It can have a later Revision than the row of the conversation, for example after ⌘Z. */
+export type ProposalFocus = { proposalId: string; operationId: string; blockId: string };
 export type ProposalDestination = { chapterId: string; focus?: ProposalFocus };
 /**
  * The navigations of one view, in order. `movedBy` is the writing controller of the editor whose Editor Session base an
@@ -30,7 +32,7 @@ function matchesDestination(response: GetProposalResponse, scope: ProjectScope,
   return response.project_scope.owner_user_id === scope.owner_user_id
     && response.project_scope.project_id === scope.project_id
     && proposal.proposal_id === focus.proposalId && proposal.chapter_id === destination.chapterId
-    && proposal.revision_id === focus.revisionId && proposal.closure === "open"
+    && proposal.closure === "open"
     && proposal.operations.some((operation) => operation.operation_id === focus.operationId
       && operation.manuscript_block_id === focus.blockId && operation.resolution === "pending"
       && operation.reservation_state === "unresolved");
@@ -75,7 +77,7 @@ export function navigateProposal(options: {
       const scope = state.project.project_scope;
       const focus = destination.focus;
       if (focus !== undefined) {
-        const response = await getProposal({ baseUrl, fetchImpl, projectId: scope.project_id,
+        const response = await getProposal({ baseUrl, fetchImpl: openFetch(fetchImpl), projectId: scope.project_id,
           proposalId: focus.proposalId });
         if (!latest()) return;
         const proposal = response.proposal;
@@ -130,7 +132,7 @@ export function navigateProposal(options: {
           if (!next.chapter.chapter.current_revision.blocks.some((block) => block.manuscript_block_id === focus.blockId)) {
             throw new Error("Candidate Block changed");
           }
-          const response = await getProposal({ baseUrl, fetchImpl, projectId: scope.project_id,
+          const response = await getProposal({ baseUrl, fetchImpl: openFetch(fetchImpl), projectId: scope.project_id,
             proposalId: focus.proposalId });
           if (!latest()) return;
           if (!matchesDestination(response, scope, destination)) throw new Error("Candidate changed");

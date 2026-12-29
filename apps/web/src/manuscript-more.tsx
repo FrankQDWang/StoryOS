@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 
 import type { HistoryMove } from "./chapter-edit-history.ts";
 import type { KeptCaret } from "./kept-caret.ts";
+import { MAC } from "./manuscript-tiptap-adapter.ts";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
@@ -16,8 +17,12 @@ export interface HistoryControls {
   focus?(): void;
   /** The selection of the editor, for the next editor part. */
   caret?(): KeptCaret | undefined;
+  /** The selection with its open card. The card gives its text away, so its end keeps none. */
+  takeCard?(): KeptCaret | undefined;
   showCaret?(caret: KeptCaret): void;
 }
+
+const KEYS = MAC ? { undo: "⌘Z", redo: "⇧⌘Z" } : { undo: "Ctrl+Z", redo: "Ctrl+Shift+Z" };
 
 /** The ⋯ of the manuscript: 撤销 and 重做. Another row needs a decision of the author. */
 export function ManuscriptMore({ controls }: { controls: RefObject<HistoryControls | null> }) {
@@ -37,7 +42,7 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
     look();
     return () => { cancelAnimationFrame(frame); };
   }, [open, controls]);
-  const row = (key: HistoryMove, label: string, keys: string, symbol: ReactNode) => ({ key, label, keys, symbol,
+  const row = (key: HistoryMove, label: string, symbol: ReactNode) => ({ key, label, keys: KEYS[key], symbol,
     disabled: controls.current?.can(key) !== true,
     onChoose: () => { chosen.current = true; controls.current?.run(key, control.current); } });
   return <>
@@ -54,6 +59,6 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
         if (chosen.current && controls.current?.focus !== undefined) controls.current.focus();
         else control.current?.focus();
       }}
-      groups={[{ rows: [row("undo", "撤销", "⌘Z", <UndoSymbol />), row("redo", "重做", "⇧⌘Z", <RedoSymbol />)] }]} />}
+      groups={[{ rows: [row("undo", "撤销", <UndoSymbol />), row("redo", "重做", <RedoSymbol />)] }]} />}
   </>;
 }

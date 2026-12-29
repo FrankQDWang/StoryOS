@@ -43,7 +43,7 @@ async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, 
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
       decisions, locators: [locator], refreshKey: 0, safeToProject: true, onAccepted: async () => {},
       focusProposal: { proposalId: proposal.proposal_id, operationId: proposal.operation_id,
-        revisionId: proposal.revision_id, blockId: proposal.manuscript_block_id },
+        blockId: proposal.manuscript_block_id },
       blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); } });
   }

@@ -121,8 +121,11 @@ function appliedAnswer(command: Command, input: Input, volumes: Volume[], revisi
     "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
     "delete-volume": { ...deleteVolumeFixture.effect, volume_id: command.id },
   }[command.schema];
-  // As on the Server, each applied command has an Author Action.
-  return { receipt: { ...updateChapterFixture.receipt, author_action_sequence: String(revision) }, effect: { ...effect, tree_revision: String(revision) } };
+  // As on the Server, each applied command has an Author Action, and its answer has the Current Chapter after it.
+  const [first] = volumes.flatMap((volume) => volume.chapters.map((chapter) => chapter.chapter_id))
+    .sort((one, other) => Number(other === CHAPTER) - Number(one === CHAPTER));
+  const open = first === undefined ? { kind: "empty" } : { kind: "current_chapter", current_chapter_id: first };
+  return { project: { ...deleteChapterFixture.project, open }, receipt: { ...updateChapterFixture.receipt, author_action_sequence: String(revision) }, effect: { ...effect, tree_revision: String(revision) } };
 }
 
 const TREE_SENTENCES = "[data-rename-chapter-error], [data-rename-volume-error], [data-create-chapter-error], [data-create-volume-error]";
@@ -239,7 +242,7 @@ async function open(end: End = "applied",
       if (options.holdOpen === true) await treeGate.wait;
       return jsonResponse(NOT_FOUND, 404);
     }
-    if (end === "unopened" && commanded && route === `GET ${API}`) throw new TypeError("Failed to fetch");
+    if (end === "unopened" && commanded && [`GET ${API}`, `GET ${API}/chapters/${CHAPTER_B}`].includes(route)) throw new TypeError("Failed to fetch");
     const response = await base(method, path);
     if (response !== undefined) return response;
     unexpected.push(route);

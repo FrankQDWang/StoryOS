@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type Ref } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
@@ -8,6 +8,7 @@ import { refusedBlocks } from "./candidate-input-rule.ts";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { changesParagraphFirstLine, retypeCurrentBlock, setCurrentFirstLine, shownFirstLine }
   from "./manuscript-tiptap-adapter.ts";
+import type { KeptCard } from "./kept-caret.ts";
 import { placeInWindow } from "./menu.tsx";
 import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -67,6 +68,8 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
     top: start.top, bottom: end.bottom, left: end.left, inView };
 }
 
+const selectedText = (editor: Editor, { from, to }: { from: number; to: number }) => editor.state.doc.textBetween(from, to, "\n");
+
 /** Marks the selected text while the focus is in the card, because the editor then shows no selection. */
 function markSelection(editor: Editor, shown: Shown | undefined): void {
   const highlights = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights;
@@ -83,17 +86,28 @@ function markSelection(editor: Editor, shown: Shown | undefined): void {
   highlights.set(HIGHLIGHT, new Highlight(range));
 }
 
+/** What the editor part asks of the card before the next part comes. */
+export interface SelectionCardControls {
+  /** The open card. */
+  card(): KeptCard | undefined;
+  /** Gives the open card away, so its end keeps no text. */
+  take(): KeptCard | undefined;
+}
+
 /**
  * The card of selected text (docs/design/ui-standards.md, "Manuscript"). It shows at the end of a press and after a
  * keyboard selection, and it takes no focus. Tab from the selection goes into it. Its send and its Skills go by the
  * composer (`ComposerPort`). When it closes with text in its field, the text and its references go into the composer.
  */
-export function SelectionCard({ editor, source, tracked, onShown }: {
+export function SelectionCard({ editor, source, tracked, onShown, controls, kept }: {
   editor: Editor;
   source: EditorReferenceSource;
   tracked: Set<string>;
   /** Receives true while the card shows, and false after. */
   onShown?: (shown: boolean) => void;
+  controls?: Ref<SelectionCardControls>;
+  /** The open card of the earlier editor part of this Chapter. It stays when its selection has the same text. */
+  kept?: KeptCard | undefined;
 }) {
   useReferenceCopy(editor, source, tracked);
   const draft = useReferenceDraft(source.scope);
@@ -127,6 +141,38 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
     setShown(undefined);
     markSelection(editor, undefined);
   };
+  const given = useRef(kept);
+  const givenField = useRef<KeptCard["field"]>(undefined);
+  const openCard = (): KeptCard | undefined => {
+    const { shown: was, text: typed } = latest.current;
+    if (was === undefined) return undefined;
+    const input = card.current?.querySelector("input");
+    return { from: was.from, to: was.to, entries: was.entries, text: typed, selectedText: selectedText(editor, was),
+      field: input != null && input === document.activeElement ? [input.selectionStart, input.selectionEnd] : undefined };
+  };
+  useImperativeHandle(controls, () => ({ card: openCard, take: () => {
+    const open = openCard();
+    latest.current = { ...latest.current, text: "" };
+    return open;
+  } }));
+  // The editor takes the selection of the earlier part in the same commit. Without that text, the typed text goes into the
+  // composer, as at each end of a card.
+  useEffect(() => {
+    queueMicrotask(() => {
+      const card = given.current;
+      given.current = undefined;
+      if (card === undefined || card.text.trim() === "") return;
+      addFittingReferences(source.scope, card.entries, new Set());
+      keepCardText(source.scope, card.text);
+    });
+  }, []);
+  useLayoutEffect(() => {
+    if (givenField.current === undefined) return;
+    const input = card.current?.querySelector("input");
+    input?.focus();
+    input?.setSelectionRange(...givenField.current);
+    givenField.current = undefined;
+  }, [shown]);
   const inCard = (target: EventTarget | null) => target instanceof Node && card.current?.contains(target) === true;
 
   useEffect(() => {
@@ -134,6 +180,14 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
     const update = () => {
       if (pressed.current) return;
       const next = readSelection(editor, source);
+      if (given.current !== undefined && next !== undefined && selectedText(editor, next) === given.current.selectedText) {
+        const { text: typed, field } = given.current;
+        [given.current, givenField.current, authored.current] = [undefined, field, true];
+        latest.current = { ...latest.current, text: typed, shown: next };
+        setText(typed);
+        setShown(next);
+        return;
+      }
       const active = document.activeElement;
       // A card whose selection left the view loses the focus of its field, and it keeps its text.
       const nowhere = active === null || active === document.body;

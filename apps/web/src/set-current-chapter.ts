@@ -4,6 +4,7 @@ import {
   StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { SetCurrentChapterResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 
 const inFlight = new Map<string, CommandFlight>();
@@ -33,7 +34,8 @@ export async function setOwnedCurrentChapter(options: {
       command_schema: RELEASE_1_OPERATIONS.setCurrentChapter.requestSchema,
       set_current_chapter_input: { ...input, ...envelope },
     }),
-    send: setCurrentChapter,
+    send: (command) => setCurrentChapter({ ...command,
+      fetchImpl: limitedFetch(options.fetchImpl, repeated ? DECISION_RETRY_LIMIT_MS : DECISION_SEND_LIMIT_MS, () => {}) }),
     beforeRetry: () => {
       repeated = true;
       return Promise.resolve();

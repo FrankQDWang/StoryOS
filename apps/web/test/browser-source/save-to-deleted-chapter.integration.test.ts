@@ -66,6 +66,29 @@ it.each([["the only Chapter", "Gamma", EMPTY], ["one of three", "Base", NEXT]] a
     await expect.poll(() => page(workspace)).toEqual({ ...shows, kept: [`${base}!`], reason: true });
   });
 
+// Issue 2655: the answer of the delete has the next Current Chapter.
+it.each([["the only Chapter", "comes", EMPTY], ["one of three", "comes", NEXT], ["one of three", "is lost", NEXT]] as const)(
+  "makes no request for %s after its delete when the answer %s", async (chapters, answer, shows) => {
+    const chapter = chapters === "the only Chapter" ? CHAPTER_C : CHAPTER;
+    const workspace = await openTab(chapter, chapters === "the only Chapter");
+    const { server } = workspace;
+    const remove = `DELETE ${P}/chapters/${chapter}`;
+    if (answer === "is lost") {
+      server.deleteChapter = false;
+      server.routes.set(remove, () => {
+        if (server.texts[chapter] !== undefined) server.deleteAsAction(chapter);
+        // Each repeat gets no answer too.
+        throw new TypeError("Failed to fetch");
+      });
+    }
+    await click(`[data-chapter-menu="${chapter}"]`);
+    await click('[data-menu-row="delete"]');
+    await click("[data-confirm-delete-chapter]");
+    await expect.poll(() => page(workspace), { timeout: 8_000 }).toEqual({ ...shows, kept: [], reason: false });
+    const after = server.requests.slice(server.requests.lastIndexOf(remove) + 1);
+    expect(after.filter((name) => name.includes(chapter))).toEqual([]);
+  });
+
 it("gives the deleted only Chapter back with one ⌘Z after a late save, and keeps the text in the list", async () => {
   const workspace = await lateSave("the only Chapter");
   workspace.server.release(AUTHOR_EDITS);
