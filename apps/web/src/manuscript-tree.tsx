@@ -10,7 +10,7 @@ import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement
 import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf } from "./tree-acts.ts";
 import type { ArrivingChapter } from "./arriving-chapter.tsx";
-import { TreeItemActions } from "./tree-item-actions.tsx";
+import { TreeItemActions, useTreeItemMemory } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
@@ -83,15 +83,20 @@ export function ManuscriptTree({
   const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
     || (empty && changes.creates().some(({ kind }) => kind === "create-chapter"));
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
+  const expand = (volumeId: string) => {
+    setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== volumeId)));
+  };
+  const memory = useTreeItemMemory();
+  const items = new Set(tree.volumes.flatMap(({ volume_id: id, chapters }) => [id, ...chapters.map((chapter) => chapter.chapter_id)]));
+  // An item that comes back with an undo has no sentence from before its delete.
+  for (const id of memory.failures.keys()) if (!items.has(id)) memory.fail(id, undefined);
   const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
   /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
   const open = (place: CreateForm["place"]) => {
     if (blocked()) return;
     setPlusOpen(false);
     setForms((now) => [...now.filter(({ failure }) => failure !== undefined), { key: uuidV7(), place }]);
-    if (place.kind === "create-chapter") {
-      setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== place.volumeId)));
-    }
+    if (place.kind === "create-chapter") expand(place.volumeId);
   };
   const begin = (volumeId: string, placement?: CreateChapterPlacement) =>
     open({ kind: "create-chapter", volumeId, ...(placement === undefined ? {} : { placement }) });
@@ -193,7 +198,7 @@ export function ManuscriptTree({
                   order={volume.order}
                   above={tree.volumes[volumeIndex - 1]?.volume_id}
                   below={tree.volumes[volumeIndex + 1]?.volume_id}
-                  changes={changes}
+                  changes={changes} memory={memory}
                   onUpdated={onVolumeUpdated} focusText={focusText}
                   creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
                     data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
@@ -214,8 +219,9 @@ export function ManuscriptTree({
                     onSelectChapter={onSelectChapter}
                     onChapterPointer={onChapterPointer}
                     onRemove={onRemoveChapter}
-                    changes={changes}
+                    changes={changes} memory={memory}
                     onUpdated={onVolumeUpdated} focusText={focusText}
+                    otherVolumes={tree.volumes.filter((each) => each !== volume)} onMoveToVolume={expand}
                     creationRows={[
                       { key: "before", label: "在上方创建章", symbol: <CreateAboveSymbol />, opensField: true,
                         data: { "data-chapter-placement": "before" },

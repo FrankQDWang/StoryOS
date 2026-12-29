@@ -116,6 +116,8 @@ pub type CreateChapterSettlement =
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UpdateChapterInput {
     pub chapter_id: ChapterId,
+    /// The Volume that gets the Chapter, or its present Volume. None: the Chapter stays in its Volume.
+    pub volume_id: Option<VolumeId>,
     pub title: String,
     pub order: u64,
     pub expected_tree_revision: u64,

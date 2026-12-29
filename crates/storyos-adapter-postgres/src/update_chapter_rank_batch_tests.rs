@@ -51,6 +51,7 @@ async fn issue_update(
     expected_tree_revision: u64,
 ) -> CommandCall<UpdateChapterInput> {
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(chapter_id),
         title: title.to_owned(),
         order,

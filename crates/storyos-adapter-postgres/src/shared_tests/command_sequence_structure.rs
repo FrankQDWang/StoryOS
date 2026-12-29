@@ -307,9 +307,36 @@ pub(crate) async fn move_chapter_call(
     )
     .await;
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id,
         title: "Moved".to_owned(),
         order: 2,
+        expected_tree_revision: 4,
+    };
+    issued(store, &scope, base + 9, &UPDATE_CHAPTER, input).await
+}
+
+/// One applicable move of the one Chapter of a Project to its other Volume, in a new Project.
+pub(crate) async fn move_chapter_to_volume_call(
+    store: &PostgresProjectReader,
+    base: u16,
+) -> CommandCall<UpdateChapterInput> {
+    let scope = seed_project(store, &format!("{base:04x}")).await;
+    let volume = new_volume(store, &scope, base + 1, /*expected_tree_revision*/ 1).await;
+    let other = new_volume(store, &scope, base + 2, /*expected_tree_revision*/ 2).await;
+    let chapter_id = new_chapter(
+        store,
+        &scope,
+        base + 3,
+        &volume,
+        /*expected_tree_revision*/ 3,
+    )
+    .await;
+    let input = UpdateChapterInput {
+        volume_id: Some(other),
+        chapter_id,
+        title: "Moved".to_owned(),
+        order: 1,
         expected_tree_revision: 4,
     };
     issued(store, &scope, base + 9, &UPDATE_CHAPTER, input).await
@@ -362,6 +389,7 @@ pub(crate) async fn update_chapter_call(
     )
     .await;
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id,
         title: "Renamed".to_owned(),
         order: 1,

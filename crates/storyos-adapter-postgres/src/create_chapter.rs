@@ -8,8 +8,7 @@ use storyos_application::{
 };
 use storyos_core::{
     CreateChapter as CoreCreateChapter, CreateChapterApplied, CreateChapterCurrent,
-    CreateChapterOpen, CreateChapterPlacement, VolumeJoin,
-    create_chapter as classify_create_chapter,
+    CreateChapterOpen, VolumeJoin, create_chapter as classify_create_chapter,
 };
 use tokio_postgres::types::ToSql;
 use uuid::Uuid;
@@ -24,7 +23,7 @@ use crate::command_sequence::{
 };
 use crate::create_volume::{PageIdentity, require_unused};
 use crate::manuscript_block::{insert_only_member, insert_paragraph};
-use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
+use crate::sibling_storage_order::{StoredChapter, VolumeChapters, write_incoming_order};
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
 
@@ -37,13 +36,6 @@ impl PostgresProjectReader {
     ) -> Result<CreateChapterSettlement, CreateStructureError> {
         settle_project_command(self, envelope, input).await
     }
-}
-
-/// The live Chapter order of the target Volume, locked by `read`.
-pub(crate) struct LiveChapters {
-    siblings: SiblingOrder,
-    /// The storage key after each Chapter of the Volume, also after a removed one.
-    next_key: i64,
 }
 
 impl ProjectCommand for CreateChapterInput {
@@ -62,36 +54,24 @@ impl ProjectCommand for CreateChapterInput {
     type Error = CreateStructureError;
     type Profile = Structural;
     type Applied = CreateChapterApplied;
-    type Plan = LiveChapters;
+    type Plan = VolumeChapters;
     type Settlement = CreateChapterSettlement;
-    type Reads = (VolumeJoin, LiveChapters);
+    type Reads = (VolumeJoin, VolumeChapters);
 
     async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-    ) -> Result<(VolumeJoin, LiveChapters), CreateStructureError> {
+    ) -> Result<(VolumeJoin, VolumeChapters), CreateStructureError> {
         let scope = &envelope.project_scope;
         let volume: [&(dyn ToSql + Sync); 3] = [
             &scope.owner_user_id.as_ref(),
             &scope.project_id.as_ref(),
             &self.volume_id,
         ];
-        let (volume, chapters, unused) = tokio::join!(
+        let (volume_join, chapters, unused) = tokio::join!(
             biased;
-            client.query_opt(
-                "SELECT manuscript_object_id
-                   FROM storyos.manuscript_objects AS volume
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND manuscript_object_id = $3::text::uuid AND object_kind = 'volume'
-                    AND NOT EXISTS (
-                      SELECT 1 FROM storyos.volume_removal_decisions AS removal
-                       WHERE removal.owner_user_id = volume.owner_user_id
-                         AND removal.project_id = volume.project_id
-                         AND removal.volume_id = volume.manuscript_object_id
-                    )",
-                &volume,
-            ),
+            read_volume_join(client, scope, &self.volume_id),
             client.query(
                 "SELECT manuscript_object_id::text, tree_order,
                         EXISTS (
@@ -113,25 +93,15 @@ impl ProjectCommand for CreateChapterInput {
                 }
             },
         );
-        let volume_join = match volume.map_err(unavailable)? {
-            Some(_) => VolumeJoin::ExactScope,
-            None => VolumeJoin::Invalid,
-        };
+        let volume_join = volume_join?;
         let chapters = chapters.map_err(unavailable)?;
         unused?;
-        let next_key = chapters.last().map_or(1, |last| last.get::<_, i64>(1) + 1);
-        let (ids, keys) = chapters
-            .iter()
-            .filter(|chapter| !chapter.get::<_, bool>(2))
-            .map(|chapter| (chapter.get::<_, String>(0), chapter.get::<_, i64>(1)))
-            .unzip();
-        Ok((
-            volume_join,
-            LiveChapters {
-                siblings: SiblingOrder { ids, keys },
-                next_key,
-            },
-        ))
+        let chapters = chapters.iter().map(|chapter| StoredChapter {
+            id: chapter.get(0),
+            key: chapter.get(1),
+            removed: chapter.get(2),
+        });
+        Ok((volume_join, VolumeChapters::new(chapters)))
     }
 
     async fn classify(
@@ -139,7 +109,7 @@ impl ProjectCommand for CreateChapterInput {
         _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
-        (volume_join, chapters): (VolumeJoin, LiveChapters),
+        (volume_join, chapters): (VolumeJoin, VolumeChapters),
     ) -> Result<Classification<Self>, CreateStructureError> {
         let classified = classify_create_chapter(&CoreCreateChapter {
             volume_join,
@@ -151,7 +121,7 @@ impl ProjectCommand for CreateChapterInput {
             },
             title: self.title.clone(),
             placement: self.placement.clone(),
-            ordered_chapter_ids: chapters.siblings.ids.clone(),
+            ordered_chapter_ids: chapters.live().ids,
         });
         Ok(Classification::project_command(
             classified.map_applied(|applied| (applied, chapters)),
@@ -161,7 +131,7 @@ impl ProjectCommand for CreateChapterInput {
     fn applied_receipt(
         &self,
         applied: &CreateChapterApplied,
-        _plan: &LiveChapters,
+        _plan: &VolumeChapters,
         _counters: &CommitCounters,
     ) -> AppliedReceipt {
         AppliedReceipt {
@@ -176,22 +146,13 @@ impl ProjectCommand for CreateChapterInput {
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         _sequences: &StructureTransitionSequences,
-        LiveChapters {
-            mut siblings,
-            next_key,
-        }: LiveChapters,
+        chapters: VolumeChapters,
         applied: CreateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let identity = self.identity.clone().unwrap_or_else(server_identity);
         let chapter_id = identity.chapter_id.clone();
         let revision_id = Uuid::now_v7().to_string();
-        let new_order = (self.placement != CreateChapterPlacement::Append).then(|| {
-            siblings
-                .ids
-                .insert((applied.order - 1) as usize, chapter_id.clone());
-            siblings.keys.push(next_key);
-            siblings
-        });
+        let incoming = chapters.incoming(&chapter_id, chapters.live_at(applied.order))?;
         let inserted = (identity, revision_id.clone());
         let (current_chapter, resulting_current) = match applied.current {
             CreateChapterCurrent::SelectCreated => (
@@ -236,17 +197,12 @@ impl ProjectCommand for CreateChapterInput {
                         insert_chapter(
                             client,
                             scope,
-                            (volume_id, next_key),
+                            (volume_id, incoming.key),
                             identity,
                             revision_id,
                             &input.title,
                         ),
-                        async {
-                            match &new_order {
-                                Some(order) => write_sibling_order(client, scope, order).await,
-                                None => Ok(()),
-                            }
-                        },
+                        write_incoming_order(client, scope, incoming.order.as_ref()),
                     );
                     inserted.and(ordered)
                 })
@@ -279,6 +235,38 @@ impl ProjectCommand for CreateChapterInput {
             order,
         })
     }
+}
+
+/// Whether `volume_id` is a live Volume of the Project.
+pub(crate) async fn read_volume_join(
+    client: &Client,
+    scope: &ProjectScope,
+    volume_id: &str,
+) -> Result<VolumeJoin, ProjectCommandError> {
+    let volume = client
+        .query_opt(
+            "SELECT manuscript_object_id
+               FROM storyos.manuscript_objects AS volume
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND manuscript_object_id = $3::text::uuid AND object_kind = 'volume'
+                AND NOT EXISTS (
+                  SELECT 1 FROM storyos.volume_removal_decisions AS removal
+                   WHERE removal.owner_user_id = volume.owner_user_id
+                     AND removal.project_id = volume.project_id
+                     AND removal.volume_id = volume.manuscript_object_id
+                )",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &volume_id,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(match volume {
+        Some(_) => VolumeJoin::ExactScope,
+        None => VolumeJoin::Invalid,
+    })
 }
 
 /// The identity of a new Chapter for which the page gives none.

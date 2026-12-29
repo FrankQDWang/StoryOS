@@ -219,6 +219,7 @@ async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_
     )
     .await;
     let rename = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(&project.1),
         title: "Harbor".to_owned(),
         order: 1,

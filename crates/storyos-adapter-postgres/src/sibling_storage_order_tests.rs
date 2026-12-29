@@ -124,8 +124,8 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
 enum AfterDeletion {
     /// Moves Chapter 4 to this place.
     MoveTheLast(u64),
-    /// Creates a Chapter before Chapter 3.
-    CreateBeforeTheThird,
+    /// Creates a Chapter before the Chapter with this number.
+    CreateBefore(usize),
 }
 
 /// Deletes Chapter 2, settles `steps`, and takes back each command. Each Author Undo restores the
@@ -168,13 +168,13 @@ async fn undo_restores_each_tree(base: u16, steps: &[AfterDeletion]) {
                 );
                 applied(&moved.await).1.author_action_sequence
             }
-            AfterDeletion::CreateBeforeTheThird => {
+            AfterDeletion::CreateBefore(next) => {
                 let input = CreateChapterInput {
                     identity: None,
                     volume_id: volume.clone(),
                     title: "New".to_owned(),
                     placement: CreateChapterPlacement::Before {
-                        chapter_id: chapters[2].clone(),
+                        chapter_id: chapters[next - 1].clone(),
                     },
                     expected_tree_revision: revision,
                 };
@@ -202,6 +202,7 @@ async fn a_chapter_reorder_with_a_skipped_row_gives_its_fault() {
     titled_chapter(&store, &scope, "1392", &volume, "Chapter 1", 2).await;
     let chapter = titled_chapter(&store, &scope, "1393", &volume, "Chapter 2", 3).await;
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(chapter),
         title: "Chapter 2".to_owned(),
         order: 1,
@@ -241,16 +242,20 @@ async fn undo_chapter_reorders_then_delete_restores_the_original_tree() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn undo_a_chapter_create_then_delete_restores_the_original_tree() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    undo_restores_each_tree(/*base*/ 0x7000, &[AfterDeletion::CreateBeforeTheThird]).await;
+    undo_restores_each_tree(/*base*/ 0x7000, &[AfterDeletion::CreateBefore(3)]).await;
+}
+
+/// The create gives a new key to the Chapter before the removed one too.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn undo_a_create_at_the_start_then_delete_restores_the_original_tree() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    undo_restores_each_tree(/*base*/ 0x38f0, &[AfterDeletion::CreateBefore(1)]).await;
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_second_chapter_create_after_a_deletion_applies() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    undo_restores_each_tree(
-        /*base*/ 0x1190,
-        &[AfterDeletion::CreateBeforeTheThird; 2],
-    )
-    .await;
+    undo_restores_each_tree(/*base*/ 0x1190, &[AfterDeletion::CreateBefore(3); 2]).await;
 }

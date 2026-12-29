@@ -45,6 +45,7 @@ pub(crate) async fn settle_update_chapter(
     expected_tree_revision: u64,
 ) -> UpdateChapterSettlement {
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(chapter_id),
         title: title.to_owned(),
         order,

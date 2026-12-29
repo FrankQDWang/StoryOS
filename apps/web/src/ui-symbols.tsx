@@ -171,6 +171,11 @@ export const MoveDownSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" {...line} />
 </svg>;
 
+/** 移到其他卷: an arrow to a vertical line. */
+export const MoveToVolumeSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M2 8h8.5M7.5 5l3 3-3 3M13.5 3.5v9" {...line} />
+</svg>;
+
 /** A delete: a bin. */
 export const DeleteSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5" {...line} />

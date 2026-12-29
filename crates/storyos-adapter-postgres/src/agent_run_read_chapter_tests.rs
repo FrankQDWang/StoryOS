@@ -142,6 +142,7 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
     let edit = (session.as_str(), 2, "1823");
     let edit = write_blocks(&store, &admin, &scope, edit, &chapter_a, &[" Snow."]).await;
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(fog.as_str()),
         title: "Fog".to_owned(),
         order: 1,

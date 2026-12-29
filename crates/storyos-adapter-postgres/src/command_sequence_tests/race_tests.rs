@@ -115,6 +115,7 @@ async fn rename_call(
     chapter: &str,
 ) -> CommandCall<UpdateChapterInput> {
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(chapter),
         title: "Renamed".to_owned(),
         order: 1,
@@ -233,6 +234,7 @@ async fn a_tree_command_that_waited_for_a_save_applies() {
                 }
                 CommandKind::UpdateChapter => {
                     let input = UpdateChapterInput {
+                        volume_id: None,
                         chapter_id: ChapterId::new(&chapter),
                         title: "Moved".to_owned(),
                         order: 2,

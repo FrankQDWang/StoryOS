@@ -129,6 +129,7 @@ async fn waits_of_each_kind(
         update_chapter,
         UPDATE_CHAPTER,
         UpdateChapterInput {
+            volume_id: None,
             chapter_id: ChapterId::new(&first),
             title: title("4"),
             order: 1
@@ -140,9 +141,22 @@ async fn waits_of_each_kind(
         update_chapter,
         UPDATE_CHAPTER,
         UpdateChapterInput {
+            volume_id: None,
             chapter_id: ChapterId::new(&first),
             title: title("4"),
             order: 2
+        }
+    );
+    settle!(
+        tree,
+        "move a Chapter to another Volume",
+        update_chapter,
+        UPDATE_CHAPTER,
+        UpdateChapterInput {
+            volume_id: Some(empty.clone()),
+            chapter_id: ChapterId::new(&second),
+            title: title("2"),
+            order: 1
         }
     );
     settle!(
@@ -216,6 +230,7 @@ async fn each_kind_of_tree_command_on_a_warm_connection_has_a_fixed_number_of_wa
             ("create a Chapter in the middle", 3),
             ("rename a Chapter", 3),
             ("move a Chapter", 3),
+            ("move a Chapter to another Volume", 3),
             ("rename a Volume", 3),
             ("move a Volume", 3),
             ("delete a Chapter", 3),

@@ -4,7 +4,7 @@ use crate::statement_cache::Client;
 use storyos_application::ProjectCommandError;
 
 use crate::command_sequence::unavailable;
-use crate::sibling_storage_order::SiblingOrder;
+use crate::sibling_storage_order::{IncomingChapter, SiblingOrder, StoredChapter, VolumeChapters};
 use crate::undo_compensation::{StructureCommand, UndoRequest};
 
 pub(crate) struct ObservedStructureFrontier {
@@ -46,34 +46,61 @@ pub(crate) enum ObservedStructureIdentity {
     },
 }
 
-/// The title and the place of a Volume or a Chapter before its update, and its live siblings now.
+/// The title and the place of a Volume or a Chapter before its update.
 pub(crate) struct PriorSibling {
     pub(super) title: String,
-    /// The stored text. The write parses it, because a stale Undo reads it and does not use it.
-    order: String,
-    siblings: SiblingOrder,
+    place: PriorPlace,
+}
+
+enum PriorPlace {
+    /// Between the live siblings that it has now.
+    Present {
+        /// The stored text. The write parses it, because a stale Undo reads it and does not use it.
+        order: String,
+        siblings: SiblingOrder,
+    },
+    /// In the Volume that a move took the Chapter from, directly before `next_chapter_id` or at the end.
+    Other {
+        volume_id: String,
+        next_chapter_id: Option<String>,
+        chapters: VolumeChapters,
+    },
+}
+
+/// The storage writes that move a Volume or a Chapter to its prior place.
+pub(super) enum MovedBack {
+    Keep,
+    Reorder(SiblingOrder),
+    ToVolume(String, IncomingChapter),
 }
 
 impl PriorSibling {
-    /// The order that moves `object_id` to its prior place. `None` when it is there.
-    pub(super) fn moved_back(
-        &self,
-        object_id: &str,
-    ) -> Result<Option<SiblingOrder>, ProjectCommandError> {
-        let prior_order: u64 = self.order.parse().map_err(unavailable)?;
-        let ids = &self.siblings.ids;
+    pub(super) fn moved_back(&self, object_id: &str) -> Result<MovedBack, ProjectCommandError> {
+        let (order, siblings) = match &self.place {
+            PriorPlace::Present { order, siblings } => (order, siblings),
+            PriorPlace::Other {
+                volume_id,
+                next_chapter_id,
+                chapters,
+            } => {
+                let incoming = chapters.incoming(object_id, next_chapter_id.as_deref())?;
+                return Ok(MovedBack::ToVolume(volume_id.clone(), incoming));
+            }
+        };
+        let prior_order: u64 = order.parse().map_err(unavailable)?;
+        let ids = &siblings.ids;
         let Some(index) = ids.iter().position(|id| id == object_id) else {
             return Err(unavailable("the updated Volume or Chapter is not live"));
         };
         let current_order = index as u64 + 1;
         if current_order == prior_order {
-            return Ok(None);
+            return Ok(MovedBack::Keep);
         }
         if !(1..=ids.len() as u64).contains(&prior_order) {
             return Err(unavailable("the prior place is outside the live siblings"));
         }
-        Ok(Some(
-            self.siblings.clone().moved(current_order, prior_order),
+        Ok(MovedBack::Reorder(
+            siblings.clone().moved(current_order, prior_order),
         ))
     }
 }
@@ -101,7 +128,9 @@ pub(super) async fn load_structure_frontier(
                            WHERE (base.owner_user_id, base.project_id, base.chapter_object_id) =
                                  (commit.owner_user_id, commit.project_id,
                                   commit.manuscript_object_id)
-                           ORDER BY base.editor_session_id)
+                           ORDER BY base.editor_session_id),
+                    payload.payload->>'prior_volume_id',
+                    payload.payload->>'prior_next_chapter_id'
                FROM storyos.author_action_entries AS action
                JOIN storyos.authoritative_commits AS commit
                  ON (commit.owner_user_id, commit.project_id, commit.receipt_id,
@@ -128,7 +157,7 @@ pub(super) async fn load_structure_frontier(
             )
             .await
     };
-    let (row, siblings) = tokio::join!(
+    let (row, siblings, prior_volume) = tokio::join!(
         biased;
         commit,
         async {
@@ -142,8 +171,20 @@ pub(super) async fn load_structure_frontier(
                 | StructureCommand::DeleteChapter => Ok(None),
             }
         },
+        async {
+            match forward {
+                StructureCommand::UpdateChapter => {
+                    prior_volume_chapters(client, command, sequence).await
+                }
+                StructureCommand::UpdateVolume
+                | StructureCommand::CreateVolume
+                | StructureCommand::DeleteVolume
+                | StructureCommand::CreateChapter
+                | StructureCommand::DeleteChapter => Ok(VolumeChapters::default()),
+            }
+        },
     );
-    let (row, siblings) = (row.map_err(unavailable)?, siblings?);
+    let (row, siblings, prior_volume) = (row.map_err(unavailable)?, siblings?, prior_volume?);
     let Some(row) = row else {
         return Ok(None);
     };
@@ -167,8 +208,15 @@ pub(super) async fn load_structure_frontier(
         .zip(siblings)
         .map(|((title, order), siblings)| PriorSibling {
             title,
-            order,
-            siblings,
+            place: match row.get(/*idx*/ 14) {
+                // Also each payload from before a Chapter could move to another Volume.
+                None => PriorPlace::Present { order, siblings },
+                Some(volume_id) => PriorPlace::Other {
+                    volume_id,
+                    next_chapter_id: row.get(/*idx*/ 15),
+                    chapters: prior_volume,
+                },
+            },
         });
     let identity = match (
         forward,
@@ -277,4 +325,50 @@ async fn live_siblings(
         .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1)))
         .unzip();
     Ok(SiblingOrder { ids, keys })
+}
+
+/// Each Chapter of the Volume that the move of a Chapter took it from, under their lock. It is empty for
+/// an update that kept the Volume.
+async fn prior_volume_chapters(
+    client: &Client,
+    command: &UndoRequest,
+    sequence: u64,
+) -> Result<VolumeChapters, ProjectCommandError> {
+    let scope = &command.project_scope;
+    let chapters = client
+        .query(
+            "SELECT chapter.manuscript_object_id::text, chapter.tree_order,
+                    EXISTS (
+                      SELECT 1 FROM storyos.chapter_removal_decisions AS removal
+                       WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
+                             (chapter.owner_user_id, chapter.project_id,
+                              chapter.manuscript_object_id)
+                    )
+               FROM storyos.author_action_entries AS action
+               JOIN storyos.project_activity_event_payloads AS payload
+                 ON (payload.owner_user_id, payload.project_id, payload.receipt_id) =
+                    (action.owner_user_id, action.project_id, action.receipt_id)
+               JOIN storyos.manuscript_objects AS chapter
+                 ON (chapter.owner_user_id, chapter.project_id, chapter.object_kind) =
+                    (action.owner_user_id, action.project_id, 'chapter')
+                AND chapter.parent_volume_id::text = payload.payload->>'prior_volume_id'
+              WHERE action.owner_user_id = $1::text::uuid AND action.project_id = $2::text::uuid
+                AND action.author_action_sequence = $3::text::numeric
+              ORDER BY chapter.tree_order
+              FOR UPDATE OF chapter",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &sequence.to_string(),
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(VolumeChapters::new(chapters.iter().map(|row| {
+        StoredChapter {
+            id: row.get(0),
+            key: row.get(1),
+            removed: row.get(2),
+        }
+    })))
 }

@@ -1,6 +1,6 @@
 use super::{
-    ChapterJoin, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
-    UpdateChapterRefusal, UpdateChapterResult, update_chapter,
+    ChapterJoin, ChapterVolume, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict,
+    UpdateChapterNoEffect, UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
 
 fn command() -> UpdateChapter {
@@ -12,7 +12,7 @@ fn command() -> UpdateChapter {
         current_title: "Chapter A".to_owned(),
         order: 2,
         current_order: 1,
-        chapter_count: 2,
+        volume: ChapterVolume::Present { chapter_count: 2 },
     }
 }
 
@@ -72,5 +72,52 @@ fn an_invalid_order_classifies_as_refused_with_zero_authority_effect() {
     assert_eq!(
         update_chapter(&past_end),
         UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidOrder)
+    );
+}
+
+#[test]
+fn a_move_to_another_volume_applies_also_with_the_same_title_and_order() {
+    let mut moved = command();
+    moved.title = moved.current_title.clone();
+    moved.order = moved.current_order;
+    moved.volume = ChapterVolume::Other { chapter_count: 0 };
+    assert_eq!(
+        update_chapter(&moved),
+        UpdateChapterResult::Applied(UpdateChapterApplied {
+            title: "Chapter A".to_owned(),
+            order: 1,
+            tree_revision: 3,
+        })
+    );
+}
+
+#[test]
+fn a_move_takes_each_place_of_the_other_volume_and_the_one_after_its_last_chapter() {
+    let results = [3, 4].map(|order| {
+        let mut moved = command();
+        moved.order = order;
+        moved.volume = ChapterVolume::Other { chapter_count: 2 };
+        update_chapter(&moved)
+    });
+    assert_eq!(
+        results,
+        [
+            UpdateChapterResult::Applied(UpdateChapterApplied {
+                title: "Chapter B".to_owned(),
+                order: 3,
+                tree_revision: 3,
+            }),
+            UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidOrder),
+        ]
+    );
+}
+
+#[test]
+fn a_volume_that_cannot_get_the_chapter_classifies_as_refused() {
+    let mut refused = command();
+    refused.volume = ChapterVolume::Invalid;
+    assert_eq!(
+        update_chapter(&refused),
+        UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidVolumeJoin)
     );
 }

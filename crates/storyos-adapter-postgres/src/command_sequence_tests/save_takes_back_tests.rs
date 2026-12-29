@@ -408,6 +408,7 @@ impl<'a> Page<'a> {
     /// Gives Chapter `chapter_id` a title and a place, and returns the Author Action.
     async fn update_chapter(&mut self, chapter_id: &str, title: &str, order: u64) -> u64 {
         let input = UpdateChapterInput {
+            volume_id: None,
             chapter_id: ChapterId::new(chapter_id.to_owned()),
             title: title.to_owned(),
             order,
