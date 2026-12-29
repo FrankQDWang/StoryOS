@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { type AuthorQueue, isCommand, shownWith } from "./author-queue.ts";
 import type { ArrivingView } from "./block-proposal-display.tsx";
+import type { ChapterCopies } from "./chapter-copies.ts";
 import type { ChapterEditHistory, ChapterHistories } from "./chapter-edit-history.ts";
 import { chooseJump } from "./chapter-open-focus.ts";
+import type { EditorSessionWritingController } from "./editor-session-writing.ts";
+import type { EditorSelection } from "./editor-types.ts";
 import type { KeptCaret } from "./kept-caret.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 import type { HistoryControls } from "./manuscript-more.tsx";
@@ -14,29 +16,48 @@ import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
 
 export type CreateChapterAct = Extract<CreateAct, { kind: "create-chapter" }>;
 
-/** The press that shows a new Chapter. `start` is its caret with the focus of that time, or none when the author went to a field. */
-export interface ArrivalPress { readonly act: CreateChapterAct; readonly start: EditorSelection | undefined }
+/** The part of the Editor Session Writing Controller that the editor uses for input, and the input check. */
+export interface ArrivalSink extends Pick<EditorSessionWritingController, "capture" | "setComposing" | "fail" | "canAcceptInput" | "showSaving"> {
+  accepts(): boolean;
+}
+
+/** The press that shows an Arriving Chapter. */
+export interface ArrivalPress {
+  readonly chapterId: string;
+  readonly title: string;
+  /** Its text, when the page knows it without a copy. */
+  readonly blocks?: readonly ManuscriptParagraph[] | undefined;
+  /** The caret of a new Chapter, or none when the author went to a field. */
+  readonly start?: EditorSelection | undefined;
+  /** The copies of the page, for a Chapter that the Server has. */
+  readonly copies?: ChapterCopies;
+}
 export function pressNewChapter(act: CreateChapterAct, toField: boolean): ArrivalPress {
-  if (toField) return { act, start: undefined };
-  const start: EditorSelection = { anchor: 1, head: 1 };
-  chooseJump(start);
-  return { act, start };
+  const start: EditorSelection | undefined = toField ? undefined : { anchor: 1, head: 1 };
+  if (start !== undefined) chooseJump(start);
+  // The text that the Server gives a new Chapter.
+  return { chapterId: act.target, title: act.title, start, blocks: [{ manuscript_block_id: act.firstBlockId, text: "" }] };
 }
 
 /**
- * A Chapter that the author made, on the page from the press to the open of its Editor Session (#2676). Its letters go
- * into the owner of the unsaved text at once, so the open sends them as each other text.
+ * A Chapter that the author made or selected, on the page from the press to the open of its Editor Session (#2676). Its
+ * letters go into the owner of the unsaved text at once, so the open sends them as each other text.
  */
 export interface ArrivingChapter extends ArrivalSink {
   readonly chapterId: string;
   readonly title: string;
   readonly history: ChapterEditHistory;
   readonly start: EditorSelection | undefined;
+  /** True for a Chapter that the author selected, and false for a new one. */
+  readonly selected: boolean;
   /** What its editor gives, and the caret for its next editor. */
   readonly controls: { current: HistoryControls | null };
   readonly keptCaret: { current: KeptCaret | undefined };
-  blocks(): readonly ManuscriptParagraph[];
-  /** True when its text is not the empty one of the Server, or during a composition. */
+  /** `undefined`: the page has no copy of it yet, so it shows the earlier text. */
+  blocks(): readonly ManuscriptParagraph[] | undefined;
+  /** Another value for each text of the Server. */
+  textKey(): string;
+  /** True when its text is not the one of the Server, or during a composition. */
   hasInput(): boolean;
   composing(): boolean;
   /** Why it takes no more input: the page does not have the text of its editor. */
@@ -47,19 +68,21 @@ export interface ArrivingChapter extends ArrivalSink {
   version(): number;
 }
 
-function createArrivingChapter({ act, start }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
-  const { target: chapterId, title } = act;
+function createArrivingChapter({ chapterId, title, start, blocks, copies }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
   const history = histories.of(chapterId);
-  // The text that the Server gives a new Chapter.
-  const blocks: readonly ManuscriptParagraph[] = [{ manuscript_block_id: act.firstBlockId, text: "" }];
+  let base = blocks;
+  let baseCount = 0;
+  let takes = copies === undefined;
   let composed: readonly ManuscriptParagraph[] | undefined;
   let composing = false;
   let failure: string | undefined;
   let version = 0;
   let work: ((end: WorkEnd) => void) | undefined;
   const listeners = new Set<() => void>();
-  const text = () => texts.snapshot().made.at(-1)?.after as readonly ManuscriptParagraph[] | undefined ?? blocks;
-  const hasLetters = () => !paragraphsEqual(text(), blocks);
+  const controls: ArrivingChapter["controls"] = { current: null };
+  const keptCaret: ArrivingChapter["keptCaret"] = { current: undefined };
+  const text = () => texts.textOf(chapterId) ?? base;
+  const hasLetters = () => base !== undefined && !paragraphsEqual(text()!, base);
   const changed = () => {
     if (hasLetters()) work ??= histories.presses.shownWork?.start();
     else {
@@ -69,15 +92,25 @@ function createArrivingChapter({ act, start }: ArrivalPress, texts: UnsavedTexts
     version += 1;
     for (const listener of [...listeners]) listener();
   };
+  /** Takes the copy of the page while there is no input. After the first input is possible, a new suggestion does not end it (ADR 0168). */
+  const follows = () => {
+    const copy = copies?.get(chapterId);
+    if (copy === undefined) return;
+    takes ||= copy.noOpenSuggestion;
+    if (blocks !== undefined || composing || hasLetters() || base !== undefined && paragraphsEqual(copy.blocks, base)) return;
+    const caret = controls.current?.caret?.();
+    if (base !== undefined && caret?.focused === true) keptCaret.current = caret;
+    base = copy.blocks;
+    baseCount += 1;
+  };
+  follows();
   return {
-    chapterId, title, history: history.edits, start, controls: { current: null }, keptCaret: { current: undefined },
-    accepts: () => failure === undefined,
+    chapterId, title, history: history.edits, start, selected: copies !== undefined, controls, keptCaret,
+    accepts: () => takes && failure === undefined,
     canAcceptInput: () => false,
-    select() {},
-    focus() {},
     capture(edit, _origin, mark) {
       composed = undefined;
-      if (texts.join(edit, { mark, into: chapterId }) === undefined) failure = "The page does not have the text of the new Chapter";
+      if (texts.join(edit, { mark, into: chapterId }) === undefined) failure = "The page does not have the text of the Arriving Chapter";
       changed();
     },
     setComposing(value) {
@@ -95,12 +128,18 @@ function createArrivingChapter({ act, start }: ArrivalPress, texts: UnsavedTexts
       changed();
     },
     blocks: () => composed ?? text(),
+    textKey: () => `arriving:${chapterId}:${String(baseCount)}`,
     hasInput: () => composing || hasLetters(),
     composing: () => composing,
     failure: () => failure,
     shows() {
-      const over = texts.makes({ chapterId, blocks, history });
+      const over = texts.makes({ chapterId, blocks: () => base, history });
+      const stop = copies?.subscribe(() => {
+        follows();
+        changed();
+      });
       return (end) => {
+        stop?.();
         const isOpen = !over(end);
         work?.(isOpen ? "saved" : "not_saved");
       };
@@ -119,7 +158,7 @@ const createOf = (entries: ReturnType<AuthorQueue["snapshot"]>["entries"], id: s
 const hasChapter = (tree: Tree | undefined, id: string) =>
   tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === id)) === true;
 
-/** The new Chapter of the page. One for the two views of a Project, because a command can change the view during the wait. */
+/** The Arriving Chapter of the page. One for the two views of a Project, because a command can change the view during the wait. */
 export interface Arrivals {
   readonly shown: ArrivingChapter | undefined;
   /** True when the Server has it and the page still wants it, so its Editor Session can open. */
@@ -132,22 +171,26 @@ export interface Arrivals {
 }
 
 /**
- * The new Chapter shows until the page opens it or leaves it, until another tab edits the Project, or until the tree with the
- * acts of the author does not have it: the Server refused its create, or the author deleted it. Nothing ends it during a
- * composition, because the browser would drop that text.
+ * The Arriving Chapter shows until the page opens it or leaves it, until another tab edits the Project, or until the tree with
+ * the acts of the author does not have it: the Server refused its create, or the author deleted it. A selected one with no input
+ * also ends when the page opens a third Chapter. Nothing ends it during a composition, because the browser would drop that text.
+ * `part` names the editor part: the author can go back to the open Chapter while the page goes away from it.
  */
-export function useArrivals({ queue, texts, histories, openChapterId, edits }: { queue: AuthorQueue; texts: UnsavedTexts | undefined;
-  histories: ChapterHistories; openChapterId: string | undefined; edits: boolean }): Arrivals {
+export function useArrivals({ queue, texts, histories, openChapterId, part, edits }: { queue: AuthorQueue; texts: UnsavedTexts | undefined;
+  histories: ChapterHistories; openChapterId: string | undefined; part: string; edits: boolean }): Arrivals {
   const { confirmed, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
-  const [given, setGiven] = useState<ArrivingChapter>();
+  const [press, setPress] = useState<{ chapter: ArrivingChapter; part: string; from: string | undefined }>();
+  const given = press?.chapter;
   const left = useRef<{ chapter: ArrivingChapter; end: MadeEnd }>(undefined);
-  /** The new Chapter that the Server had. */
+  /** The Arriving Chapter that the Server had. */
   const applied = useRef<string>(undefined);
   useSyncExternalStore(given?.subscribe ?? noChanges, () => given?.version());
   const wanted = given !== undefined && edits && left.current?.chapter !== given
     && confirmed !== undefined && hasChapter(shownWith(confirmed, entries), given.chapterId);
-  const shown = given?.chapterId !== openChapterId && (wanted || given?.composing() === true) ? given : undefined;
-  if (shown !== given) setGiven(undefined);
+  const isOpen = given?.chapterId === openChapterId && press?.part !== part;
+  const wentAway = given?.selected === true && !given.hasInput() && (texts === undefined || press?.from !== openChapterId);
+  const shown = !isOpen && !wentAway && (wanted || given?.composing() === true) ? given : undefined;
+  if (shown !== given) setPress(undefined);
   const now = useRef(shown);
   now.current = shown;
   const endOf = (chapter: ArrivingChapter): MadeEnd => {
@@ -169,10 +212,10 @@ export function useArrivals({ queue, texts, histories, openChapterId, edits }: {
   useLayoutEffect(() => { if (given !== undefined && hasChapter(confirmed, given.chapterId)) applied.current = given.chapterId; });
   return { shown, now: () => now.current,
     opens: wanted && hasChapter(confirmed, given.chapterId) && !createOf(entries, given.chapterId),
-    show(press) {
+    show(next) {
       if (texts === undefined) return;
-      now.current = createArrivingChapter(press, texts, histories);
-      setGiven(now.current);
+      now.current = createArrivingChapter(next, texts, histories);
+      setPress({ chapter: now.current, part, from: openChapterId });
     },
     leave(end = "left") {
       const { current: chapter } = now;
@@ -180,15 +223,18 @@ export function useArrivals({ queue, texts, histories, openChapterId, edits }: {
       left.current = { chapter, end };
       if (chapter.composing()) return;
       now.current = undefined;
-      setGiven(undefined);
+      setPress(undefined);
     } };
 }
 
-/** The state line while a new Chapter shows. */
+/** The state line while an Arriving Chapter shows. */
 export const saveStateWith = <State extends string>(chapter: ArrivingChapter | undefined, state: State): State | "needs_attention" =>
   chapter?.failure() === undefined ? state : "needs_attention";
 
-/** The editor of a new Chapter. */
-export const arrivingView = (chapter: ArrivingChapter): ArrivingView => ({
-  key: `new:${chapter.chapterId}`, blocks: chapter.blocks(), editable: chapter.failure() === undefined, input: chapter,
-  initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history });
+/** The editor of an Arriving Chapter, or the text `earlier` while the page has no copy of it. */
+export function arrivingView(chapter: ArrivingChapter, earlier: readonly ManuscriptParagraph[] = []): ArrivingView {
+  const blocks = chapter.blocks();
+  return blocks === undefined ? { key: "earlier", blocks: earlier }
+    : { key: chapter.textKey(), blocks, editable: chapter.accepts(), input: chapter, initialSelection: chapter.start,
+      keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history };
+}

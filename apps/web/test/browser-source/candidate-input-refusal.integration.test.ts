@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { ApplyAuthorEditRequest, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ArrivalSink } from "../../src/arrival-input.ts";
+import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { pageWriting } from "./page-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -774,8 +774,7 @@ it("announces each card one time at its first refusal, keeps the reason while it
 function composingSink() {
   const state = { composing: false };
   const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { state.composing = value; }, fail: () => {},
-    canAcceptInput: () => true, showSaving: () => {}, accepts: () => true, select: () => {},
-    focus: () => {} };
+    canAcceptInput: () => true, showSaving: () => {}, accepts: () => true };
   return { sink, state };
 }
 

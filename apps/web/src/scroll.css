@@ -5,5 +5,4 @@
 .soft-edge:is(.assistant-conversation, .subrun-drawer)::after { background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
 /* The fade at the bottom of the list shows over each row, also over a Volume row that stays at the top. */
 .soft-edge.export-list::after { z-index: 2; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
-.arrival-notice .soft-edge::after { background: linear-gradient(to bottom, transparent, var(--fill)); }
 @keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }

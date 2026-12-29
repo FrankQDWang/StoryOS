@@ -1272,21 +1272,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
       .toEqual([]);
   }
-  /** The notice of Arrival Input that is not saved, and whether it is directly under the Chapter title. */
-  const notice = () => {
-    const element = root.querySelector("[data-arrival-notice]");
-    return element === null ? undefined : { role: element.getAttribute("role"),
-      chapter: element.getAttribute("data-arrival-notice"), heading: element.querySelector("h3")?.textContent,
-      sentence: element.querySelector("h3 + p")?.textContent,
-      text: element.querySelector("[data-arrival-notice-text]")?.textContent,
-      underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
-  };
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;
   /** The text of the save state in the footer of the editor. */
   const footer = () => root.querySelector("[data-save-state]")?.textContent;
-  /** The text of each notice, in order. */
-  const noticeTexts = () => [...root.querySelectorAll("[data-arrival-notice-text]")].map((text) => text.textContent);
   /**
    * Types `text` with trusted input: at the end of the shown editor when it is editable. A read-only editor cannot have
    * the focus, so then the key goes to the Chapter button in the contents, which has the focus after a click.
@@ -1304,7 +1293,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     for (const timer of waiting) { timer.fired = true; timer.callback(); }
     return waiting.length;
   };
-  return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+  return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy,
     holdPauses, pause,
     saveState, failure, activity, footer,
     typeAtEnd, stopIdle, runIdle, reload, page: () => root,

@@ -5,7 +5,7 @@ import { getProposal } from "../../../generated/typescript/storyos-public-releas
 import type {
   AcceptProposalResponse, BlockProposalInspect, ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ArrivalSink } from "./arrival-input.ts";
+import type { ArrivalSink } from "./arriving-chapter.tsx";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -146,12 +146,6 @@ export function BlockProposalDisplay({
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: ArrivingView | undefined;
-  /**
-   * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
-   * `undefined` for an incomplete list or a failed read. The hand-over of Arrival Input waits
-   * for it (ADR 0105). `refreshKey` is the key of the read that gave the answer.
-   */
-  onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
   /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
   onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
@@ -476,12 +470,9 @@ export function BlockProposalDisplay({
 
   const startSuggestionReadRef = useRef(startSuggestionRead);
   startSuggestionReadRef.current = startSuggestionRead;
-  const onSuggestionListRef = useRef(onSuggestionList);
-  onSuggestionListRef.current = onSuggestionList;
   const onSuggestionReadsRef = useRef(onSuggestionReads);
   onSuggestionReadsRef.current = onSuggestionReads;
-  const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number;
-    start: number; failure?: { again: boolean } | undefined }>();
+  const [suggestionList, setSuggestionList] = useState<{ start: number; failure?: { again: boolean } | undefined }>();
   // A failed list tells nothing new, so the last list and the last reads stay. After no answer the page reads again by
   // itself, with the waits of the Proposal reads (ADR 0112).
   const listFailed = suggestionList?.failure !== undefined;
@@ -509,8 +500,7 @@ export function BlockProposalDisplay({
       setOpenList((current) => next.kind === "failed" && current.kind === "listed" || canonical(current) === canonical(next)
         ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
-      setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey,
-        start: listStart, failure: next.kind === "failed" ? next : undefined });
+      setSuggestionList({ start: listStart, failure: next.kind === "failed" ? next : undefined });
       if (next.kind === "listed" && next.complete) {
         setShownListStart(listStart);
         setListChapter(listChapterId);
@@ -521,10 +511,6 @@ export function BlockProposalDisplay({
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
     locators.map((locator) => locator.proposalId).join("|"),
     editorProps.baseUrl, editorProps.fetchImpl]);
-  useEffect(() => {
-    if (suggestionList === undefined) return;
-    onSuggestionListRef.current?.(suggestionList.heads, suggestionList.refreshKey);
-  }, [suggestionList]);
 
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);

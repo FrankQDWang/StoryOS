@@ -30,10 +30,11 @@ export interface TextHold {
   end(): void;
 }
 
-/** A Chapter that the author made, and that the page did not open yet. `blocks` is its text at the Server. */
+/** A Chapter that the page shows before its Session. */
 export interface MadeChapter {
   readonly chapterId: string;
-  readonly blocks: readonly ManuscriptParagraph[];
+  /** Its text with no letter of the page. `undefined`: the page does not have it yet. */
+  blocks(): readonly ManuscriptParagraph[] | undefined;
   readonly history: ChapterHistory;
 }
 
@@ -68,6 +69,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let part: TextsPart | undefined;
   // It takes text beside the Chapter of the part. Nothing of it goes before its Session, because the Server can refuse it.
   let made: MadeChapter | undefined;
+  // The saved text of `made` when another part adopted after it was the open Chapter.
+  let madeBase: readonly ManuscriptParagraph[] | undefined;
   let asked = false;
   // The texts up to `through` go. A later one waits for a pause of the input.
   let through = texts.last;
@@ -377,10 +380,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
   const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
     const last = textsOf(into).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
-    const before = last?.after ?? (into === chapterId ? server.blocks : made!.blocks);
+    const before = last?.after ?? (into === chapterId ? server.blocks : madeBase ?? made!.blocks()!);
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
   };
+  /** The text of the Chapter of `makes`. */
+  const madeText = (): readonly ManuscriptParagraph[] | undefined => made && (textsOf(made.chapterId).filter(inChapter).at(-1)?.after
+    ?? (made.chapterId === chapterId ? server.blocks : madeBase ?? made.blocks()));
   const candidateInput = ({ target, expectedProposalHeads, priorText, resultingBody }: CandidateSelectionEdit) => {
     const candidate = { ...target, revision_id: server.latest(target.revision_id) };
     const owner = ownerOf(candidate);
@@ -402,7 +408,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
         chapterSaved: own.length === 0 && !server.isBehind,
         saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
-        texts: own, made: made === undefined ? [] : textsOf(made.chapterId), session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
+        texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
     /**
@@ -421,6 +427,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     adopt(read: GetEditorSessionResponse | undefined, next?: TextsPart): () => void {
       part = next;
       [asked, halted, unreadable] = [false, false, false];
+      if (made !== undefined && made.chapterId === chapterId) madeBase = server.blocks;
       if (read === undefined) server.clear();
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
@@ -433,11 +440,12 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     },
 
     /**
-     * The page shows a Chapter that the author made, and `join` takes its text until its Session. The returned function ends
+     * The page shows a Chapter before its Session, and `join` takes its text until its Session. The returned function ends
      * this: the text goes into 本地恢复内容 with the reason of `end`. It gives false when the Chapter opened.
      */
     makes(next: MadeChapter): (end: MadeEnd) => boolean {
       made = next;
+      madeBase = undefined;
       view = undefined;
       return (end) => {
         if (made === next) made = undefined;
@@ -448,6 +456,9 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         return true;
       };
     },
+
+    /** The text of the Chapter `id` of `makes`, with its letters. */
+    textOf: (id: string) => made?.chapterId === id ? madeText() : undefined,
 
     /**
      * Takes one input of the open Chapter, or of the Chapter `into` of `makes`. Gives the key of its text, or `undefined` when the page takes no more input: then the text of the

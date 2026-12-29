@@ -400,8 +400,8 @@ export function storyosManuscriptExtensions(
     candidateEditable?: boolean }) => boolean,
   /** True while a composition is open whose end the editor settles: a crossing one, or a refused one (ADR 0125). */
   holdsComposition?: () => boolean,
-  /** False for an input that the editor does not accept, from the origin of its transaction (ADR 0105). */
-  acceptsInput?: (origin: unknown) => boolean,
+  /** False while the editor accepts no input. */
+  acceptsInput?: () => boolean,
   /** Gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
   onCandidateRefusal?: (blockIds: string[]) => void,
   /**
@@ -512,7 +512,7 @@ export function storyosManuscriptExtensions(
               }
               const edit = captureManuscriptChange(previous, next);
               if (edit !== undefined) {
-                if (acceptsInput?.(transaction.getMeta(STORYOS_ORIGIN)) === false) return false;
+                if (acceptsInput?.() === false) return false;
                 const refused = refusedBlocks(state, undefined, edit);
                 if (refused.length > 0) {
                   onCandidateRefusal?.(refused);

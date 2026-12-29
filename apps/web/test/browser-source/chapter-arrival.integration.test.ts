@@ -316,7 +316,7 @@ it("sends no message to the assistant during the arrival", async () => {
 it.each([
   { activity: "a Run event before the selection", facts: ["false"] },
   { activity: "no event", facts: ["true"] },
-  { activity: "a Run event during the arrival", facts: ["true", "false"] },
+  { activity: "a Run event during the arrival", facts: ["true", "true"] },
 ])("keeps the fact of no open suggestion in a copy only while the tab learned of no Proposal change ($activity)",
   async ({ activity, facts }) => {
     const workspace = await openWorkspace((server) => {
@@ -337,7 +337,7 @@ it.each([
 
     await expect.poll(workspace.fact).toBe(facts[0]);
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    // The screen follows the removal of the fact while the Chapter read of the switch waits.
+    // A Run event ends no input that the author can give already.
     if (activity === "a Run event during the arrival") {
       await consume();
       await expect.poll(workspace.fact).toBe(facts[1]);
@@ -517,25 +517,6 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
     sameList: [true, false], incomplete: [false, false] });
 });
 
-/** Each record of each store of the Local Edit Journal. */
-async function journalRecords(name: string) {
-  const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(name);
-    request.onsuccess = () => { resolve(request.result); };
-    request.onerror = () => { reject(request.error ?? new Error("no Journal")); };
-  });
-  try {
-    const stores = [...database.objectStoreNames];
-    const transaction = database.transaction(stores, "readonly");
-    return Object.fromEntries(await Promise.all(stores.map((store) => new Promise<[string, unknown[]]>((resolve) => {
-      const request = transaction.objectStore(store).getAll();
-      request.onsuccess = () => { resolve([store, request.result]); };
-    }))));
-  } finally {
-    database.close();
-  }
-}
-
 const SWITCH_STEPS = [READ_B, SWITCH];
 // The reopen reads the Chapter, the Project, the list, and the Editor Session at the same time. Then the panels of the
 // new editor part read with no order between them.
@@ -548,43 +529,38 @@ const panelReads = (chapterId: string) => [openProposals(chapterId), `GET ${P}/m
   `GET ${P}/manuscript/statistics`, ACTIVITY];
 
 const ARRIVING_C = { title: "Chapter C", body: "Gamma", editable: true, alert: undefined, arriving: "true" };
-const UNSAVED_HEADING = "这段文字没有保存";
-const UNSAVED_SENTENCE = "切换章节时输入的文字没有保存到这一章。请复制这段文字，再粘贴到需要的位置。";
 
 it.each([
   // The quiet step sends the Author Edit again that the network refused, and the test types while it waits.
-  { end: "the quiet step refuses", hold: AUTHOR_EDITS, steps: [AUTHOR_EDITS], panels: [],
-    shown: { title: "Chapter A", body: "Base!", editable: true, alert: "无法切换章节：请先完成当前输入。" } },
-  { end: "the switch is refused", effect: { kind: "refused", reason: "invalid_chapter_join" }, hold: READ_B,
-    steps: SWITCH_STEPS, panels: [],
-    shown: { title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章。" } },
-  { end: "the switch has a conflict", effect: { kind: "conflicted", reason: "wrong_target_head" }, hold: READ_B,
-    steps: SWITCH_STEPS, panels: [],
-    shown: { title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章。" } },
-  { end: "the Chapter read fails", refuse: READ_B, hold: READ_B, steps: [READ_B], panels: [],
-    shown: { title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章：快照已过期。" } },
-])("sends no Author Edit of the Arrival Input and shows it in a notice that stays when $end", async ({
-  hold, effect, refuse, steps, panels, shown }) => {
-  const workspace = await openWorkspace((server) => {
-    server.effect = effect;
-  });
+  { end: "the quiet step refuses", hold: AUTHOR_EDITS, stored: ["Base!", "Beta?"] },
+  { end: "the switch is refused", effect: { kind: "refused", reason: "invalid_chapter_join" }, hold: READ_B, stored: ["Base", "Beta?"] },
+  { end: "the switch has a conflict", effect: { kind: "conflicted", reason: "wrong_target_head" }, hold: READ_B, stored: ["Base", "Beta?"] },
+  { end: "the Chapter read fails", refuse: READ_B, hold: READ_B, stored: ["Base", "Beta?"] },
+])("keeps an Arriving Chapter with a letter, and opens it again when $end", async ({ hold, effect, refuse, stored }) => {
+  const workspace = await openWorkspace((server) => { server.effect = effect; });
   await workspace.copy(CHAPTER_B);
   if (hold === AUTHOR_EDITS) await saveRefused(workspace);
   if (refuse !== undefined) workspace.server.refuse.add(refuse);
   workspace.server.hold(hold);
-  const before = workspace.server.requests.length;
-
+  const watch = watchTitles(workspace.root);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(hold)).toBe(true);
   await workspace.typeAtEnd("?");
   const typed = { ...workspace.shown(), save: workspace.saveState() };
+  workspace.stopIdle();
+  const answered = workspace.server.answered.length;
   workspace.server.release(hold);
+  await expect.poll(() => workspace.server.answered.length).toBeGreaterThan(answered);
+  // The next try waits for a pause, which a timer of the test ends.
+  workspace.server.effect = undefined;
+  workspace.server.refuse.clear();
+  workspace.server.acceptEdits = true;
 
-  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice() })).toEqual({ ...shown, notice: {
-    role: "status", chapter: CHAPTER_B, heading: UNSAVED_HEADING, sentence: UNSAVED_SENTENCE, text: "Beta?",
-    underTitle: true } });
-  await expectRequests(workspace.server, before, steps, panels);
-  expect(typed).toEqual({ title: "Chapter B", body: "Beta?", editable: true, alert: undefined, save: "saving" });
+  await expect.poll(() => { workspace.runIdle(); return { ...workspace.ready(), save: workspace.saveState() }; })
+    .toEqual({ ...READY, body: "Beta?", save: "saved" });
+  watch.stop();
+  expect({ typed, titles: watch.titles, stored: [CHAPTER, CHAPTER_B].map((id) => workspace.server.texts[id]!.body) }).toEqual({
+    typed: { ...READY, body: "Beta?", save: "saving" }, titles: ["Chapter B"], stored });
 });
 
 /** A group of requests with no order between them. */
@@ -620,6 +596,10 @@ const saveAndSwitch = (chapterId: string, panels: string[]): (string[] | AnyOrde
   { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/chapters/${chapterId}`] },
   { anyOrder: [`GET ${P}/manuscript/statistics`, SWITCH, ...reopenSteps(chapterId)] }, { anyOrder: panels }];
 
+// The panels of the new editor part, and the save of the letters that its open starts, with no order between them.
+const PANELS_AND_SAVE_B = [openProposals(CHAPTER_B), `GET ${P}/manuscript/tree`, ACTIVITY, AUTHOR_EDITS, openProposals(CHAPTER_B),
+  ACTIVITY, `GET ${P}/manuscript/statistics`];
+
 const READY = { title: "Chapter B", body: "Beta", editable: true, alert: undefined };
 // The footer while an Arriving Chapter accepts no input (#1934).
 const OPENING = "正在打开本章…";
@@ -633,58 +613,34 @@ function caretAt(editor: HTMLElement, offset: number) {
   document.dispatchEvent(new Event("selectionchange"));
 }
 
-it.each([
-  // The answer of the list ends the hand-over, and the Activity read still waits.
-  { first: openProposals(CHAPTER_B), second: ACTIVITY, afterFirst: { arriving: undefined, save: "saving" } },
-  // The answer of the Activity read changes nothing, and the hand-over still waits for the list.
-  { first: ACTIVITY, second: openProposals(CHAPTER_B), afterFirst: { arriving: "true", save: "saving" } },
-])("hands the Arrival Input over to the editor of the Chapter after the read of its open suggestions, when $first answers first",
-  async ({ first, second, afterFirst }) => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.stopIdle();
-    workspace.server.hold(READ_B);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd("?");
-    caretAt(workspace.editor(), 2);
-    await applyTrustedInput({ operation: "insert_text", text: "-" });
-    workspace.server.hold(openProposals(CHAPTER_B));
-    workspace.server.hold(ACTIVITY);
-    workspace.server.release(READ_B);
-    await expect.poll(() => [first, second].every((name) => workspace.server.isHeld(name))).toBe(true);
-    // The editor of the Chapter shows the Arrival Input. It has the caret of the Arriving Chapter, and the key goes to
-    // the Arrival Input.
-    await applyTrustedInput({ operation: "insert_text", text: "+" });
-    const waiting = { ...workspace.ready(), save: workspace.saveState(),
-      sent: workspace.server.requests.includes(AUTHOR_EDITS) };
-    workspace.server.acceptEdits = true;
-    const answered = workspace.server.answered.length;
-    workspace.server.release(first);
-    await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([first]);
-    await expect.poll(() => ({ arriving: workspace.ready().arriving, save: workspace.saveState() }))
-      .toEqual(afterFirst);
-    const beforeSave = workspace.server.requests.includes(AUTHOR_EDITS);
-    workspace.server.release(second);
-    await expect.poll(workspace.runIdle).toBe(true);
-    await expect.poll(workspace.saveState).toBe("saved");
-    // Input after the hand-over is normal input.
-    await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await expect.poll(workspace.runIdle).toBe(true);
+it("saves the letters of an Arriving Chapter at its open, and waits for no read of the new editor part", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  caretAt(workspace.editor(), 2);
+  await applyTrustedInput({ operation: "insert_text", text: "-" });
+  const early = workspace.server.requests.includes(AUTHOR_EDITS);
+  workspace.server.hold(openProposals(CHAPTER_B));
+  workspace.server.hold(ACTIVITY);
+  workspace.server.release(READ_B);
+  await expect.poll(() => workspace.server.texts[CHAPTER_B]!.body).toBe("Be-ta?");
+  // The editor of the Chapter has the caret of the Arriving Chapter.
+  await applyTrustedInput({ operation: "insert_text", text: "+" });
+  workspace.server.release(openProposals(CHAPTER_B));
+  workspace.server.release(ACTIVITY);
+  await expect.poll(workspace.runIdle).toBe(true);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...READY, body: "Be-+xta?", save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B, ...SAVE_B);
-    expect({ waiting, beforeSave, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({
-      waiting: { ...READY, body: "Be-+ta?", arriving: "true", save: "saving", sent: false }, beforeSave: false,
-      stored: "Be-+xta?" });
-  });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Be-+ta?", save: "saved" });
+  expect({ early, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ early: false, stored: "Be-+ta?" });
+});
 
-// ADR 0126: an Arriving Chapter accepts a first-line key, and the hand-over sends the change. Backspace at the start of
+// ADR 0126: an Arriving Chapter accepts a first-line key, and its open sends the change. Backspace at the start of
 // the paragraph makes it flush and joins nothing.
-it("hands a first-line change of the Arrival Input over, and the Server stores the first line of the Block", async () => {
+it("saves a first-line change of an Arriving Chapter at its open", async () => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
@@ -710,7 +666,7 @@ it("hands a first-line change of the Arrival Input over, and the Server stores t
     stored: ["Beta", "flush"] });
 });
 
-it("hands the Arrival Input over with no focus when the author went to the composer before the hand-over", async () => {
+it("gives the editor of the open no focus when the author went to the composer", async () => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
@@ -731,53 +687,35 @@ it("hands the Arrival Input over with no focus when the author went to the compo
 });
 
 it.each([
-  { end: "the list has a Proposal", panels: [...PANEL_READS, ACTIVITY, `GET ${P}/proposals/${PROPOSAL}`],
-    prepare: (server: ReturnType<typeof arrivalServer>["server"]) => {
-      server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000000475"; } },
-  { end: "the list is not complete", panels: [...PANEL_READS, ACTIVITY],
-    prepare: (server: ReturnType<typeof arrivalServer>["server"]) => { server.truncated = true; } },
-  { end: "the read of the list fails", panels: [...PANEL_READS, ACTIVITY],
-    prepare: (server: ReturnType<typeof arrivalServer>["server"]) => { server.refuse.add(openProposals(CHAPTER_B)); } },
-])("sends no Author Edit of the Arrival Input, shows the text of the Server, and shows the input in a notice when $end",
-  async ({ panels, prepare }) => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    prepare(workspace.server);
-    workspace.server.hold(READ_B);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd("?");
-
+  ["the Chapter read of the switch", READ_B],
+  ["the reopen", SWITCH],
+])("puts the letters on a newer Revision that %s gives, and the author types on", async (_, held) => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  await workspace.copy(CHAPTER_B);
+  for (const name of [READ_B, SWITCH]) workspace.server.hold(name);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  if (held === SWITCH) {
     workspace.server.release(READ_B);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...READY, save: "saved", notice: { role: "status", chapter: CHAPTER_B, heading: UNSAVED_HEADING,
-        sentence: UNSAVED_SENTENCE, text: "Beta?", underTitle: true } });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], panels);
-  });
-
-it("sends no Author Edit of the Arrival Input when the base Revision of the editor is not the Revision of the copy",
-  async () => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.server.hold(SWITCH);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
-    await workspace.typeAtEnd("?");
-    // The Chapter changes after the Chapter read of the switch, so the reopen reads a newer Revision.
-    workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000810", title: "Chapter B",
-      body: "Beta three" };
+  }
+  // Another browser changed the same paragraph. The letters of this page win, as in each other save.
+  workspace.server.texts[CHAPTER_B] = { revision: `018f0000-0000-7001-8000-0000000008${held === SWITCH ? "10" : "08"}`, title: "Chapter B",
+    body: "Beta three" };
+  if (held === READ_B) {
+    workspace.server.release(READ_B);
+    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  }
+  await workspace.typeAtEnd("!");
+  const typed = workspace.shown();
+  workspace.server.release(SWITCH);
 
-    workspace.server.release(SWITCH);
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta?!", save: "saved" });
+  expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ typed: { ...READY, body: "Beta?!" }, stored: "Beta?!" });
+});
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-      .toEqual({ ...READY, body: "Beta three", save: "saved", notice: "Beta?" });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  });
-
-it("hands the Arrival Input over only after an IME composition that is open when the editor of the Chapter is ready ends",
+it("opens the editor of the Chapter only after the end of an IME composition in the Arriving Chapter",
   async () => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
@@ -808,39 +746,33 @@ it("hands the Arrival Input over only after an IME composition that is open when
     await applyTrustedInput({ operation: "insert_text", text: "!" });
     await expect.poll(workspace.runIdle).toBe(true);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...READY, body: "Beta中!", save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B, ...SAVE_B);
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...READY, body: "Beta中!", save: "saved" });
+    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], PANELS_AND_SAVE_B,
+      ...SAVE_B);
     expect({ waiting, replaced: workspace.editor() !== arriving, stored: workspace.server.texts[CHAPTER_B]!.body })
       .toEqual({ waiting: { same: true, body: "Betazhongw", save: "saving", listed: false }, replaced: true,
         stored: "Beta中!" });
   });
 
-it("runs no Author Undo, adds no Selection Reference, and sends no message to the assistant while the hand-over waits",
+it("runs no Author Undo, adds no Selection Reference, and sends no message to the assistant with letters in an Arriving Chapter",
   async () => {
   const workspace = await openWorkspace((server) => {
     server.undo = true;
     server.assistance = true;
+    server.acceptEdits = true;
   });
   await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
   const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
   message.dispatchEvent(new Event("input", { bubbles: true }));
   const send = () => authorCanSend(workspace.root);
   await expect.poll(send).toBe(true);
   workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-
-  // The Editor Session has an Author Action to undo. The undo key while the hand-over waits takes the letter of the
-  // page back (#2577), and it sends no request.
+  // The Editor Session has an Author Action to undo. The undo key takes the letter of the page back (#2577).
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   const select = (end = 2) => {
@@ -853,142 +785,17 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   const reference = () => workspace.root.querySelector("[data-add-selection-reference]")?.tagName;
   select();
   await expect.poll(() => getSelection()!.toString()).toBe("Be");
-  const waiting = { ...workspace.ready(), send: send(), reference: reference() };
-  workspace.server.acceptEdits = true;
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(workspace.runIdle).toBe(true);
-  await expect.poll(workspace.saveState).toBe("saved");
-  // After the hand-over, a new selection of the author gives the control of a Selection Reference.
+  const waiting = { ...workspace.ready(), send: send(), reference: reference(), undos: workspace.server.requests.includes(UNDO) };
+  workspace.server.release(READ_B);
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta!", save: "saved" });
+  // After the open, a new selection of the author gives the control of a Selection Reference.
   select(3);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send(),
-    reference: reference() })).toEqual({ ...READY, body: "Beta!", save: "saved", send: true, reference: "BUTTON" });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    // The letter, the step that takes it back, and the next letter.
-    [AUTHOR_EDITS], { anyOrder: [...[1, 2, 3].flatMap(() => [openProposals(CHAPTER_B), ACTIVITY]), AUTHOR_EDITS, AUTHOR_EDITS,
-      `GET ${P}/manuscript/statistics`] });
-  expect(waiting).toEqual({ ...READY, body: "Beta!", arriving: "true", send: false, reference: undefined });
+  await expect.poll(() => ({ send: send(), reference: reference() })).toEqual({ send: true, reference: "BUTTON" });
+  expect(waiting).toEqual({ ...READY, body: "Beta!", arriving: "true", send: false, reference: undefined, undos: false });
   });
 
-it("hands the Arrival Input over only after an IME composition in the editor of the Chapter ends", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  await applyImeComposition({ text: "zhong", replacementStart: 5, replacementEnd: 5, selectionStart: 5,
-    selectionEnd: 5 });
-  await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?zhong");
-  const answered = workspace.server.answered.length;
-
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([openProposals(CHAPTER_B)]);
-  // The list has no suggestion, and the hand-over waits for the end of the composition.
-  const waiting = { ...workspace.ready(), save: workspace.saveState() };
-  // The typed key and the composition go in one Author Edit.
-  workspace.server.acceptEdits = true;
-  await applyTrustedInput({ operation: "insert_text", text: "中" });
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...READY, body: "Beta?中", save: "saved", notice: undefined });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    ...SAVE_B);
-  expect(waiting).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", save: "saving" });
-});
-
-it.each([
-  { report: "a Proposal in Chapter B", locations: [], listed: true, end: { ...READY, save: "saved", notice: "Beta?中" },
-    saved: false },
-  { report: "a Proposal in Chapter C", locations: [RETURN_C], listed: false,
-    end: { ...READY, body: "Beta?中", save: "saved", notice: undefined }, saved: true },
-  // The second change location of the same Proposal reports it one more time.
-  { report: "a known Proposal again", locations: [RETURN_C, { ...RETURN_C, outcome: { ...RETURN_C.outcome,
-    operation_id: "018f0000-0000-7001-8000-000000000c88" } }], listed: false,
-    end: { ...READY, body: "Beta?中", save: "saved", notice: undefined }, saved: true },
-])("decides the hand-over with the next list when an assistant Run reports $report during a composition", async ({
-  locations, listed, end, saved }) => {
-  // The assistant request of this tab has a Run that opened a Proposal. Its read answers while the hand-over waits for
-  // the end of a composition.
-  const run = `GET ${P}/agent-runs/${RUN}`;
-  const workspace = await openWorkspace((server) => {
-    seedRun(server, CHAPTER_B, locations);
-    server.hold(run);
-  });
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  await applyImeComposition({ text: "zhong", replacementStart: 5, replacementEnd: 5, selectionStart: 5,
-    selectionEnd: 5 });
-  await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?zhong");
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
-  // The first list has no Proposal. Then the Run reports its Proposal, and the composition ends while the next list
-  // waits. The earlier list does not decide.
-  if (listed) workspace.server.lists[CHAPTER_B] = workspace.server.texts[CHAPTER_B]!.revision;
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(run);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  await applyTrustedInput({ operation: "insert_text", text: "中" });
-  await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?中");
-  const waiting = { ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text };
-  workspace.server.acceptEdits = true;
-
-  workspace.server.release(openProposals(CHAPTER_B));
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-    .toEqual(end);
-  // The read of the Proposal fails, and the tests are not about it. After the list of the report, the editor does not read a Proposal that only a locator names (#2105).
-  const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    { anyOrder: [openProposals(CHAPTER_B), proposal] },
-    ...(saved ? SAVE_B : []));
-  // The report of a Proposal ends the fact "no open suggestion" of each copy.
-  expect(waiting).toEqual({ ...READY, body: "Beta?中", arriving: "false", save: "saving", notice: undefined });
-});
-
-it("shows the Arrival Input in a notice when the author removes a Chapter while the hand-over waits", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
-  workspace.server.refuse.add(remove);
-
-  await beginTreeAction(workspace.root, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
-  workspace.root.querySelector<HTMLButtonElement>(`[data-delete-chapter="${CHAPTER_C}"]`)!.click();
-  await expect.poll(() => workspace.root.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)?.tagName)
-    .toBe("BUTTON");
-  workspace.root.querySelector<HTMLButtonElement>(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)!.click();
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-    .toEqual({ ...READY, alert: "无法删除章节。", save: "saved", notice: "Beta?" });
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
-  // The page reads the tree after the refused removal. No Author Edit goes out.
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [remove, `GET ${P}/manuscript/tree`]);
-});
-
-it("opens no Chapter for a Proposal navigation that started before a selection, and hands the input over", async () => {
+it("opens no Chapter for a Proposal navigation that started before a selection, and saves the letters", async () => {
   const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
   await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
@@ -1004,7 +811,6 @@ it("opens no Chapter for a Proposal navigation that started before a selection, 
   await workspace.typeAtEnd("?");
   workspace.server.acceptEdits = true;
   workspace.server.release(READ_B);
-  await expect.poll(workspace.runIdle).toBe(true);
   await expect.poll(workspace.saveState).toBe("saved");
 
   workspace.server.release(READ_C);
@@ -1013,316 +819,96 @@ it("opens no Chapter for a Proposal navigation that started before a selection, 
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.runIdle).toBe(true);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...READY, body: "Beta?!", save: "saved", notice: undefined });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+    .toEqual({ ...READY, body: "Beta?!", save: "saved" });
   // The first read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
   // After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   const save: (string[] | AnyOrder)[] = [[AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
   await expectRequests(workspace.server, before, [READ_C, ...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, proposal], ...save, ...save);
+    [...PANELS_AND_SAVE_B, proposal], ...save);
 });
 
 it.each([
-  { order: "before the list read that ends the hand-over", listFirst: false },
-  { order: "after the waiting selection ran", listFirst: true },
-])("opens no Chapter for a Proposal navigation that started before a waiting selection when its read answers $order",
-  async ({ listFirst }) => {
-  const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  // The navigation to Chapter C starts during the switch and waits for its Chapter read.
-  workspace.server.hold(READ_C);
-  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-
-  workspace.button(CHAPTER).click();
-  workspace.server.acceptEdits = true;
-  if (listFirst) {
-    workspace.server.release(openProposals(CHAPTER_B));
-    await expect.poll(() => ({ title: workspace.ready().title, save: workspace.saveState() }))
-      .toEqual({ title: "Chapter A", save: "saved" });
-  }
-  workspace.server.release(READ_C);
-  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
-  if (!listFirst) workspace.server.release(openProposals(CHAPTER_B));
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-  // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
-  // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
-  const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, proposal], ...saveAndSwitch(CHAPTER, [...panelReads(CHAPTER), proposal]));
-  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
-    stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
-});
-
-it("sends no command of a Proposal navigation whose Chapter read answers after a waiting selection", async () => {
-  const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  // The navigation to Chapter C starts during the switch, and its Chapter read waits.
-  workspace.server.hold(READ_C);
-  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-
-  workspace.button(CHAPTER).click();
-  workspace.server.release(READ_C);
-  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
-  workspace.server.acceptEdits = true;
-  workspace.server.release(openProposals(CHAPTER_B));
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-  // The navigation reads Chapter C, and sends nothing after it.
-  // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
-  // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
-  const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal],
-    ...saveAndSwitch(CHAPTER, [...panelReads(CHAPTER), proposal]));
-  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
-    stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
-});
-
-it("shows the Arrival Input in a notice and ends a waiting selection when a Proposal navigation starts while the hand-over waits",
-  async () => {
-  // The Run of the assistant request came from Chapter C, and its result has a return to Chapter C.
+  { later: "no later choice", title: "Chapter C", body: "Gamma", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
+  // The later choice ends the jump, so no read of Chapter C goes out.
+  { later: "a later selection of Chapter A", title: "Chapter A", body: "Base", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
+])("goes on with a Proposal navigation from an Arriving Chapter after its letters are saved, with $later", async ({ title, body, switches }) => {
   const workspace = await openWorkspace((server) => {
     seedRun(server, CHAPTER_C, [RETURN_C]);
+    server.acceptEdits = true;
   });
   await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
   workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-
-  workspace.server.hold(READ_C);
-  // The selection of Chapter A waits for the hand-over. The navigation is a later choice, so Chapter A does not open.
-  workspace.button(CHAPTER).click();
-
+  const before = workspace.server.requests.length;
   workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-  // The list of Chapter B answers after the quiet step of the navigation, and no part of the input goes to the writing
-  // controller: no idle timer of the Author Edit batch waits.
-  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
-  const idle = workspace.runIdle();
-  workspace.server.release(READ_C);
+  if (title === "Chapter A") workspace.button(CHAPTER).click();
+  const waiting = { ...workspace.ready(), requests: workspace.server.requests.length - before };
+  workspace.server.release(READ_B);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-    .toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined, save: "saved", notice: "Beta?" });
-  expect(idle).toBe(false);
-  // The read of the Proposal fails, and the tests are not about it. The navigation runs its steps, and no Author Edit
-  // goes out.
-  const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  const open = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects"];
-  // The last open of the navigation starts the tree read and the statistics read with its Chapter read (#1937).
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, proposal],
-    [READ_C, ...open, READ_B, SESSION_READ, SWITCH, ...open, `GET ${P}/manuscript/tree`,
-      `GET ${P}/manuscript/statistics`, READ_C, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_C), proposal, ACTIVITY] });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ title, body, editable: true, alert: undefined, save: "saved" });
+  expect({ waiting, stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches,
+    read: workspace.server.requests.slice(before).includes(READ_C) }).toEqual({
+    waiting: { ...READY, body: "Beta?", arriving: "true", requests: 0 }, stored: "Beta?", switches, read: title === "Chapter C" });
 });
 
 it.each([
-  // The menu takes the focus, and so ends a composition. The delete question opens before the composition starts.
-  { command: "a removal of Chapter C", alert: "无法删除章节：请先完成当前输入。", prepare: async (workspace: Workspace) => {
-    await beginTreeAction(workspace.root, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
-    workspace.root.querySelector<HTMLButtonElement>(`[data-delete-chapter="${CHAPTER_C}"]`)!.click();
-    await expect.poll(() => workspace.root.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)?.tagName)
-      .toBe("BUTTON");
-  }, start: (workspace: Workspace) => {
-    workspace.root.querySelector<HTMLButtonElement>(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)!.click();
-  } },
-  { command: "a Proposal navigation to Chapter C", alert: "请先完成当前输入。", run: true,
-    start: (workspace: Workspace) => {
-      workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-    } },
-])("refuses $command while the hand-over has an open IME composition, as the quiet step does", async ({ alert, start,
-  run, prepare }) => {
-  // The Run of a stored assistant request came from Chapter C, and its result has a return to Chapter C. The first read
-  // of the list then also reads its Proposal. After a complete list, the editor does not read it (#2105).
-  const workspace = await openWorkspace((server) => { if (run === true) seedRun(server, CHAPTER_C, [RETURN_C]); });
-  const proposal = run === true ? [`GET ${P}/proposals/${PROPOSAL}`] : [];
-  if (run === true) {
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
-  }
-  await prepare?.(workspace);
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  await applyImeComposition({ text: "zhong", replacementStart: 5, replacementEnd: 5, selectionStart: 5,
-    selectionEnd: 5 });
-  await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?zhong");
-
-  await start(workspace);
-  await expect.poll(() => workspace.ready().alert).toBe(alert);
-  const refused = { ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() };
-  // The composition ends, and the hand-over gives the input to the writing controller.
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
-  workspace.server.acceptEdits = true;
-  await applyTrustedInput({ operation: "insert_text", text: "中" });
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...READY, body: "Beta?中", alert, save: "saved", notice: undefined });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, ...proposal], ...SAVE_B);
-  expect(refused).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", alert, save: "saving", notice: undefined });
-});
-
-/**
- * Selects Chapter B, types "?" in the Arriving Chapter, and gives the editor of Chapter B, whose list read waits.
- * `during` runs while the switch is in flight.
- */
-async function waitingHandOver(workspace: Workspace, during = () => {}) {
-  workspace.server.hold(READ_B);
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  during();
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-}
-
-it.each([
-  { during: "the switch is in flight", switching: true, compose: false, key: "!" },
-  { during: "the hand-over waits", switching: false, compose: false, key: "!" },
+  { during: "a letter", compose: false, key: "!" },
   // The key "中" ends the composition.
-  { during: "an IME composition of the hand-over is open", switching: false, compose: true, key: "中" },
-])("runs a selection of Chapter C after the hand-over ended when $during, so the Arrival Input is saved first",
-  async ({ switching, compose, key }) => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    await workspace.copy(CHAPTER_C);
-    workspace.stopIdle();
-    const before = workspace.server.requests.length;
-    const select = () => { workspace.button(CHAPTER_C).click(); };
-    await waitingHandOver(workspace, switching ? select : undefined);
-    if (compose) {
-      await applyImeComposition({ text: "zhong", replacementStart: 5, replacementEnd: 5, selectionStart: 5,
-        selectionEnd: 5 });
-      await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?zhong");
-    }
+  { during: "an open IME composition", compose: true, key: "中" },
+])("runs a selection of Chapter C from an Arriving Chapter with $during after its letters are saved", async ({ compose, key }) => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  await workspace.copy(CHAPTER_B);
+  await workspace.copy(CHAPTER_C);
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  if (compose) {
+    await applyImeComposition({ text: "zhong", replacementStart: 5, replacementEnd: 5, selectionStart: 5, selectionEnd: 5 });
+    await expect.poll(() => manuscriptBody(workspace.editor())).toBe("Beta?zhong");
+  }
+  workspace.button(CHAPTER_C).click();
+  await applyTrustedInput({ operation: "insert_text", text: key });
+  const waiting = { ...workspace.ready(), save: workspace.saveState() };
+  workspace.server.release(READ_B);
 
-    if (!switching) select();
-    // The editor of the hand-over accepts input while the selection waits.
-    await applyTrustedInput({ operation: "insert_text", text: key });
-    const waiting = { ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() };
-    workspace.server.acceptEdits = true;
-    // No idle timer runs, so the quiet step of the selection sends the Author Edit.
-    workspace.server.release(openProposals(CHAPTER_B));
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...saveAndSwitch(CHAPTER_C, panelReads(CHAPTER_C)));
-    expect({ waiting, stored: [workspace.server.texts[CHAPTER_B]!.body, workspace.server.texts[CHAPTER_C]!.body],
-      switches: workspace.server.switches }).toEqual({
-      waiting: { ...READY, body: `Beta?${key}`, arriving: "true", save: "saving", notice: undefined },
-      stored: [`Beta?${key}`, "Gamma"], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
-  });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved" });
+  expect({ waiting, stored: [workspace.server.texts[CHAPTER_B]!.body, workspace.server.texts[CHAPTER_C]!.body],
+    switches: workspace.server.switches }).toEqual({ waiting: { ...READY, body: `Beta?${key}`, arriving: "true", save: "saving" },
+    stored: [`Beta?${key}`, "Gamma"], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
+});
 
 it.each([
   { later: "Chapter A", chapter: CHAPTER, shown: { title: "Chapter A", body: "Base", editable: true, alert: undefined },
-    idle: false, after: saveAndSwitch(CHAPTER, panelReads(CHAPTER)), switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
-  // A selection of the Chapter of the hand-over ends the waiting selection. Then the idle timer sends the Author Edit.
-  { later: "Chapter B", chapter: CHAPTER_B, shown: { ...READY, body: "Beta?" }, idle: true, after: SAVE_B,
-    switches: [[CHAPTER, CHAPTER_B]] },
-])("replaces a waiting selection of Chapter C with a later selection of $later while the hand-over waits",
-  async ({ chapter, shown, idle, after, switches }) => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    await workspace.copy(CHAPTER_C);
-    workspace.stopIdle();
-    const before = workspace.server.requests.length;
-    await waitingHandOver(workspace);
-
-    workspace.button(CHAPTER_C).click();
-    workspace.button(chapter).click();
-    workspace.server.acceptEdits = true;
-    workspace.server.release(openProposals(CHAPTER_B));
-    if (idle) await expect.poll(workspace.runIdle).toBe(true);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...shown, save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...after);
-    expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
-      stored: "Beta?", switches });
-  });
-
-it.each([
-  { later: "no later selection", chapters: [CHAPTER_C],
-    shown: { ...ARRIVING_C, arriving: undefined }, steps: [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)],
-    panels: panelReads(CHAPTER_C), switches: [[CHAPTER, CHAPTER_C]] },
-  // A selection of the Arriving Chapter ends the waiting selection, so the failed switch is not sent again.
-  { later: "a later selection of the Arriving Chapter", chapters: [CHAPTER_C, CHAPTER_B],
-    shown: { title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章：快照已过期。" }, steps: [],
-    panels: [], switches: [] },
-])("runs a waiting selection after a switch that ended with the Arrival Input in a notice, with $later", async ({
-  chapters, shown, steps, panels, switches }) => {
-  const workspace = await openWorkspace();
+    switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
+  // A selection of the Arriving Chapter ends the waiting selection.
+  { later: "Chapter B", chapter: CHAPTER_B, shown: { ...READY, body: "Beta?" }, switches: [[CHAPTER, CHAPTER_B]] },
+])("replaces a waiting selection of Chapter C with a later selection of $later", async ({ chapter, shown, switches }) => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await workspace.copy(CHAPTER_B);
   await workspace.copy(CHAPTER_C);
-  workspace.server.refuse.add(READ_B);
   workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
-
-  for (const chapter of chapters) workspace.button(chapter).click();
-  const waiting = { ...workspace.ready(), notice: workspace.notice() };
+  workspace.button(CHAPTER_C).click();
+  workspace.button(chapter).click();
   workspace.server.release(READ_B);
 
-  // The notice stays through the switch of the waiting selection.
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notices: workspace.noticeTexts() }))
-    .toEqual({ ...shown, save: "saved", notices: ["Beta?"] });
-  await expectRequests(workspace.server, before, [READ_B, ...steps], panels);
-  expect({ waiting, switches: workspace.server.switches }).toEqual({
-    waiting: { ...READY, body: "Beta?", arriving: "true", notice: undefined }, switches });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...shown, save: "saved" });
+  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({ stored: "Beta?", switches });
 });
 
-it("sends no Author Edit of the Arrival Input when another tab changes the Current Chapter before the reopen", async () => {
-  const workspace = await openWorkspace();
+it("opens an Arriving Chapter with a letter again when another tab changes the Current Chapter before the reopen", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
@@ -1333,12 +919,9 @@ it("sends no Author Edit of the Arrival Input when another tab changes the Curre
   workspace.server.moveTo(CHAPTER_C);
   workspace.server.release(`GET ${P}`);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notices: workspace.noticeTexts() }))
-    .toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined, save: "saved",
-      notices: ["Beta?"] });
-  // The reopen finds Chapter C in the Project, and reads it and the Editor Session again.
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS, READ_C, SESSION_READ],
-    [openProposals(CHAPTER_C), `GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`, ACTIVITY]);
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta?", save: "saved" });
+  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({ stored: "Beta?",
+    switches: [[CHAPTER, CHAPTER_B], [CHAPTER_C, CHAPTER_B]] });
 });
 
 // The caret of the Arriving Chapter goes only to the editor of the same Chapter (#1934).
@@ -1386,8 +969,8 @@ it("accepts no input in an Arriving Chapter whose copy does not have the fact of
   const typed = { ...workspace.shown(), fact: workspace.fact(), save: workspace.saveState(), footer: workspace.footer() };
   workspace.server.release(READ_B);
 
-  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice(), footer: workspace.footer(),
-    save: workspace.saveState() })).toEqual({ ...READY, notice: undefined, footer: "", save: "saved" });
+  await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(),
+    save: workspace.saveState() })).toEqual({ ...READY, footer: "", save: "saved" });
   // The copy has no fact, so the switch reads the open suggestions again with its Chapter read (#1934).
   await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, `GET ${P}/proposals/${PROPOSAL}`]);
@@ -1417,7 +1000,7 @@ it("accepts a key before the Chapter read of the switch answers in a Chapter who
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
       .toEqual({ ...READY, body: "Beta?", save: "saved" });
     await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
-      [...PANEL_READS, ACTIVITY], ...SAVE_B);
+      PANELS_AND_SAVE_B);
     expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body, edits: workspace.server.editRequests.length })
       .toEqual({ typed: { ...READY, body: "Beta?", fact: "true" }, stored: "Beta?", edits: 1 });
   });
@@ -1457,8 +1040,7 @@ it("accepts input at once in a Chapter that the tab showed read-only, before the
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
       .toEqual({ ...READY, body: "Beta?", save: "saved" });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B);
+    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], PANELS_AND_SAVE_B);
     expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body, edits: workspace.server.editRequests.length })
       .toEqual({ typed: { ...READY, body: "Beta?", fact: "true" }, stored: "Beta?", edits: 1 });
   });
@@ -1486,12 +1068,11 @@ it.each([
   await workspace.typeAtEnd("?");
   workspace.server.acceptEdits = true;
   workspace.server.release(SWITCH);
-  await expect.poll(workspace.runIdle).toBe(true);
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
     .toEqual({ ...READY, body: "Beta?", save: "saved" });
   await expectRequests(workspace.server, before, [], [READ_B, openProposals(CHAPTER_B)],
-    [SWITCH, ...REOPEN_STEPS], { anyOrder: [...PANEL_READS, ACTIVITY] }, ...SAVE_B);
+    [SWITCH, ...REOPEN_STEPS], { anyOrder: PANELS_AND_SAVE_B });
   expect({ afterFirst, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ afterFirst: false,
     stored: "Beta?" });
 });
@@ -1525,14 +1106,14 @@ it("keeps the focus and the caret of a click in an Arriving Chapter that accepts
     await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(), save: workspace.saveState() }))
       .toEqual({ ...READY, body, footer: "", save: "saved" });
     await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
-      [...PANEL_READS, ACTIVITY], ...SAVE_B);
+      PANELS_AND_SAVE_B);
     expect({ ...clicked, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ footer: OPENING, editable: false,
       focus: true, offset: clicked.offset, stored: body });
   });
 
-// With no Arrival Input, the switch ends with the editor of the Chapter. That editor takes the focus and the caret of
+// With no letter, the switch ends with the editor of the Chapter. That editor takes the focus and the caret of
 // a click in the read-only Arriving Chapter (#1934).
-it("keeps the focus and the caret of a click in an Arriving Chapter with no Arrival Input in the editor of the reopen",
+it("keeps the focus and the caret of a click in an Arriving Chapter with no letter in the editor of the reopen",
   async () => {
     const workspace = await openWorkspace((server) => {
       server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000000474";
@@ -1595,16 +1176,16 @@ async function savedKey(workspace: Awaited<ReturnType<typeof openWorkspace>>) {
   workspace.server.acceptEdits = true;
   await expect.poll(() => {
     workspace.runIdle();
-    return { ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice(),
+    return { ...workspace.ready(), save: workspace.saveState(),
       sent: sentPrimitives(workspace.server) };
-  }).toEqual({ ...READY, body: "Beta?", save: "saved", notice: undefined, sent: [[4, 4, "?"]] });
+  }).toEqual({ ...READY, body: "Beta?", save: "saved", sent: [[4, 4, "?"]] });
 }
 
-// #1960: the switch finds no Arrival Input and changes the editor. A key that the author types in the Arriving Chapter
+// #1960: the switch finds no letter and changes the editor. A key that the author types in the Arriving Chapter
 // in the same task, before or after the switch decided, goes into the Author Edit. An IME composition with no text
 // holds the decision until its end (ADR 0105), so the key comes in a known order.
 for (const order of ["before", "after"] as const) {
-  it(`saves a key typed in an Arriving Chapter with no Arrival Input ${order} the switch decided its end`, async () => {
+  it(`saves a key typed in an Arriving Chapter with no letter ${order} the switch decided its end`, async () => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
@@ -1627,13 +1208,13 @@ for (const order of ["before", "after"] as const) {
     document.execCommand("insertText", false, "?");
 
     await savedKey(workspace);
-    // Before the decision, the Arriving Chapter gets the key and hands it over. After it, the editor of the Chapter
+    // Before the decision, the Arriving Chapter gets the key, and its open sends it. After it, the editor of the Chapter
     // replaced the Arriving Chapter at once and has the focus.
     expect(target).toEqual({ arriving: order === "before", focused: true });
   });
 }
 
-// #1960: a key before the Chapter read of the reopen answers goes into the Arrival Input and its hand-over.
+// #1960: a key before the Chapter read of the reopen answers goes into the text of the Arriving Chapter.
 it("saves a key typed in an Arriving Chapter while the Chapter read of the reopen waits", async () => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
@@ -1653,7 +1234,7 @@ it("saves a key typed in an Arriving Chapter while the Chapter read of the reope
   expect(typed).toEqual({ ...READY, body: "Beta?", arriving: "true" });
 });
 
-// ADR 0105: with no Arrival Input, a newer Revision of the Chapter read of the switch replaces the shown
+// ADR 0105: with no letter, a newer Revision of the Chapter read of the switch replaces the shown
 // text. The editor of the newer text keeps the focus and the caret of the click (#1934).
 it("keeps the focus and the caret of a click when a newer Revision replaces the text of an Arriving Chapter", async () => {
   const workspace = await openWorkspace((server) => {
@@ -1666,7 +1247,7 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
     body: "Beta two" };
   workspace.server.hold(READ_B);
   workspace.server.hold(openProposals(CHAPTER_B));
-  // The command waits, so that the switch with no Arrival Input does not end before the checks.
+  // The command waits, so that the switch with no letter does not end before the checks.
   workspace.server.hold(SWITCH);
   const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
@@ -1688,78 +1269,15 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
   await applyTrustedInput({ operation: "insert_text", text: "?" });
   workspace.server.acceptEdits = true;
   workspace.server.release(SWITCH);
-  await expect.poll(workspace.runIdle).toBe(true);
 
   const body = `${"Beta two".slice(0, offset)}?${"Beta two".slice(offset)}`;
   await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(), save: workspace.saveState() }))
     .toEqual({ ...READY, body, footer: "", save: "saved" });
   await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY], ...SAVE_B);
+    PANELS_AND_SAVE_B);
   expect({ replaced, caret, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ replaced: { editable: false,
     newEditor: true, focus: true }, caret: offset, stored: body });
 });
-
-it("accepts no more input when the Chapter read of the switch gives another Revision", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  // The tab keeps the flight of a switch command for each target Revision, so this test has a Revision of its own.
-  workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000808", title: "Chapter B",
-    body: "Beta two" };
-  workspace.server.hold(READ_B);
-  workspace.server.hold(SWITCH);
-  const before = workspace.server.requests.length;
-
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
-  await workspace.typeAtEnd("!");
-  // The text of the Arrival Input stays on the screen.
-  const stopped = { ...workspace.shown(), save: workspace.saveState(), footer: workspace.footer() };
-  workspace.server.release(SWITCH);
-
-  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...READY,
-    body: "Beta two", notice: "Beta?" });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  // While Arrival Input exists, the line has the saving state (ADR 0105), with no text before 5 s.
-  expect(stopped).toEqual({ ...READY, body: "Beta?", editable: false, save: "saving", footer: "" });
-});
-
-it("accepts 240 operations of Arrival Input, refuses the next one, writes none to the Local Edit Journal before the hand-over, and saves them after it",
-  async () => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.stopIdle();
-    workspace.server.hold(READ_B);
-    workspace.server.hold(openProposals(CHAPTER_B));
-    workspace.server.acceptEdits = true;
-    const journal = await journalRecords(workspace.journal);
-    const before = workspace.server.requests.length;
-
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    focusManuscriptEnd(workspace.editor(), window);
-    for (let key = 0; key < 241; key += 1) await applyTrustedInput({ operation: "insert_text", text: "x" });
-    const bounded = manuscriptBody(workspace.editor());
-    workspace.server.release(READ_B);
-    // The editor of the Chapter is ready, and the hand-over waits for the read of its open suggestions.
-    await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-    const waiting = { body: manuscriptBody(workspace.editor()),
-      journal: await journalRecords(workspace.journal) };
-    workspace.server.release(openProposals(CHAPTER_B));
-    await expect.poll(() => { workspace.runIdle(); return workspace.saveState(); }, { timeout: 15_000 }).toBe("saved");
-    await applyTrustedInput({ operation: "insert_text", text: "y" });
-    await expect.poll(workspace.runIdle).toBe(true);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...READY, body: `Beta${"x".repeat(240)}y`, save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...SAVE_B, ...SAVE_B);
-    expect({ bounded, waiting, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({
-      bounded: `Beta${"x".repeat(240)}`, waiting: { body: `Beta${"x".repeat(240)}`, journal },
-      stored: `Beta${"x".repeat(240)}y` });
-  });
 
 it("marks the Arriving Chapter in the contents, and marks the earlier Chapter again when the switch ends with no editor",
   async () => {
@@ -1781,201 +1299,50 @@ it("marks the Arriving Chapter in the contents, and marks the earlier Chapter ag
     expect({ during, after: marked() }).toEqual({ during: ["false", "true"], after: ["true", "false"] });
   });
 
-it("copies the text of the notice with each paragraph, and the notice closes only when the author closes it",
-  async () => {
-    await updateClipboardPermission({ action: "grant" });
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.server.refuse.add(READ_B);
-    workspace.server.hold(READ_B);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd("?");
-    await applyTrustedInput({ operation: "enter" });
-    await applyTrustedInput({ operation: "insert_text", text: "Z" });
-    workspace.server.release(READ_B);
-    await expect.poll(() => workspace.notice()?.text).toBe("Beta?\nZ");
-    const action = (name: string) => workspace.root.querySelector<HTMLButtonElement>(`[data-arrival-notice-${name}]`)!;
-
-    action("copy").click();
-    await expect.poll(() => action("copy").textContent).toBe("已复制");
-    const copied = await navigator.clipboard.readText();
-    action("close").click();
-
-    await expect.poll(() => ({ ...workspace.shown(), notice: workspace.notice() })).toEqual({ title: "Chapter A",
-      body: "Base", editable: true, alert: "无法打开这一章：快照已过期。", notice: undefined });
-    await expectRequests(workspace.server, before, [READ_B], []);
-    expect(copied).toBe("Beta?\nZ");
-  });
-
-it.each([
-  { first: READ_B, second: SESSION_READ },
-  { first: SESSION_READ, second: READ_B },
-])("keeps the notice on the failure screen when the reopen fails, when $first answers first", async ({ first, second }) => {
-  const workspace = await openWorkspace();
+it("keeps an Arriving Chapter with an open IME composition when the switch fails", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await workspace.copy(CHAPTER_B);
-  workspace.server.hold(SWITCH);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
-  await workspace.typeAtEnd("?");
-  // The Chapter read of the reopen fails, so the open of today shows its failure screen.
   workspace.server.refuse.add(READ_B);
   workspace.server.hold(READ_B);
-  workspace.server.hold(SESSION_READ);
-
-  workspace.server.release(SWITCH);
-  await expect.poll(() => [READ_B, SESSION_READ].every((name) => workspace.server.isHeld(name))).toBe(true);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  const editor = workspace.editor();
+  focusManuscriptEnd(editor, window);
+  await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(() => manuscriptBody(editor)).toBe("Betazhong");
   const answered = workspace.server.answered.length;
-  workspace.server.release(first);
-  await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([first]);
-  workspace.server.release(second);
-
-  await expect.poll(() => ({ heading: workspace.root.querySelector('section[role="alert"] h1')?.textContent,
-    notices: workspace.noticeTexts() })).toEqual({ heading: "StoryOS 无法打开项目", notices: ["Beta?"] });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], []);
-});
-
-it("accepts no input while a notice is open, and keeps the one notice through a later switch", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.server.refuse.add(READ_B);
-  const before = workspace.server.requests.length;
-  const arrive = async (text: string) => {
-    const start = workspace.server.answered.length;
-    workspace.server.hold(READ_B);
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd(text);
-    const during = { ...workspace.shown(), save: workspace.saveState() };
-    workspace.server.release(READ_B);
-    // The one Chapter read of this switch answered.
-    await expect.poll(() => workspace.server.answered.slice(start)).toEqual([READ_B]);
-    await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: true,
-      alert: "无法打开这一章：快照已过期。" });
-    return during;
-  };
-  await arrive("?");
-
-  const blocked = await arrive("!");
-  const kept = workspace.noticeTexts();
-  workspace.root.querySelector<HTMLButtonElement>("[data-arrival-notice-close]")!.click();
-  await expect.poll(workspace.noticeTexts).toEqual([]);
-  const again = await arrive("!");
-
-  await expectRequests(workspace.server, before, [READ_B, READ_B, READ_B], []);
-  expect({ blocked, kept, again, notices: workspace.noticeTexts() }).toEqual({
-    blocked: { title: "Chapter B", body: "Beta", editable: false, alert: "无法打开这一章：快照已过期。", save: "saved" },
-    kept: ["Beta?"],
-    // The sentence of the earlier end stays until the next end, as today.
-    again: { title: "Chapter B", body: "Beta!", editable: true, alert: "无法打开这一章：快照已过期。", save: "saving" },
-    notices: ["Beta!"] });
-});
-
-it("shows the text of an IME composition that is open when the switch ends in the notice", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.server.refuse.add(READ_B);
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  focusManuscriptEnd(workspace.editor(), window);
-  await applyImeComposition({ text: "中", replacementStart: 4, replacementEnd: 4, selectionStart: 1, selectionEnd: 1 });
-  await expect.poll(() => ({ body: manuscriptBody(workspace.editor()), save: workspace.saveState() }))
-    .toEqual({ body: "Beta中", save: "saving" });
-
   workspace.server.release(READ_B);
+  await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([READ_B]);
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  const during = { ...workspace.shown(), same: workspace.editor() === editor };
+  workspace.server.refuse.delete(READ_B);
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
 
-  await expect.poll(() => ({ ...workspace.shown(), notices: workspace.noticeTexts() })).toEqual({ title: "Chapter A",
-    body: "Base", editable: true, alert: "无法打开这一章：快照已过期。", notices: ["Beta中"] });
-  await expectRequests(workspace.server, before, [READ_B], []);
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }), { timeout: 5_000 }).toEqual({ ...READY, body: "Beta中", save: "saved" });
+  expect(during).toEqual({ ...READY, body: "Betazhong", same: true });
 });
 
-it("keeps the text of an IME composition that ends after another Revision in the switch read stopped the input",
+it("opens an Arriving Chapter with a letter again when the reopen after an applied switch fails, and then runs a waiting selection",
   async () => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000809", title: "Chapter B",
-      body: "Beta two" };
-    workspace.server.hold(READ_B);
-    workspace.server.hold(SWITCH);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    const editor = workspace.editor();
-    const ends: string[] = [];
-    editor.addEventListener("compositionend", (event) => { ends.push(event.data); });
-    focusManuscriptEnd(editor, window);
-    await applyImeComposition({ text: "中", replacementStart: 4, replacementEnd: 4, selectionStart: 1,
-      selectionEnd: 1 });
-    await expect.poll(() => manuscriptBody(editor)).toBe("Beta中");
-
-    workspace.server.release(READ_B);
-    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
-    // The stop makes the editor read-only, and the browser ends the composition in the editor.
-    await expect.poll(() => ({ editable: workspace.shown().editable, ends })).toEqual({ editable: false,
-      ends: ["中"] });
-    workspace.server.release(SWITCH);
-
-    await expect.poll(() => ({ ...workspace.ready(), notices: workspace.noticeTexts() })).toEqual({ ...READY,
-      body: "Beta two", notices: ["Beta中"] });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  });
-
-it("keeps the notice and ends a waiting selection when the reopen after the switch finds a Project with no Current Chapter",
-  async () => {
-  const workspace = await openWorkspace((server) => { server.emptyAfterSwitch = true; });
-  await workspace.copy(CHAPTER_B);
-  workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  // The workspace and its contents end with the reopen, so the selection of Chapter C does not run.
-  workspace.button(CHAPTER_C).click();
-
-  workspace.server.release(READ_B);
-
-  await expect.poll(() => ({ editor: workspace.root.querySelector("[data-manuscript-editor]"),
-    notices: workspace.noticeTexts() })).toEqual({ editor: null, notices: ["Beta?"] });
-  // The open of a Project with no Current Chapter reads with no order between the reads.
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS], [READ_B, `GET ${P}`, "GET /api/v1/projects",
-    SESSION_READ, `GET ${P}/manuscript/tree`, `GET ${P}/assistance`, `GET ${P}/skills`]);
-});
-
-it("runs a waiting selection from the Current Chapter of the Server when the reopen after an applied switch fails",
-  async () => {
-    const workspace = await openWorkspace();
+    const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
     await workspace.copy(CHAPTER_B);
     await workspace.copy(CHAPTER_C);
     workspace.server.hold(SWITCH);
-    const before = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     await workspace.typeAtEnd("?");
     workspace.button(CHAPTER_C).click();
     // The reopen reads Chapter B again, and that read fails.
     workspace.server.refuse.add(READ_B);
-    workspace.server.hold(READ_C);
-
+    const answered = workspace.server.answered.length;
     workspace.server.release(SWITCH);
-    // The failed reopen ends before its read of the Editor Session can go out, so that read has no order to the read
-    // of Chapter C.
-    await expect.poll(() => ({ held: workspace.server.isHeld(READ_C),
-      session: workspace.server.requests.slice(before).filter((name) => name === SESSION_READ).length }))
-      .toEqual({ held: true, session: 1 });
-    // The editor part shows the failure sentence while the waiting selection reads Chapter C.
-    const failed = { ...workspace.ready(), notices: workspace.noticeTexts() };
-    workspace.server.release(READ_C);
+    await expect.poll(() => workspace.server.answered.slice(answered).includes(READ_B)).toBe(true);
+    workspace.server.refuse.delete(READ_B);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notices: workspace.noticeTexts() }))
-      .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notices: ["Beta?"] });
-    await expectRequests(workspace.server, before, SWITCH_STEPS, [...REOPEN_STEPS, READ_C],
-      [SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
-    expect({ failed, switches: workspace.server.switches }).toEqual({ failed: { ...ARRIVING_C, editable: false,
-      alert: "无法打开这一章。", notices: ["Beta?"] }, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }), { timeout: 5_000 })
+      .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved" });
+    expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({ stored: "Beta?",
+      switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
   });
 
 /** True when the page asks before the tab unloads, for a reload or a close of the tab. */
@@ -1985,33 +1352,24 @@ function leavePrompt(): boolean {
   return event.defaultPrevented;
 }
 
-it("asks before the tab unloads while Arrival Input exists, and does not ask with no Arrival Input", async () => {
-  const workspace = await openWorkspace();
+it("asks before the tab unloads during an IME composition in an Arriving Chapter, and not after the write of its letters", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
   workspace.server.hold(READ_B);
-  const before = workspace.server.requests.length;
   const opened = leavePrompt();
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   const arriving = leavePrompt();
-  await workspace.typeAtEnd("?");
-  const typed = leavePrompt();
-  workspace.server.acceptEdits = true;
-  workspace.server.hold(openProposals(CHAPTER_B));
+  focusManuscriptEnd(workspace.editor(), window);
+  await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
+  const composing = leavePrompt();
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+  await expect.poll(leavePrompt).toBe(false);
+  const written = { ...workspace.shown(), save: workspace.saveState() };
   workspace.server.release(READ_B);
-  // The editor of Chapter B has the Arrival Input, and the hand-over waits for the list.
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  const handOver = leavePrompt();
-  workspace.server.release(openProposals(CHAPTER_B));
-  await expect.poll(workspace.runIdle).toBe(true);
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...READY, body: "Beta?", save: "saved", notice: undefined });
-  await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    ...SAVE_B);
-  expect({ opened, arriving, typed, handOver, saved: leavePrompt() })
-    .toEqual({ opened: false, arriving: false, typed: true, handOver: true, saved: false });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta中", save: "saved" });
+  expect({ opened, arriving, composing, written }).toEqual({ opened: false, arriving: false, composing: true,
+    written: { ...READY, body: "Beta中", save: "saving" } });
 });
 
 // The hold of the store stops the write of the text before its end.
@@ -2047,7 +1405,7 @@ it.each([
     steps: [READ_B, openProposals(CHAPTER_C), READ_C, SWITCH],
     switches: [[CHAPTER, CHAPTER_C]], second: { title: "Chapter A", body: "Base", editable: false, alert: undefined },
     titles: ["Chapter B", "Chapter A", "Chapter C"] },
-])("shows a second selection with no Arrival Input at once, and opens an editor only for it, when it comes $order",
+])("shows a second selection with no letter at once, and opens an editor only for it, when it comes $order",
   async ({ hold, noCopy, steps, switches, second = ARRIVING_C, titles: shownTitles = ["Chapter B", "Chapter C"] }) => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
@@ -2085,7 +1443,7 @@ it.each([
   { end: "Chapter B after its command", hold: SWITCH, last: CHAPTER_B,
     steps: [READ_B, SWITCH, ...reopenSteps(CHAPTER_B)], panels: panelReads(CHAPTER_B),
     switches: [[CHAPTER, CHAPTER_B]], shown: { title: "Chapter B", body: "Beta" } },
-])("ends three fast selections with no Arrival Input at the last one, with at most two commands, for $end",
+])("ends three fast selections with no letter at the last one, with at most two commands, for $end",
   async ({ hold, last, steps, panels, switches, shown }) => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
@@ -2100,8 +1458,8 @@ it.each([
     await expect.poll(() => workspace.ready().title).toBe(shown.title);
     workspace.server.release(hold);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...shown, editable: true, alert: undefined, save: "saved", notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...shown, editable: true, alert: undefined, save: "saved" });
     await expectRequests(workspace.server, before, steps, panels);
     expect(workspace.server.switches).toEqual(switches);
   });
@@ -2164,7 +1522,7 @@ it("repeats a command whose response did not arrive with its key after a newer s
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]]);
   });
 
-it("runs a second selection during an IME composition with no text after the switch, which has no Arrival Input",
+it("runs a second selection during an IME composition with no text after the switch, which has no letter",
   async () => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
@@ -2180,8 +1538,8 @@ it("runs a second selection during an IME composition with no text after the swi
   workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   workspace.server.release(READ_B);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+    .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
   expect({ composing, switches: workspace.server.switches }).toEqual({ composing: { ...READY, arriving: "true" },
@@ -2200,12 +1558,12 @@ it("replaces a waiting selection with a selection after an IME composition with 
   workspace.button(CHAPTER_C).click();
   workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
 
-  // With no Arrival Input, the selection of Chapter A replaces the Arriving Chapter and the waiting selection.
+  // With no letter, the selection of Chapter A replaces the Arriving Chapter and the waiting selection.
   workspace.button(CHAPTER).click();
   workspace.server.release(READ_B);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved" });
   await expectRequests(workspace.server, before, [READ_B], []);
   expect(workspace.server.switches).toEqual([]);
 });
@@ -2257,7 +1615,7 @@ function expectSetup(server: { requests: string[] }, before: number, ...setup: s
   expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, ...setup].sort());
 }
 
-it("hands the Arrival Input of a return to the Current Chapter over to its editor when the read of the replaced selection answers",
+it("saves the letters of a return to the Current Chapter when the read of the replaced selection answers",
   async () => {
     const workspace = await openWorkspace();
     workspace.stopIdle();
@@ -2272,15 +1630,12 @@ it("hands the Arrival Input of a return to the Current Chapter over to its edito
     workspace.server.acceptEdits = true;
 
     workspace.server.release(READ_B);
-    await expect.poll(workspace.runIdle).toBe(true);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ title: "Chapter A", body: "Base?", editable: true, alert: undefined, save: "saved",
-        notice: undefined });
-    // The editor reads its list of open suggestions again, and the list decides the hand-over. No command goes out.
-    await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B, openProposals(CHAPTER)], [],
-      [AUTHOR_EDITS],
-      { anyOrder: [openProposals(CHAPTER), `GET ${P}/manuscript/statistics`, ACTIVITY] });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ title: "Chapter A", body: "Base?", editable: true, alert: undefined, save: "saved" });
+    // The next editor part has the letter. No command goes out.
+    await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B], [openProposals(CHAPTER), ACTIVITY,
+      AUTHOR_EDITS, openProposals(CHAPTER), `GET ${P}/manuscript/statistics`, ACTIVITY]);
     expect({ stored: workspace.server.texts[CHAPTER]!.body, switches: workspace.server.switches }).toEqual({
       stored: "Base?", switches: [] });
     expectSetup(workspace.server, before);
@@ -2303,9 +1658,9 @@ it("keeps an IME composition with no text open in a return to the Current Chapte
   const composing = { same: workspace.editor() === arriving, arriving: workspace.ready().arriving };
   arriving.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-  await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B], []);
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+    .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved" });
+  await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B], [openProposals(CHAPTER), ACTIVITY, `GET ${P}/manuscript/statistics`]);
   expect({ composing, switches: workspace.server.switches }).toEqual({ composing: { same: true, arriving: "true" },
     switches: [] });
   expectSetup(workspace.server, before);
@@ -2333,8 +1688,8 @@ it.each([
 
     workspace.server.release(SWITCH);
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...shown, save: "saved", notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...shown, save: "saved" });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, READ_C, SWITCH, ...after], panels);
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_C]]);
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B), ...copyReads(CHAPTER_C));
@@ -2448,60 +1803,20 @@ it("sends the command of a selection from the Current Chapter that the applied c
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
 
-it.each([
-  // The editor accepts no input when the list answers, so the input goes to the notice.
-  { order: "before the list answers", activityFirst: true, saving: false, shown: { ...READY, editable: false },
-    notice: "Beta?", after: [] },
-  // The editor accepts input when the list answers, so the input is normal input, and the editor stops after it.
-  { order: "after the list answered", activityFirst: false, saving: false,
-    shown: { ...READY, body: "Beta?", editable: false }, notice: undefined, after: SAVE_B },
-  // The save is in flight when the editor stops. The writing controller then shows its settlement, and the next
-  // Activity read has an answer, but the editor stays stopped.
-  { order: "during the save of the input", activityFirst: false, saving: true,
-    shown: { ...READY, body: "Beta?", editable: false }, notice: undefined, after: SAVE_B },
-])("decides the hand-over with the input state of the editor at the end when the Activity read fails $order",
-  async ({ activityFirst, saving, shown, notice, after }) => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.stopIdle();
-    const before = workspace.server.requests.length;
-    await waitingHandOver(workspace, () => {
-      workspace.server.routes.set(ACTIVITY, refusedActivity);
-      if (!activityFirst) workspace.server.hold(ACTIVITY);
-    });
-    workspace.server.acceptEdits = true;
-    if (activityFirst) {
-      // The Activity read of the editor of Chapter B fails, and the editor accepts no input.
-      await expect.poll(() => workspace.shown().editable).toBe(false);
-      workspace.server.release(openProposals(CHAPTER_B));
-    } else {
-      await expect.poll(() => workspace.server.isHeld(ACTIVITY)).toBe(true);
-      workspace.server.release(openProposals(CHAPTER_B));
-      if (saving) workspace.server.hold(AUTHOR_EDITS);
-      await expect.poll(workspace.runIdle).toBe(true);
-      if (saving) {
-        await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-        workspace.server.release(ACTIVITY);
-        await expect.poll(() => workspace.shown().editable).toBe(false);
-        workspace.server.routes.delete(ACTIVITY);
-        workspace.server.release(AUTHOR_EDITS);
-      } else {
-        // The Author Edit applies. The next Activity read of the new Revision fails before the held one.
-        await expect.poll(() => workspace.server.answered.includes(AUTHOR_EDITS)).toBe(true);
-        workspace.server.release(ACTIVITY);
-      }
-    }
+it("saves the letters of an Arriving Chapter also when the Activity read of its editor fails", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  await workspace.copy(CHAPTER_B);
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  workspace.server.routes.set(ACTIVITY, refusedActivity);
+  workspace.server.release(READ_B);
 
-    await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...shown, notice });
-    // Only a save reads the statistics again, also after the editor stopped.
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...after);
-    expect({ save: workspace.saveState(), failure: workspace.failure(), message: workspace.activity(),
-      idle: workspace.runIdle(), stored: workspace.server.texts[CHAPTER_B]!.body })
-      .toEqual({ save: "needs_attention", failure: "活动流无法同步", message: "活动流无法同步",
-        idle: false, stored: shown.body });
-    expectSetup(workspace.server, before, ...copyReads(CHAPTER_B));
-  });
+  await expect.poll(() => ({ ...workspace.ready(), stored: workspace.server.texts[CHAPTER_B]!.body, save: workspace.saveState(),
+    failure: workspace.failure(), message: workspace.activity() })).toEqual({ ...READY, body: "Beta?", editable: false, stored: "Beta?",
+    save: "needs_attention", failure: "活动流无法同步", message: "活动流无法同步" });
+});
 
 // #1925: a Set Current Chapter command with no answer of the Server has an unknown result (ADR 0105).
 
@@ -2512,8 +1827,8 @@ it("reads the Project and ends with the ready editor of the selected Chapter whe
     const before = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...READY, save: "saved", notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...READY, save: "saved" });
     // After the two commands come the reads of the reopen, and no third command.
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH, ...REOPEN_STEPS], panelReads(CHAPTER_B));
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_B]]);
@@ -2539,8 +1854,8 @@ it("shows the earlier Chapter with the sentence of today and an editor that acce
     const before = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...STOPPED_UNKNOWN, save: "saved", notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...STOPPED_UNKNOWN, save: "saved" });
     const stopped = workspace.server.requests.length;
     // The read of the Project showed Chapter A, so a later selection of Chapter B is a new command.
     workspace.button(CHAPTER_B).click();
@@ -2580,8 +1895,8 @@ it.each([
     workspace.server.refuse.delete(`GET ${P}`);
     workspace.button(later).click();
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ ...shown, editable: true, alert: undefined, save: "saved", notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
+      .toEqual({ ...shown, editable: true, alert: undefined, save: "saved" });
     // The command of the later selection expects the Current Chapter that the read of the Project shows.
     const current = applied ? CHAPTER_B : CHAPTER;
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH], REOPEN_STEPS,
@@ -2593,39 +1908,30 @@ it.each([
   });
 
 it.each([
-  { end: "the command applied", prepare: (server: Workspace["server"]) => { server.lostSwitch = 2; },
-    shown: { ...READY, body: "Beta?" }, notice: undefined, stored: "Beta?",
-    steps: [...SWITCH_STEPS, SWITCH, ...REOPEN_STEPS], panels: [...PANEL_READS, ACTIVITY], after: SAVE_B },
-  { end: "the command had no effect", prepare: (server: Workspace["server"]) => { server.unreachableSwitch = 2; },
-    shown: STOPPED_UNKNOWN, notice: "Beta?", stored: "Beta",
-    steps: [...SWITCH_STEPS, SWITCH], panels: [], after: [] as (string[] | AnyOrder)[] },
-])("applies section 4 to the Arrival Input with the editor of the read after an unknown result when $end",
-  async ({ prepare, shown, notice, stored, steps, panels, after }) => {
-    const workspace = await openWorkspace(prepare);
-    await workspace.copy(CHAPTER_B);
-    workspace.stopIdle();
-    workspace.server.hold(READ_B);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-    await workspace.typeAtEnd("?");
-    workspace.server.acceptEdits = true;
-    workspace.server.hold(`GET ${P}`);
-    workspace.server.release(READ_B);
-    // While the tab reads the Project, the Arriving Chapter accepts no input.
-    await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
-    await expect.poll(workspace.ready).toEqual({ ...READY, body: "Beta?", editable: false, arriving: "true" });
-    workspace.server.release(`GET ${P}`);
-    if (notice === undefined) await expect.poll(workspace.runIdle).toBe(true);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
-      .toEqual({ ...shown, save: "saved", notice });
-    await expectRequests(workspace.server, before, notice === undefined ? steps : [...steps,
-      ...UNKNOWN_NO_EFFECT_READS], panels, ...after);
-    expect({ stored: workspace.server.texts[CHAPTER_B]!.body, edits: workspace.server.editRequests.length,
-      idle: workspace.runIdle() }).toEqual({ stored, edits: notice === undefined ? 1 : 0, idle: false });
-    expectSetup(workspace.server, before, ...copyReads(CHAPTER_B));
+  { end: "the command applied", prepare: (server: Workspace["server"]) => { server.lostSwitch = 2; } },
+  { end: "the command had no effect", prepare: (server: Workspace["server"]) => { server.unreachableSwitch = 2; } },
+])("takes letters in an Arriving Chapter after an unknown result, and saves them when $end", async ({ prepare }) => {
+  const workspace = await openWorkspace((server) => {
+    server.acceptEdits = true;
+    prepare(server);
   });
+  await workspace.copy(CHAPTER_B);
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  workspace.server.hold(`GET ${P}`);
+  workspace.server.release(READ_B);
+  // The tab reads the Project to learn the result.
+  await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
+  await workspace.typeAtEnd("!");
+  const typed = workspace.ready();
+  workspace.server.release(`GET ${P}`);
+
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }), { timeout: 5_000 }).toEqual({ ...READY, body: "Beta?!", save: "saved" });
+  expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body, edits: workspace.server.editRequests.length })
+    .toEqual({ typed: { ...READY, body: "Beta?!", arriving: "true" }, stored: "Beta?!", edits: 1 });
+});
 
 it("keeps the editor read-only after an unknown result of the command of a Proposal navigation until a selection reads the Project",
   async () => {
@@ -2678,8 +1984,8 @@ it.each([
   workspace.button(CHAPTER_B).click();
 
   if (refuse !== undefined) {
-    await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice() }))
-      .toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined, notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready() }))
+      .toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH, ...after],
       [openProposals(CHAPTER), `GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`]);
   } else {
@@ -2710,8 +2016,8 @@ it("shows the read-only editor of the read when the author selects the earlier C
     workspace.server.refuse.add(SESSION_READ);
     workspace.server.release(SWITCH);
 
-    await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice() }))
-      .toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined, notice: undefined });
+    await expect.poll(() => ({ ...workspace.ready() }))
+      .toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH, ...reopenSteps(CHAPTER)],
       [openProposals(CHAPTER), `GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`]);
     expect(workspace.server.switches).toEqual([]);

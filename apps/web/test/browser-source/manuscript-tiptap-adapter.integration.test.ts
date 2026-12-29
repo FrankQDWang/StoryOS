@@ -7,7 +7,6 @@ import {
   readManuscriptParagraphs,
   type CapturedManuscriptEdit,
 } from "../../src/manuscript-doc.ts";
-import { createArrivalInput } from "../../src/arrival-input.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
 import {
@@ -108,28 +107,25 @@ it("deletes a nonempty selection then splits on Enter", () => {
   expect(editor.state.doc.lastChild?.textContent).toBe("");
 });
 
-it("refuses a block move, a block retype, a cut, and a drop in an Arriving Chapter, and accepts text", () => {
+it("refuses each edit while the editor accepts no input, and accepts each one after it", () => {
   const host = document.createElement("div");
   document.body.append(host);
-  const input = createArrivalInput("018f0000-0000-7001-8000-000000000803", { title: "Chapter B",
-    revisionId: "018f0000-0000-7001-8000-000000000805", blocks: [{ manuscript_block_id: BLOCK_ID, text: "Hello" }] });
+  let accepts = false;
   const arriving = new Editor({
     element: host,
-    extensions: storyosManuscriptExtensions(BLOCK_ID, undefined, undefined, undefined, input.accepts),
+    extensions: storyosManuscriptExtensions(BLOCK_ID, undefined, undefined, undefined, () => accepts),
     content: manuscriptJson(BLOCK_ID, "Hello"),
     injectCSS: false,
   });
   editor = arriving;
-
-  // The test gives each origin to a text change, so no shortcut of a block move or a block retype is pressed.
-  const texts = ["move_block", "retype_block", "cut", "drop", "typing", "paste"].map((origin) => {
-    const transaction = arriving.state.tr.insertText("!", 1);
-    transaction.setMeta("storyos.origin", origin);
-    arriving.view.dispatch(transaction);
+  const typed = () => {
+    arriving.view.dispatch(arriving.state.tr.insertText("!", 1).setMeta("storyos.origin", "typing"));
     return readManuscriptParagraphs(arriving.state.doc)?.map((block) => block.text).join();
-  });
+  };
+  const before = typed();
+  accepts = true;
 
-  expect(texts).toEqual(["Hello", "Hello", "Hello", "Hello", "!Hello", "!!Hello"]);
+  expect([before, typed()]).toEqual(["Hello", "!Hello"]);
 });
 
 const IDS = [BLOCK_ID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"] as const;

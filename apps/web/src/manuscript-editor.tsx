@@ -11,7 +11,8 @@ import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidat
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
 
-import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
+import type { ArrivalSink } from "./arriving-chapter.tsx";
+import type { EditorSelection } from "./editor-types.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { UndoPresses } from "./undo-presses.ts";
@@ -283,7 +284,7 @@ export function ManuscriptEditor({
   writingRef.current = writing;
   const arrivalRef = useRef(arrival);
   arrivalRef.current = arrival;
-  // The receiver of the input: the Arrival Input of an Arriving Chapter until its hand-over, or the writing controller.
+  // The receiver of the input: the Arriving Chapter, or the writing controller.
   const inputRef = useRef<ArrivalSink | EditorSessionWritingController | undefined>(arrival ?? writing);
   inputRef.current = arrival ?? writing;
   const editorStoppedRef = useRef(editorStopped);
@@ -343,7 +344,7 @@ export function ManuscriptEditor({
         },
         () => composingRef.current
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
-        (origin) => arrivalRef.current?.accepts(origin) !== false,
+        () => arrivalRef.current?.accepts() !== false,
         (blockIds) => refuseInputRef.current(blockIds),
         (limit) => onEditLimitRef.current?.(limit),
         () => writingRef.current?.proposalHeads(),
@@ -357,8 +358,6 @@ export function ManuscriptEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: storyosEditorProps(firstBlockId, (blockIds) => refuseInputRef.current(blockIds)),
-    onFocus() { arrivalRef.current?.focus(true); },
-    onBlur() { arrivalRef.current?.focus(false); },
     onCreate({ editor: created }) {
       const rendered = readManuscriptParagraphs(created.state.doc);
       if (rendered === undefined || !paragraphsEqual(rendered, blocks)) {
@@ -390,7 +389,6 @@ export function ManuscriptEditor({
       syncManuscriptSurface(current.view.dom, nextBlocks);
       const selectedBefore = selectedRef.current;
       const selectedAfter = selectedPlaces(current.state.doc, current.state.selection);
-      arrivalRef.current?.select({ selected: selectedAfter, blocks: blockIdsOf(nextBlocks), focused: true });
       if (!composingRef.current) {
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
@@ -590,7 +588,7 @@ export function ManuscriptEditor({
   }, [editable, editor, arrival]);
 
   useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
-    goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined && writing === undefined });
+    goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined });
 
   // A new Chapter, a source link, or ⌘Z opens its Chapter at the start.
   useEffect(() => {

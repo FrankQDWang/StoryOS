@@ -8,7 +8,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { CHAPTER_STORED_MAX_BYTES, chapterBound, type EditLimit } from "../../src/author-edit-limit.ts";
-import { createArrivalInput, type HeldEdit } from "../../src/arrival-input.ts";
 import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
 import { editPrimitives, type CapturedManuscriptEdit, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
@@ -16,7 +15,7 @@ import { capturedManuscriptEditFromTransaction, originFromTransaction, setParagr
   from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
-  BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
+  BLOCK_IDS, SCOPE, blocks, candidateOf, frames, keepsEdits, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { REVISION } from "./scenario.ts";
@@ -360,24 +359,23 @@ it("shows a first line that a new Revision gives to a Block with no other change
     .toEqual({ shown: ["p:indented", "p:flush"], attribute: "flush" });
 });
 
-it("makes a paragraph of an Arriving Chapter flush at Backspace on its start, joins at the next, and holds both edits",
+it("makes a paragraph of an Arriving Chapter flush at Backspace on its start, joins at the next, and gives both edits",
   async () => {
     const shown = blocks("甲。", "乙。");
-    const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d1", { title: "第一章", revisionId: REVISION,
-      blocks: shown });
+    const { sink, held } = keepsEdits();
     const { editor, render } = await showEditor(shown);
-    await render({ arrival: input });
+    await render({ arrival: sink });
     await caretAt(editor, 1, 0);
     await userEvent.keyboard("{Backspace}");
     await frames(2);
     const flush = indents(editor);
     await userEvent.keyboard("{Backspace}");
     await frames(2);
-    expect({ flush, held: input.held().map((item) => [item.origin, item.blocks]), shown: input.blocks() }).toEqual({
+    expect({ flush, held: held.map((item) => [item.origin, item.blocks]), shown: indents(editor) }).toEqual({
       flush: ["p:indented", "p:flush"],
       held: [["set_first_line", [paragraph(0, "甲。"), paragraph(1, "乙。", "flush")]],
         ["join_blocks", [paragraph(0, "甲。乙。")]]],
-      shown: [paragraph(0, "甲。乙。")],
+      shown: ["p:indented"],
     });
   });
 
@@ -389,11 +387,11 @@ function paste(editor: HTMLElement, text: string) {
 }
 
 /** Each held edit of an Arriving Chapter: its origin, its primitives, and its Blocks, with "new" for a new Block id. */
-function heldEdits(held: readonly HeldEdit[]) {
+function heldEdits(held: ReturnType<typeof keepsEdits>["held"]) {
   const known = new Set<string>(BLOCK_IDS);
   const named = (id: unknown) => typeof id === "string" && !known.has(id) ? "new" : id;
   return held.map(({ origin, edit, blocks: shown }) => ({ origin,
-    primitives: editPrimitives(edit as CapturedManuscriptEdit).map((primitive) => Object.fromEntries(Object.entries(primitive).map(([key, value]) =>
+    primitives: editPrimitives(edit).map((primitive) => Object.fromEntries(Object.entries(primitive).map(([key, value]) =>
       [key, key.endsWith("manuscript_block_id") ? named(value) : value]))),
     blocks: shown.map((block) => ({ ...block, manuscript_block_id: named(block.manuscript_block_id) })) }));
 }
@@ -425,10 +423,9 @@ it.each([
 ] as const)("gives each new paragraph of a paste no first line of its own: $name", async ({ texts, firstLines, select,
   text, blocks: expected, shown }) => {
   const before = withFirstLines(blocks(...texts), [...firstLines]);
-  const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d2", { title: "第一章", revisionId: REVISION,
-    blocks: before });
+  const { sink, held } = keepsEdits();
   const { editor, render } = await showEditor(before);
-  await render({ arrival: input });
+  await render({ arrival: sink });
   const [from, to = from] = select;
   const tiptap = tiptapOf(editor);
   const position = ([index, offset]: readonly [number, number]) => {
@@ -441,10 +438,9 @@ it.each([
     position(to))));
   paste(editor, text);
   await frames(2);
-  const held = input.held();
   expect({ held: heldEdits(held).map((item) => [item.origin, item.blocks,
     item.primitives.some((primitive) => primitive.kind === "set_first_line")]),
-  stored: held.length === 1 ? applied(before, held[0]!.edit as CapturedManuscriptEdit) : [], shown: indents(editor) }).toEqual({
+  stored: held.length === 1 ? applied(before, held[0]!.edit) : [], shown: indents(editor) }).toEqual({
     held: [["paste", expected, false]], stored: held[0]?.blocks, shown });
 });
 
@@ -453,10 +449,9 @@ it.each([
 // edge of two paragraphs is a join that keeps the first line of the left paragraph, as an ordinary join does.
 it("keeps the origin of a split or a join in a replacement apart from the origin of a first-line key", async () => {
   const before = withFirstLines(blocks("一", "三"), [undefined, "flush"]);
-  const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d3", { title: "第一章", revisionId: REVISION,
-    blocks: before });
+  const { sink, held } = keepsEdits();
   const { editor, render } = await showEditor(before);
-  await render({ arrival: input });
+  await render({ arrival: sink });
   await caretAt(editor, 0, 1);
   paste(editor, "\n二");
   await frames(2);
@@ -469,7 +464,7 @@ it("keeps the origin of a split or a join in a replacement apart from the origin
   tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, 1, 4)));
   await userEvent.keyboard("{Backspace}");
   await frames(2);
-  expect({ held: heldEdits(input.held()).map((item) => [item.origin, item.primitives]), shown: indents(editor) })
+  expect({ held: heldEdits(held).map((item) => [item.origin, item.primitives]), shown: indents(editor) })
     .toEqual({ held: [
       ["paste", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK_IDS[0], from: 1, to: 1, text: "二" },
         { kind: "split_block", manuscript_block_id: BLOCK_IDS[0], offset: 1, new_manuscript_block_id: "new" }]],

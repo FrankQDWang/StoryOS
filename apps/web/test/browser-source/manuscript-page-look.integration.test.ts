@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import type { ArrivalSink } from "../../src/arrival-input.ts";
+import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -165,7 +165,7 @@ it("leaves a click below the last block of a read-only editor to the browser, so
   async () => {
     const ignore = () => {};
     const arrival: ArrivalSink = { capture: ignore, setComposing: ignore, fail: ignore, canAcceptInput: () => false,
-      showSaving: ignore, accepts: () => false, select: ignore, focus: ignore };
+      showSaving: ignore, accepts: () => false };
     const { editor, panel } = await showEditor(paragraphs("第一段。"), { editable: false, arrival });
     await clickBelowBlocks(editor, panel, 10);
     // A text that is not editable shows no caret. The focus of the click is for the caret at the start of input (#1934).
