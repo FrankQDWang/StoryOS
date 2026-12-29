@@ -80,9 +80,6 @@ const moved = (tree: Tree, id: string, volumeId: string, put: (rows: readonly Ch
   return { ...tree, volumes: tree.volumes.map((volume) => volume.volume_id === volumeId ? { ...volume, chapters: put(volume.chapters, row) }
     : volume.chapters.includes(row) ? { ...volume, chapters: numbered(volume.chapters.filter((each) => each !== row)) } : volume) };
 };
-/** The Volumes of `after` that have a Chapter that was not in them in `before`. */
-export const volumesThatGot = (before: Tree, after: Tree): string[] => after.volumes.filter((volume) =>
-  volume.chapters.some(({ chapter_id: id }) => volumeOf(before, id)?.volume_id !== volume.volume_id)).map((volume) => volume.volume_id);
 /** The places of the target and of its neighbour in their list, -1 for one that is not there. */
 const pair = (tree: Tree, act: Place & { of: string }) => {
   const ids = listOf(tree, act).map(idOf);
@@ -139,14 +136,14 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
       const volume = volumeOf(from, act.target);
       if (volume === undefined || volume.volume_id === act.volumeId) return undefined;
       const at = volume.chapters.findIndex((chapter) => chapter.chapter_id === act.target);
-      const [next, previous] = [volume.chapters[at + 1]?.chapter_id, volume.chapters[at - 1]?.chapter_id];
+      const [volumeId, next, previous] = [volume.volume_id, volume.chapters[at + 1]?.chapter_id, volume.chapters[at - 1]?.chapter_id];
       return (tree) => {
-        const rows = chaptersOf(tree, volume.volume_id);
+        const rows = chaptersOf(tree, volumeId);
         const place = next ?? previous;
         // Without its Volume or its neighbour there, the Chapter stays where it is.
         return !KINDS["move-to-volume"].done(tree, act) || rows === undefined
           || place !== undefined && !rows.some((chapter) => chapter.chapter_id === place) ? tree
-          : moved(tree, act.target, volume.volume_id, (chapters, row) => between(chapters, row, next, previous));
+          : moved(tree, act.target, volumeId, (chapters, row) => between(chapters, row, next, previous));
       };
     },
   },

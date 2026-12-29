@@ -304,6 +304,21 @@ it.each([["a move to another Volume", CHAPTER_B], ["a delete", CHAPTER_C]] as co
     expect([seen(), expanded(), titles()]).toEqual([false, "false", NAMES]);
   });
 
+it("opens the closed Volume again at a second move of the Chapter that ⌘Z took out of it", async () => {
+  const workspace = await page();
+  const expanded = () => [VOLUME, VOLUME_B].map((id) => element(`[data-volume-expand="${id}"]`)?.getAttribute("aria-expanded"));
+  await done(workspace, "a move to another Volume");
+  await click(`[data-volume-expand="${VOLUME_B}"]`);
+  expect(expanded()).toEqual(["true", "false"]);
+  await undo();
+  await expect.poll(() => count(workspace, UNDO)).toBe(1);
+  await quiet();
+  await rests(workspace);
+  expect([titles(), expanded()]).toEqual([NAMES, ["true", "false"]]);
+  await moveToVolume(CHAPTER_B);
+  await expect.poll(() => [titles(), expanded()]).toEqual([COMMANDS["a move to another Volume"]![2], ["true", "true"]]);
+});
+
 it("goes on typing over ⌘Z of a rename", async () => {
   const workspace = await page();
   await done(workspace, "a rename");

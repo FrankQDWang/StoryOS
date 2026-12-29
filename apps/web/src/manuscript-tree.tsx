@@ -35,6 +35,8 @@ const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure):
   historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
 })[failure];
 
+type Volume = GetManuscriptTreeResponse["volumes"][number];
+
 export function ManuscriptTree({
   plusSlot,
   hidden = false,
@@ -82,11 +84,19 @@ export function ManuscriptTree({
   // Chapter and the workspace at the end of a command: that view has another tree, so the form would go away.
   const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
     || (empty && changes.creates().some(({ kind }) => kind === "create-chapter"));
-  // The arrivals of each closed Volume at its close. A Volume that gets a Chapter at a later press is open.
-  const [closed, setClosed] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const arrivalsOf = (volumeId: string) => changes.arrivals.get(volumeId) ?? 0;
-  const isOpen = (volumeId: string) => closed.get(volumeId) !== arrivalsOf(volumeId);
+  // Each closed Volume with the ids of its Chapters.
+  const [closed, setClosed] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
   const expand = (volumeId: string) => { setClosed((now) => new Map([...now].filter(([id]) => id !== volumeId))); };
+  const collapse = ({ volume_id: id, chapters }: Volume) => {
+    setClosed((now) => new Map(now).set(id, new Set(chapters.map((chapter) => chapter.chapter_id))));
+  };
+  // A Chapter that comes into a closed Volume opens it. One that left it opens it when it comes back.
+  for (const volume of tree.volumes) {
+    const had = closed.get(volume.volume_id);
+    if (had === undefined) continue;
+    if (volume.chapters.some((chapter) => !had.has(chapter.chapter_id))) expand(volume.volume_id);
+    else if (volume.chapters.length < had.size) collapse(volume);
+  }
   const memory = useTreeItemMemory();
   const items = new Set(tree.volumes.flatMap(({ volume_id: id, chapters }) => [id, ...chapters.map((chapter) => chapter.chapter_id)]));
   // An item that comes back with an undo has no sentence from before its delete.
@@ -167,7 +177,7 @@ export function ManuscriptTree({
     <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
       <ul className="tree-list soft-edge">
         {tree.volumes.map((volume, volumeIndex) => {
-          const expanded = isOpen(volume.volume_id);
+          const expanded = !closed.has(volume.volume_id);
           return (
             <li
               key={volume.volume_id}
@@ -182,7 +192,7 @@ export function ManuscriptTree({
                 aria-expanded={expanded}
                 aria-label={expanded ? "折叠卷" : "展开卷"}
                 onClick={() => {
-                  if (expanded) setClosed((now) => new Map(now).set(volume.volume_id, arrivalsOf(volume.volume_id)));
+                  if (expanded) collapse(volume);
                   else expand(volume.volume_id);
                 }}
               >

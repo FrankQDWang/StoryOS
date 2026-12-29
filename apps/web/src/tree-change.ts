@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, type QueueEntry, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
@@ -23,7 +23,6 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** What the Server said last. */
   tree: Read;
   shown: Read;
-  arrivals: QueueState["arrivals"];
   /** The creates with no end. The page reads nothing of their items. */
   creates: () => readonly CreateAct[];
   /** True until the last command and decision of the queue, and the steps of the view around it ended. */
@@ -55,7 +54,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tree): TreeChanges {
   const { started } = queue;
-  const { confirmed: tree = initial, entries, arrivals } = useSyncExternalStore(queue.subscribe, queue.snapshot);
+  const { confirmed: tree = initial, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
   // The end of the shown work of each entry, by its key.
   const works = useRef(new Map<string, (end: WorkEnd) => void>());
   const startWorks = () => {
@@ -91,7 +90,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   useLayoutEffect(startWorks, []);
   const refuses = () => tree !== undefined && !editsProject(tree.project_scope.project_id);
   return {
-    tree, arrivals,
+    tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
     creates: () => queue.snapshot().entries.flatMap((entry) => isCommand(entry) && isCreate(entry.act) ? [entry.act] : []),
     waits: () => queue.snapshot().runs,

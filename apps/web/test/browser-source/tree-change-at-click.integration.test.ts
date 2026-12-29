@@ -545,6 +545,18 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       expect(page.outline()).toEqual(after);
     });
 
+  it("opens the Volume that the author closed after a move, when the Server refuses the move", async () => {
+    const page = await open("refused");
+    await action("a move of a Chapter to another Volume").act(page);
+    await page.gate.reached;
+    click(page.root, `[data-volume-expand="${VOLUME}"]`);
+    const expanded = () => page.root.querySelector(`[data-volume-expand="${VOLUME}"]`)?.getAttribute("aria-expanded");
+    await expect.poll(expanded).toBe("false");
+    page.gate.release();
+    await expect.poll(() => page.sentence()).toBe("无法移动章节。");
+    expect([expanded(), page.outline()]).toEqual(["true", BEFORE]);
+  });
+
   it("gives back the typed text of a failed rename, and sends the text with no outer spaces", async () => {
     const page = await open("refused");
     await menu(page, CHAPTER_ROW(CHAPTER_B), "[data-begin-rename-chapter]");
