@@ -11,6 +11,7 @@ import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { isRecord } from "./browser-record.ts";
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
 import { historyKey } from "./undo-key.ts";
@@ -239,6 +240,31 @@ function adoptPageSelection(view: EditorView): void {
   if (selection !== undefined && view.state.selection instanceof TextSelection && !selection.eq(view.state.selection)) {
     view.dispatch(view.state.tr.setSelection(selection));
   }
+}
+
+/**
+ * Keeps the caret that a key moved before the browser tells it (`selectionchange`). ProseMirror puts its own caret back for a
+ * caret at the start of the text less than 200 ms after a focus, and in a timer of 20 ms after it. At a blur it reads none.
+ */
+function keepsKeyMoves(view: EditorView) {
+  // The library has no public way to end its time after a focus.
+  const input = "input" in view && isRecord(view.input) ? view.input : undefined;
+  let keyed = false;
+  const take = () => { if (keyed && !view.isDestroyed && !view.composing) adoptPageSelection(view); };
+  const listeners = [
+    ["keydown", () => {
+      keyed = true;
+      if (input !== undefined) input.lastFocus = 0;
+    }],
+    ["focus", () => {
+      keyed = false;
+      // This listener comes before the one of ProseMirror, and so does its timer.
+      setTimeout(take, 20);
+    }],
+    ["blur", take],
+  ] as const;
+  for (const [name, listener] of listeners) view.dom.addEventListener(name, listener, true);
+  return { destroy: () => { for (const [name, listener] of listeners) view.dom.removeEventListener(name, listener, true); } };
 }
 
 /**
@@ -490,6 +516,7 @@ export function storyosManuscriptExtensions(
           paragraphFirstLine,
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
+            view: keepsKeyMoves,
             props: {
               handleKeyDown: (view, event) => {
                 const move = historyKey(event);

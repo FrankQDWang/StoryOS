@@ -1,5 +1,5 @@
 import { Editor } from "@tiptap/core";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import {
@@ -184,6 +184,51 @@ it("changes no block on a move key or a retype key when the selection of the pag
   expect(handled).toEqual([true, true]);
   expect(readManuscriptParagraphs(current.state.doc)).toEqual(IDS.map((id, index) => ({ manuscript_block_id: id,
     block_kind: "paragraph", text: ["One", "Two", "Three"][index] })));
+});
+
+/** An open editor with the caret after "Hel" of "Hello", and with no timer of its mount. */
+const openHello = async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const current = editor = new Editor({ element: host, injectCSS: false, extensions: storyosManuscriptExtensions(BLOCK_ID),
+    editorProps: storyosEditorProps(BLOCK_ID), content: manuscriptJson(BLOCK_ID, "Hello") });
+  current.commands.setTextSelection(4);
+  // The timers of the mount end.
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
+  const arrow = () => { current.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); };
+  const moves = (to: number) => { getSelection()?.collapse(current.view.dom.querySelector("p")!.firstChild, to); };
+  const told = () => new Promise((resolve) => { document.addEventListener("selectionchange", resolve, { once: true }); });
+  return { current, arrow, moves, told };
+};
+
+it("keeps the caret at the start of the text when the browser tells an arrow key after the next one came", async () => {
+  const { current, arrow, moves, told } = await openHello();
+  current.commands.setTextSelection(3);
+  current.view.focus();
+  await told();
+  arrow();
+  moves(1);
+  arrow();
+  await told();
+  moves(0);
+  await told();
+  await new Promise((resolve) => { setTimeout(resolve); });
+  expect([current.state.selection.from, getSelection()?.anchorOffset]).toEqual([1, 0]);
+});
+
+it.each(["the timer of ProseMirror after the focus", "a blur"])("keeps the caret of an arrow key when %s comes before the browser tells it", async (first) => {
+  const { current, arrow, moves } = await openHello();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    current.view.focus();
+    arrow();
+    moves(2);
+    if (first === "a blur") current.view.dom.blur();
+    else vi.advanceTimersByTime(20);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect([current.state.selection.from, getSelection()?.anchorOffset]).toEqual([3, 2]);
 });
 
 it("splits at the selection of the editor on Enter when the selection of the page is not in the editor (#2019)", () => {
