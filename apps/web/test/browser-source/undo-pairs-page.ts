@@ -97,7 +97,7 @@ export const ACTS: Record<string, Act> = {
   撤回: { kind: "decision", does: (place) => press(4 + place, "withdraw") },
   rename: { kind: "tree", does: async (place) => {
     await menu(CHAPTER_B, "rename");
-    await userEvent.keyboard(`{End}${"!?"[place]}{Enter}`);
+    await userEvent.keyboard(`{ArrowRight}${"!?"[place]}{Enter}`);
   } },
   move: { kind: "tree", does: () => {
     const rows = [...document.querySelectorAll("[data-chapter-menu]")].map((item) => item.getAttribute("data-chapter-menu"));

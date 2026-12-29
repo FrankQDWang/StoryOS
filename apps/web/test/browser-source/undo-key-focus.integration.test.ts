@@ -424,7 +424,7 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
   { step: "a rename of a Chapter is in flight", name: RENAME_B, title: "Chapter A", enter: async ({ server }) => {
     server.hold(RENAME_B);
     await openRow(`[data-chapter-menu="${CHAPTER_B}"]`, "rename");
-    await userEvent.keyboard("{End}!{Enter}");
+    await userEvent.keyboard("{ArrowRight}!{Enter}");
     await expect.poll(() => server.isHeld(RENAME_B)).toBe(true);
     focused().blur();
   } },
@@ -621,7 +621,7 @@ async function renamed() {
   await openRow(`[data-chapter-menu="${CHAPTER_B}"]`, "rename");
   // The rename and its tree read can be complete before the call of the key ends.
   const trees = workspace.server.answered.filter((name) => name === TREE).length;
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await expect.poll(() => workspace.server.answered.filter((name) => name === TREE).length).toBeGreaterThan(trees);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toContain("Chapter B!");

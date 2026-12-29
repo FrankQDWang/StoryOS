@@ -117,7 +117,7 @@ it.each(Object.keys(COMMANDS))("shows %s again with the sentence when its Undo f
 it("takes two renames back at two quick presses", async () => {
   const workspace = await page();
   await rename();
-  await rename("{End}?");
+  await rename("{ArrowRight}?");
   await expect.poll(() => workspace.server.answered.filter((item) => item === RENAME_B).length).toBe(2);
   await quiet();
   workspace.server.hold(UNDO);
@@ -216,7 +216,7 @@ it.each(["applies", "fails"])("keeps the page after ⌘Z and ⇧⌘Z of a rename
   workspace.server.hold(RENAME_VOLUME);
   await click(`[data-create-chapter-menu="${VOLUME}"]`);
   await click('[data-menu-row="rename"]');
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
   await expect.poll(() => workspace.server.isHeld(RENAME_VOLUME)).toBe(true);
   await undo();
   await expect.poll(volume).toBe("Volume A");
@@ -258,7 +258,7 @@ it.each([["the same row", CHAPTER_B], ["another row", CHAPTER_C]])("keeps the ty
   await undo();
   await held(workspace);
   await menu(chapter, "rename");
-  await userEvent.keyboard("{End} typed");
+  await userEvent.keyboard("{ArrowRight} typed");
   const field = element<HTMLInputElement>('[name="chapter-title"]')!;
   const typed = `${chapter === CHAPTER_B ? "Chapter B" : "Chapter C"} typed`;
   expect(field.value).toBe(typed);

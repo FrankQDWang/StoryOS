@@ -117,6 +117,7 @@ export function TreeItemActions({
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
+            onFocus={(event) => { if (failure?.title === undefined) event.currentTarget.select(); }}
             onBlur={(event) => { if (leftField(event.currentTarget)) submitTitle(event.currentTarget.value); }}
             onKeyDown={(event) => {
               if (givesKeyToComposition(event)) return;

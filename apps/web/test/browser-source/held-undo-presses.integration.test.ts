@@ -117,7 +117,7 @@ it("does a ⇧⌘Z after a rename to the same name, which sends no command", asy
   const workspace = await typed();
   await undo();
   await rests(workspace, {});
-  await rename("{End}");
+  await rename("{ArrowRight}");
   await redo();
   await expect.poll(() => body(workspace)).toBe(`${OLD}x`);
   await rests(workspace, { text: `${OLD}x` });

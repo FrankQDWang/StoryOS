@@ -29,6 +29,7 @@ export function useProjectRename(change: ProjectChange, projectId: string) {
   >
     <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
       maxLength={1024} defaultValue={failure?.typed ?? change.title}
+      onFocus={(event) => { if (failure?.typed === undefined) event.currentTarget.select(); }}
       onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
         if (givesKeyToComposition(event) || event.key !== "Escape" || change.waits) return;
         cancelled.current = true; setEditing(false); change.dismiss();
