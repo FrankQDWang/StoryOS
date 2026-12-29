@@ -39,6 +39,8 @@ export interface ChapterCopies {
    * a change. The function records nothing when the tab learned of a new or changed Proposal after the start.
    */
   suggestionRead(chapterId: string): (heads: readonly string[] | undefined) => void;
+  /** False when the last complete list of the open suggestions of the Chapter does not have the Proposal. */
+  canBeOpen(chapterId: string, proposalId: string): boolean;
   /** Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. */
   readSuggestions(chapterId: string): Promise<void>;
   /** The tab learned of a new or changed Proposal of the Project. */
@@ -134,6 +136,8 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
         changed();
       };
     },
+    canBeOpen: (chapterId, proposalId) =>
+      lists.get(chapterId)?.split("|").some((head) => head.startsWith(`${proposalId}@`)) ?? true,
     readSuggestions(chapterId) {
       const record = copies.suggestionRead(chapterId);
       return readOpenProposalList(scope, chapterId, baseUrl, fetchImpl).then((listed) => {

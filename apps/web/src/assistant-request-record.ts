@@ -9,7 +9,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, isOpenChange, proposalSentence, refusesAgain, runResults,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, refusesAgain, runResults,
   settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
@@ -213,6 +213,8 @@ export interface AssistantRequestRecord {
   subscribe(listener: () => void): () => void;
   /** Starts the follow of the stored record and listens to the page events. */
   start(): void;
+  /** True for the Run of an earlier turn that the stored record had at `start`. The page can have a later state of its changes. */
+  isStored(runId: string | undefined): boolean;
   /** Opens the Conversation of the workspace address one time, after the first Run read of the stored record. */
   openAddressed(conversationId: string): void;
   /** Opens a Conversation that the author selected in `历史对话`. */
@@ -447,7 +449,7 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
  * The Proposals that a Run shows: each Proposal result of a settled Run. Else each Proposal result of the settled calls
  * of a Run that works, and the Proposal of its decision.
  */
-function shownProposals(run: ShownRun)
+function shownProposals(run: GetAgentRunResponse)
   : { decisionId: string; proposalId?: string; locations: ProseChangeLocationInspect[] }[] {
   const proposals = (results: readonly AgentRunResultInspect[]) => results.flatMap(result => result.kind === "proposal"
     ? [{ decisionId: result.decision_id, proposalId: result.proposal_id, locations: result.locations }] : []);
@@ -707,15 +709,13 @@ export function createAssistantRequestRecord({
    * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
    * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
    * Inputs. The module reads each such Run of the history again one time, and the exchange then shows the
-   * Run of the Server. It also reads each Run with a change that the record has as open: the author could decide on it
-   * after the next message, which put the Run into the history.
+   * Run of the Server.
    */
   const readOldRuns = (reference: RequestReference) => {
     for (const exchange of reference.history ?? []) {
       const runId = exchange.runId;
       if (runId === undefined || exchange.run === undefined
-        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined
-          && !shownProposals(exchange.run).some(({ locations }) => locations.some(isOpenChange)))) continue;
+        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
         const now = state.reference;
         if (now?.correlationId !== reference.correlationId || now.history === undefined
@@ -1276,8 +1276,10 @@ export function createAssistantRequestRecord({
     return true;
   };
 
+  let storedRuns: readonly (string | undefined)[] = [];
   return {
     snapshot: () => shown,
+    isStored: (runId) => runId !== undefined && storedRuns.includes(runId),
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -1289,6 +1291,7 @@ export function createAssistantRequestRecord({
       const stored = storage.getItem(key);
       const taken = !changed && stored !== created;
       if (taken) set({ reference: readReference(stored, scope) });
+      storedRuns = state.reference?.history?.map((exchange) => exchange.runId) ?? [];
       const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
       openModules.set(storage, pageModules.set(key, adopt));
       page.addEventListener("pagehide", hide);

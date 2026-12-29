@@ -442,7 +442,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onRequestRecord={setRequestRecord}
       assistant={{
         scope: state.project.project_scope,
-        chapterId: currentChapterId, tree: shownTree, decided,
+        chapterId: currentChapterId, tree: shownTree, decided, suggestions: copies,
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
         // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
         // the other one runs, and the message goes back to the input. A decision call waits in the same way.
