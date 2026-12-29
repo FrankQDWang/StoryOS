@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { CHAPTER_B, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { undo } from "./undo-decision-page.ts";
@@ -15,7 +15,7 @@ const locations = [FIRST_PART, OTHER_PART].map(({ operation_id, manuscript_block
   chapter_id: CHAPTER, manuscript_block_id, candidate_text, outcome: { ...RETURN_C.outcome, operation_id },
   current: { revision_id: RETURN_C.outcome.revision_id, generation: "1", validation: "valid", closure: "open", resolution: "pending",
     reservation_state: "unresolved" } }));
-const openRows = (prepare: (server: Server) => void = () => {}) => open(TWO, (server) => {
+const openRows = (prepare: (server: Server) => void = () => {}, fields: object = {}) => open({ ...TWO, ...fields }, (server) => {
   server.undoEdits = true;
   withReturn(server, CHAPTER, locations);
   prepare(server);
@@ -59,4 +59,19 @@ it("gives the jump of a change back when the Server refuses its 拒绝", async (
   await click(button("reject"));
   await expect.poll(jumps).toEqual([true, true]);
   await expect.poll(() => document.querySelector(button("reject"))).not.toBeNull();
+});
+
+it("gives the jumps back in another Chapter when the Server refuses the 撤回", async () => {
+  const { server, button: chapter, ready } = await openRows((fake) => {
+    reroute(fake, ROUTES.withdraw, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied", message: "No." }, 422));
+  }, RECOVERY);
+  await expect.poll(jumps).toEqual([true, true]);
+  server.hold(ROUTES.withdraw);
+  await click("[data-proposal-withdraw]");
+  expect(jumps()).toEqual([false, false]);
+  await userEvent.click(chapter(CHAPTER_B));
+  await expect.poll(() => ready().title).toBe("Chapter B");
+  expect(jumps()).toEqual([false, false]);
+  server.release(ROUTES.withdraw);
+  await expect.poll(jumps).toEqual([true, true]);
 });

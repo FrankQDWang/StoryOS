@@ -74,8 +74,10 @@ it.each([["the only Chapter", "comes", EMPTY], ["one of three", "comes", NEXT], 
     const { server } = workspace;
     const remove = `DELETE ${P}/chapters/${chapter}`;
     if (answer === "is lost") {
+      server.deleteChapter = false;
       server.routes.set(remove, () => {
         if (server.texts[chapter] !== undefined) server.deleteAsAction(chapter);
+        // Each repeat gets no answer too.
         throw new TypeError("Failed to fetch");
       });
     }
