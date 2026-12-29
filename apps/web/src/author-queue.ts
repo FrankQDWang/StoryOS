@@ -8,7 +8,7 @@ import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
 import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, titleOf, type Tree, type TreeChange, usesItemOf, volumesThatGot } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 
@@ -163,6 +163,8 @@ export interface QueueState {
   entries: readonly Entry[];
   /** True from a press until the last entry and the steps of the view around it ended. An Author Undo alone does not count. */
   runs: boolean;
+  /** For each Volume, how many times a press put a Chapter in it: a move, a create, or their ⌘Z and ⇧⌘Z. An answer or a read does not count. */
+  arrivals: ReadonlyMap<string, number>;
 }
 /** The title of a Chapter in the tree that the page shows, or undefined when that tree does not have it. */
 export const shownTitle = ({ confirmed, entries }: Pick<QueueState, "confirmed" | "entries">, chapterId: string): string | undefined =>
@@ -231,7 +233,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
   send: (request: TreeRequest, key: string, limitMs: number) => Promise<TreeResponse>;
   newKey: () => string;
 }): AuthorQueue {
-  let state: QueueState = { confirmed: undefined, entries: [], runs: false };
+  let state: QueueState = { confirmed: undefined, entries: [], runs: false, arrivals: new Map() };
   let taken = 0;
   let inFlight = false;
   // The entries go one after the other now.
@@ -244,10 +246,21 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of [...listeners]) listener(); };
 
+  /** Shows `entries` at a press, and counts the Volumes that get a Chapter. */
+  const showAtPress = (entries: readonly Entry[]) => {
+    const { confirmed, arrivals } = state;
+    const got = confirmed === undefined ? [] : volumesThatGot(shownWith(confirmed, state.entries), shownWith(confirmed, entries));
+    state = { ...state, entries, arrivals: got.length === 0 ? arrivals
+      : new Map([...arrivals, ...got.map((id) => [id, (arrivals.get(id) ?? 0) + 1] as const)]) };
+  };
+
   const dropUndo: AuthorQueue["dropUndo"] = (key, end) => {
     const entry = state.entries.filter(isUndo).find((each) => each.key === key);
     if (entry === undefined) return;
-    state = { ...state, entries: without(state.confirmed, state.entries, entry) };
+    const rest = without(state.confirmed, state.entries, entry);
+    // ⇧⌘Z does the act again.
+    if (end === "gone") showAtPress(rest);
+    else state = { ...state, entries: rest };
     entry.text?.end();
     entry.ended(end, entry);
     tell();
@@ -409,7 +422,8 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     goes = false;
   };
   const enter = (entry: Entry) => {
-    state = { ...state, runs: state.runs || isWork(entry), entries: [...state.entries, entry] };
+    showAtPress([...state.entries, entry]);
+    state = { ...state, runs: state.runs || isWork(entry) };
     tell();
     if (goes) return;
     goes = true;
@@ -467,7 +481,8 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       return () => { if (undoer === next) undoer = undefined; };
     },
     changeUndo: (key, change) => {
-      state = { ...state, entries: state.entries.map((entry) => entry.key === key && isUndo(entry) ? { ...entry, ...change } : entry) };
+      // A press that waited finds its act now.
+      showAtPress(state.entries.map((entry) => entry.key === key && isUndo(entry) ? { ...entry, ...change } : entry));
       tell();
     },
     undone: (key) => {

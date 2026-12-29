@@ -282,6 +282,28 @@ it("keeps the open Chapter, its caret, and its text over a move of it to another
     .toEqual([[NAMES, "Chapter B", "Chapter B", text, true], {}, 0, undefined]);
 });
 
+it.each([["a move to another Volume", CHAPTER_B], ["a delete", CHAPTER_C]] as const)(
+  "opens the closed Volume at ⌘Z of %s, and leaves it closed at the answer when the author closes it after that", async (name, chapter) => {
+    const workspace = await page();
+    const seen = () => element(`li[data-volume-id="${VOLUME}"] li[data-chapter-id="${chapter}"]`)?.checkVisibility();
+    const expanded = () => element(`[data-volume-expand="${VOLUME}"]`)?.getAttribute("aria-expanded");
+    const fold = () => click(`[data-volume-expand="${VOLUME}"]`);
+    await done(workspace, name);
+    await fold();
+    expect([seen(), expanded()]).toEqual([undefined, "false"]);
+    await end(2);
+    workspace.server.hold(UNDO);
+    await undo();
+    await held(workspace);
+    expect([seen(), expanded()]).toEqual([true, "true"]);
+    await fold();
+    workspace.server.release(UNDO);
+    await quiet();
+    await rests(workspace);
+    await frames(10);
+    expect([seen(), expanded(), titles()]).toEqual([false, "false", NAMES]);
+  });
+
 it("goes on typing over ⌘Z of a rename", async () => {
   const workspace = await page();
   await done(workspace, "a rename");

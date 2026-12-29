@@ -77,7 +77,6 @@ export function TreeItemActions({
   focusText,
   creationRows,
   otherVolumes,
-  onMoveToVolume,
   memory,
 }: {
   kind: "chapter" | "volume";
@@ -102,8 +101,6 @@ export function TreeItemActions({
   creationRows: readonly MenuRow[];
   /** The Volumes that a Chapter can go to, in the order of the tree. A Volume has none. */
   otherVolumes?: Tree["volumes"] | undefined;
-  /** Runs at the press of a move to the Volume. */
-  onMoveToVolume?: ((volumeId: string) => void) | undefined;
   memory: TreeItemMemory;
 }) {
   const text = TREE_ITEM[kind];
@@ -161,7 +158,7 @@ export function TreeItemActions({
   const moveToVolume = (volumeId: string) => {
     if (changes.refuses()) return;
     closeForm();
-    if (send({ kind: "move-to-volume", target: itemId, volumeId })) onMoveToVolume?.(volumeId);
+    send({ kind: "move-to-volume", target: itemId, volumeId });
   };
   const content = <>
     {editing ? (

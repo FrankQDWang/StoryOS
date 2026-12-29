@@ -80,6 +80,9 @@ const moved = (tree: Tree, id: string, volumeId: string, put: (rows: readonly Ch
   return { ...tree, volumes: tree.volumes.map((volume) => volume.volume_id === volumeId ? { ...volume, chapters: put(volume.chapters, row) }
     : volume.chapters.includes(row) ? { ...volume, chapters: numbered(volume.chapters.filter((each) => each !== row)) } : volume) };
 };
+/** The Volumes of `after` that have a Chapter that was not in them in `before`. */
+export const volumesThatGot = (before: Tree, after: Tree): string[] => after.volumes.filter((volume) =>
+  volume.chapters.some(({ chapter_id: id }) => volumeOf(before, id)?.volume_id !== volume.volume_id)).map((volume) => volume.volume_id);
 /** The places of the target and of its neighbour in their list, -1 for one that is not there. */
 const pair = (tree: Tree, act: Place & { of: string }) => {
   const ids = listOf(tree, act).map(idOf);
