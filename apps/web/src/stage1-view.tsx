@@ -307,7 +307,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0168). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
-    timers: props.writingTimers }));
+    position: state.chapter.project_activity_position, timers: props.writingTimers }));
   useEffect(() => () => { copies.close(); }, [copies]);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
   const sentenceStore = useRef<ShownSentence | undefined>(undefined);

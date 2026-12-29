@@ -94,6 +94,20 @@ it("takes the letters at once after a Run with no suggestion", async () => {
   expect(await comesBack(page, 0)).toEqual(taken("Basexyz"));
 });
 
+it("reads the suggestions one time at a load, also when the first Activity read gives a Run from before it", async () => {
+  const page = await openWorkspace((server) => {
+    server.chapterPosition = "1";
+    server.hold(ACTIVITY);
+  });
+  await expect.poll(() => lists(page)).toBe(1);
+  page.server.activity = [await runEvent()];
+  page.server.release(ACTIVITY);
+  await expect.poll(() => page.root.querySelector("[data-activity-processed-through]")?.getAttribute("data-activity-processed-through")).toBe("1");
+  await rests(page);
+
+  expect(lists(page)).toBe(1);
+});
+
 it("takes the letters at once in Chapter B when a decision of Chapter A ended after the open of B", async () => {
   const page = await start(WITHDRAWN);
   page.server.holdAnswer(ROUTES.withdraw);

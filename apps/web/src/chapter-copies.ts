@@ -5,6 +5,7 @@ import type {
 import { readOpenProposalList } from "./open-proposal-list.ts";
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
+import type { ProjectActivityEvent } from "./editor-types.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
 /** The time that the pointer stays on a Chapter of the contents before the tab reads that Chapter (ADR 0168). */
@@ -47,8 +48,8 @@ export interface ChapterCopies {
   proposalsChanged(): void;
   /** The number of the Proposal changes that the display of the Chapter did not read. */
   otherChanges(chapterId: string): number;
-  /** The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event is a change. */
-  activity(events: readonly { event_id: string; event_kind: string }[]): void;
+  /** The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event after `position` is a change. */
+  activity(events: readonly Pick<ProjectActivityEvent, "event_kind" | "stream_sequence">[]): void;
   /** The pointer came onto (`inside`) or left a Chapter of the contents. */
   pointer(chapterId: string, inside: boolean): void;
   /** Stops the stay timers and the records of the reads in flight. */
@@ -79,8 +80,10 @@ export function chapterText(read: GetChapterResponse): ChapterText {
     blocks: editorParagraphs(read.chapter.current_revision.blocks) };
 }
 
-export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: {
+export function createChapterCopies({ scope, position, baseUrl, fetchImpl, timers = {} }: {
   scope: ProjectScope;
+  /** The Activity position of the Chapter read that opened the Project. Each list read starts after it. */
+  position: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   timers?: PageTimers | undefined;
@@ -159,7 +162,7 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
     },
     otherChanges: (chapterId) => epoch - (ownEpochs.get(chapterId) ?? 0),
     activity(events) {
-      if (events.some((event) => event.event_kind.startsWith("agent_run_"))) copies.proposalsChanged();
+      if (events.some((event) => event.event_kind.startsWith("agent_run_") && BigInt(event.stream_sequence) > BigInt(position))) copies.proposalsChanged();
     },
     pointer(chapterId, inside) {
       const stay = stays.get(chapterId);

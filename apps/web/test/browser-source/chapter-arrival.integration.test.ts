@@ -468,7 +468,7 @@ it("removes the fact of no open suggestion when a list of the same Proposal has 
 });
 
 it("removes the fact of no open suggestion from each copy at a Proposal change, also for a read in flight", () => {
-  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope,
+  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope, position: "4",
     baseUrl: location.origin, fetchImpl: async () => { throw new Error("no request"); } });
   const listed = (chapterId: string, proposalIds?: string[]) => copies.suggestionRead(chapterId)(proposalIds);
   const text = { title: "Chapter B", revisionId: "018f0000-0000-7001-8000-000000000805", blocks: [] };
@@ -484,11 +484,11 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   earlier([]);
   const after = facts();
   listed(CHAPTER_B, []);
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" }]);
+  copies.activity([{ stream_sequence: "5", event_kind: "agent_run_created" }]);
   const firstRun = facts();
   listed(CHAPTER_B, []);
-  // An event of another kind is no change.
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
+  // An event of another kind is no change, and also a Run event from before the open of the Project.
+  copies.activity([{ stream_sequence: "4", event_kind: "agent_run_created" }, { stream_sequence: "6", event_kind: "authoritative_author_edit_applied" }]);
   const seen = facts();
   listed(CHAPTER_C, []);
   // A list of one Chapter that is not its last list is a change for each copy. The same list again is no change.

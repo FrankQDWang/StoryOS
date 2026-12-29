@@ -226,6 +226,8 @@ export function arrivalServer() {
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     /** The answer to each read of an Editor Session. */
     sessionAnswer: undefined as (() => Response) | undefined,
+    /** The Activity position of each Chapter read, when the base of the Editor Session is earlier. */
+    chapterPosition: undefined as string | undefined,
     /** More routes of a test, as the settings card needs. */
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     /** The requests that get no answer, also not later: the Server can drop the work of a request that the page ended. */
@@ -471,7 +473,7 @@ export function arrivalServer() {
           message: "The Snapshot is no longer available." }, 409);
       }
       const text = texts[chapterId]!;
-      return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
+      return jsonResponse({ ...scenario.chapter, project_activity_position: server.chapterPosition ?? snapshot.position,
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
     // The Server does not find a deleted Chapter.
