@@ -91,8 +91,8 @@ it.each(DECISIONS)("ends $control with no answer after an unmount while its comm
       await unmount();
       const during = [...calls];
       transport.release();
-      await expect.poll(() => calls).toContain("onDecisionEnd");
-      expect({ during, calls, commands: transport.commands.length, keys: transport.keys.length })
-        .toEqual({ during: [], calls: ["onAccepted false", "onDecisionEnd"], commands: 3, keys: 1 });
+      await expect.poll(() => calls).toEqual(["onDecisionEnd", "onAccepted false"]);
+      expect({ during, commands: transport.commands.length, keys: transport.keys.length })
+        .toEqual({ during: [], commands: 3, keys: 1 });
     });
 });

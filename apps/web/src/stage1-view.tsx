@@ -639,9 +639,11 @@ function ProjectEditorView({
   useLayoutEffect(() => { sentenceStore.current = shownSentence?.untilAct === true ? shownSentence : undefined; });
   const [caret] = useState(() => {
     const given = caretStore.current;
-    if (given?.chapterId !== state.chapter.chapter.chapter_id) return undefined;
+    const kept: { current: KeptCaret | undefined } = { current: undefined };
+    if (given?.chapterId !== state.chapter.chapter.chapter_id) return { selection: undefined, kept };
     caretStore.current = undefined;
-    return { selection: given.selection, kept: { current: given.kept } };
+    kept.current = given.kept;
+    return { selection: given.selection, kept };
   });
   // The search match that this editor selects, and the search match of the latest selection of this part. A switch
   // goes to the Chapter of that match, and it gives the match to the next editor part.
@@ -1077,7 +1079,9 @@ function ProjectEditorView({
     /** The author came back to the Chapter of this part before the page left it. The letters since then need the next part. */
     const staysHere = async () => {
       if (arrivals.now()?.hasInput() === true) return shows(state, { still: () => generation === switchGenerationRef.current, anew: true });
-      arrivals.leave();
+      const own = arrivals.now()?.controls.current?.caret?.();
+      if (own?.focused === true) caret.kept.current = own;
+      flushSync(() => { arrivals.leave(); });
       return false;
     };
     /** Shows the read of the switch. Another tab can open another Chapter during it, or none, and the page shows that then. */
@@ -1716,8 +1720,8 @@ function ProjectEditorView({
           editorStopped={() => !authorQueue.snapshot().entries.some(isDecision)
             && (stopShows() || staysRef.current)}
           blocks={editorBlocks}
-          initialSelection={caret?.selection}
-          keptCaret={caret?.kept}
+          initialSelection={caret.selection}
+          keptCaret={caret.kept}
           lastPlace={lastPlaceIn(selectedChapterId)}
           referenceSource={{
             scope: state.project.project_scope,
