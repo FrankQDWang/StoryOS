@@ -69,6 +69,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let part: TextsPart | undefined;
   // It takes text beside the Chapter of the part. Nothing of it goes before its Session, because the Server can refuse it.
   let made: MadeChapter | undefined;
+  // The last save of that Chapter since the page shows it. Its `blocks` can be from before the save.
+  let madeSaved: readonly ManuscriptParagraph[] | undefined;
   let asked = false;
   // The texts up to `through` go. A later one waits for a pause of the input.
   let through = texts.last;
@@ -167,6 +169,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         return halts(text);
     }
     ends += 1;
+    if (inChapter(text) && text.chapter_id === made?.chapterId) madeSaved = text.after;
     void change({ remove: [text] });
     return "next";
   };
@@ -389,7 +392,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   /** The text of the open Chapter, or of the one of `makes`, before the text with the sequence `at`. */
   const textBefore = (id: string, at = Infinity) => {
     const last = textsOf(id).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
-    return { last, blocks: last?.after ?? (id === chapterId ? server.blocks : made!.blocks()!) };
+    return { last, blocks: last?.after ?? (id === chapterId ? server.blocks : madeSaved ?? made!.blocks()!) };
   };
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
   const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
@@ -455,6 +458,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
      */
     makes(next: MadeChapter): (end: MadeEnd) => boolean {
       made = next;
+      madeSaved = undefined;
       view = undefined;
       return (end) => {
         if (made === next) made = undefined;
