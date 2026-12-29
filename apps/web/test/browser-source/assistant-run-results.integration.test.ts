@@ -409,6 +409,36 @@ it("reads an earlier Run of a stored record from before the entry identity from 
   });
 });
 
+// The next message puts the Run into the history of the record, with the state of its change at that time. A load reads the
+// Run again, so the row shows the later decision (#2657).
+it.each([["拒绝", "rejected", 0], ["接受", "applied", 0], ["no decision", "pending", 1]] as const)(
+  "shows the jump of a change of an earlier turn as the Server has it at a load after %s", async (_name, resolution, jumps) => {
+    const [first, later] = ["018f0000-0000-7001-8000-000000000d24", "018f0000-0000-7001-8000-000000000d8a"];
+    const runWith = (revision_id: string, state: object) => {
+      const locations = [{ ...changeLocation, current: { revision_id, generation: "ready", validation: "valid", closure: "open", ...state } }];
+      const run = completedRun("018f0000-0000-7001-8000-000000000d8b", [{ ...proposal, locations }, answer]);
+      return { ...run, decision: { ...run.decision, locations } };
+    };
+    const stored = runWith(first, { resolution: "pending", reservation_state: "unresolved" });
+    // An Undo and a second decision make a later Revision (ADR 0157).
+    const served = runWith(later, { resolution, reservation_state: resolution === "pending" ? "unresolved" : "resolved" });
+    const current = completedRun("018f0000-0000-7001-8000-000000000d8c", [answer]);
+    await inActEnvironment(async () => {
+      const panel = await renderPanel([served, current], { message: "再看一遍。",
+        correlationId: "018f0000-0000-7001-8000-000000000d8d", idempotencyKey: "018f0000-0000-7001-8000-000000000d8e",
+        snapshotId: "018f0000-0000-7001-8000-000000000d8f", runId: current.run_id,
+        history: [{ requestId: "018f0000-0000-7001-8000-000000000d90", chapterId: CHAPTER, conversationId: CONVERSATION,
+          runId: stored.run_id, run: stored, message: "改一处。", status: "completed", result: ANSWER }] });
+      try {
+        await expect.poll(() => Object.values({ ...sessionStorage }).some((item) => String(item).includes(later))).toBe(true);
+        await expect.poll(() => [...panel.host.querySelectorAll(`[data-assistant-history-run="${stored.run_id}"] .proposal-locations > p`)]
+          .map((row) => row.querySelectorAll("button").length)).toEqual([jumps]);
+      } finally {
+        await panel.remove();
+      }
+    });
+  });
+
 // A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, its
 // Tool Uses and its Subruns in two lists, and its Steering Inputs in a list. The Server gives none of these lists. Until
 // the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time, and its Steering

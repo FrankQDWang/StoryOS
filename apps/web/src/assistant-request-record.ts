@@ -9,7 +9,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, refusesAgain, runResults,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, isOpenChange, proposalSentence, refusesAgain, runResults,
   settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
@@ -447,7 +447,7 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
  * The Proposals that a Run shows: each Proposal result of a settled Run. Else each Proposal result of the settled calls
  * of a Run that works, and the Proposal of its decision.
  */
-function shownProposals(run: GetAgentRunResponse)
+function shownProposals(run: ShownRun)
   : { decisionId: string; proposalId?: string; locations: ProseChangeLocationInspect[] }[] {
   const proposals = (results: readonly AgentRunResultInspect[]) => results.flatMap(result => result.kind === "proposal"
     ? [{ decisionId: result.decision_id, proposalId: result.proposal_id, locations: result.locations }] : []);
@@ -707,13 +707,15 @@ export function createAssistantRequestRecord({
    * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
    * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
    * Inputs. The module reads each such Run of the history again one time, and the exchange then shows the
-   * Run of the Server.
+   * Run of the Server. It also reads each Run with a change that the record has as open: the author could decide on it
+   * after the next message, which put the Run into the history.
    */
   const readOldRuns = (reference: RequestReference) => {
     for (const exchange of reference.history ?? []) {
       const runId = exchange.runId;
       if (runId === undefined || exchange.run === undefined
-        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
+        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined
+          && !shownProposals(exchange.run).some(({ locations }) => locations.some(isOpenChange)))) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
         const now = state.reference;
         if (now?.correlationId !== reference.correlationId || now.history === undefined

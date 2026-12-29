@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, P, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, PROPOSAL, RETURN_C, SWITCH, UNDO } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
@@ -108,4 +108,29 @@ it("gives the jumps back in another Chapter when the Server refuses the 撤回",
   expect(jumps()).toEqual([false, false]);
   server.release(ROUTES.withdraw);
   await expect.poll(jumps).toEqual([true, true]);
+});
+
+it.each(["before", "after"])("tells until the next letter that a change went %s the open of its Chapter at a jump", async (when) => {
+  let gone = false;
+  const page = await openRows((server) => {
+    reroute(server, PROPOSAL_READ, async (before, init) => {
+      const answer = await (await before(init)).json() as { proposal: object };
+      return jsonResponse(gone ? { ...answer, proposal: { ...answer.proposal, closure: "withdrawn" } } : answer);
+    });
+  });
+  await expect.poll(jumps).toEqual([true, true]);
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => [page.shown().title, page.shown().editable]).toEqual(["Chapter B", true]);
+  gone = when === "before";
+  if (!gone) page.server.hold(SWITCH);
+  await click(`[data-proposal-location="${FIRST_PART.operation_id}"]`);
+  if (!gone) {
+    await expect.poll(() => page.server.isHeld(SWITCH)).toBe(true);
+    gone = true;
+    page.server.release(SWITCH);
+  }
+  const [title, chapter] = when === "before" ? ["Chapter B", CHAPTER_B] : ["Chapter A", CHAPTER];
+  await expect.poll(() => [page.shown().alert, page.shown().title, page.shown().editable]).toEqual(["候选位置已变化，请检查本次结果。", title, true]);
+  await page.typeAtEnd("x", chapter);
+  await expect.poll(() => page.shown().alert).toBeUndefined();
 });

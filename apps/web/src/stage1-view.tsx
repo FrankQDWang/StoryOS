@@ -129,9 +129,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   settingsControl: SettingsControl;
   proposalNavigation: ProposalNavigation;
   proposalFocus: ProposalFocus | undefined;
-  proposalNotice: string | undefined;
   proposalLocatorStore: Map<string, ProposalLocator[]>;
-  onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
+  onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus) => void;
   shows: ShowProject;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
@@ -285,8 +284,8 @@ const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: str
   tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string | undefined) =>
   `无法撤销：最近的修改在${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
-/** The sentence above the Chapter title. One of an Undo shows until the next act of the author. */
-type ShownSentence = { text: string; ofUndo: boolean };
+/** The sentence above the Chapter title. One of an Undo or of a jump to a change shows until the next act of the author. */
+type ShownSentence = { text: string; untilAct: boolean };
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -536,7 +535,7 @@ const actsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
 
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
-  state, baseUrl, fetchImpl, cryptoImpl, shows, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
+  state, baseUrl, fetchImpl, cryptoImpl, shows, proposalNavigation, proposalFocus, onProposalOpened,
   proposalLocatorStore, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
   onStatus, onUndoTree, newChapters, openPauses,
   copies,
@@ -627,13 +626,13 @@ function ProjectEditorView({
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
   const [shownSentence, setShownSentence] = useState(sentenceStore.current);
   const setSwitchRecovery = (text: string | undefined) =>
-    setShownSentence(text === undefined ? undefined : { text, ofUndo: false });
-  const showUndoSentence = (text: string) => setShownSentence({ text, ofUndo: true });
-  // An act of the author ends it: an Undo, input, another Chapter, a command of the tree, or a decision.
-  const endUndoSentence = () => setShownSentence((current) => current?.ofUndo === true ? undefined : current);
+    setShownSentence(text === undefined ? undefined : { text, untilAct: false });
+  const showUndoSentence = (text: string) => setShownSentence({ text, untilAct: true });
+  // An act of the author ends it: an Undo, input, another Chapter, a jump, a command of the tree, or a decision.
+  const endUndoSentence = () => setShownSentence((current) => current?.untilAct === true ? undefined : current);
   // The end of a step of the page takes each other sentence away.
-  const keepUndoSentence = () => setShownSentence((current) => current?.ofUndo === true ? current : undefined);
-  useLayoutEffect(() => { sentenceStore.current = shownSentence?.ofUndo === true ? shownSentence : undefined; });
+  const keepUndoSentence = () => setShownSentence((current) => current?.untilAct === true ? current : undefined);
+  useLayoutEffect(() => { sentenceStore.current = shownSentence?.untilAct === true ? shownSentence : undefined; });
   // The Arriving Chapter of a selection in the contents, from the selection to the end of its switch. The editor of the
   // earlier Chapter ends. The editor part shows the copy, or the earlier text read-only until a copy exists. The copy
   // accepts Arrival Input when it has the fact "no open suggestion" and no wait is active (ADR 0105).
@@ -1455,6 +1454,7 @@ function ProjectEditorView({
     }
     newChapters.leave();
     refuseHandOver();
+    endUndoSentence();
     navigateProposal({ state, destination, onEnded: destination.chapterId === currentChapterId ? undefined : leaveChapter(),
       navigation: proposalNavigation, writing, baseUrl, fetchImpl, cryptoImpl,
       onCommandSent: () => {
@@ -1475,9 +1475,15 @@ function ProjectEditorView({
         navigationEndedRef.current();
       },
       onOpened: (next, focus, notice) => {
-        keepUndoSentence(); onProposalOpened(next, focus, notice);
+        keepUndoSentence();
+        if (notice !== undefined) {
+          showUndoSentence(notice);
+          // The next editor part starts with it.
+          sentenceStore.current = { text: notice, untilAct: true };
+        }
+        onProposalOpened(next, focus);
       },
-      onFailure: setSwitchRecovery, onLocator: openedProposal,
+      onFailure: showUndoSentence, onLocator: openedProposal,
     });
   };
   // A switch that gave no Arrival Input to this editor part ended, or an act of the queue, or the wait of a new Chapter, so
@@ -1578,7 +1584,7 @@ function ProjectEditorView({
   onEditorFailureRef.current = onEditorFailure;
   // The sentence of a refused large edit shows until the next edit that the editor takes.
   const onEditLimit = (limit: EditLimit | undefined) => setShownSentence((current) => limit !== undefined
-    ? { text: EDIT_LIMIT_MESSAGES[limit], ofUndo: false }
+    ? { text: EDIT_LIMIT_MESSAGES[limit], untilAct: false }
     : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current.text) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
@@ -1652,7 +1658,7 @@ function ProjectEditorView({
   const listOf = useMemo(() => editorState.kind === "editor-ready"
     ? { database: editorState.database, project_scope: editorState.partition.project_scope } : undefined, [editorState]);
   const listWrites = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().listWrites);
-  const alert = shownSentence?.text ?? proposalNotice;
+  const alert = shownSentence?.text;
   // The state line tells an Author Undo from its start to its end (ADR 0123).
   const undos = undosOf(entries);
   const undoing = useUndoing(histories.presses, undos);
@@ -2363,7 +2369,6 @@ function Stage1View({
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
   const unsavedNotice: ArrivalNotice = { current: unsaved, ...noticeActions };
   const [proposalFocus, setProposalFocus] = useState<ProposalFocus>();
-  const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
   const textsRef = useRef<UnsavedTexts>(undefined);
@@ -2509,11 +2514,10 @@ function Stage1View({
         cryptoImpl={cryptoImpl}
         proposalNavigation={proposalNavigation.current}
         proposalFocus={proposalFocus}
-        proposalNotice={proposalNotice}
         proposalLocatorStore={proposalLocatorStore.current}
         writingTimers={writingTimers}
         searchTimers={searchTimers}
-        onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
+        onProposalOpened={(next, focus) => { setProposalFocus(focus); take(next); }}
         shows={shows}
         projectEdit={projectEdit}
         name={name!}

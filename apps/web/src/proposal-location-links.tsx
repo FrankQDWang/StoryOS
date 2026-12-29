@@ -1,6 +1,7 @@
 import type {
   GetManuscriptTreeResponse, ProseChangeLocationInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { isOpenChange } from "./assistant-run-outcome.ts";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
@@ -41,9 +42,7 @@ export function ProposalLocationLinks({ locations, tree, decided, sourceChapterI
         .filter(item => item.chapter_id === location.chapter_id && item.outcome.kind !== "refused").length;
       const title = `${chapter} · 第${place}处修改`;
       // A decided or closed change has no candidate in the manuscript, so its row starts no jump.
-      const { current } = location;
-      if (current !== null && (current.closure !== "open" || current.resolution !== "pending" || current.reservation_state !== "unresolved")
-        || decided?.has(`${outcome.proposal_id}:${outcome.operation_id}`)) {
+      if (!isOpenChange(location) || decided?.has(`${outcome.proposal_id}:${outcome.operation_id}`)) {
         return <p key={outcome.operation_id} data-proposal-location-closed={outcome.operation_id}>
           <span className="location-title">{title}</span>
           <span className="location-reason">{location.explanation}</span></p>;
