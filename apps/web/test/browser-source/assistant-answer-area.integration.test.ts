@@ -101,10 +101,13 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
   const [currentId, historyId] = [id(0xe00 + 2 * at), id(0xe01 + 2 * at)];
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   const timeline = toolUseTimeline(USES);
+  // The Server gives the end time only for these statuses (0018_agent_run_ended_at.sql). A Run that works shows no
+  // elapsed time in its first 15 s.
+  const times = ["completed", "refused", "cancelled"].includes(row.run.status)
+    ? { started_at: "2026-11-10T03:00:00.000Z", ended_at: "2026-11-10T03:01:12.000Z" }
+    : { started_at: new Date().toISOString() };
   const run = (runId: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId, ...row.run, plan: PLAN, timeline,
-    results: row.results?.(runId) ?? [], unknown_calls: row.unknownCalls ?? [], started_at: "2026-11-10T03:00:00.000Z",
-    // The Server gives the end time only for these statuses (0018_agent_run_ended_at.sql).
-    ...!["completed", "refused", "cancelled"].includes(row.run.status) ? {} : { ended_at: "2026-11-10T03:01:12.000Z" } });
+    results: row.results?.(runId) ?? [], unknown_calls: row.unknownCalls ?? [], ...times });
   const { timeline: _, results: __, started_at: ___, ended_at: ____, ...old } = run(historyId) as Record<string, unknown>;
   const earlier = row.stored ? { ...old, tool_uses: USES } : run(historyId);
   const problem = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);

@@ -9,7 +9,7 @@ import { composerPortOf } from "../../src/composer-port.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 useArrivalWorkspace();
 
@@ -29,6 +29,7 @@ async function messageAt(place: Place) {
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/conversations`) return jsonResponse(noConversations(scope));
     if (request === `GET ${PREFIX}/manuscript/tree`) {
       return place === "tree read" ? new Promise<Response>(() => {}) : jsonResponse({ ...treeFixture,
         project_scope: scope, snapshot: { ...treeFixture.snapshot, project_scope: scope } });

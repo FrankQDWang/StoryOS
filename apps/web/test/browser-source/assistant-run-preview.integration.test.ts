@@ -9,7 +9,7 @@ import { pacedTextMoves } from "../../src/paced-text.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000010901";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -40,6 +40,7 @@ function fakeServer(run: () => Promise<Response>) {
   const watch = runWatchFake();
   const routes: Record<string, (init: RequestInit | undefined) => Promise<Response>> = {
     [`GET ${PREFIX}/assistance`]: async () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
+    [`GET ${PREFIX}/conversations`]: async () => jsonResponse(noConversations(scope)),
     [`GET ${PREFIX}/skills`]: async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [RUN_READ]: run,
     [WATCH]: async (init) => watch.answer(init),
@@ -125,7 +126,7 @@ it.each([
   const panel = openPanelHost();
   const { host, root } = panel;
   const panelState = () => ({
-    status: host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
+    status: host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
     results: [...host.querySelectorAll("[data-assistant-result]")].map((line) => line.textContent),
     answer: host.querySelector(".assistant-run-preview-answer")?.textContent ?? null,
     bold: host.querySelector(".assistant-run-preview-answer strong")?.textContent ?? null,
@@ -244,7 +245,7 @@ it("shows the step that works as the live line, `正在处理…` when no step w
     const turn = () => host.querySelector("[data-assistant-current-run]");
     // The live line, the lines of the list, the line of the fold, and the shown parts of the turn in their order.
     const panelState = () => ({
-      live: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
+      live: turn()?.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
       fold: turn()?.querySelector("[data-assistant-steps]")?.textContent ?? "",
       hidden: turn()?.querySelector<HTMLElement>("[data-assistant-tool-uses]")?.hidden,
       lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] > li") ?? []]

@@ -10,7 +10,7 @@ import { pacedTextMoves } from "../../src/paced-text.ts";
 import { PAGE_TIMERS, WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 // ADR 0112: one follow of the request record sends each Run read and opens each Run Watch, one step at a
 // time. The panel sends no Run read on a timer.
@@ -156,6 +156,7 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
     if (this !== undefined) throw new TypeError("Illegal invocation");
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     const answer = queues[name]?.shift() ?? after[name];
     if (answer === undefined) {

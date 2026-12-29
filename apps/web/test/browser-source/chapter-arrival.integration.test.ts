@@ -1581,12 +1581,15 @@ const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects
   `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
 const RUN_REQUESTS = [`GET ${P}/agent-runs/${RUN}`, openProposals(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`];
+/** The last read of an open whose assistant panel shows no Conversation (issue 2639). */
+const LAST_CONVERSATION = `GET ${P}/conversations`;
 /** The reads of `copy(chapterId)`. */
 const copyReads = (chapterId: string) => [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)];
 
 /** Each request before `before`, with no order: the open of the workspace and the `setup` requests of the test. */
 function expectSetup(server: { requests: string[] }, before: number, ...setup: string[]) {
-  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, ...setup].sort());
+  const panel = setup.includes(RUN_REQUESTS[0]!) ? [] : [LAST_CONVERSATION];
+  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, ...panel, ...setup].sort());
 }
 
 it("saves the letters of a return to the Current Chapter when the read of the replaced selection answers",

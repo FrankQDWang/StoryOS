@@ -21,7 +21,7 @@ import {
   openedChapterRoute,
   VOLUME,
 } from "./historical-acknowledgement-fixture.ts";
-import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase } from "./scenario.ts";
+import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations } from "./scenario.ts";
 
 // The tree shows each change of the author at the click, and a failure shows the tree from before the click with one
 // sentence (ADR 0123, #2294). Each test holds its command while it reads the tree.
@@ -173,6 +173,7 @@ async function open(end: End = "applied",
   const base = openedChapterRoute(scenario, "3", [], () => undefined);
   const reads: Record<string, () => unknown> = {
     [`GET ${API}/assistance`]: () => ({ ...assistanceFixture, project_scope: scope }),
+    [`GET ${API}/conversations`]: () => noConversations(scope),
     [`GET ${API}/skills`]: () => ({ ...skillsFixture, project_scope: scope, skills: [] }),
     [`GET ${API}/manuscript/statistics`]: () => ({ ...statisticsFixture, project_scope: scope }),
     ...Object.fromEntries([CHAPTER, CHAPTER_C].map((id) => [`GET ${API}/chapters/${id}/open-proposals`,

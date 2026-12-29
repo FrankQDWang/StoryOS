@@ -17,7 +17,7 @@ import { manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-su
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
-  requestHeaders, requireRequestBody, trackDatabase,
+  requestHeaders, requireRequestBody, trackDatabase, noConversations,
 } from "./scenario.ts";
 
 const P = `/api/v1/projects/${PROJECT}`;
@@ -105,6 +105,7 @@ async function fakeServer(firstLine?: FirstLine) {
       return jsonResponse({ ...statisticsFixture, project_scope: scope, current_chapter: { chapter_id: CHAPTER, ...count } });
     }
     if (route === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (route === `GET ${P}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",

@@ -99,7 +99,7 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
     },
     /** The status line, the result lines, and the controls of the current turn. */
     shown: () => ({
-      status: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
+      status: turn()?.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
       results: [...turn()?.querySelectorAll(".assistant-result") ?? []].map((line) => line.textContent),
       buttons: [...turn()?.querySelectorAll("button") ?? []].map((button) => button.getAttribute("aria-label")
         ?? button.textContent),

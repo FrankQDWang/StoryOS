@@ -18,7 +18,7 @@ import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEdita
 import {
   CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody,
-  trackDatabase,
+  trackDatabase, noConversations,
 } from "./scenario.ts";
 
 const LATER_REVISION = "018f0000-0000-7001-8000-000000000a61";
@@ -139,6 +139,7 @@ function fakeServer() {
       return jsonResponse({ ...openProposalsFixture, project_scope: scope, chapter_id: CHAPTER, proposals: [] });
     }
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (route === `GET ${project}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",

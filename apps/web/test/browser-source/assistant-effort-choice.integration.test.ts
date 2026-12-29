@@ -11,7 +11,7 @@ import type { CreateAgentRunRequest, ProjectAssistanceModel, SkillCatalogEntry }
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
 
 // ADR 0110: the choice button of the model and the Reasoning Effort, its menu, and the kept choice.
@@ -69,6 +69,7 @@ async function openPanel(first: Assistance = { model: MODEL },
     }
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope,
       skills: setup.skills ?? [SKILL] });
+    if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     // The admitted Run of the fake stays queued.

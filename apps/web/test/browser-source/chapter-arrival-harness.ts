@@ -1286,6 +1286,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
       .toEqual([]);
+    // An empty assistant panel reads the list of Conversations after the reads above.
+    const list = `GET ${P}/conversations`;
+    await expect.poll(() => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) !== null
+      || server.answered.includes(list) || [...openReads, list].some((name) => server.isHeld(name))).toBe(true);
   }
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;

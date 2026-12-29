@@ -21,7 +21,7 @@ import { heldRequests, recordPages } from "./at-click-support.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 import {
   CHAPTER, OWNER, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
-  trackDatabase,
+  trackDatabase, noConversations,
 } from "./scenario.ts";
 import { historyEntries } from "../support/history-entries.ts";
 
@@ -278,6 +278,7 @@ function readyServer(entries: MemoryEntryInspect[]) {
       project_scope: scope, chapter_id: CHAPTER, proposals: [] })],
     [`GET ${project}/manuscript/statistics`, () => jsonResponse({ ...statisticsFixture, project_scope: scope })],
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
+    [`GET ${project}/conversations`, () => jsonResponse(noConversations(scope))],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
     [`GET ${project}/instruction`, () => jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
       correlation_id: "018f0000-0000-7001-8000-0000000a2035", project_scope: scope,

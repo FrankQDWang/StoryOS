@@ -5,8 +5,10 @@ import type {
   FirstLine,
   GetChapterResponse,
   GetProjectResponse,
+  ProjectScope,
   Release1ProtocolProfile,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import conversationsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type {
@@ -140,6 +142,10 @@ export function jsonResponse(body: unknown, status = 200): Response {
     headers: { "content-type": "application/json" },
   });
 }
+
+/** The answer of the list of the Conversations of a Project that has none. An empty assistant panel reads it. */
+export const noConversations = (scope: ProjectScope) =>
+  ({ ...conversationsFixture, project_scope: scope, conversations: [] });
 
 export type OpenProposalListAnswer = "failed" | {
   proposals: readonly { proposal_id: string; revision_id: string; kind: string;

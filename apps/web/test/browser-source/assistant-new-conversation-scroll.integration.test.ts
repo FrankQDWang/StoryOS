@@ -203,14 +203,18 @@ const shownExchanges = (runs: StoredRun[], waiting: readonly string[] = []) => r
 const CURRENT_READ = `GET /agent-runs/${CURRENT.runId}`;
 const NEW_READ = `GET /agent-runs/${NEW_RUN}`;
 const RESULT = "[data-assistant-current-run] .assistant-result";
+/** The line of the last Conversation in the empty panel. */
+const LAST = expect.stringMatching(/^上次的对话：A first/u) as string;
 
 it("shows an empty new Conversation after `新对话` and after a reload, and keeps the earlier one in `历史对话`",
   async () => {
     const panel = await openPanel({ stored: CURRENT, earlier: EARLIER });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
     await panel.click("[data-assistant-new-conversation]");
+    await expect.poll(panel.lines).toEqual([LAST]);
     const fresh = { exchanges: panel.exchanges(), lines: panel.lines(), boundaries: panel.boundaries() };
     await panel.reload();
+    await expect.poll(panel.lines).toEqual([LAST]);
     const reloaded = { exchanges: panel.exchanges(), lines: panel.lines(), boundaries: panel.boundaries() };
     await panel.click("[data-assistant-conversation-history]");
     await expect.poll(() => document.querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
@@ -219,8 +223,8 @@ it("shows an empty new Conversation after `新对话` and after a reload, and ke
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
 
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
-    expect({ fresh, reloaded, listed }).toEqual({ fresh: { exchanges: [], lines: [], boundaries: 0 },
-      reloaded: { exchanges: [], lines: [], boundaries: 0 }, listed: 0 });
+    expect({ fresh, reloaded, listed }).toEqual({ fresh: { exchanges: [], lines: [LAST], boundaries: 0 },
+      reloaded: { exchanges: [], lines: [LAST], boundaries: 0 }, listed: 0 });
   });
 
 it("starts the new Project Conversation at the next send, with only its own exchange, also after a reload", async () => {

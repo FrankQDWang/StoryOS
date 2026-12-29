@@ -4,7 +4,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { SAVED_MS, SaveStateText, SLOW_SAVE_MS } from "../../src/save-state-line.tsx";
 
-// The status line of docs/design/ui-standards.md ("Manuscript"): no 已保存, and 保存中 only when the state stays
+// The status line of docs/design/ui-standards.md ("Manuscript"): with no ⌘S, no 已保存, and 保存中 only when the state stays
 // `saving` for 5 s with no applied save. ⌘S shows 保存中 at once, and 已保存 for 2 s when all text is saved (#2637).
 
 beforeAll(async () => {
