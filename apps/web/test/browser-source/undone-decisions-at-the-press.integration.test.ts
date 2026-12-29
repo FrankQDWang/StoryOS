@@ -246,7 +246,7 @@ it("sends a message after the last press", async () => {
   await expect.poll(() => runRequests.map(({ answered }) => answered.filter((name) => name === UNDO).length)).toEqual([2]);
 });
 
-it("sends a message after the Undo of a rename, which does not show", async () => {
+it("sends a message after the Undo of a rename, which shows at the press", async () => {
   const workspace = await start(ONE, (server) => {
     fromRun(server);
     server.acceptRuns = true;
@@ -254,7 +254,7 @@ it("sends a message after the Undo of a rename, which does not show", async () =
   await rename();
   await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
   await pressed(workspace, 1);
-  expect(workspace.footer()).toBe(UNDOING);
+  expect([workspace.footer(), workspace.button(CHAPTER_B).textContent]).toEqual(["", "Chapter B"]);
   await click('textarea[name="assistant-message"]');
   await userEvent.keyboard("Help.{Enter}");
   await frames(5);
@@ -275,11 +275,12 @@ it("sends a rename after the last press that shows, and keeps the presses", asyn
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
 });
 
-it("shows no result at a press after a rename, and takes the rename back", async () => {
+it("shows the earlier title at a press after a rename, and takes the rename back", async () => {
   const workspace = await decided(["reject", "reject"]);
   await pressed(workspace, 1);
   await rename();
-  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer()])).toEqual([OLD, SECOND_CARD, UNDOING]);
+  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer(), workspace.button(CHAPTER_B).textContent]))
+    .toEqual([OLD, SECOND_CARD, "", "Chapter B"]);
   workspace.server.release(UNDO);
   await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, RENAME_B, UNDO]);
   await expect.poll(() => [...page(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([...RESTS(OLD, SECOND_CARD), "Chapter B"]);

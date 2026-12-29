@@ -160,6 +160,9 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).
     return latestAct === undefined ? undefined : { later: latestAct === "unknown" || hasOpenAct(history, session) };
   };
+  /** What ⌘Z of a command of the tree shows. Nothing, when the page knows that the Server does not take the command back. */
+  const treeBack = ({ back, place, action }: Pick<ServerAct, "back" | "place"> & { action?: bigint }, { history }: Page) =>
+    history.laterOutside(place) || history.noWayBack.has(String(action)) ? undefined : back;
   /** The change of the decision `act`, when the page can show the text from before it. */
   const known = ({ action, place }: ServerAct, { history, writing }: Page): DecidedChange | undefined => {
     const change = history.decisions.get(String(action));
@@ -231,7 +234,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const decided = isDecision(entry) ? entry.act : undefined;
         const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
           ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
-        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
+        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? treeBack(entry, page) : undefined,
           closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, chapterId) }, chapterId) }, besides);
       }
       if (act === undefined) return goes(page, move, pressed, { at: 0, closes: false }, besides);
@@ -242,7 +245,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of such a Rejection shows nothing, so the same press goes on to the act before it (ADR 0157).
       const goesOn = noCard && change?.text === undefined;
       const keeps = keepsTurn(besides);
-      goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
+      goes(page, move, pressed, { at: act.place, action: act.action, back: treeBack(act, page),
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
         closes: change === undefined && !staysIn(act, chapterId) }, besides);
       if (!goesOn || keeps) return;

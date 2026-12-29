@@ -498,8 +498,7 @@ it("stops a held key before a rename, and the next press takes the rename back",
 
 const reachesRename = async (workspace: Workspace) => {
   await undo();
-  await expect.poll(() => titleB(workspace)).toBe("Chapter B");
-  expect(count(workspace, UNDO)).toBe(1);
+  await expect.poll(() => [titleB(workspace), count(workspace, UNDO), workspace.saveState()]).toEqual(["Chapter B", 1, "saved"]);
 };
 
 it("reaches the rename below a letter and its deletion while the first paragraph has a candidate", async () => {
@@ -1217,9 +1216,10 @@ const rests = (workspace: Workspace, title: string, text: string) => expect.poll
 
 it("does each press of ⌘Z that came during an Author Undo, in the order of the acts", async () => {
   const workspace = await undoRuns();
+  expect(titleB(workspace)).toBe("Chapter B!");
   await undo();
   await undo();
-  expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B!!", 1]);
+  expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B", 1]);
   workspace.server.release(UNDO);
   await rests(workspace, "Chapter B", "Base");
   expect(count(workspace, UNDO)).toBe(2);

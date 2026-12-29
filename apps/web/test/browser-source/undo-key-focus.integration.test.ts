@@ -166,11 +166,11 @@ const seen = ({ shown, server }: Workspace) => ({ text: shown().body.split("\n")
 const UNCHANGED = { text: "Secondxy", undos: 0, edits: 1 };
 const UNDONE = { text: "Second", undos: 1, edits: 1 };
 
-/** Presses ⌘Z with the answer held: one Author Undo starts, and the browser changes no text. Then the answer comes. */
-async function undoesOnce(workspace: Workspace, key = undo) {
+/** Presses ⌘Z with the answer held, and `line` tells whether 正在撤销… shows: one Author Undo starts, and the browser changes no text. Then the answer comes. */
+async function undoesOnce(workspace: Workspace, key = undo, line = true) {
   const before = seen(workspace);
   workspace.server.hold(UNDO);
-  expect(await key()).toEqual({ cancelled: true, undoing: true });
+  expect(await key()).toEqual({ cancelled: true, undoing: line });
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   expect(seen(workspace)).toEqual({ ...before, undos: before.undos + 1 });
   workspace.server.release(UNDO);
@@ -433,7 +433,8 @@ it.each(OPEN_STEPS)("does a press one time at the end when $step", async ({ name
   const workspace = await typed((server) => { prepare?.(server); });
   await enter(workspace);
   const before = workspace.shown().body;
-  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  // ⌘Z of a rename shows the earlier title.
+  expect(await undo()).toEqual({ cancelled: true, undoing: name !== RENAME_B });
   expect([workspace.shown().body, seen(workspace).undos]).toEqual([before, 0]);
   treeCommand(workspace);
   workspace.server.undoAnswer = barrier;
@@ -633,8 +634,9 @@ it.each([
   _name, place) => {
   const workspace = await renamed();
   await place(workspace);
-  await undoesOnce(workspace);
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).not.toContain("!");
+  await undoesOnce(workspace, undo, false);
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect(workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
   expect(seen(workspace)).toEqual({ ...UNCHANGED, undos: 1 });
 });
 
