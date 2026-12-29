@@ -110,7 +110,7 @@ test("updateChapter moves a Chapter with its text, its open Proposal, and its se
   assert.equal(frontier, moved.response.receipt.author_action_sequence);
   const undone = await story.send("undoLatestAuthorAction", authorUndoInput(story, { expectedFrontier: frontier,
     expectedRevisionId: before.content.chapter.current_revision.revision_id, editorSessionId }));
-  assert.equal(undone.response.effect.kind, "authoritative_applied");
+  assert.equal(undone.response.effect.kind, "compensated");
   assert.deepEqual({ content: await content(), outline: await outline() }, before);
   assert.equal((await tree()).volumes[0]?.volume_id, volumeA);
 });

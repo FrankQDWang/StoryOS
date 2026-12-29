@@ -106,7 +106,7 @@ it("gives each row of the tree menus a line symbol of 15 px", async () => {
     project: await menuSymbols(root.querySelector("[data-project-menu]")!, "data-project-choices"),
   };
 
-  expect(shown).toEqual({ chapter: Array(6).fill(symbol), volume: Array(5).fill(symbol), plus: Array(2).fill(symbol),
+  expect(shown).toEqual({ chapter: Array(7).fill(symbol), volume: Array(5).fill(symbol), plus: Array(2).fill(symbol),
     project: Array(2).fill(symbol) });
 });
 
