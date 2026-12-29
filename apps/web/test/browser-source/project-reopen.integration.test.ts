@@ -1379,7 +1379,7 @@ it("reads the list and only the Proposal of a location click, and no other of th
   expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
 });
 
-it("ends a jump to a Proposal at a later press of the author, so a later editor of its Chapter takes no focus for it",
+it("ends a jump to a Proposal at a later press of the author, so a later editor of its Chapter goes to its last place and not to the candidate",
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
@@ -1421,7 +1421,7 @@ it("ends a jump to a Proposal at a later press of the author, so a later editor 
     await new Promise(requestAnimationFrame);
 
     expect({ jumped, focused: focused(), editor: editor().contains(document.activeElement),
-      unexpected: server.log.unexpected }).toEqual({ jumped: true, focused: [], editor: false, unexpected: [] });
+      unexpected: server.log.unexpected }).toEqual({ jumped: true, focused: [], editor: true, unexpected: [] });
   });
 
 // #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts). A key or a press of the author during

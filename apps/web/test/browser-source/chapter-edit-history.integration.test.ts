@@ -482,7 +482,8 @@ it.each<[string, string, (workspace: Workspace) => Promise<unknown>, (string | u
   await saved(workspace, "Base\nSecond\nThird");
   await undo();
   await expect.poll(() => titleB(workspace)).toBe("Chapter B");
-  expect([names(workspace), count(workspace, UNDO)]).toEqual([expected, 1]);
+  // The title shows at the press, before the request.
+  await expect.poll(() => [names(workspace), count(workspace, UNDO)]).toEqual([expected, 1]);
 });
 
 it("stops a held key before a rename, and the next press takes the rename back", async () => {
@@ -1456,6 +1457,7 @@ it.each(["with a click in the text below", "from the page body"])(
   await expect.poll(texts).toEqual(["Fqirst new.", "Second new."]);
   if (from === "from the page body") {
     workspace.editor().querySelectorAll(":scope > p")[62]!.scrollIntoView();
+    (document.activeElement as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
   } else await end(62);
   const inView = () => {

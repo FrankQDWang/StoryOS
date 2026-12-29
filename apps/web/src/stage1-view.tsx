@@ -97,6 +97,7 @@ import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
+import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
 import { chooseJump, jumpAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
@@ -405,6 +406,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     await actsEnd(props.authorQueue);
     return await (editor.current?.saved() ?? true);
   };
+  const focusText = () => { (newChapter?.controls ?? historyControls).current?.focus?.(); };
   // A read-only tab only shows the Chapter (ADR 0166).
   const opensChapters = state.editor.kind === "editor-ready" || inOtherTab(state);
   // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
@@ -426,7 +428,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     sources.current.chapter = open;
     return () => { if (sources.current.chapter === open) sources.current.chapter = undefined; };
   });
-  const holdAddressConversation = useAddressChapter({ tree, currentChapterId, open: selectChapter,
+  const holdAddressConversation = useAddressChapter({ tree, currentChapterId,
+    open: (chapterId) => {
+      caretStore.current = { chapterId, selection: CHAPTER_START };
+      return selectChapter(chapterId);
+    },
     opensChapters,
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
@@ -451,7 +457,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         <>
           <TreeTop plusSlot={setPlusSlot}
             title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl}
-              leave={props.settingsControl.leave} />}
+              focusText={focusText} leave={props.settingsControl.leave} />}
             search={search} />
           {search.matches}
           {shownTree === undefined ? null : (
@@ -462,7 +468,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               tree={shownTree}
               changes={changes}
               selectedChapterId={seenChapterId}
-              onSelectChapter={(chapterId, toField) => { void selectChapter(chapterId, true, toField); }}
+              onSelectChapter={(chapterId, toField) => {
+                // The text of the Chapter takes the focus from its row.
+                if (toField !== true) chooseJump({});
+                void selectChapter(chapterId, true, toField);
+              }}
+              focusText={focusText}
               onChapterPointer={(chapterId, inside) => {
                 // The Server does not have a new Chapter, or one that ⌘Z shows again, before its answer.
                 if (opensChapters && chapterName(tree, chapterId) !== undefined) copies.pointer(chapterId, inside);
@@ -1682,10 +1693,15 @@ function ProjectEditorView({
       revision: { chapterId: selectedChapter.chapter.chapter_id, id: authoritativeRevision } });
   }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, selectedChapter.chapter.chapter_id,
     authoritativeRevision, onStatus]);
+  const lastPlaceIn = (chapterId: string) => ({
+    // A source link opens its Chapter at the start.
+    read: () => caretStore.current?.chapterId === chapterId ? undefined : lastPlaceOf(state.project.project_scope, chapterId),
+    keep: (left: LastPlace) => { keepLastPlace(state.project.project_scope, chapterId, left, shownTree); } });
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = writing?.snapshot().session.base_snapshot.materialized_revision ?? selectedChapter.chapter.current_revision;
   return (
-    <>
+    // One element, so that the end of this part removes the title and the text together: the text keeps its place then.
+    <div className="manuscript-column">
       <div className="manuscript-notice">
         {alert === undefined ? null : (
             <p role="alert">{alert}</p>
@@ -1702,6 +1718,7 @@ function ProjectEditorView({
             : input === undefined ? { key: "earlier", blocks: editorBlocks }
             : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
               initialSelection: input.focusAt(),
+              lastPlace: lastPlaceIn(arrival),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
               place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
           historyControls={historyControls}
@@ -1795,6 +1812,7 @@ function ProjectEditorView({
           arrival={handOver}
           initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
           keptCaret={handOver === undefined ? caret?.kept : undefined}
+          lastPlace={lastPlaceIn(selectedChapterId)}
           onSuggestionList={handOver === undefined ? undefined : decideHandOver}
           // A Selection Reference needs saved text, so none is available while the hand-over waits.
           referenceSource={handOver !== undefined ? undefined : {
@@ -1877,7 +1895,7 @@ function ProjectEditorView({
         listWrites={listWrites}
         unread={editorState.kind === "editor-ready" && editorState.texts.unread}
       /> : readOnlyPart ? null : <StoredRecoveryPanel scope={state.project.project_scope} />}
-    </>
+    </div>
   );
 }
 
@@ -2069,7 +2087,7 @@ function EmptyProjectReadyView({
 }
 
 /** The start of the first paragraph of a Chapter, as a ProseMirror position. */
-const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
+const CHAPTER_START: EditorSelection = { anchor: 1, head: 1, atStart: true };
 
 async function createNewProject(
   title: string,

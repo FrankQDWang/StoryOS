@@ -3,6 +3,7 @@ import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@ti
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin, isHeld, keptPlaceKey, keptPlacePlugin, placeAfter } from "./accepted-at-click.ts";
+import { dropHeldKey } from "./chapter-open-focus.ts";
 import { type Place, positionOf } from "./kept-caret.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
@@ -243,19 +244,6 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     dropHeldKey();
     editor.view.focus();
   }
-}
-
-/** The key that pressed the button can still be down. Its repeats do not go into the text. */
-function dropHeldKey(): void {
-  const drop = (event: KeyboardEvent) => {
-    if (event.type === "keydown" && event.repeat) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    for (const kind of ["keydown", "keyup"] as const) document.removeEventListener(kind, drop, true);
-  };
-  for (const kind of ["keydown", "keyup"] as const) document.addEventListener(kind, drop, true);
 }
 
 /** The identity of a top-level node: the ID of a manuscript Block, or the Proposal Operation of a candidate. */

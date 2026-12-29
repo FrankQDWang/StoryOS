@@ -43,7 +43,8 @@ import {
 
 import { keptPlaces, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
-import { jumpEnded, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
+import { dropHeldKey, jumpEnded, onAuthorAct, showsJump, showsLastPlace } from "./chapter-open-focus.ts";
+import { type LastPlace, placeIn, showView } from "./last-place.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
@@ -129,6 +130,8 @@ export interface ManuscriptEditorProps {
   initialSelection?: EditorSelection | undefined;
   /** The selection that the editor takes from the editor part before it when it starts. The editor clears it after the use. */
   keptCaret?: { current: KeptCaret | undefined } | undefined;
+  /** The last place of the author in the Chapter: the editor starts there with no other caret, and it keeps the place at its end. */
+  lastPlace?: { readonly read: () => LastPlace | undefined; readonly keep: (place: LastPlace) => void } | undefined;
   /**
    * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
    * `undefined` for each edit that it takes (ADR 0136).
@@ -193,6 +196,7 @@ export function ManuscriptEditor({
   arrival,
   initialSelection,
   keptCaret,
+  lastPlace,
   onEditLimit,
 }: ManuscriptEditorProps) {
   const readOnlyTab = useReadOnlyTab();
@@ -473,7 +477,10 @@ export function ManuscriptEditor({
       return move === "undo" || (presses?.count ?? 0) > 0 || history?.next("redo") !== undefined;
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
-    focus: () => { editor?.view.focus(); },
+    focus: () => {
+      dropHeldKey();
+      editor?.view.focus();
+    },
     caret: () => {
       if (editor === null) return undefined;
       const kept = keptPlaceKey.getState(editor.state);
@@ -575,6 +582,30 @@ export function ManuscriptEditor({
     else editor.view.dom.tabIndex = -1;
   }, [editable, editor, arrival]);
 
+  const lastPlaceRef = useRef(lastPlace);
+  lastPlaceRef.current = lastPlace;
+  // A read-only tab takes the scroll place only.
+  const [startsAtLast] = useState(() => lastPlace !== undefined && initialSelection === undefined
+    && keptCaret?.current === undefined && !readOnlyTab);
+  useLayoutEffect(() => {
+    if (editor === null || lastPlace === undefined) return;
+    const place = initialSelection?.atStart === true ? undefined : lastPlace.read();
+    const position = startsAtLast && place?.caret !== undefined ? positionOf(editor.state.doc, place.caret) : undefined;
+    if (position !== undefined) {
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, position)));
+    }
+    showView(editor.view, place);
+    const keep = () => { lastPlaceRef.current?.keep(placeIn(editor.view)); };
+    const hides = () => { if (document.visibilityState === "hidden") keep(); };
+    addEventListener("pagehide", keep);
+    document.addEventListener("visibilitychange", hides);
+    return () => {
+      removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", hides);
+      keep();
+    };
+  }, [editor]);
+
   // The editor of a hand-over starts with the caret of the Arriving Chapter.
   useEffect(() => {
     if (editor === null || initialSelection === undefined || !showsJump(initialSelection)) return;
@@ -583,10 +614,21 @@ export function ManuscriptEditor({
     const { doc } = editor.state;
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(initialSelection.anchor)),
       doc.resolve(clamp(initialSelection.head)))));
+    dropHeldKey();
     // ProseMirror focuses only an editable view, and a read-only Arriving Chapter keeps the focus too (#1934).
     if (editor.isEditable) editor.view.focus();
     else editor.view.dom.focus({ preventScroll: true });
   }, [editor]);
+
+  // The caret of the last place shows when the text first takes input, so no caret shows that takes no letter.
+  const lastCaretWaits = useRef(startsAtLast);
+  useEffect(() => {
+    if (editor === null || !editable || !lastCaretWaits.current) return;
+    lastCaretWaits.current = false;
+    if (!showsLastPlace()) return;
+    dropHeldKey();
+    editor.view.focus();
+  }, [editor, editable]);
 
   useEffect(() => {
     const kept = keptCaret?.current;

@@ -1,22 +1,22 @@
 /**
  * The focus at the open of a Chapter (docs/design/ui-standards.md, "Manuscript"). A choice of the author that opens a
- * Chapter at a place (a search match, the location of a Proposal, a source link of the settings card) records the
+ * Chapter (its row in the contents, a search match, the location of a Proposal, a source link of the settings card) records the
  * focus of the page for its jump. A later act of the author (a key, a text input, a composition, or a press), or a later
  * choice, ends the latest jump: its Chapter opens, and the focus and the selection stay where the author is.
  */
 interface Choice { at: Element | null; ended: boolean }
 
 const choices = new WeakMap<object, Choice>();
-let latest: Choice | undefined;
+/** The latest choice of this page. A load has none. */
+export const pageChoice: { latest: Choice | undefined } = { latest: undefined };
 const acts = new Set<() => void>();
 let listening = false;
 
 // An ended jump keeps no element.
 const endLatest = () => {
-  if (latest === undefined) return;
-  latest.ended = true;
-  latest.at = null;
-  latest = undefined;
+  if (pageChoice.latest === undefined) return;
+  pageChoice.latest.ended = true;
+  pageChoice.latest.at = null;
 };
 
 const acted = (event: Event) => {
@@ -47,8 +47,8 @@ export function onAuthorAct(act: () => void): () => void {
 export function chooseJump(jump: object): void {
   listen();
   endLatest();
-  latest = { at: document.activeElement, ended: false };
-  choices.set(jump, latest);
+  pageChoice.latest = { at: document.activeElement, ended: false };
+  choices.set(jump, pageChoice.latest);
 }
 
 /** True when a later act of the author ended the jump. */
@@ -70,14 +70,33 @@ function focusCanMove(at: Element | null | undefined): boolean {
  */
 export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCanMove(jump && choices.get(jump)?.at);
 
+/** The same decision for a Chapter that opens at the last place of the author, after a load or the latest choice. */
+export const showsLastPlace = (): boolean => pageChoice.latest?.ended !== true && focusCanMove(pageChoice.latest?.at);
+
 /**
  * The jump to `place` in a Chapter that opens after the wait of an Author Undo, or `undefined` when the author moved the
  * focus after the press at `pressed`. It runs before the view changes: a field that goes away with its view leaves the
  * focus free, and the next letters must not go into the Chapter.
  */
 export function jumpAfterWait<Place extends object>(place: Place, pressed: Element | null): Place | undefined {
-  if (!focusCanMove(pressed)) return undefined;
+  if (!focusCanMove(pressed)) {
+    pageChoice.latest = { at: null, ended: true };
+    return undefined;
+  }
   const jump = { ...place };
   chooseJump(jump);
   return jump;
+}
+
+/** The key that gives the focus to the text can still be down. Its repeats do not go into the text. */
+export function dropHeldKey(): void {
+  const drop = (event: KeyboardEvent) => {
+    if (event.type === "keydown" && event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    for (const kind of ["keydown", "keyup"] as const) document.removeEventListener(kind, drop, true);
+  };
+  for (const kind of ["keydown", "keyup"] as const) document.addEventListener(kind, drop, true);
 }

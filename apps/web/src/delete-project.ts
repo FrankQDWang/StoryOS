@@ -10,6 +10,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { proseRequestKey } from "./assistant-request-record.ts";
 import { activeSessionKey, journalDatabaseName } from "./editor-session.ts";
+import { lastPlacesKey } from "./last-place.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 import { announceProjectDeleted } from "./project-deleted.ts";
 import { messageDraftKey } from "./message-draft.ts";
@@ -66,7 +67,7 @@ export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalT
     for (const key of [proseRequestKey, runControlKey, selectionReferencesKey, messageDraftKey, activeSessionKey]) {
       globalThis.sessionStorage?.removeItem(key(scope));
     }
-    for (const key of [activeSessionKey, reasoningEffortKey]) globalThis.localStorage?.removeItem(key(scope));
+    for (const key of [activeSessionKey, reasoningEffortKey, lastPlacesKey]) globalThis.localStorage?.removeItem(key(scope));
   } catch {
     // A browser that blocks the site data has no copy in storage.
   }

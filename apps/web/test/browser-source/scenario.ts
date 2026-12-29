@@ -187,6 +187,7 @@ export async function deleteJournal(name: string): Promise<void> {
   await endPage();
   // A stored name of an Editor Session belongs to its Journal.
   localStorage.removeItem(name.replace("storyos-local-edit-journal:", "active_session:"));
+  localStorage.removeItem(name.replace("storyos-local-edit-journal:", "last_places:"));
   const request = indexedDB.deleteDatabase(name);
   return new Promise((resolve, reject) => {
     request.onsuccess = () => {

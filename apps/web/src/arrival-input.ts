@@ -27,6 +27,8 @@ export interface ArrivalSink extends Pick<EditorSessionWritingController,
 export interface EditorSelection {
   readonly anchor: number;
   readonly head: number;
+  /** The author chose the start of the Chapter, so the view goes there too. */
+  readonly atStart?: true;
 }
 
 /** One captured edit of Arrival Input, with its origin and the blocks after it. */

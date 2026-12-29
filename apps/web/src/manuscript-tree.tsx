@@ -46,6 +46,7 @@ export function ManuscriptTree({
   onSelectChapter,
   onChapterPointer,
   onVolumeUpdated,
+  focusText,
   onRemoveChapter,
   onRemoveVolume,
   newChapter,
@@ -65,6 +66,8 @@ export function ManuscriptTree({
   onSelectChapter: (chapterId: string, toField?: boolean) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
   onVolumeUpdated: () => void;
+  /** Gives the focus to the text after a rename. */
+  focusText?: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
   /** The new Chapter that shows. */
@@ -191,7 +194,7 @@ export function ManuscriptTree({
                   above={tree.volumes[volumeIndex - 1]?.volume_id}
                   below={tree.volumes[volumeIndex + 1]?.volume_id}
                   changes={changes}
-                  onUpdated={onVolumeUpdated}
+                  onUpdated={onVolumeUpdated} focusText={focusText}
                   creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
                     data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
                   onRemove={onRemoveVolume}
@@ -212,7 +215,7 @@ export function ManuscriptTree({
                     onChapterPointer={onChapterPointer}
                     onRemove={onRemoveChapter}
                     changes={changes}
-                    onUpdated={onVolumeUpdated}
+                    onUpdated={onVolumeUpdated} focusText={focusText}
                     creationRows={[
                       { key: "before", label: "在上方创建章", symbol: <CreateAboveSymbol />, opensField: true,
                         data: { "data-chapter-placement": "before" },

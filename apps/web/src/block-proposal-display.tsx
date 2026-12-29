@@ -72,7 +72,7 @@ const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 export type SuggestionReadPart = "list" | "proposals";
 
 /** The text of a Chapter with no Editor Session, and the place of its input. */
-export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "initialSelection" | "keptCaret" | "history"> {
+export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "initialSelection" | "keptCaret" | "lastPlace" | "history"> {
   key: string;
   editable?: boolean;
   input?: ArrivalSink;
@@ -85,7 +85,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
   & Pick<ManuscriptEditorProps, "onEditLimit" | "historyControls" | "presses" | "onFailure" | "heldBlocks">) {
   return <ManuscriptEditor {...props} blocks={arriving.blocks} editable={arriving.editable === true} arrival={arriving.input}
     historyControls={arriving.controls ?? historyControls} initialSelection={arriving.initialSelection}
-    keptCaret={arriving.keptCaret} focusPlace={arriving.place} marksLanding={false}
+    keptCaret={arriving.keptCaret} lastPlace={arriving.lastPlace} focusPlace={arriving.place} marksLanding={false}
     history={arriving.history} />;
 }
 
