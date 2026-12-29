@@ -33,6 +33,7 @@ use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, session_chapter_head, undo,
 };
 use crate::shared_tests::delete_structure::delete_chapter_now;
+use crate::shared_tests::test_leads::block_suffix;
 
 /// The Author Edit cases of the contract rows.
 #[derive(Clone, Copy, Debug)]
@@ -1003,9 +1004,11 @@ async fn an_edit_of_a_candidate_conflicts_only_with_its_own_proposal() {
         let first = proposal_head_revision(&admin, &proposal.proposal_id).await;
         let other = open_beside(&admin, &proposal, kind).await;
         let (operation_id, manuscript_block_id) = proposal.operations[0].clone();
-        for (sequence, names_each, on_first) in
-            [(3, false, false), (4, true, false), (5, false, true)]
-        {
+        for (sequence, offset, names_each, on_first) in [
+            (3, 9, false, false),
+            (4, 10, true, false),
+            (5, 11, false, true),
+        ] {
             let revision_id = if on_first {
                 first.clone()
             } else {
@@ -1021,7 +1024,7 @@ async fn an_edit_of_a_candidate_conflicts_only_with_its_own_proposal() {
                     editor_session_id: &proposal.editor_session_id,
                     chapter_id: &proposal.chapter_id,
                     expected_revision_id: &proposal.chapter_revision_id,
-                    suffix: &format!("{:04x}", base + 6 + u16::try_from(sequence).unwrap()),
+                    suffix: &format!("{:04x}", block_suffix(base, offset)),
                     local_intent_sequence: sequence,
                     text: "x",
                     proposal_target: Some(AuthorEditProposalTarget {
