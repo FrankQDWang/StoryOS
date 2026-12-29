@@ -22,6 +22,7 @@ const BLOCK_ID = "11111111-1111-4111-8111-111111111111";
 let editor: Editor | undefined;
 
 afterEach(() => {
+  vi.useRealTimers();
   editor?.destroy();
   editor = undefined;
   document.body.replaceChildren();
@@ -204,6 +205,8 @@ const openHello = async () => {
 it("keeps the caret at the start of the text when the browser tells an arrow key after the next one came", async () => {
   const { current, arrow, moves, told } = await openHello();
   current.commands.setTextSelection(3);
+  // The clock of ProseMirror stops, so each key comes less than 200 ms after the focus.
+  vi.useFakeTimers({ toFake: ["Date"] });
   current.view.focus();
   await told();
   arrow();
@@ -218,16 +221,12 @@ it("keeps the caret at the start of the text when the browser tells an arrow key
 
 it.each(["the timer of ProseMirror after the focus", "a blur"])("keeps the caret of an arrow key when %s comes before the browser tells it", async (first) => {
   const { current, arrow, moves } = await openHello();
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
-  try {
-    current.view.focus();
-    arrow();
-    moves(2);
-    if (first === "a blur") current.view.dom.blur();
-    else vi.advanceTimersByTime(20);
-  } finally {
-    vi.useRealTimers();
-  }
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+  current.view.focus();
+  arrow();
+  moves(2);
+  if (first === "a blur") current.view.dom.blur();
+  else vi.advanceTimersByTime(20);
   expect([current.state.selection.from, getSelection()?.anchorOffset]).toEqual([3, 2]);
 });
 

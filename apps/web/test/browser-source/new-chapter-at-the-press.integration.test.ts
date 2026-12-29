@@ -366,8 +366,13 @@ it("keeps the caret of an arrow key when the editor of the new Chapter changes b
   await opens(workspace, "abc");
 });
 
-it.each([["Home", "{Home}"], ["⌘←", "{Meta>}{ArrowLeft}{/Meta}"], ["two times ←", "{ArrowLeft}{ArrowLeft}"]])(
-  "goes to the start of the text with %s directly after the new Chapter shows, and after its editor changes", async (_name, keys) => {
+// The keys from the end of "ac", and then the ones from the end of "bac".
+it.each([
+  ["Home", "{Home}", "{Home}"],
+  ["⌘←", "{Meta>}{ArrowLeft}{/Meta}", "{Meta>}{ArrowLeft}{/Meta}"],
+  ["← for each letter", "{ArrowLeft}{ArrowLeft}", "{ArrowLeft}{ArrowLeft}{ArrowLeft}"],
+])(
+  "goes to the start of the text with %s directly after the new Chapter shows, and after its editor changes", async (_name, keys, laterKeys) => {
     const workspace = await open();
     workspace.server.hold(CREATE);
     await presses();
@@ -380,7 +385,7 @@ it.each([["Home", "{Home}"], ["⌘←", "{Meta>}{ArrowLeft}{/Meta}"], ["two time
     const typed = workspace.shown().body;
     workspace.server.release(CREATE);
     await expect.poll(() => workspace.editor() !== editor, { interval: 5 }).toBe(true);
-    await userEvent.keyboard(keys.replace("{ArrowLeft}{ArrowLeft}", "{ArrowLeft}{ArrowLeft}{ArrowLeft}"));
+    await userEvent.keyboard(laterKeys);
     await frames(3);
     await userEvent.keyboard("d");
     await opens(workspace, "dbac");
