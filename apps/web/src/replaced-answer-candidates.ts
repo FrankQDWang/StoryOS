@@ -23,21 +23,3 @@ export function replacedAway(hidden: readonly string[] | undefined,
   proposal: { kind: string; closure: string; source: { run_id: string } }): boolean {
   return proposal.closure === "open" && hidesProposal(hidden, proposal.source.run_id, proposal.kind !== "block_edit");
 }
-
-/** The hidden versions after the outcome of a 重新生成, until the Proposal read of the outcome answers. */
-export type OutcomeHidden = { hidden: readonly string[] | undefined; admitted: boolean };
-
-type HeadProposal = { chapter_id: string; closure: string; kind: string; revision_id: string; source: { run_id: string };
-  operations: readonly { resolution: string; reservation_state: string }[] };
-
-/**
- * The Proposal heads that an Author Edit of the Chapter expects: each open Proposal with an unresolved Operation. After
- * an admission the Server closed the hidden Proposals (ADR 0139), so they are not heads also before that read.
- */
-export function authorEditHeads(proposals: readonly (HeadProposal | undefined)[], chapterId: string,
-  { hidden, admitted }: OutcomeHidden): string[] {
-  return proposals.flatMap((proposal) => proposal?.chapter_id === chapterId && proposal.closure === "open"
-      && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
-      && !(admitted && replacedAway(hidden, proposal))
-    ? [proposal.revision_id] : []).sort();
-}

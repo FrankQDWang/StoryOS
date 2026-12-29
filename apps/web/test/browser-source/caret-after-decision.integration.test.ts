@@ -133,6 +133,19 @@ it.each(["接受 of a change", "接受 of a removal", "拒绝 of a change"])("pu
   expect([inEditor(), caret()]).toEqual([true, ["Second", ""]]);
 });
 
+it.each(["the same editor part", "a new editor part"])("puts the caret with ⌘Z after 接受 of a change of the first letters at their end, in %s", async (time) => {
+  const workspace = await start(only(part(SECOND, { candidate_text: "Xcond" })), "card", (server) => {
+    Object.assign(server, { undoEdits: true, noSessionState: time === "a new editor part" });
+  });
+  await press("accept");
+  await rests(workspace, ["Base", "Xcond", "Third"]);
+  await undo();
+  await expect.poll(() => element(".block-proposal")).not.toBeNull();
+  await rests(workspace, ["Base", "Second", "Third"]);
+  await frames(5);
+  expect([inEditor(), caret()]).toEqual([true, ["Se", "cond"]]);
+});
+
 it("takes a letter before the answer of 接受 of a removal", async () => {
   const [fields, at, way] = KINDS["接受 of a removal"]!;
   const workspace = await start(fields, at);

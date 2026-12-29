@@ -1,8 +1,9 @@
 import type { Node } from "@tiptap/pm/model";
 
+import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import type { DraftReference } from "./selection-reference-draft.ts";
 
-type Block = { manuscript_block_id: string; text: string };
+type Block = { readonly manuscript_block_id: string; readonly text: string };
 
 /**
  * A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. The offset `Infinity` is the
@@ -26,7 +27,7 @@ export interface KeptCard {
  */
 export interface KeptCaret {
   readonly selected: Selected;
-  readonly blocks: readonly string[];
+  readonly blocks: readonly Block[];
   readonly focused: boolean;
   readonly card?: KeptCard | undefined;
 }
@@ -68,10 +69,27 @@ function endOf(earlier: readonly string[], after: readonly Block[], id: string):
   return { owner: after[index]!.manuscript_block_id, offset: after[index]!.text.length };
 }
 
-/** `selected` of the text with the Blocks `before` in the text `after`: each end stays at its place in its Block or candidate, or goes as after a removal. */
-export function keptPlaces(selected: Selected, before: readonly string[], after: readonly Block[]): Selected {
-  const place = (at: Place) => !before.includes(at.owner) ? at
-    : !after.some((block) => block.manuscript_block_id === at.owner) ? placeAfterRemoval(before, after, at.owner) ?? at
-      : at.offset === Infinity ? endOf(before, after, at.owner) : at;
+/** The place `at` of the text `before` of its Block in the text `after`: a change before it moves it. */
+function movedIn(at: Place, before: string, after: string): Place {
+  const change = contiguousUtf16Replace(before, after);
+  return change === undefined || change.to > at.offset || change.from === at.offset ? at
+    : { ...at, offset: at.offset + change.text.length - (change.to - change.from) };
+}
+
+/** The place `at` with its offset, or as after a removal when its Block left the text `before`. */
+export function placeIn(at: Place, before: readonly Block[], after: readonly Block[]): Place {
+  const isIn = (blocks: readonly Block[]) => blocks.some((block) => block.manuscript_block_id === at.owner);
+  const ids = before.map((block) => block.manuscript_block_id);
+  if (!isIn(before)) return at;
+  if (!isIn(after)) return placeAfterRemoval(ids, after, at.owner) ?? at;
+  return at.offset === Infinity ? endOf(ids, after, at.owner) : at;
+}
+
+/** `selected` of the text `before` in the text `after`: each end stays at its letter in its Block or candidate, or goes as after a removal. */
+export function keptPlaces(selected: Selected, before: readonly Block[], after: readonly Block[]): Selected {
+  const place = (at: Place) => {
+    const [had, has] = [before, after].map((blocks) => blocks.find((block) => block.manuscript_block_id === at.owner));
+    return had === undefined || has === undefined || at.offset === Infinity ? placeIn(at, before, after) : movedIn(at, had.text, has.text);
+  };
   return selected && { anchor: place(selected.anchor), head: place(selected.head) };
 }

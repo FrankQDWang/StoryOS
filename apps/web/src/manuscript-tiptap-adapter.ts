@@ -536,7 +536,7 @@ export function storyosManuscriptExtensions(
                 // the limit of the candidate text.
                 const { from, to, text, resultingBody, proposal } = candidate.edit;
                 const limit = composing?.() === true ? undefined
-                  : candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody);
+                  : candidateEditLimit(from, to, text, resultingBody);
                 if (limit !== undefined) {
                   editLimit(limit);
                   return false;

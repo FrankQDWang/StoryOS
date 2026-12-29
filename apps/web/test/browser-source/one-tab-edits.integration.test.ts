@@ -375,7 +375,7 @@ it("ends a ⌘Z that waited for a delete, which ends normally", async () => {
   expect([commands(page), page.button(CHAPTER_C)]).toEqual([[...sent, remove], null]);
 });
 
-// The later edit of a Block wins (ADR 0107).
+// A Block that two browsers changed has the two changes (ADR 0107).
 it("ends a catch-up that ran, and keeps its text for the tab that takes the edit", async () => {
   const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, undoEdits: true }); });
   page.stopIdle();
@@ -392,7 +392,7 @@ it("ends a catch-up that ran, and keeps its text for the tab that takes the edit
   expect(commands(page)).toEqual(sent);
   page.stopIdle(false);
   await click("[data-edit-here]");
-  await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more");
+  await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base~ and more");
 });
 
 it.each([["the read of the Chapter", `GET ${P}/chapters/${CHAPTER}`, 0], ["the creation of the Session", SESSION_CREATE, 1]] as const)(

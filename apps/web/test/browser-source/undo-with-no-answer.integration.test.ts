@@ -82,7 +82,8 @@ it.each<[string, () => Response]>([
   workspace.server.undoEdits = true;
   await undo();
   await shows(workspace, {});
-  expect([workspace.server.undoKeys.length, keys(workspace)]).toEqual([2, 1]);
+  // The page shows the change at the press, before its request goes.
+  await expect.poll(() => [workspace.server.undoKeys.length, keys(workspace)]).toEqual([2, 1]);
 });
 
 it("shows the result of an Undo that applied when the Server refuses the request after the lost answer", async () => {

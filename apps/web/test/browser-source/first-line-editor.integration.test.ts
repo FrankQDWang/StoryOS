@@ -96,8 +96,7 @@ it("shows the first line of each paragraph, or the default of the Project, and o
   // One Proposal for each candidate, with its own ids.
   const proposals = ([[3, "新标题"], [1, "改写。"], [0, "改写无值。"]] as const).map(([index, text], order) => {
     const own = `018f0000-0000-7001-8000-0000002365c${order}`;
-    return { ...candidateOf(BLOCK_IDS[index]!, text), proposalId: own, operationId: own, revisionId: own,
-      expectedHeads: [own] };
+    return { ...candidateOf(BLOCK_IDS[index]!, text), proposalId: own, operationId: own, revisionId: own };
   });
   const { editor, render } = await showEditor(shown, { proposals });
   await expect.poll(() => editor.querySelectorAll(".block-proposal-text").length).toBe(3);

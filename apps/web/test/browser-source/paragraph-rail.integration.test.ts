@@ -85,7 +85,7 @@ it("shows at most 24 lines, the small headings first, and lists each paragraph w
     : [50, 51].includes(index) ? "-" : `${index}${LINE}`);
   await showEditor(chapter(texts), [{ proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: blockId(5), sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "候选的文字。", eligible: true,
-    candidateEditable: true, expectedHeads: [PROPOSAL] }]);
+    candidateEditable: true }]);
   const mixed = lines();
   const rows = await openCard();
   expect({ headings, mixed: { count: mixed.length, headings: mixed.filter((line) => line.startsWith("h")).length },

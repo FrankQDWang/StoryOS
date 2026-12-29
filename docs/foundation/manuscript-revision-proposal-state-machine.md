@@ -464,12 +464,14 @@ A Block Proposal candidate edit sets `proposal_target` to the exact current
 Proposal, pending Operation, Proposal Revision, and manuscript Block. The
 Operation can be the primary or a secondary Operation.
 
-The `expected_proposal_heads` of the edit contains the complete observed chapter Head set,
-including the selected Revision. Each unit has one `ReplaceSelection` with
-candidate-relative UTF-16 coordinates. Core revises only that Proposal and
-Operation. The Authoritative Head does not advance. The new Proposal Revision
-keeps the base of its parent and validates against that base. A stale or
-mismatched target cannot fall back to Authoritative input.
+The `expected_proposal_heads` of the edit contains the selected Revision. It
+can also contain other open Heads of the Chapter, and each of them must then
+be current. A Head of another Proposal that it does not contain stops no
+candidate edit. Each unit has one `ReplaceSelection` with candidate-relative
+UTF-16 coordinates. Core revises only that Proposal and Operation. The
+Authoritative Head does not advance. The new Proposal Revision keeps the base
+of its parent and validates against that base. A stale or mismatched target
+cannot fall back to Authoritative input.
 
 Ordinary Block input leaves
 `proposal_target` absent and uses the versioned Block primitives. The same

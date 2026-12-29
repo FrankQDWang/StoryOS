@@ -36,13 +36,13 @@ export function sessionWithState(
 
 /**
  * The units of the request of `text`, or `undefined` when its change has no form, or is above a limit of one Author Edit or
- * of the Chapter (ADR 0136). `heads` is the number of the open Proposals that the page knows.
+ * of the Chapter (ADR 0136). `heads` is the number of the open Proposals that the page knows, for a text of the Chapter.
  */
 export function unitsOf(text: UnsavedText, heads: number): AuthorEditUnit[] | undefined {
   if (text.candidate !== undefined) {
     const { from, to, text: put } = contiguousUtf16Replace(text.before, text.after) ?? {};
     return from === undefined || to === undefined || put === undefined
-      || candidateEditLimit(heads, from, to, put, text.after) !== undefined ? undefined : [candidateUnit(from, to, put)];
+      || candidateEditLimit(from, to, put, text.after) !== undefined ? undefined : [candidateUnit(from, to, put)];
   }
   const units = unitsBetween(text.before, text.after);
   return units === undefined || catchUpLimit(heads, text.before, units) !== undefined ? undefined : units.map(authorEditUnitOf);
@@ -60,8 +60,8 @@ export function requestOf(text: UnsavedText, { editor_session: session, base_sna
   if (text.candidate === undefined && !paragraphsEqual(text.before, base.materialized_revision.blocks)) {
     throw new Error("An unsaved text goes only on the text of the Server that it changed");
   }
-  // The Server compares the ordered heads.
-  const heads = [...text.candidate === undefined ? base.proposal_head_revision_ids : text.heads].sort();
+  // The Server compares the ordered heads. A candidate conflicts only with a change of its own Proposal.
+  const heads = text.candidate === undefined ? [...base.proposal_head_revision_ids].sort() : [text.candidate.revision_id];
   const changed = text.candidate === undefined ? !paragraphsEqual(text.before, text.after) : text.before !== text.after;
   const units = changed ? unitsOf(text, heads.length) : freeBlock === undefined ? undefined
     : text.candidate !== undefined ? [candidateUnit(0, 0, "")]

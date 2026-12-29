@@ -251,7 +251,7 @@ it("keeps the caret in place when only a Proposal changes its attributes", () =>
   try {
     const id = proposalFixture.proposal.proposal_id;
     const projection: BlockProposalProjection = { proposalId: id, operationId: id, revisionId: id, blockId: BLOCK,
-      sourceRunId: id, sourceDecisionId: id, text: "AS", eligible: true, expectedHeads: [id] };
+      sourceRunId: id, sourceDecisionId: id, text: "AS", eligible: true };
     projectBlockProposals(editor, [projection]);
     editor.commands.setTextSelection(1);
     const before = { text: editor.state.doc.textContent, selection: editor.state.selection.toJSON() };

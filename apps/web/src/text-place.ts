@@ -68,13 +68,12 @@ export function onChapter(texts: readonly UnsavedChapterText[], current: readonl
  * text that did not go stays when the candidate has the text before it. Each other one goes into 本地恢复内容.
  */
 export function onCandidate(texts: readonly UnsavedCandidateText[], place: ListPlace,
-  current: { revision: string; heads: readonly string[]; text: string } | undefined): TextChange {
+  current: { revision: string; text: string } | undefined): TextChange {
   const first = texts[0];
   if (first === undefined) return {};
   if (first.sent !== undefined || first.before !== current?.text) return toList(texts, place);
-  const same = first.candidate.revision_id === current.revision && String(first.heads) === String(current.heads);
-  return same ? {} : { put: texts.map((text) => ({ ...text,
-    candidate: { ...text.candidate, revision_id: current.revision }, heads: current.heads })) };
+  return first.candidate.revision_id === current.revision ? {}
+    : { put: texts.map((text) => ({ ...text, candidate: { ...text.candidate, revision_id: current.revision } })) };
 }
 
 /**
@@ -83,6 +82,4 @@ export function onCandidate(texts: readonly UnsavedCandidateText[], place: ListP
  */
 export const afterRevision = (texts: readonly UnsavedText[], from: string, to: string): UnsavedCandidateText[] =>
   texts.flatMap((text) => text.candidate !== undefined && text.sent === undefined
-    && (text.candidate.revision_id === from || text.heads.includes(from))
-    ? [{ ...text, candidate: { ...text.candidate, revision_id: text.candidate.revision_id === from ? to : text.candidate.revision_id },
-      heads: text.heads.map((head) => head === from ? to : head) }] : []);
+    && text.candidate.revision_id === from ? [{ ...text, candidate: { ...text.candidate, revision_id: to } }] : []);

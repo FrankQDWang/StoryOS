@@ -26,7 +26,7 @@ import {
   answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
   type ShownRun,
 } from "./assistant-run-outcome.ts";
-import { ProposalLocationLinks } from "./proposal-location-links.tsx";
+import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
@@ -69,6 +69,7 @@ export type AssistantContext = {
   tree?: GetManuscriptTreeResponse | undefined;
   /** The changes that the author decided on this page, `proposalId:operationId`. */
   decided?: ReadonlySet<string>;
+  suggestions?: OpenSuggestions;
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. The composer then waits for it. */
   waitsForSave?: boolean;
@@ -484,6 +485,8 @@ export function WritingAssistantPanel({
     ? shownOpening.read === undefined ? [] : openedTurns(shownOpening.read, shownOpening.conversationId)
     : drawn === undefined || fresh ? []
       : pathTurns(drawn).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
+  // A list can be older than a suggestion of this page, so it tells only about the turns from before the load (#2657).
+  const suggestionsOf = (runId: string | undefined) => requests?.isStored(runId) === true ? context?.suggestions : undefined;
   // The Run that the shown branch starts after, and the Conversation whose turns are its own turns.
   const branchPoint = shownOpening !== undefined ? shownOpening.read?.branchedFrom : drawn?.branchedFrom;
   const ownConversation = branching ? undefined : shownOpening?.conversationId ?? drawn?.conversationId;
@@ -608,7 +611,7 @@ export function WritingAssistantPanel({
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
-                  tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
+                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
                     : exchange.run !== undefined && answerText(exchange.run) !== undefined
@@ -624,7 +627,7 @@ export function WritingAssistantPanel({
                     : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
+                      suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}

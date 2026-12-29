@@ -13,6 +13,6 @@ The page shows an Arriving Chapter from its copy in memory: a new Chapter, a cli
 
 ## Consequences
 
-- Letters on an old copy win over a later text of the same paragraph, as in each other save.
+- Letters on an old copy go on the later text of the Server, as in each other save ([ADR 0107](0107-let-each-editor-session-of-a-project-write-and-remove-the-project-writer-lock.md)).
 - After a load before the open, the letters wait for the open of their Chapter.
 - The page takes no letter while a suggestion is open or not known, or with no copy.

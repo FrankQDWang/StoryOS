@@ -22,7 +22,7 @@ import { type DecisionEntry, type DecisionQueue, isDecision, type UndoEntry, und
 import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
-import { authorEditHeads, hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
+import { hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
@@ -625,12 +625,9 @@ export function BlockProposalDisplay({
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
-  // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
+  // The decisions depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
   const allRead = listedIds !== undefined
     && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
-  // A Proposal whose last open part has a decision with an answer is not a head, also before the next read of it.
-  const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal?.operations.some((item) => item.resolution === "pending"
-    && !settledEarlier(proposal, item.operation_id)) === true ? proposal : undefined), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
   // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0158).
@@ -730,7 +727,6 @@ export function BlockProposalDisplay({
       reversal: proposal.kind === "reversal",
       conditionKind: condition,
       validity: proposal.validation,
-      expectedHeads,
       localPending: localText !== undefined,
     });
   }
@@ -745,12 +741,12 @@ export function BlockProposalDisplay({
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && !givenCards.some(samePart(card)) });
-  // The Server takes a letter in a candidate only with the open Proposals of the Chapter as they are now, and a decision
-  // or its Author Undo changes them. So a candidate takes no letter from the press to the answer, or to the read of a card
-  // that ⌘Z gave back. The Undo of a command of the tree changes none.
-  const candidatesChange = decided.some(({ phase }) => phase !== "back") || returned.length > 0
-    || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
-  projections = !candidatesChange ? shown.cards : shown.cards.map((card) => ({ ...card, candidateEditable: false }));
+  // A decision closes the other candidates of its Proposal to letters from the press to the answer. A letter in a candidate of
+  // another Proposal goes after the answer. An Author Undo of a decision or of the text can give a card back with another
+  // Revision, so no candidate takes a letter before the read of the cards. The Undo of a command of the tree gives none back.
+  const undoCloses = returned.length > 0 || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
+  const inDecision = new Set(decided.filter(({ phase }) => phase !== "back").map(({ act }) => act.target.proposalId));
+  projections = shown.cards.map((card) => undoCloses || inDecision.has(card.proposalId) ? { ...card, candidateEditable: false } : card);
   // A Reversal Proposal stands against its Chapter (ADR 0158).
   openCandidates.push(...[...shown.added, ...hiddenCards].flatMap(({ blockId, proposalId, operationId, reversal }) => (reversal === true
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
@@ -1017,8 +1013,7 @@ export function BlockProposalDisplay({
     free: () => ({ blockId: editorProps.blocks.find(({ manuscript_block_id: id }) => !openCandidates.some((open) => open.blockId === id
       && !undone.some(({ cards }) => cards.some((card) => card.blockId === id && card.operationId === open.operationId))))?.manuscript_block_id,
       candidates: readCards.filter(({ candidateEditable }) => candidateEditable === true).map((card) => ({ text: card.text,
-        expectedProposalHeads: card.expectedHeads ?? [], target: { proposal_id: card.proposalId, operation_id: card.operationId,
-          revision_id: card.revisionId, manuscript_block_id: card.blockId } })) }),
+        target: { proposal_id: card.proposalId, operation_id: card.operationId, revision_id: card.revisionId, manuscript_block_id: card.blockId } })) }),
     candidatesRest, cardsWait: () => returned.length > 0,
     candidatesShow: () => readsEnded() && (returned.length === 0 || !candidatesRest()) ? Promise.resolve(candidatesRest())
       : new Promise((end) => { showWaits.current.push(end); }),

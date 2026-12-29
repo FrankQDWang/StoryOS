@@ -700,7 +700,7 @@ it.each([
     workspace.server.release(READ_B);
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   }
-  // Another browser changed the same paragraph. The letters of this page win, as in each other save.
+  // Another browser changed the same paragraph. The two changes stay, as in each other save (ADR 0107).
   workspace.server.texts[CHAPTER_B] = { revision: `018f0000-0000-7001-8000-0000000008${held === SWITCH ? "10" : "08"}`, title: "Chapter B",
     body: "Beta three" };
   if (held === READ_B) {
@@ -711,8 +711,8 @@ it.each([
   const typed = workspace.shown();
   workspace.server.release(SWITCH);
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta?!", save: "saved" });
-  expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ typed: { ...READY, body: "Beta?!" }, stored: "Beta?!" });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, body: "Beta three?!", save: "saved" });
+  expect({ typed, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ typed: { ...READY, body: "Beta?!" }, stored: "Beta three?!" });
 });
 
 it("opens the editor of the Chapter only after the end of an IME composition in the Arriving Chapter",

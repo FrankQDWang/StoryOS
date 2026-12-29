@@ -22,8 +22,9 @@ use crate::shared_tests::command_sequence_acceptance::{
 use crate::shared_tests::command_sequence_agent_run::seed_run;
 use crate::shared_tests::command_sequence_rollback::{Failing, FailurePoint};
 use crate::shared_tests::command_sequence_secondary_operation::{
-    BLOCK_EDIT, CandidateEdit, PRIMARY_TEXT, chapter_blocks, earlier_base_proposal, edit_block,
-    edit_operation_candidate, one_operation_proposal, proposal_head_revision,
+    BLOCK_EDIT, CandidateEdit, PRIMARY_TEXT, TwoOperationProposal, chapter_blocks,
+    earlier_base_proposal, edit_block, edit_operation_candidate, one_operation_proposal,
+    proposal_head_revision,
 };
 use crate::shared_tests::command_sequence_support::{
     run_without_foreign_keys, settlement_rows, stores, two_chapter_writer,
@@ -32,6 +33,7 @@ use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, session_chapter_head, undo,
 };
 use crate::shared_tests::delete_structure::delete_chapter_now;
+use crate::shared_tests::test_leads::block_suffix;
 
 /// The Author Edit cases of the contract rows.
 #[derive(Clone, Copy, Debug)]
@@ -951,6 +953,99 @@ async fn an_open_proposal_that_is_not_a_block_edit_stops_an_edit_of_each_block()
             },
             before,
         )
+    );
+}
+
+/// Opens one more Proposal of `kind` on the second Block of the Chapter, and gives its head.
+async fn open_beside(admin: &Client, proposal: &TwoOperationProposal, kind: &str) -> String {
+    let [other, revision] = [Uuid::now_v7(), Uuid::now_v7()].map(|id| id.to_string());
+    let (first, block) = (&proposal.proposal_id, &proposal.operations[1].1);
+    run_without_foreign_keys(
+        admin,
+        &format!(
+            "INSERT INTO storyos.proposals
+               (owner_user_id, project_id, proposal_id, kind, chapter_id, manuscript_block_id,
+                source_run_id, source_decision_id)
+             SELECT owner_user_id, project_id, '{other}', '{kind}', chapter_id, '{block}',
+                    gen_random_uuid(), gen_random_uuid()
+               FROM storyos.proposals WHERE proposal_id = '{first}';
+             INSERT INTO storyos.proposal_revisions
+               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                closure, candidate_text, base_authoritative_revision_id)
+             SELECT owner_user_id, project_id, '{other}', '{revision}', generation, validation,
+                    closure, candidate_text, base_authoritative_revision_id
+               FROM storyos.proposal_revisions WHERE proposal_id = '{first}';
+             INSERT INTO storyos.proposal_heads
+               (owner_user_id, project_id, proposal_id, current_revision_id)
+             SELECT owner_user_id, project_id, '{other}', '{revision}'
+               FROM storyos.proposal_heads WHERE proposal_id = '{first}';
+             INSERT INTO storyos.proposal_operations
+               (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
+                resolution, reservation_state, candidate_text)
+             SELECT owner_user_id, project_id, '{other}', gen_random_uuid(), '{block}',
+                    resolution, reservation_state, candidate_text
+               FROM storyos.proposal_operations WHERE proposal_id = '{first}'"
+        ),
+    )
+    .await;
+    revision
+}
+
+/// An edit of a candidate conflicts only with a new Revision of its own Proposal. A request of a
+/// page of before this rule names each open head of the Chapter, and it applies too.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_edit_of_a_candidate_conflicts_only_with_its_own_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (base, kind) in [(0x4010, "block_edit"), (0x4030, "reversal")] {
+        let proposal = one_operation_proposal(&store, &admin, base).await;
+        let first = proposal_head_revision(&admin, &proposal.proposal_id).await;
+        let other = open_beside(&admin, &proposal, kind).await;
+        let (operation_id, manuscript_block_id) = proposal.operations[0].clone();
+        for (sequence, offset, names_each, on_first) in [
+            (3, 9, false, false),
+            (4, 10, true, false),
+            (5, 11, false, true),
+        ] {
+            let revision_id = if on_first {
+                first.clone()
+            } else {
+                proposal_head_revision(&admin, &proposal.proposal_id).await
+            };
+            let mut heads = vec![revision_id.clone()];
+            heads.extend(names_each.then(|| other.clone()));
+            heads.sort();
+            let command = adjusted_edit_command(
+                &store,
+                &proposal.scope,
+                NamedEdit {
+                    editor_session_id: &proposal.editor_session_id,
+                    chapter_id: &proposal.chapter_id,
+                    expected_revision_id: &proposal.chapter_revision_id,
+                    suffix: &format!("{:04x}", block_suffix(base, offset)),
+                    local_intent_sequence: sequence,
+                    text: "x",
+                    proposal_target: Some(AuthorEditProposalTarget {
+                        proposal_id: proposal.proposal_id.clone(),
+                        operation_id: operation_id.clone(),
+                        revision_id,
+                        manuscript_block_id: manuscript_block_id.clone(),
+                    }),
+                },
+                |command| command.expected_proposal_head_revision_ids = heads,
+            )
+            .await;
+            store.apply_author_edit(&command).await.unwrap();
+            observed.push(result_kind(&admin, &command.ids.receipt_id).await);
+        }
+        let [_, candidate, ..] = head_validation(&admin, &proposal.proposal_id).await;
+        assert_eq!(candidate, format!("xx{PRIMARY_TEXT}"), "{kind}");
+    }
+    assert_eq!(
+        observed,
+        ["proposal_revised", "proposal_revised", "conflicted"].repeat(2)
     );
 }
 

@@ -7,8 +7,8 @@ import type { UnsavedCandidateText, UnsavedChapterText } from "../../src/text-re
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [OWNER, PROJECT, CHAPTER, A, B, C, FIRST, SECOND, NEW] = ["001", "002", "003", "0a1", "0a2", "0a3", "0c1", "0c2", "0c3"].map(id) as
   [string, string, string, string, string, string, string, string, string];
-const [PROPOSAL, OPERATION, OTHER_OPERATION, REVISION, NEXT_REVISION, OTHER_HEAD] = ["0d1", "0d2", "0d3", "0f1", "0f2", "0e1"].map(id) as
-  [string, string, string, string, string, string];
+const [PROPOSAL, OPERATION, OTHER_OPERATION, REVISION, NEXT_REVISION] = ["0d1", "0d2", "0d3", "0f1", "0f2"].map(id) as
+  [string, string, string, string, string];
 const place = { project_scope: { owner_user_id: OWNER, project_id: PROJECT }, journal_partition_id: "partition" };
 const saved = [["a", A], ["b", B], ["c", C]].map(([text, manuscript_block_id]) => ({ manuscript_block_id: manuscript_block_id!, block_kind: "paragraph" as const, text: text! }));
 const withText = (blocks: readonly ManuscriptParagraph[], change: Record<string, string>) =>
@@ -16,7 +16,7 @@ const withText = (blocks: readonly ManuscriptParagraph[], change: Record<string,
 const row = (sequence: number, before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): UnsavedChapterText =>
   ({ sequence, key: sequence === 1 ? FIRST : SECOND, chapter_id: CHAPTER, before, after });
 const candidate = (sequence: number, before: string, after: string, operation = OPERATION): UnsavedCandidateText =>
-  ({ sequence, key: sequence === 1 ? FIRST : SECOND, chapter_id: CHAPTER, before, after, heads: [OTHER_HEAD, REVISION],
+  ({ sequence, key: sequence === 1 ? FIRST : SECOND, chapter_id: CHAPTER, before, after,
     candidate: { proposal_id: PROPOSAL, operation_id: operation, revision_id: REVISION, manuscript_block_id: B } });
 const sent = <Text extends object>(text: Text) => ({ ...text, sent: {} as never });
 const unsaved = (text: string, target?: object) => ({ ...place, disposition: "retained_from_earlier_journal", format_version: 1,
@@ -65,12 +65,10 @@ test("puts a text that is above the limit of one save into the list whole", () =
 const target = { proposal_id: PROPOSAL, operation_id: OPERATION };
 const waiting = [candidate(1, "x", "x1"), candidate(2, "x1", "x12")];
 const CANDIDATE_ENDS = {
-  "the same Revision": [waiting, { revision: REVISION, heads: [OTHER_HEAD, REVISION], text: "x" }, {}],
-  "a new Revision with the same text": [waiting, { revision: NEXT_REVISION, heads: [OTHER_HEAD, NEXT_REVISION], text: "x" },
-    { put: waiting.map((text) => ({ ...text, heads: [OTHER_HEAD, NEXT_REVISION], candidate: { ...text.candidate, revision_id: NEXT_REVISION } })) }],
-  "the same Revision, and another Proposal is open": [waiting, { revision: REVISION, heads: [REVISION], text: "x" },
-    { put: waiting.map((text) => ({ ...text, heads: [REVISION] })) }],
-  "another text": [waiting, { revision: NEXT_REVISION, heads: [NEXT_REVISION], text: "y" }, { remove: waiting, list: [unsaved("x12", target)] }],
+  "the same Revision": [waiting, { revision: REVISION, text: "x" }, {}],
+  "a new Revision with the same text": [waiting, { revision: NEXT_REVISION, text: "x" },
+    { put: waiting.map((text) => ({ ...text, candidate: { ...text.candidate, revision_id: NEXT_REVISION } })) }],
+  "another text": [waiting, { revision: NEXT_REVISION, text: "y" }, { remove: waiting, list: [unsaved("x12", target)] }],
   "no open candidate": [waiting, undefined, { remove: waiting, list: [unsaved("x12", target)] }],
   "a letter and its deletion, and no open candidate": [[candidate(1, "x", "x1"), candidate(2, "x1", "x")], undefined,
     { remove: [candidate(1, "x", "x1"), candidate(2, "x1", "x")], list: [] }],
@@ -80,7 +78,7 @@ test.each(Object.entries(CANDIDATE_ENDS))("puts the waiting text of a candidate 
 });
 
 test("puts a candidate text that the Server did not take into the list with the later text", () => {
-  expect(onCandidate([sent(waiting[0]!), waiting[1]!], place, { revision: REVISION, heads: [REVISION], text: "x" }).list).toEqual([unsaved("x12", target)]);
+  expect(onCandidate([sent(waiting[0]!), waiting[1]!], place, { revision: REVISION, text: "x" }).list).toEqual([unsaved("x12", target)]);
 });
 
 test("gives one row of a deleted Chapter for each text", () => {
@@ -91,7 +89,7 @@ test("gives one row of a deleted Chapter for each text", () => {
 
 test("gives each waiting text of a Proposal the Revision that a save of the Proposal made, and none to a text with a request", () => {
   const other = candidate(2, "y", "y1", OTHER_OPERATION);
-  const next = (text: UnsavedCandidateText) => ({ ...text, heads: [OTHER_HEAD, NEXT_REVISION],
+  const next = (text: UnsavedCandidateText) => ({ ...text,
     candidate: { ...text.candidate, revision_id: NEXT_REVISION } });
   expect(afterRevision([sent(waiting[1]!), typed[0], waiting[0]!, other], REVISION, NEXT_REVISION)).toEqual([next(waiting[0]!), next(other)]);
 });

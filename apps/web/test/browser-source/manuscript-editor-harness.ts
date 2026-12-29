@@ -46,7 +46,7 @@ export function blocks(...texts: (string | { heading: string })[]): ManuscriptPa
 
 export function candidateOf(blockId: string, text: string): BlockProposalProjection {
   return { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId, sourceRunId: PROPOSAL,
-    sourceDecisionId: PROPOSAL, text, eligible: true, candidateEditable: true, expectedHeads: [PROPOSAL] };
+    sourceDecisionId: PROPOSAL, text, eligible: true, candidateEditable: true };
 }
 
 /** Shows the editor in the editor panel of a workspace, with the title and the status line. */

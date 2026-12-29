@@ -213,5 +213,5 @@ test("an input into a candidate passes when its candidate text is in the limit o
     "a".repeat(CHAPTER_STORED_MAX_BYTES + 1),
     `${chinese}a`,
     `${chinese}中`,
-  ].map((result) => candidateEditLimit(1, 0, 0, "a", result)), [undefined, "chapter", undefined, "chapter"]);
+  ].map((result) => candidateEditLimit(0, 0, "a", result)), [undefined, "chapter", undefined, "chapter"]);
 });

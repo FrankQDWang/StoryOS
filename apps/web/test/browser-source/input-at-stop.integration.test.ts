@@ -149,7 +149,7 @@ it("does nothing with the read of its check after the page closed", async () => 
 
 it.each([
   ["a save of another tab", "a load", "Basex~", "Basex~y"],
-  ["a save of another tab", "no load", "Basex", "Basexy"],
+  ["a save of another tab", "no load", "Basex", "Basex~y"],
   ["no save of another tab", "a load", "Basex", "Basexy"],
   ["no save of another tab", "no load", "Basex", "Basexy"],
 ])("goes on after %s and %s", async (save, load, shows, then) => {

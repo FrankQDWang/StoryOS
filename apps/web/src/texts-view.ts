@@ -10,8 +10,8 @@ import type { UnsavedText } from "./text-record.ts";
 export interface TextReads {
   /** The Blocks of the Chapter that have an open candidate. */
   openBlocks(chapterId: string, fetchImpl: typeof fetch): Promise<ReadonlySet<string>>;
-  /** The candidate now, or `undefined` when its Proposal is not open. `heads` are all the open Proposals of the Chapter. */
-  candidate(target: AuthorEditProposalTarget, fetchImpl: typeof fetch): Promise<{ revision: string; heads: readonly string[]; text: string } | undefined>;
+  /** The candidate now, or `undefined` when its Proposal is not open. */
+  candidate(target: AuthorEditProposalTarget, fetchImpl: typeof fetch): Promise<{ revision: string; text: string } | undefined>;
   /** The Chapters of the tree. */
   chapters(fetchImpl: typeof fetch): Promise<ReadonlySet<string>>;
   /** The text of a Chapter. */

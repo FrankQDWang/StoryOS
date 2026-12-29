@@ -254,10 +254,12 @@ export function arrivalServer() {
       .map(([, text]) => `\n\n## ${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
         .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
           ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
-    editElsewhere(chapterId: string) {
+    /** `lines` has the text of each Block after it, or the last Block gets one more letter. */
+    editElsewhere(chapterId: string, lines?: readonly string[]) {
       const { blocks, body } = texts[chapterId]!;
-      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${body}~`, ...blocks === undefined ? {}
-        : { blocks: blocks.map((block, index) => index < blocks.length - 1 ? block : { ...block, text: `${block.text}~` }) } };
+      const after = lines ?? `${body}~`.split("\n");
+      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: after.join("\n"), ...blocks === undefined ? {}
+        : { blocks: blocks.map((block, index) => ({ ...block, text: after[index]! })) } };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
     /** Another tab puts `text` before the text of a candidate. An edit of the Revision from before it then conflicts. */

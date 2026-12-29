@@ -26,8 +26,7 @@ const OTHER_REVISION = "018f0000-0000-7001-8000-000000000c07";
 
 function candidateEdit(revision: string, priorText: string, text: string, operation = OPERATION): CandidateSelectionEdit {
   return { kind: "candidate_selection",
-    target: { proposal_id: PROPOSAL, operation_id: operation, revision_id: revision, manuscript_block_id: BLOCK },
-    expectedProposalHeads: [revision], priorText, from: priorText.length, to: priorText.length, text,
+    target: { proposal_id: PROPOSAL, operation_id: operation, revision_id: revision, manuscript_block_id: BLOCK }, priorText, from: priorText.length, to: priorText.length, text,
     resultingBody: `${priorText}${text}` };
 }
 
@@ -90,13 +89,9 @@ async function openWriting(options: { history?: ChapterHistory } = {}) {
   };
 }
 
-it("sends the Proposal heads of a rebound candidate edit in sorted order", async () => {
-  // The head of the other Proposal sorts between the Revision and its successors, so a rebinding in place puts the
-  // successor first. The Server compares the ordered list.
-  const otherHead = "018f0000-0000-7001-8000-000000000c08";
+it("names only the newest Revision of its own Proposal at each save of a candidate", async () => {
   const [second, third] = ["018f0000-0000-7001-8000-000000000c09", "018f0000-0000-7001-8000-000000000c0a"];
-  const edit = (text: string, prior: string) => ({ ...candidateEdit(FIRST_REVISION, prior, text),
-    expectedProposalHeads: [FIRST_REVISION, otherHead] });
+  const edit = (text: string, prior: string) => candidateEdit(FIRST_REVISION, prior, text);
   const session = await openWriting();
   try {
     session.writing.capture(edit("!", "Candidate"), "typing");
@@ -118,7 +113,7 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
     await session.sentCount(3);
     expect({ heads: session.sent.map(({ request }) => request.expected_proposal_head_revision_ids),
       failures: session.failures })
-      .toEqual({ heads: [[FIRST_REVISION, otherHead], [otherHead, second], [otherHead, third]], failures: [] });
+      .toEqual({ heads: [[FIRST_REVISION], [second], [third]], failures: [] });
   } finally {
     await session.close();
   }

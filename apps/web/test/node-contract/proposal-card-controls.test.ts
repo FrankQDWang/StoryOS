@@ -61,11 +61,11 @@ const rows: [name: string, input: ProposalCardFacts, controls: Partial<ProposalC
   ["a resolved reservation", facts({ operation: { reservationState: "resolved" } }), { eligible: false }],
   ["an empty replacement candidate with a recovery conflict", facts(RECOVERY, { operation: { candidateEmpty: true } }),
     { ...RECOVERY_CONTROLS, copyEligible: false }],
-  ["a listed Proposal that is not read", facts({ local: { allRead: false } }), NOT_READY],
+  ["another listed Proposal that is not read", facts({ local: { allRead: false } }), { ...NOT_READY, candidateEditable: true }],
   ["no open session", facts({ local: { sessionOpen: false } }),
     { ...NOT_READY, copyEligible: true, sessionEligible: false }],
   ["an editor that is not editable", facts({ local: { editable: false } }), NOT_READY],
-  ["a listed Proposal that is not read, with a recovery conflict", facts(RECOVERY, { local: { allRead: false } }),
+  ["another listed Proposal that is not read, with a recovery conflict", facts(RECOVERY, { local: { allRead: false } }),
     { ...RECOVERY_CONTROLS, rejectEligible: false, withdrawEligible: false }],
 ];
 

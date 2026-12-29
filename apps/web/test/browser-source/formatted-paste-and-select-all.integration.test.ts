@@ -154,6 +154,17 @@ for (const texts of [["一二", "三", "四五"], ["一二"], [""], ["", "三", 
     });
 }
 
+// Issue 2649: an input method gives the mark with no composition, and it is also the first selected character.
+it("replaces two of three paragraphs with a text that starts with the same quotation mark as they do", async () => {
+  const texts = ["“你来了。”她说。", "“我来了。”他答。", "窗外下着雨。"];
+  const workspace = await openWith(texts);
+  await select(workspace, [0, 0], [1, texts[1]!.length]);
+  for (const text of ["“", "走吧。”"]) await applyTrustedInput({ operation: "insert_text", text });
+  await expect.poll(() => blocks(workspace)).toEqual(["“走吧。”", "窗外下着雨。"]);
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => blocks(workspace)).toEqual(texts);
+});
+
 it("puts the text of a select-all in the clipboard at a cut", async () => {
   await updateClipboardPermission({ action: "grant" });
   await openWith(["一", "二"]);

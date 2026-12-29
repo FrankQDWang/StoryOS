@@ -7,7 +7,7 @@ import type { RequestReference, RequestSnapshot } from "../../src/assistant-requ
 import {
   admittedOutcome, earlierVersion, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
 } from "../../src/assistant-versions.ts";
-import { authorEditHeads, replacedAway } from "../../src/replaced-answer-candidates.ts";
+import { replacedAway } from "../../src/replaced-answer-candidates.ts";
 
 // The pure rules of the versions of a turn (#2407, ADR 0137 to ADR 0139). The request record is their one writer.
 const [R1, R2, R3] = ["run-1", "run-2", "run-3"];
@@ -52,18 +52,6 @@ it.each([
   ["a 重新生成 with no Run", turn({ versions: [R1], versionOf: R1 }), [R1], false],
 ] as const)("tells whether the outcome is an admission: %s", (_, reference, hidden, admitted) => {
   expect(admittedOutcome({ reference }, hidden)).toBe(admitted);
-});
-
-it.each([
-  ["the read of a refusal", false, ["head-other", "head-replaced"]],
-  ["the read of an admission", true, ["head-other"]],
-] as const)("gives the Proposal heads of an Author Edit before %s answers", (_, admitted, heads) => {
-  const head = (revision_id: string, run_id: string, closure = "open", resolution = "pending") => ({
-    chapter_id: "chapter", closure, kind: "block_edit", revision_id, source: { run_id },
-    operations: [{ resolution, reservation_state: resolution === "pending" ? "unresolved" : "resolved" }] });
-  expect(authorEditHeads([head("head-replaced", R1), head("head-other", R2), head("head-closed", R2, "superseded"),
-    head("head-rejected", R2, "open", "rejected"), undefined], "chapter", { hidden: [R1], admitted })).toEqual(heads);
-  expect(authorEditHeads([head("head-replaced", R1)], "chapter", { hidden: undefined, admitted })).toEqual(["head-replaced"]);
 });
 
 it.each([

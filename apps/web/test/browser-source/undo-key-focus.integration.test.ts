@@ -468,6 +468,10 @@ it("shows only why the editor stopped when a press waited for an opening with no
   workspace.server.release(SWITCH);
   await expect.poll(() => [workspace.shown().alert, workspace.shown().editable, undoing()])
     .toEqual(["无法打开写作会话。", false, false]);
+  // It is the reason of the stop, so a later act does not end it.
+  await undo();
+  await expect.poll(undoing).toBe(false);
+  expect(workspace.shown().alert).toBe("无法打开写作会话。");
 });
 
 it("tells at a press in another Chapter that 撤回 is the latest act, and sends no Undo", async () => {

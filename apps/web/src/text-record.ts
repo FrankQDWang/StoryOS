@@ -24,8 +24,6 @@ export interface UnsavedChapterText extends Row {
 }
 export interface UnsavedCandidateText extends Row {
   candidate: AuthorEditProposalTarget;
-  /** The heads of the open Proposals that the page knows. */
-  heads: readonly string[];
   before: string;
   after: string;
 }

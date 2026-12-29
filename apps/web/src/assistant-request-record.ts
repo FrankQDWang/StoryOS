@@ -213,6 +213,8 @@ export interface AssistantRequestRecord {
   subscribe(listener: () => void): () => void;
   /** Starts the follow of the stored record and listens to the page events. */
   start(): void;
+  /** True for the Run of an earlier turn that the stored record had at `start`. The page can have a later state of its changes. */
+  isStored(runId: string | undefined): boolean;
   /** Opens the Conversation of the workspace address one time, after the first Run read of the stored record. */
   openAddressed(conversationId: string): void;
   /** Opens a Conversation that the author selected in `历史对话`. */
@@ -1274,8 +1276,10 @@ export function createAssistantRequestRecord({
     return true;
   };
 
+  let storedRuns: readonly (string | undefined)[] = [];
   return {
     snapshot: () => shown,
+    isStored: (runId) => runId !== undefined && storedRuns.includes(runId),
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -1287,6 +1291,7 @@ export function createAssistantRequestRecord({
       const stored = storage.getItem(key);
       const taken = !changed && stored !== created;
       if (taken) set({ reference: readReference(stored, scope) });
+      storedRuns = state.reference?.history?.map((exchange) => exchange.runId) ?? [];
       const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
       openModules.set(storage, pageModules.set(key, adopt));
       page.addEventListener("pagehide", hide);

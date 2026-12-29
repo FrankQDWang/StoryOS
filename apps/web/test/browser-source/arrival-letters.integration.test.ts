@@ -96,7 +96,7 @@ it("a letter in A just before the click on B, then A again", async () => {
   expect({ from, stored: page.server.texts[CHAPTER]!.body }).toEqual({ from: "Basex", stored: "Basexy" });
 });
 
-it("the letters of a click on B, with an old copy: they win", async () => {
+it("keeps the text of the Server and the letters of a click on B with an old copy", async () => {
   const page = await start();
   await page.copy(CHAPTER_B);
   page.server.texts[CHAPTER_B] = { ...page.server.texts[CHAPTER_B]!, revision: "018f0000-0000-7001-8000-000000000807", body: "Beta two" };
@@ -106,8 +106,8 @@ it("the letters of a click on B, with an old copy: they win", async () => {
   await frames(3);
   await page.typeAtEnd("!");
   page.server.release(READ_B);
-  await ends(page, "Chapter B", "Beta!");
-  expect(page.server.texts[CHAPTER_B]!.body).toBe("Beta!");
+  await ends(page, "Chapter B", "Beta two!");
+  expect(page.server.texts[CHAPTER_B]!.body).toBe("Beta two!");
 });
 
 it("the scroll stays at the change of the editor", async () => {
