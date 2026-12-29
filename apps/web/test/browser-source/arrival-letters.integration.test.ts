@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import { AUTHOR_EDITS, CHAPTER_B, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
+import { undo } from "./undo-decision-page.ts";
 
 // ADR 0168: a letter in a Chapter that the author clicked goes into the owner of the unsaved text at once.
 useArrivalWorkspace();
@@ -96,8 +97,8 @@ it("a letter in A just before the click on B, then A again", async () => {
   expect({ from, stored: page.server.texts[CHAPTER]!.body }).toEqual({ from: "Basex", stored: "Basexy" });
 });
 
-it("keeps the text of the Server and the letters of a click on B with an old copy", async () => {
-  const page = await start();
+it("keeps the text of the Server and the letters of a click on B with an old copy, and ⌘Z takes only the letters back", async () => {
+  const page = await start((server) => { server.undoEdits = true; });
   await page.copy(CHAPTER_B);
   page.server.texts[CHAPTER_B] = { ...page.server.texts[CHAPTER_B]!, revision: "018f0000-0000-7001-8000-000000000807", body: "Beta two" };
   page.server.hold(READ_B);
@@ -108,6 +109,9 @@ it("keeps the text of the Server and the letters of a click on B with an old cop
   page.server.release(READ_B);
   await ends(page, "Chapter B", "Beta two!");
   expect(page.server.texts[CHAPTER_B]!.body).toBe("Beta two!");
+  // ⌘Z takes only the letter back.
+  await undo();
+  await expect.poll(() => [page.shown().body, page.saveState(), page.server.texts[CHAPTER_B]!.body]).toEqual(["Beta two", "saved", "Beta two"]);
 });
 
 it("the scroll stays at the change of the editor", async () => {
