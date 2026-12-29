@@ -62,6 +62,8 @@ const composes = async () => {
   await expect.poll(() => element("[data-manuscript-editor]")!.innerText).toContain("zhong");
 };
 const confirms = (text: string) => applyTrustedInput({ operation: "insert_text", text });
+/** The browser moves the caret of an arrow key after the answer to the key. */
+const caretMoved = () => expect.poll(() => document.getSelection()?.anchorOffset).toBe(1);
 const lastRow = () => element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
 const deletes = async (chapterId: string) => {
   for (const row of [`[data-chapter-menu="${chapterId}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
@@ -325,6 +327,7 @@ it.each(["a Project with no Chapter", "a Project with Chapters"])("keeps the car
   const workspace = await (project === "a Project with no Chapter" ? openEmpty() : open());
   await creates(workspace);
   await userEvent.keyboard("ac{ArrowLeft}");
+  await caretMoved();
   // The browser gives the blur, and the editor stays the active element of the page.
   workspace.editor().dispatchEvent(new FocusEvent("blur"));
   workspace.server.release(CREATE);
@@ -590,6 +593,7 @@ it("keeps the letters of the new Chapter when the delete before it takes the onl
   await userEvent.click(field()!);
   await userEvent.keyboard("New{Enter}");
   await userEvent.keyboard("ac{ArrowLeft}");
+  await caretMoved();
   workspace.server.release(remove);
   await held(workspace, CREATE);
   await userEvent.keyboard("b");

@@ -338,11 +338,12 @@ it("shows the first Chapter in each frame of the switch to its editor, also befo
   await click(`[data-create-chapter-menu="${VOLUME}"]`);
   await click('[data-chapter-placement="append"]');
   workspace.server.hold(TREE);
+  // Each list from the first one that has a Chapter.
+  const lists = new Set<string>();
+  const look = new MutationObserver(() => { if (lists.size > 0 || page().chapters.length > 0) lists.add(page().chapters.join()); });
+  look.observe(document.body, { subtree: true, childList: true, characterData: true });
   await userEvent.keyboard("First{Enter}");
   await expect.poll(() => page().chapters).toEqual(["First"]);
-  const lists = new Set<string>();
-  const look = new MutationObserver(() => { lists.add(page().chapters.join()); });
-  look.observe(document.body, { subtree: true, childList: true, characterData: true });
   await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
   await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
   const shown = page().chapters;
