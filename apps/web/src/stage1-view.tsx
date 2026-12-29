@@ -192,6 +192,8 @@ interface ProjectEditorStatus {
   waitsForSave: boolean;
   /** The Chapter whose text the editor part shows: the Arriving Chapter only when it has a copy, and its heading. */
   shown: { chapterId: string; title: string };
+  /** The Server revision of the Chapter that the part has. */
+  revision?: { chapterId: string; id: string };
 }
 
 interface ProjectEditorViewProps extends ProjectReadyViewProps {
@@ -356,7 +358,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
     chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
       [chapter.chapter_id, chapter.title]))),
-    currentChapterId: seenChapterId, onSelectMatch: (place) => { editor.current?.showPlace(place); },
+    currentChapterId: seenChapterId, saved: { tree: tree?.tree_revision,
+      ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id } }, onSelectMatch: (place) => { editor.current?.showPlace(place); },
     timers: props.searchTimers });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
@@ -1665,8 +1668,10 @@ function ProjectEditorView({
   const shownTitle = chapterNames.get(shownChapterId) ?? arriving?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
     onStatus({ chapterId: partChapterId, canSubmit, waitsForSave,
-      shown: { chapterId: shownChapterId, title: shownTitle } });
-  }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, onStatus]);
+      shown: { chapterId: shownChapterId, title: shownTitle },
+      revision: { chapterId: selectedChapter.chapter.chapter_id, id: authoritativeRevision } });
+  }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, selectedChapter.chapter.chapter_id,
+    authoritativeRevision, onStatus]);
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = writing?.snapshot().session.base_snapshot.materialized_revision ?? selectedChapter.chapter.current_revision;
   return (
@@ -1959,7 +1964,7 @@ function EmptyProjectReadyView({
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
-    chapterTitles: new Map(), currentChapterId: undefined, timers: searchTimers });
+    chapterTitles: new Map(), currentChapterId: undefined, saved: {}, timers: searchTimers });
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view. The open after a command also gives the Author Undo Frontier,
   // and it can end this view, so the next command goes after it.

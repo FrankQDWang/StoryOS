@@ -688,7 +688,9 @@ describe("the matches when the author comes back to them", () => {
   const editorPanel = () => document.querySelector<HTMLElement>(".editor-panel h2")!;
   /** The search of "a" with 40 matches, scrolled, with the highlight on the match 2, and a save after it. */
   const saved = async () => {
-    const workspace = await openWorkspace((server) => { server.search = many(40); });
+    const workspace = await openWorkspace((server) => {
+      Object.assign(server, { search: many(40), acceptEdits: true, sessionBases: true });
+    });
     workspace.holdPauses();
     await search(workspace, "a");
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
