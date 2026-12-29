@@ -392,8 +392,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       revision_id: firstProposal.revision_id,
       manuscript_block_id: firstBlock.manuscript_block_id,
     });
-    assert.deepEqual(candidateRequest?.expected_proposal_head_revision_ids,
-      [firstProposal.revision_id, secondProposal.revision_id].sort());
+    // An edit of a candidate names only its own Proposal, so no other suggestion can stop it.
+    assert.deepEqual(candidateRequest?.expected_proposal_head_revision_ids, [firstProposal.revision_id]);
     assert.equal(candidateRequest?.observed_ownership_partition, "mixed");
     assert.equal(candidateRequest?.author_edit_units[0]?.normalized_primitives[0]?.kind,
       "replace_selection");
