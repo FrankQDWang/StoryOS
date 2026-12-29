@@ -88,8 +88,7 @@ it.each([
   if (clicks) await userEvent.click([...page.editor().querySelectorAll("p")].at(-1)!);
   if (first !== undefined) await userEvent.keyboard(first);
   page.server.release(hold);
-  await expect.poll(page.ready).toMatchObject({ title: "Chapter A", editable: true });
-  await expect.poll(() => page.root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion")).toBe("");
+  await page.opened("Chapter A");
   await userEvent.keyboard("?");
   await frames(5);
   await userEvent.keyboard("!");

@@ -23,7 +23,7 @@ const DECISIONS: Decision[] = [
   { control: "撤回", plan: withdrawn, settled: { kind: "resolved" }, proposal: recoveryConflict },
 ];
 
-/** The mounted display of the Proposal of `decision`. `calls` gets each call of `onAccepted` and of `onDecisionEnd`. */
+/** The mounted display of the Proposal of `decision`. `calls` gets each call of `onAccepted` and of `onSuggestionsChange`. */
 async function withDisplay(decision: Decision, answers: Answer[], options: FakeOptions, check: (view: {
   transport: ReturnType<typeof server>; calls: string[]; click: () => Promise<void>;
   /** From now, the flush of the editor waits until `release`. */
@@ -39,7 +39,7 @@ async function withDisplay(decision: Decision, answers: Answer[], options: FakeO
       const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
         decisionId: proposal.source.decision_id }], transport.fetchImpl,
       async (settled) => { calls.push(`onAccepted ${settled}`); }, (writing) => ({
-        onDecisionEnd: () => { calls.push("onDecisionEnd"); },
+        onSuggestionsChange: () => { calls.push("onSuggestionsChange"); },
         writing: { ...writing, flush: async () => {
           flush.count += 1;
           const flushed = writing.flush();
@@ -78,7 +78,7 @@ it.each(DECISIONS)("sends $control after an unmount during the save before it", 
     await unmount();
     const during = transport.commands.length;
     flush.release();
-    await expect.poll(() => calls).toContain("onDecisionEnd");
+    await expect.poll(() => calls).toContain("onSuggestionsChange");
     expect([during, transport.commands.length]).toEqual([0, 1]);
   });
 });
@@ -91,7 +91,7 @@ it.each(DECISIONS)("ends $control with no answer after an unmount while its comm
       await unmount();
       const during = [...calls];
       transport.release();
-      await expect.poll(() => calls).toEqual(["onDecisionEnd", "onAccepted false"]);
+      await expect.poll(() => calls).toEqual(["onSuggestionsChange", "onAccepted false"]);
       expect({ during, commands: transport.commands.length, keys: transport.keys.length })
         .toEqual({ during: [], commands: 3, keys: 1 });
     });
