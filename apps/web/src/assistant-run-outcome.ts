@@ -166,8 +166,9 @@ export function endedRun(run: Pick<ShownRun, "status">): boolean {
 }
 
 /**
- * True when each new version of the turn gets the same refusal: the shown path has a request with an unknown result, or
- * it is too long for the model. The sentence of the refusal names the next step, a new conversation.
+ * True when a new version of the turn would most likely get the same refusal: the shown path has a request with an unknown
+ * result, or it was too long for the model, which only a later compaction can change. The sentence of the refusal names
+ * the next step, a new conversation.
  */
 export function refusesAgain(run: Pick<ShownRun, "decision">): boolean {
   return run.decision.kind === "execution_refused"

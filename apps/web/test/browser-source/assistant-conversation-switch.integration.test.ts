@@ -715,7 +715,7 @@ it("gives the sentence of a run control after an open check at the answer of its
   // The Run of the read is completed, so its cancel comes too late.
   const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null,
     [`POST /agent-runs/${RUNNING.runId}/cancel`]: () => jsonResponse({ ...cancelFixture, project_scope: scope,
-      receipt: { ...cancelFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } }) } });
+      receipt: { ...cancelFixture.receipt, project_scope: scope, result: "conflicted" }, effect: { kind: "conflicted", reason: "terminal_run" } }) } });
   const heldRead = `${runRoute(RUNNING)}#2`;
   panel.hold(heldRead, PROPOSAL_READ_1);
   await expect.poll(() => panel.watching()).toBe(1);
