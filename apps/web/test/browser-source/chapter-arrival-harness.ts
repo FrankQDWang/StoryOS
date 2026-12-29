@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
+import listConversationsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
@@ -14,7 +15,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
-import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -205,6 +206,8 @@ export function arrivalServer() {
     firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
+    /** The Conversations of the Project, the newest first. */
+    conversations: [] as ProjectConversationEntry[],
     acceptRuns: false, admitRuns: false, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
@@ -793,7 +796,8 @@ export function arrivalServer() {
       const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
       const conversation = agentRunFixture.conversation_id;
       const runId = server.runIds.shift() ?? RUN;
-      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" } };
+      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" },
+        started_at: new Date().toISOString() };
       return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
         project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
         operation_ref: { kind: "agent_run", run_id: runId },
@@ -954,6 +958,9 @@ export function arrivalServer() {
     }
     const route = server.routes.get(name);
     if (route !== undefined) return route(init);
+    if (name === `GET ${P}/conversations`) {
+      return jsonResponse({ ...listConversationsFixture, project_scope: scope, conversations: server.conversations, completeness: "complete" });
+    }
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);

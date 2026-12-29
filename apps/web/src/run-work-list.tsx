@@ -9,7 +9,7 @@ import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts"
 import { shownPreview } from "./assistant-run-preview.ts";
 import { usePacedText } from "./paced-text.ts";
 import {
-  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  groupLabel, liveTime, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
   type WorkNote, type WorkStep,
 } from "./run-work.ts";
 import { shownSkillName } from "./skill-selection.ts";
@@ -21,7 +21,7 @@ import {
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The words of the live line when no step works and no text grows. */
-export const PROCESSING_WORDS = "正在处理…";
+const PROCESSING_WORDS = "正在处理…";
 
 /**
  * The symbol of the kind of a step of a Run, 14 px: a page for a Chapter read, the magnifier for a search of the
@@ -49,12 +49,42 @@ function StepMark({ step }: { step: WorkStep }) {
   </span>;
 }
 
-/** The live line: the symbol of the step that works and its present words, or `正在处理…`, with the shimmer. */
-function LiveText({ step }: { step: WorkStep | undefined }) {
+/** The time since the start of the Run. A screen reader does not read it. */
+function LiveTime({ startedAt }: { startedAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const start = Date.parse(startedAt);
+    if (!Number.isFinite(start)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    // The shown second changes at each half second after the start, because the time is rounded.
+    const wait = () => {
+      const past = (Date.now() - start + 500) % 1000;
+      timer = setTimeout(() => {
+        setNow(Date.now());
+        wait();
+      }, 1000 - (past < 0 ? past + 1000 : past));
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [startedAt]);
+  return <span className="work-time" data-work-time="" aria-hidden="true">{liveTime(startedAt, now)}</span>;
+}
+
+/**
+ * The live line: the symbol of the step that works and its present words, or `正在处理…`, with the shimmer. With
+ * `startedAt`, the start of the Run, it shows the time.
+ */
+function LiveText({ step, startedAt }: { step: WorkStep | undefined; startedAt: string | undefined }) {
   return <>
     {step === undefined ? null : <StepMark step={step} />}
     <span className="work-text">{step === undefined ? PROCESSING_WORDS : liveWords(step)}</span>
+    {startedAt === undefined ? null : <LiveTime key={startedAt} startedAt={startedAt} />}
   </>;
+}
+
+/** The live line `正在处理…`. */
+export function ProcessingLine({ startedAt }: { startedAt: string | undefined }) {
+  return <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} startedAt={startedAt} /></p>;
 }
 
 function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: string; open: boolean; onToggle: () => void }) {
@@ -120,14 +150,15 @@ function ChangeText({ text, paceKey, group }: { text: string; paceKey: string; g
  * the manuscript does not change. A closed line keeps its texts, so they grow at their pace while it is
  * closed.
  */
-function ChangeLine({ texts, paceKey, group }: { texts: readonly string[]; paceKey: string; group: string }) {
+function ChangeLine({ texts, startedAt, paceKey, group }: { texts: readonly string[]; startedAt: string | undefined;
+  paceKey: string; group: string }) {
   const [open, setOpen] = useState(false);
   const list = useId();
   const line = useId();
   return <div className="assistant-steps">
     <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
       data-assistant-run-status="" data-run-preview-notice="" onClick={() => setOpen(!open)}>
-      <LiveText step={WRITING_CHANGE} /></button>
+      <LiveText step={WRITING_CHANGE} startedAt={startedAt} /></button>
     <ul id={list} aria-labelledby={line} data-run-preview-changes="" hidden={!open}>
       {texts.map((text, index) => <ChangeText key={index} text={text} paceKey={`${paceKey} ${index}`} group={group} />)}
     </ul>
@@ -173,11 +204,12 @@ function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: 
 type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
 
 /** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
-function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }: {
+function Group({ group, label, live, startedAt, open, steps, notePace, onToggle, onSubrun }: {
   group: WorkGroup;
   notePace: (note: WorkNote) => NotePace;
   label: string;
   live: WorkStep | undefined;
+  startedAt: string | undefined;
   open: boolean;
   steps: OpenSteps;
   onToggle: () => void;
@@ -191,7 +223,7 @@ function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }
         data-group-keys={group.keys.join(" ")} onClick={onToggle}>{label}<FoldSymbol /></button>
       : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
         data-assistant-run-status="" data-group-keys={group.keys.join(" ")} onClick={onToggle}>
-        <LiveText step={live} /></button>}
+        <LiveText step={live} startedAt={startedAt} /></button>}
     <StepLines group={group} id={list} line={line} open={open} steps={steps} notePace={notePace} onSubrun={onSubrun} />
   </div>;
 }
@@ -262,6 +294,8 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
   const changeKey = `change ${groups.flatMap((group) => group.steps).filter((step) =>
     step.kind === "tool_use" && step.use.kind === "change_proposal").length}`;
   const processingLine = processing && changes.length === 0 && !groups.some((group) => live(group) !== undefined);
+  // Only the last live line shows the time.
+  const timed = processingLine || changes.length > 0 ? undefined : groups.filter((group) => live(group) !== undefined).at(-1);
   // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
   // note is its place among the notes of the Run (`runNotes`).
   const { stored: storedCount, texts: noteTexts } = runNotes(run);
@@ -285,14 +319,14 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
       ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
       : part.kind === "note" ? <NoteLine key={part.note.key} element="p" text={part.note.text} pace={stored(part.note)} />
       : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
-        notePace={stored}
+        startedAt={part.group === timed ? run.started_at : undefined} notePace={stored}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
     {previewNotes.map((text, at) =>
       <NoteLine key={`preview ${storedCount + at}`} element="p" text={text} pace={notePace(storedCount + at, false)} />)}
     {changes.length === 0 ? null
-      : <ChangeLine key={changeKey} texts={changes} paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />}
-    {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
+      : <ChangeLine key={changeKey} texts={changes} startedAt={run.started_at} paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />}
+    {processingLine ? <ProcessingLine startedAt={run.started_at} /> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer key={opened.subrunId} context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
   </div>;

@@ -7,6 +7,7 @@ import type { ProposalLocator } from "./block-proposal-display.tsx";
 import type { AssistantRequestRecord } from "./assistant-request-record.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { PanelSymbol } from "./ui-symbols.tsx";
+import { useSaveKey } from "./save-key.ts";
 import { useBrowserUndoOfFocus } from "./undo-key.ts";
 
 /** The value of one parameter of the workspace address, for example `?conversation={conversation_id}`. */
@@ -43,6 +44,7 @@ export function WritingWorkspace({
   holdAddressConversation?: boolean;
 }) {
   useBrowserUndoOfFocus();
+  useSaveKey();
   const [collapsed, setCollapsed] = useState(false);
   // A state, so that the dividers measure the workspace before the first paint.
   const [workspace, setWorkspace] = useState<HTMLElement | null>(null);

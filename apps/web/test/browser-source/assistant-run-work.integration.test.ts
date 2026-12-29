@@ -26,9 +26,9 @@ const ANSWER = "第三章第一段已改好。";
 const answer = { kind: "answer", decision_id: id(0x10a02), text: ANSWER };
 const settled = { kind: "advisory", decision_id: answer.decision_id, selected: true, text: ANSWER,
   continuation: { kind: "absent" } };
-// The start time of the Run read of the fake Server (`get-agent-run.json`).
-const STARTED = Date.parse("2026-11-10T03:00:00.000Z");
-const endedAfter = (seconds: number) => new Date(STARTED + seconds * 1000).toISOString();
+// The start time of the last Run that the fake Server admitted.
+let started = 0;
+const endedAfter = (seconds: number) => new Date(started + seconds * 1000).toISOString();
 
 const use = (key: number, toolUse: object) => ({ kind: "tool_use", tool_call_id: id(key), tool_use: toolUse });
 const chapter = (key: number, state: "working" | "done" = "done") => use(key, state === "done"
@@ -53,6 +53,7 @@ async function sendMessage(runIds: string[] = [], skills?: readonly object[]) {
   const sent = await sendFirst({ runIds, message: "请改第三章第一段。", ...skills === undefined ? {} : { skills } });
   await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
     .toBe(RUN);
+  started = Date.parse(String(sent.workspace.server.run!.started_at));
   return sent;
 }
 
@@ -173,12 +174,12 @@ it("gives each line the symbol of its kind, and the shimmer of the live line sto
 // A group with no Chapter read and no search shows the count of its steps. A Run with no stored end time shows no time,
 // and a Run of under one minute shows only seconds.
 it.each([
-  ["no end time", {}, "做了 2 步"],
-  ["an end time 42 s after the start", { ended_at: endedAfter(42) }, "用时 42 秒 · 做了 2 步"],
+  ["no end time", () => ({}), "做了 2 步"],
+  ["an end time 42 s after the start", () => ({ ended_at: endedAfter(42) }), "用时 42 秒 · 做了 2 步"],
 ])("shows the count of the steps of a group with no read and no search, and the time for a Run with %s",
   async (_, end, line) => {
     const { give } = await sendMessage();
-    give({ status: "completed", decision: settled, results: [answer], ...end, timeline: [
+    give({ status: "completed", decision: settled, results: [answer], ...end(), timeline: [
       use(0x31, { kind: "skill_load", state: "done", skill: "noir-voice" }),
       use(0x32, { kind: "memory_read", state: "done", title: "林舟" })] });
 
