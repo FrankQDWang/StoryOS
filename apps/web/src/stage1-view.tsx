@@ -1076,7 +1076,10 @@ function ProjectEditorView({
     const covered = arrivals.now() !== undefined;
     newestRef.current = covered ? chapterId : undefined;
     const stays = covered ? undefined : leaveChapter();
-    /** The author came back to the Chapter of this part before the page left it. The letters since then need the next part. */
+    /**
+     * The author came back to the Chapter of this part before the page left it. The letters since then need the next part, and
+     * the editor of this part takes a caret with no letter.
+     */
     const staysHere = async () => {
       if (arrivals.now()?.hasInput() === true) return shows(state, { still: () => generation === switchGenerationRef.current, anew: true });
       const own = arrivals.now()?.controls.current?.caret?.();
@@ -1571,6 +1574,7 @@ function ProjectEditorView({
     return () => { globalThis.removeEventListener("beforeunload", prompt); };
   }, [writing]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
+  const suggestionChanges = useSyncExternalStore(copies.subscribe, () => copies.otherChanges(selectedChapterId));
   /** True while the page can go on to another Chapter. */
   const pageOpens = () => switchRef.current !== undefined || undoOpensRef.current !== undefined
     || navigationRuns(proposalNavigation);
@@ -1644,9 +1648,6 @@ function ProjectEditorView({
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           sentenceStore={decisionSentenceStore}
-          onDecisionEnd={() => {
-            copies.proposalsChanged();
-          }}
           shownWork={shownWork}
           decisions={authorQueue}
           onDecisionPress={() => { actBegins({ ofChapter: selectedChapter.chapter.chapter_id }); }}
@@ -1735,6 +1736,8 @@ function ProjectEditorView({
           editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp && !leaving}
           // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
           startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
+          suggestionChanges={suggestionChanges}
+          onSuggestionsChange={() => { copies.proposalsChanged(); }}
           persistWorkspace={
             state.editor.kind === "editor-ready"
               && selectedChapter.chapter.chapter_id === currentChapterId

@@ -34,17 +34,19 @@ export interface ChapterCopies {
    */
   chapterRead(chapterId: string): (text: ChapterText) => void;
   /**
-   * Starts a read of the open suggestions of a Chapter. The returned function records the Proposal heads of a
+   * Starts a read of the open suggestions of a Chapter for its display. The returned function records the Proposal heads of a
    * complete list, or `undefined` for a list that is not complete. A list that is not the last list of the Chapter is
    * a change. The function records nothing when the tab learned of a new or changed Proposal after the start.
    */
   suggestionRead(chapterId: string): (heads: readonly string[] | undefined) => void;
   /** False when the last complete list of the open suggestions of the Chapter does not have the Proposal. */
   canBeOpen(chapterId: string, proposalId: string): boolean;
-  /** Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. */
+  /** Reads the open suggestions of a Chapter that no display shows, with no command, and records the list as `suggestionRead` does. */
   readSuggestions(chapterId: string): Promise<void>;
-  /** The tab learned of a new or changed Proposal of the Project. */
+  /** The tab learned of a new or changed Proposal of the Project. The display of the open Chapter then reads its list again. */
   proposalsChanged(): void;
+  /** The number of the Proposal changes that the display of the Chapter did not read. */
+  otherChanges(chapterId: string): number;
   /** The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event is a change. */
   activity(events: readonly { event_id: string; event_kind: string }[]): void;
   /** The pointer came onto (`inside`) or left a Chapter of the contents. */
@@ -104,7 +106,25 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
   const reading = new Set<string>();
   // Each Proposal change starts a new epoch. A read of an earlier epoch records no fact.
   let epoch = 0;
+  // The epochs that the reads of the display of each Chapter started.
+  const ownEpochs = new Map<string, number>();
   let closed = false;
+  const listRead = (chapterId: string, onChange?: () => void) => {
+    const started = epoch;
+    return (heads: readonly string[] | undefined) => {
+      if (closed || started !== epoch) return;
+      const list = heads === undefined ? undefined : [...heads].sort().join("|");
+      // A Proposal can have a target in more than one Chapter, so a new list removes the fact from each copy.
+      if (list === undefined || list !== (lists.get(chapterId) ?? "")) {
+        onChange?.();
+        copies.proposalsChanged();
+      }
+      if (list === undefined) lists.delete(chapterId);
+      else lists.set(chapterId, list);
+      if (list === "") noSuggestion.add(chapterId);
+      changed();
+    };
+  };
   const copies: ChapterCopies = {
     get(chapterId) {
       const text = texts.get(chapterId);
@@ -123,23 +143,11 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
         changed();
       };
     },
-    suggestionRead(chapterId) {
-      const started = epoch;
-      return (heads) => {
-        if (closed || started !== epoch) return;
-        const list = heads === undefined ? undefined : [...heads].sort().join("|");
-        // A Proposal can have a target in more than one Chapter, so a new list removes the fact from each copy.
-        if (list === undefined || list !== (lists.get(chapterId) ?? "")) copies.proposalsChanged();
-        if (list === undefined) lists.delete(chapterId);
-        else lists.set(chapterId, list);
-        if (list === "") noSuggestion.add(chapterId);
-        changed();
-      };
-    },
+    suggestionRead: (chapterId) => listRead(chapterId, () => { ownEpochs.set(chapterId, (ownEpochs.get(chapterId) ?? 0) + 1); }),
     canBeOpen: (chapterId, proposalId) =>
       lists.get(chapterId)?.split("|").some((head) => head.startsWith(`${proposalId}@`)) ?? true,
     readSuggestions(chapterId) {
-      const record = copies.suggestionRead(chapterId);
+      const record = listRead(chapterId);
       return readOpenProposalList(scope, chapterId, baseUrl, fetchImpl).then((listed) => {
         if (listed.kind === "listed") record(listed.complete ? listed.heads : undefined);
       });
@@ -149,6 +157,7 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
       noSuggestion.clear();
       changed();
     },
+    otherChanges: (chapterId) => epoch - (ownEpochs.get(chapterId) ?? 0),
     activity(events) {
       if (events.some((event) => event.event_kind.startsWith("agent_run_"))) copies.proposalsChanged();
     },

@@ -8,13 +8,13 @@ import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { frames } from "./frames.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import {
-  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createBrowserScenario,
 } from "./scenario.ts";
 import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
-  RUN, RETURN_C, seedRun,
+  RUN, RETURN_C, runEvent, seedRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
@@ -467,20 +467,6 @@ it("removes the fact of no open suggestion when a list of the same Proposal has 
   await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
 });
 
-/** An `agent_run_created` event at stream position 1. */
-async function runEvent() {
-  const payload = { kind: "agent_run_created", project_agent_id: "018f0000-0000-7001-8000-000000000451",
-    conversation_id: "018f0000-0000-7001-8000-000000000452",
-    memory_settings_revision: "018f0000-0000-7001-8000-000000000453", run_id: "018f0000-0000-7001-8000-000000000454" };
-  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-000000000455",
-    commandId: "018f0000-0000-7001-8000-000000000456", receiptId: "018f0000-0000-7001-8000-000000000457",
-    correlationId: "018f0000-0000-7001-8000-000000000458", revisionId: REVISION,
-    commitId: "018f0000-0000-7001-8000-000000000459", sequence: "1", occurredAt: "2026-08-20T04:00:01.000Z" });
-  return { ...base, event_schema: "storyos.event.agent-run-created.v1", event_kind: "agent_run_created",
-    aggregate_ref: { kind: "agent_run", id: payload.run_id }, payload,
-    payload_digest: { ...base.payload_digest, value_hex_lowercase: await sha256(JSON.stringify(payload)) } };
-}
-
 it("removes the fact of no open suggestion from each copy at a Proposal change, also for a read in flight", () => {
   const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope,
     baseUrl: location.origin, fetchImpl: async () => { throw new Error("no request"); } });
@@ -511,9 +497,11 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   listed(CHAPTER_B, []);
   listed(CHAPTER_C, ["018f0000-0000-7001-8000-000000000461"]);
   const sameList = facts();
+  // Each change that the display of Chapter B did not read: the first change, the Run event, and the two lists of Chapter C.
+  const others = copies.otherChanges(CHAPTER_B);
   listed(CHAPTER_C);
 
-  expect({ before, after, firstRun, seen, newList, sameList, incomplete: facts() }).toEqual({ before: [true, true],
+  expect({ others, before, after, firstRun, seen, newList, sameList, incomplete: facts() }).toEqual({ others: 3, before: [true, true],
     after: [false, false], firstRun: [false, false], seen: [true, false], newList: [false, false],
     sameList: [true, false], incomplete: [false, false] });
 });
@@ -1118,8 +1106,11 @@ it("keeps the focus and the caret of a click in an Arriving Chapter with no lett
 
     const body = `${"Beta".slice(0, offset)}?${"Beta".slice(offset)}`;
     await expect.poll(workspace.ready).toEqual({ ...READY, body });
-    await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
-      [...PANEL_READS, ACTIVITY], ...SAVE_B);
+    // The changed list of Chapter B takes the fact of Chapter A away, so the display of A reads its list again.
+    const listOfA = openProposals(CHAPTER);
+    const since = { get requests() { return workspace.server.requests.slice(before).filter((name) => name !== listOfA); } };
+    await expectRequests(since, 0, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY], ...SAVE_B);
+    expect(workspace.server.requests.slice(before).filter((name) => name === listOfA).length).toBe(1);
     expect({ reopened, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ reopened: { focus: true,
       caret: offset }, stored: body });
   });

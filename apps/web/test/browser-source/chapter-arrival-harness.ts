@@ -34,7 +34,7 @@ import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEdita
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision, closeTrackedDatabases,
-  createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
+  createAppliedActivityEvent, createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
   requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
 
@@ -1370,4 +1370,18 @@ export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chap
     decision: { kind: "prose_change", decision_id: "018f0000-0000-7001-8000-000000000473", selected: true,
       text: "Kept the voice.", producer_input: "[]", locations, continuation: { kind: "absent" },
       authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
+}
+
+/** An `agent_run_created` event at stream position 1. */
+export async function runEvent() {
+  const payload = { kind: "agent_run_created", project_agent_id: "018f0000-0000-7001-8000-000000000451",
+    conversation_id: "018f0000-0000-7001-8000-000000000452",
+    memory_settings_revision: "018f0000-0000-7001-8000-000000000453", run_id: "018f0000-0000-7001-8000-000000000454" };
+  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-000000000455",
+    commandId: "018f0000-0000-7001-8000-000000000456", receiptId: "018f0000-0000-7001-8000-000000000457",
+    correlationId: "018f0000-0000-7001-8000-000000000458", revisionId: REVISION,
+    commitId: "018f0000-0000-7001-8000-000000000459", sequence: "1", occurredAt: "2026-08-20T04:00:01.000Z" });
+  return { ...base, event_schema: "storyos.event.agent-run-created.v1", event_kind: "agent_run_created",
+    aggregate_ref: { kind: "agent_run", id: payload.run_id }, payload,
+    payload_digest: { ...base.payload_digest, value_hex_lowercase: await sha256(JSON.stringify(payload)) } };
 }
