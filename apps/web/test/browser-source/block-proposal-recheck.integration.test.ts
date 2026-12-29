@@ -292,8 +292,8 @@ it("keeps each line break character of a candidate after typing in it", async ()
     try {
       const text = () => view.surface.querySelector(".block-proposal-text")!;
       view.surface.focus();
-      window.getSelection()!.setBaseAndExtent(text().firstChild!, candidateText.length,
-        text().firstChild!, candidateText.length);
+      const last = text().lastChild!;
+      window.getSelection()!.setBaseAndExtent(last, last.textContent!.length, last, last.textContent!.length);
       document.dispatchEvent(new Event("selectionchange"));
       await applyTrustedInput({ operation: "insert_text", text: "!" });
       void view.writing.flush();

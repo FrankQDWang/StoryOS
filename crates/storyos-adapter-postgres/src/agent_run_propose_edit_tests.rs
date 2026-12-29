@@ -114,6 +114,37 @@ async fn a_valid_call_opens_one_proposal_and_the_run_shows_it() {
     );
 }
 
+/// An Acceptance makes no Block of an empty line (ADR 0106), so the Proposal has none.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_call_with_empty_lines_opens_a_proposal_without_them_and_keeps_its_arguments() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let tool_loop = DeploymentDestination::HostFakeToolLoop;
+    let script = " SCRIPT:split_first_remove_last";
+    let (_, run_id) = revise_run(&store, &admin, ["6be", "6bf"], tool_loop, script).await;
+    let arguments = json_of(
+        &admin,
+        "SELECT (arguments #> '{changes,0,candidate_text}')::text FROM storyos.tool_calls
+          WHERE run_id = $1::text::uuid AND function_name = 'propose_edit'",
+        &[&run_id],
+    )
+    .await;
+
+    assert_eq!(
+        (arguments, proposal_records(&admin, &run_id).await),
+        (
+            json!("\n\nThe river rose.\n"),
+            json!([{
+                "proposal": ["block_edit", "none"],
+                "revisions": [["ready", "valid", "open", "The river rose."]],
+                "operations": [["pending", "unresolved", "The river rose.", 0]],
+                "receipts": [["valid", "The river rose.", "unresolved"]],
+            }]),
+        )
+    );
+}
+
 /// The result of a call that names a Block that the Run did not get (ADR 0117).
 const UNREAD_BLOCK: &str = "The Host refused this call because it names a block that is not in \
                             the last text of its Chapter that this Run got, so no Proposal \

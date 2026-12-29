@@ -290,6 +290,23 @@ pub fn accept_proposal(command: &AcceptProposal) -> AcceptProposalOutcome {
 #[path = "accept_proposal_tests.rs"]
 mod tests;
 
+/// The parts of a candidate that an Acceptance makes Blocks of (ADR 0106).
+fn candidate_parts(candidate: &str) -> impl Iterator<Item = &str> {
+    candidate.split('\n').filter(|part| !part.is_empty())
+}
+
+/// The candidate `text` of the model without its empty lines, because an Acceptance makes no
+/// Block of them. A text of only line feeds stays, because the empty text removes the Block (ADR
+/// 0116).
+pub(crate) fn without_empty_lines(text: &str) -> String {
+    let parts: Vec<&str> = candidate_parts(text).collect();
+    if parts.is_empty() {
+        text.to_owned()
+    } else {
+        parts.join("\n")
+    }
+}
+
 /// The Blocks of an accepted candidate of `target` (ADR 0106). Each line feed of the
 /// candidate ends a part, and an empty part makes no Block. The first part keeps the identity and
 /// the type of the target Block. Each next part is a new paragraph Block with the identity that
@@ -299,7 +316,7 @@ pub fn split_accepted_candidate(
     candidate: &str,
     mut new_block_id: impl FnMut() -> String,
 ) -> Vec<crate::ManuscriptBlock> {
-    let mut parts = candidate.split('\n').filter(|part| !part.is_empty());
+    let mut parts = candidate_parts(candidate);
     let first = crate::ManuscriptBlock {
         text: parts.next().unwrap_or_default().to_owned(),
         ..target.clone()

@@ -54,9 +54,21 @@ function removalDecorations(doc: ProseMirrorNode): Decoration[] {
   return decorations;
 }
 
+/** Each line feed of a candidate, for the space between two paragraphs. A small heading has none. */
+function lineDecorations(doc: ProseMirrorNode): Decoration[] {
+  const decorations: Decoration[] = [];
+  doc.forEach((node, offset) => {
+    if (node.type.name !== "blockProposal" || node.attrs.firstLine === "none") return;
+    for (const { index } of node.textContent.matchAll(/\n/g)) {
+      decorations.push(Decoration.inline(offset + 1 + index, offset + 2 + index, { class: "candidate-line-end" }));
+    }
+  });
+  return decorations;
+}
+
 function changeDecorations(doc: ProseMirrorNode, candidates: readonly CandidateMarks[],
   pair: Pair | undefined): DecorationSet {
-  const decorations: Decoration[] = removalDecorations(doc);
+  const decorations: Decoration[] = [...removalDecorations(doc), ...lineDecorations(doc)];
   candidates.forEach((marks, candidateIndex) => {
     marks.runs.forEach((run, runIndex) => {
       if (!run.changed) return;
@@ -94,8 +106,8 @@ function samePair(first: Pair | undefined, second: Pair | undefined): boolean {
 }
 
 /**
- * The marks on the new words of each candidate, and the pair of the mark under the pointer (S10-REQ-004). They are
- * view decorations only. During an IME composition the plugin only maps them, and it computes them again at its end.
+ * The marks on the new words of each candidate, the pair of the mark under the pointer (S10-REQ-004), and the ends of
+ * the lines of each candidate. They are view decorations only. During an IME composition the plugin only maps them, and it computes them again at its end.
  */
 export function proposalChangeMarks(): Plugin<MarksState> {
   let composing = false;
