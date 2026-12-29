@@ -528,7 +528,7 @@ it("reaches a rename between two letters and their deletions, and no letter come
 });
 
 const NOT_NOW = "这次没有撤销，请稍后再试。";
-/** The answer of a save has the latest open action, also one that the page did not make. */
+/** The Server can have a later action, which another tab made. */
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
   ["a redo", async (workspace) => {
     await renameB(workspace);

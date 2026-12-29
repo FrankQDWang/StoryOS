@@ -106,6 +106,50 @@ it("takes no act of another tab back, also after a switch of the Chapter", async
   expect([workspace.shown().alert, workspace.footer(), count(workspace, UNDO)]).toEqual([undefined, "", 0]);
 });
 
+const nothingAt = async (workspace: Workspace) => {
+  const undos = count(workspace, UNDO);
+  expect(await isDisabled()).toBe(true);
+  await undo();
+  expect([workspace.shown().alert, workspace.footer(), count(workspace, UNDO)]).toEqual([undefined, "", undos]);
+};
+const opensChapter = async (workspace: Workspace, id: string, title: string) => {
+  await userEvent.click(workspace.button(id));
+  await expect.poll(() => workspace.ready().title).toBe(title);
+  await settled(workspace);
+};
+
+it("does nothing for an act in a Chapter that another tab deleted", async () => {
+  const workspace = await start(undefined, (server) => { server.deleteChapter = true; });
+  await opensChapter(workspace, CHAPTER_C, "Chapter C");
+  await end(0);
+  await userEvent.keyboard("c");
+  await expect.poll(() => [workspace.server.texts[CHAPTER_C]!.body, workspace.saveState()]).toEqual(["Gammac", "saved"]);
+  await opensChapter(workspace, CHAPTER, "Chapter A");
+  workspace.server.deleteAsAction(CHAPTER_C);
+  // The page reads the tree with this command.
+  await rename();
+  await expect.poll(tree).toEqual(["Chapter A", "Chapter B!"]);
+  await settled(workspace);
+  await undo();
+  await expect.poll(tree).toEqual(["Chapter A", "Chapter B"]);
+  await settled(workspace);
+  await nothingAt(workspace);
+});
+
+it("names a Chapter one time when another tab changed the text of each step there", async () => {
+  const workspace = await start();
+  await letter(workspace, "x");
+  await opensChapter(workspace, CHAPTER_B, "Chapter B");
+  workspace.server.editElsewhere(CHAPTER);
+  await undo();
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await opensChapter(workspace, CHAPTER, "Chapter A");
+  await expect.poll(() => body(workspace)).toBe("Base\nSecond\nThirdx~");
+  await nothingAt(workspace);
+  await opensChapter(workspace, CHAPTER_B, "Chapter B");
+  await nothingAt(workspace);
+});
+
 // The page cannot name a command whose answers did not come, and the Server takes back only its latest open action.
 it("takes no earlier act back after a command that applied and whose answers were lost", async () => {
   const workspace = await start();

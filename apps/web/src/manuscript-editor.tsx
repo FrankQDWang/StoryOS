@@ -470,7 +470,7 @@ export function ManuscriptEditor({
     can: (move) => {
       if (editor === null || editorStoppedRef.current?.() === true) return false;
       if (takesPress()) return undo!.can(move);
-      return (presses?.count ?? 0) > 0 || (move === "redo" ? history?.next("redo") !== undefined : presses?.hasAct() ?? true);
+      return move === "undo" ? presses?.takesUndo === true : (presses?.count ?? 0) > 0 || history?.next("redo") !== undefined;
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },

@@ -123,6 +123,24 @@ it("deletes the only Chapter after the result of a lost Undo", async () => {
   await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
 });
 
+// The second press has no editor, and it finds its act only in the one that opens.
+it("takes the delete and the letter back at two fast presses, and gives the letter again at ⇧⌘Z", async () => {
+  const workspace = await open();
+  await workspace.typeAtEnd("a");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Gammaa", "saved"]);
+  await deleteOnly();
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await key();
+  workspace.server.release(UNDO);
+  const seen = () => [workspace.shown().body, workspace.saveState(), workspace.shown().editable, workspace.shown().alert,
+    workspace.server.texts[CHAPTER_C]?.body, undos(workspace)];
+  await expect.poll(seen).toEqual(["Gamma", "saved", true, undefined, "Gamma", 1]);
+  await key("{Meta>}{Shift>}z{/Shift}{/Meta}");
+  await expect.poll(seen).toEqual(["Gammaa", "saved", true, undefined, "Gammaa", 1]);
+});
+
 it("goes on in the editor with the step before the delete", async () => {
   const workspace = await open();
   await workspace.typeAtEnd("a");

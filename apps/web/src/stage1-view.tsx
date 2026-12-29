@@ -42,7 +42,7 @@ import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { leavesEmptyProject, type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
-import { UndoPresses } from "./undo-presses.ts";
+import type { UndoPresses } from "./undo-presses.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import type {
   ControlledProjectState,
@@ -281,8 +281,7 @@ const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGE
 
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
   tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
-const laterChapterMessage = (title: string | undefined) =>
-  `无法撤销：最近的修改在${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
+const laterChapterMessage = (title: string) => `无法撤销：最近的修改在《${title}》里，请先到那一章撤销。`;
 /** The sentence above the Chapter title. One of an Undo shows until the next act of the author. */
 type ShownSentence = { text: string; ofUndo: boolean };
 
@@ -1549,7 +1548,7 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoLaterChapterError) {
-      showUndoSentence(laterChapterMessage(chapterName(shownTree, error.chapterId)));
+      showUndoSentence(laterChapterMessage(error.title));
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
@@ -2307,8 +2306,7 @@ function Stage1View({
     if (next.kind === "empty-project-ready" && waitingStore.current?.press === undefined) waitingStore.current = undefined;
     setCurrent(next);
   };
-  const [presses] = useState((): UndoPresses => new UndoPresses((): boolean => histories.hasAct(authorQueue.snapshot().entries)));
-  const { edits, view: projectEdit } = useProjectEdit({ current, endUndos: () => { presses.end(); authorQueue.dropUndos(); },
+  const { edits, view: projectEdit } = useProjectEdit({ current, endUndos: () => { histories.presses.end(); authorQueue.dropUndos(); },
     show: (next) => { void shows(next, { anew: true }); }, rests: () => newChapterRests(),
     open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
   // The rename and the change of the default first line of the open Project wait for each other, and stay through each
@@ -2352,7 +2350,7 @@ function Stage1View({
     send: (request, key, limitMs) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, limitMs),
     newKey: () => uuidV7(cryptoImpl),
   }));
-  const [histories] = useState((): ChapterHistories => createChapterHistories(presses));
+  const [histories] = useState((): ChapterHistories => createChapterHistories(() => authorQueue.snapshot()));
   const caretStore = useRef<ChapterCaret>(undefined);
   const waitingStore = useRef<WaitingSelection>(undefined);
   const [openPauses] = useState(() => createRetryPauses(writingTimers));
@@ -2537,7 +2535,7 @@ function Stage1View({
             : { chapterId: openChapterOf(next), selection: jumpAfterWait(CHAPTER_START, pressed) } }) }}
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
-        presses={presses}
+        presses={histories.presses}
         acts={histories.acts}
         authorQueue={authorQueue}
         newChapters={newChapters}

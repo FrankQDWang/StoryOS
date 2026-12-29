@@ -11,7 +11,7 @@ import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts"
 import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
-import { type Entry, isWork, type QueueEntry, undosOf } from "./author-queue.ts";
+import { isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
 import type { TreeChange } from "./tree-acts.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
@@ -97,8 +97,8 @@ export class ServerActs {
   elsewhere(chapterId: string): ActPlace[] {
     return this.#acts.flatMap(({ place, chapterId: of }) => of === undefined || of === chapterId ? [] : [{ place, chapterId: of }]);
   }
-  /** True when the page has an act that no Author Undo of `taken` takes back. */
-  has(taken: ReadonlySet<bigint | undefined>): boolean { return this.#acts.some(({ action }) => !taken.has(action)); }
+  /** The acts that no Author Undo of `taken` takes back. */
+  besides(taken: ReadonlySet<bigint | undefined>): readonly ServerAct[] { return this.#acts.filter(({ action }) => !taken.has(action)); }
 
   /** The act with the latest action. */
   get latestOpen(): ServerAct | undefined {
@@ -107,12 +107,18 @@ export class ServerActs {
 
   /** The latest press before `before` of `chapterId` or of each Chapter. `taken` has the acts whose Author Undo waits or runs. */
   latest(chapterId: string, taken: ReadonlySet<bigint | undefined>, before: number): ServerAct | undefined {
-    return this.#acts.filter((act) => !taken.has(act.action) && act.place < before && (act.chapterId === undefined || act.chapterId === chapterId))
+    return this.besides(taken).filter((act) => act.place < before && (act.chapterId === undefined || act.chapterId === chapterId))
       .sort((left, right) => left.place - right.place || (left.action < right.action ? -1 : 1)).at(-1);
   }
 
   /** The Server takes nothing back past `action`, so it and each act before it leave. */
   noWayPast(action: bigint): void { this.#acts = this.#acts.filter((act) => act.action > action); }
+
+  /** Another tab moved the Author Undo Frontier from `action` to `frontier`. */
+  movedTo(frontier: string | null | undefined, action: bigint): void {
+    this.frontierIs(frontier);
+    if (BigInt(frontier ?? 0) > action) this.noWayPast(action);
+  }
 
   /** The answer of an Author Undo gives the Author Undo Frontier. Each command waits for an Undo that is out, so each later act is closed. */
   frontierIs(frontier: string | null | undefined): void {
@@ -315,11 +321,20 @@ export interface ChapterHistory {
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
-export function createChapterHistories(presses = new UndoPresses()) {
+export function createChapterHistories(queue: () => Pick<QueueState, "confirmed" | "entries">) {
   const histories = new Map<string, ChapterHistory>();
   const acts = new ServerActs();
+  /** True when ⌘Z has an act of this page to take back, in each Chapter that the tree shows. */
+  const hasAct = (): boolean => {
+    const state = queue();
+    const undos = undosOf(state.entries);
+    const shows = (chapterId: string | undefined) => chapterId === undefined || state.confirmed === undefined || shownTitle(state, chapterId) !== undefined;
+    return openWorks(state.entries, undos).some((entry) => isCommand(entry) || shows(entry.act.chapterId))
+      || acts.besides(new Set(undos.map(({ action }) => action))).some(({ chapterId }) => shows(chapterId))
+      || [...histories].some(([id, { edits }]) => edits.next("undo") !== undefined && shows(id));
+  };
   return {
-    presses,
+    presses: new UndoPresses(hasAct),
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
     /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter. */
@@ -371,12 +386,6 @@ export function createChapterHistories(presses = new UndoPresses()) {
       if (act !== undefined) acts.begun = acts.last = nextPlace();
     },
     acts,
-    /** True when ⌘Z has an act of this page to take back, in each Chapter. */
-    hasAct(entries: readonly Entry[]): boolean {
-      const undos = undosOf(entries);
-      return entries.some((entry) => isWork(entry) && !undos.some(({ of }) => of === entry.key))
-        || acts.has(new Set(undos.map(({ action }) => action))) || [...histories.values()].some(({ edits }) => edits.next("undo") !== undefined);
-    },
   };
 }
 export type ChapterHistories = ReturnType<typeof createChapterHistories>;

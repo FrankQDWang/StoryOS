@@ -464,6 +464,27 @@ it("does a ⇧⌘Z from the open of a search result in the Chapter of the result
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", undefined, "saved"]);
 });
 
+// The letter of Chapter B is only a ⇧⌘Z then, so the page has no act that ⌘Z takes back.
+it.each(["the key", "the ⋯"])("takes a ⇧⌘Z away with a ⌘Z after it while a Chapter opens: %s", async (way) => {
+  const workspace = await stepInB();
+  await opens(workspace, "Chapter B");
+  await undo();
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", undefined, "saved"]);
+  await opens(workspace, "Chapter A");
+  await resultWaits(workspace, SWITCH);
+  await redo();
+  if (way === "the key") await undo();
+  else {
+    await click("[data-manuscript-more]");
+    await click('[data-manuscript-menu] [data-menu-row="undo"]:not(:disabled)');
+  }
+  const edits = count(workspace, AUTHOR_EDITS);
+  workspace.server.release(SWITCH);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable]).toEqual(["Chapter B", false, true]);
+  await frames(10);
+  expect([inB(workspace), count(workspace, AUTHOR_EDITS)]).toEqual([["Chapter B", "Beta", "", undefined, "saved"], edits]);
+});
+
 it("keeps a press through a switch whose two answers do not come", async () => {
   const workspace = await typed();
   workspace.server.lostSwitch = 2;

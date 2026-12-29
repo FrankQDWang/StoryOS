@@ -97,6 +97,10 @@ export const isUndo = (entry: Entry): entry is UndoEntry => "closes" in entry;
 export const isWork = (entry: Entry): boolean => isCommand(entry) || isDecision(entry);
 /** The presses of ⌘Z and ⇧⌘Z that wait or run. */
 export const undosOf = (entries: readonly Entry[]): readonly UndoEntry[] => entries.filter(isUndo);
+/** The acts with no answer that ⌘Z can take back and that none of `undos` is for. */
+export const openWorks = (entries: readonly Entry[], undos = undosOf(entries)): readonly (QueueEntry | DecisionEntry)[] =>
+  entries.filter((entry) => isCommand(entry) || isDecision(entry))
+    .filter((entry) => isCommand(entry) || entry.phase === "waits" || entry.phase === "released").filter(({ key }) => !undos.some(({ of }) => of === key));
 
 /** Resolves when `rests` holds for the entries of `queue`. */
 export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, rests: (entries: readonly Entry[]) => boolean): Promise<void> =>
@@ -160,6 +164,9 @@ export interface QueueState {
   /** True from a press until the last entry and the steps of the view around it ended. An Author Undo alone does not count. */
   runs: boolean;
 }
+/** The title of a Chapter in the tree that the page shows, or undefined when that tree does not have it. */
+export const shownTitle = ({ confirmed, entries }: Pick<QueueState, "confirmed" | "entries">, chapterId: string): string | undefined =>
+  confirmed && shownWith(confirmed, entries).volumes.flatMap(({ chapters }) => chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 
 /** What the view that shows the page gives to the queue. The queue asks for it at the time of use, and not at the press. */
 export interface QueueView {
@@ -204,7 +211,7 @@ export interface AuthorQueue {
   ask: (action: bigint) => Promise<void>;
   /** `run` does an Author Undo at its turn. Gives the end of it. */
   undoing: (run: (entry: UndoEntry | AskEntry) => Promise<void>) => () => void;
-  changeUndo: (key: string, change: Partial<UndoTarget> & Pick<UndoEntry, "out">) => void;
+  changeUndo: (key: string, change: Partial<UndoTarget> & Partial<Pick<UndoEntry, "out" | "text" | "ended">>) => void;
   /** The Server took the command of the tree of this Author Undo back. A tree read from before that does not count. */
   undone: (key: string) => void;
   /** Takes an Author Undo out. */

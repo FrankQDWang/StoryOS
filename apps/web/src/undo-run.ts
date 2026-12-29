@@ -20,10 +20,10 @@ export class AuthorUndoUnavailableError extends Error {
 
 /** The latest act of this page is in another Chapter, so ⌘Z takes nothing back here (ADR 0152). */
 export class AuthorUndoLaterChapterError extends Error {
-  readonly chapterId: string;
-  constructor(chapterId: string) {
+  readonly title: string;
+  constructor(title: string) {
     super("The latest action is in another Chapter");
-    this.chapterId = chapterId;
+    this.title = title;
   }
 }
 
@@ -130,12 +130,12 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
   if (!saved) return unchanged();
   const { session } = writing.snapshot();
   const frontier = String(entry.action);
-  /** The Server has a later act, for example of another tab, and it takes nothing back past that. So the next press is for a later step of the page. */
-  const isLater = () => {
-    history.acts.noWayPast(BigInt(frontier));
+  const latest = latestOpen(history, session);
+  if (latest !== frontier) {
+    // The Server takes nothing back past a later act, for example of another tab. So the next press is for an earlier text step of the page.
+    history.acts.movedTo(latest, BigInt(frontier));
     return unchanged(true);
-  };
-  if (latestOpen(history, session) !== frontier) return isLater();
+  }
   // With no network, an Undo that waits for its answer takes the input of the author away.
   if (entry.closes && navigator.onLine === false) return unchanged();
   const { base_snapshot: base } = session;
@@ -169,6 +169,7 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
     if (next !== undefined) history.acts.frontierIs(next.author_undo_frontier_sequence);
     switch (effect.kind) {
       case "reversal_required":
+        history.acts.noWayPast(BigInt(frontier));
         return { kind: "applied", session: next, noCard: false, reversal: true };
       case "compensated": {
         history.acts.frontierIs(effect.author_undo_frontier_sequence);
@@ -184,9 +185,11 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
       }
       case "conflicted":
         if (next !== undefined) workspace.texts.installs(next);
-        return isLater();
+        // With `wrong_target_head`, the act is still the latest open one, and only the base of the page was an earlier one.
+        if (effect.reason === "frontier_mismatch") history.acts.movedTo(effect.current_author_undo_frontier_sequence, BigInt(frontier));
+        return unchanged(true);
       case "unavailable":
-        // The Server takes nothing back past its latest action, so the next press is for a later step of the page.
+        // The Server takes nothing back past its latest action, so the next press is for an earlier text step of the page.
         history.acts.noWayPast(BigInt(frontier));
         return failed(new AuthorUndoUnavailableError(effect.reason));
       default:

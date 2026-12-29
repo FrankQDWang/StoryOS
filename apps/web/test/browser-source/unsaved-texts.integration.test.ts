@@ -30,7 +30,7 @@ const subscribe = (listener: () => void) => {
 beforeEach(() => {
   listeners.clear();
   server = createTextServer();
-  history = createChapterHistories().of(CHAPTER);
+  history = createChapterHistories(() => ({ confirmed: undefined, entries: [] })).of(CHAPTER);
   opens = 0;
 });
 afterEach(async () => {

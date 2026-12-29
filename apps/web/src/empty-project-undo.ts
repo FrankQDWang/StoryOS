@@ -70,13 +70,14 @@ export function useEmptyProjectUndo({ projectId, opened, changes, acts, open, pr
         },
         readFrontier: async (limited) => (await getManuscriptTree({ baseUrl, projectId, fetchImpl: limited })).author_undo_frontier_sequence });
       if ("failure" in end && end.failure === "moved") {
-        acts.frontierIs(end.frontier);
+        acts.movedTo(end.frontier, BigInt(source));
         if (BigInt(end.frontier ?? 0) < BigInt(source)) authorQueue.undone(key);
       }
       const effect = "failure" in end ? undefined : end.result;
       answered = effect !== undefined;
       if (effect?.kind !== "compensated") {
-        if (effect !== undefined) acts.noWayPast(BigInt(source));
+        if (effect?.kind === "conflicted") acts.movedTo(effect.current_author_undo_frontier_sequence, BigInt(source));
+        else if (effect !== undefined) acts.noWayPast(BigInt(source));
         told = effect?.kind === "unavailable" ? AUTHOR_UNDO_UNAVAILABLE_MESSAGES[effect.reason]
           : AUTHOR_UNDO_UNCHANGED_MESSAGE;
       }

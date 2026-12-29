@@ -315,6 +315,10 @@ it("keeps the earlier text while the undo has no answer, and finds the result wi
   expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
 });
 
+/** An Undo with no effect. */
+const unchanged = (effect: object) => ({ ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
+  authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect });
+
 it("opens the later Revision of another tab", async () => {
   // The page opens again with a new Editor Session.
   const workspace = await start(ONE, (server) => { server.sessionBases = true; });
@@ -327,12 +331,53 @@ it("opens the later Revision of another tab", async () => {
     server.editElsewhere(CHAPTER);
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Later.\nSecond\nThird",
       blocks: blocks!.map((block, at) => at === 0 ? { ...block, text: "Later." } : block) };
-    return { ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
-      authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect: { kind: "conflicted", reason: "wrong_target_head" } };
+    return unchanged({ kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: server.act("tree", () => {}) });
   };
   await undo();
   await expect.poll(() => [body(workspace), workspace.saveState(), workspace.shown().editable])
     .toEqual(["Later.\nSecond\nThird", "saved", true]);
+});
+
+// Another tab changed the text and took that back, so the Acceptance is the latest open act again, on a later Revision.
+it("takes the Acceptance back at the press after a conflict of only the base", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  await accepted(workspace);
+  server.undo = true;
+  server.undoAnswer = () => {
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, revision: "018f0000-0000-7001-8000-000000263201" };
+    return unchanged({ kind: "conflicted", reason: "wrong_target_head" });
+  };
+  await undo();
+  await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.saveState()]).toEqual([NEW, UNCHANGED, "saved"]);
+  server.undo = false;
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.shown().alert, buttons(), workspace.saveState()])
+    .toEqual([OLD, OLD, undefined, READY, "saved"]);
+  expect(count(workspace, UNDO)).toBe(2);
+});
+
+// The reversal is a later act of the Server, and nothing goes back past it.
+it("goes on to the letter before the Acceptance at the press after a reversal", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  await end(2);
+  await userEvent.keyboard("p");
+  await expect.poll(workspace.saveState).toBe("saved");
+  await accepted(workspace, `${NEW}p`);
+  server.undo = true;
+  server.undoAnswer = () => {
+    const author_action_sequence = server.act("barrier");
+    return { ...undoFixture, receipt: { ...undoFixture.receipt, result: "proposal_revised", author_action_sequence, authoritative_commit_ids: [],
+      authoritative_revision_ids: [], proposal_revision_ids: ["018f0000-0000-7001-8000-000000263202"] },
+    effect: { kind: "reversal_required", proposal_id: "018f0000-0000-7001-8000-000000263203",
+      proposal_revision_id: "018f0000-0000-7001-8000-000000263202", author_action_sequence, source_sequence: "2" } };
+  };
+  await undo();
+  await expect.poll(() => [body(workspace), workspace.footer(), workspace.saveState()]).toEqual([`${NEW}p`, "", "saved"]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.shown().alert, workspace.saveState()]).toEqual([NEW, NEW, undefined, "saved"]);
+  expect(count(workspace, UNDO)).toBe(1);
 });
 
 it("shows the other Chapter at a click during the wait, and the switch waits for the undo", async () => {
