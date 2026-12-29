@@ -132,19 +132,22 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     const secondaryOutcome = secondary.outcome;
     const proposalId = secondaryOutcome.proposal_id;
     const proposalRoute = (url: URL) => url.pathname.endsWith(`/proposals/${proposalId}`);
-    for (const fault of ['stale', 'deleted', 'wrong_scope']) {
+    for (const fault of ['decided', 'deleted', 'wrong_scope']) {
       phase = fault;
       let observedFault = false;
       let switched = false;
       const currentRoute = (url: URL) => url.pathname.endsWith('/current-chapter');
-      if (fault === 'stale') await page.route(currentRoute, async route => {
+      if (fault === 'decided') await page.route(currentRoute, async route => {
         const response = await route.fetch(); switched = true; await route.fulfill({ response });
       });
       await page.route(proposalRoute, async route => {
         const response = await route.fetch();
         const body = await response.json();
-        if (fault === 'stale' && !switched) return route.fulfill({ response });
-        if (fault === 'stale') body.proposal.revision_id = id();
+        if (fault === 'decided' && !switched) return route.fulfill({ response });
+        // A later Revision with the part still pending is a good target, so the fault is a part that is decided.
+        if (fault === 'decided') for (const operation of body.proposal.operations) {
+          Object.assign(operation, { resolution: 'rejected', reservation_state: 'resolved' });
+        }
         if (fault === 'wrong_scope') body.project_scope.project_id = id();
         await route.fulfill(fault === 'deleted' ? { status: 404, json: { code: 'not_found' } } : { response, json: body });
         observedFault = true;
@@ -152,10 +155,10 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       await page.locator(`[data-proposal-location="${firstOutcome.operation_id}"]`).click();
       await expect(page.locator('.editor-panel [role="alert"]')).toBeVisible();
       await expect.poll(() => observedFault).toBe(true);
-      await expect(page.locator('.editor-panel h2')).toHaveText(fault === 'stale' ? 'Chapter A' : 'Chapter B');
+      await expect(page.locator('.editor-panel h2')).toHaveText(fault === 'decided' ? 'Chapter A' : 'Chapter B');
       await expect(page.locator('[data-manuscript-editor]')).toHaveAttribute('contenteditable', 'true');
       await page.unroute(proposalRoute);
-      if (fault === 'stale') await page.unroute(currentRoute);
+      if (fault === 'decided') await page.unroute(currentRoute);
       await page.locator('[data-proposal-return]').click();
       await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
       await expect(page.locator('.editor-panel [role="alert"]')).toHaveCount(0);
