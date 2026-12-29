@@ -62,8 +62,10 @@ const composes = async () => {
   await expect.poll(() => element("[data-manuscript-editor]")!.innerText).toContain("zhong");
 };
 const confirms = (text: string) => applyTrustedInput({ operation: "insert_text", text });
-/** The browser moves the caret of an arrow key after the answer to the key. */
-const caretMoved = () => expect.poll(() => document.getSelection()?.anchorOffset).toBe(1);
+/** The browser moves the caret of an arrow key after the answer to the key, and only in a text with the focus. */
+const caretMoved = () => expect.poll(() => ({ offset: document.getSelection()?.anchorOffset,
+  inText: document.activeElement === element("[data-manuscript-editor]"), window: document.hasFocus() }))
+  .toEqual({ offset: 1, inText: true, window: true });
 const lastRow = () => element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
 const deletes = async (chapterId: string) => {
   for (const row of [`[data-chapter-menu="${chapterId}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);

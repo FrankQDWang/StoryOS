@@ -632,6 +632,8 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       class: "manuscript-editor",
       "data-manuscript-editor": "",
       "data-manuscript-block-id": blockId,
+      // Without it, the browser takes the focus away when the editor stops its input, and the caret does not come back (#1934).
+      tabindex: "0",
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
       const { key } = event;
