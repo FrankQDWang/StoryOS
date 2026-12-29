@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AgentRunReadSelection, DestinationRequest, ModelProviderAdapter, ModelStreamSink, Observation,
-    PreDispatchRefusal, PreparedRequest, ProjectScope,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, RunPlace,
 };
 use storyos_core::{ADVISORY_TEXT, AgentRunStatus, ContextSourceClass, RESEARCH_TOOL_OFFER};
 
@@ -328,19 +328,20 @@ async fn a_new_transport_and_a_rebuilt_full_input_send_the_earlier_turns() {
 
 /// Admits a Run with `message` on the Agent Plan route in the Conversation of `first`, makes the
 /// last selected item of its record `count` tokens long, and completes the Run. The window after
-/// the output bound is 1,048,576 - 32,768 = 1,015,808 tokens. Returns the status, the refusal,
-/// and the count of the Model Attempts of the Run.
+/// the output bound is 1,048,576 - 32,768 = 1,015,808 tokens. Returns the Run, and its status, its
+/// refusal, and the count of its Model Attempts.
 async fn long_plan_run(
     store: &PostgresProjectReader,
     admin: &Client,
     (scope, chapter_id): (&ProjectScope, &str),
-    (first, message, prefix): (&str, &str, &str),
+    (first, message, prefix, place): (&str, &str, &str, RunPlace),
     count: &str,
-) -> Value {
+) -> (String, Value) {
     let run_id = Admission {
         destination: plan(),
         message,
         conversation: conversation_of(first),
+        place,
         ..Default::default()
     }
     .admit(store, scope, chapter_id, prefix)
@@ -362,7 +363,7 @@ async fn long_plan_run(
         .await
         .unwrap();
     complete_plan(store, admin, scope, &run_id).await;
-    json_of(
+    let outcome = json_of(
         admin,
         "SELECT jsonb_build_array(status, settlement->>'capability',
                 (SELECT count(*) FROM storyos.model_attempts AS attempt
@@ -370,7 +371,8 @@ async fn long_plan_run(
            FROM storyos.agent_runs AS run WHERE run_id = $1::text::uuid",
         &[&run_id],
     )
-    .await
+    .await;
+    (run_id, outcome)
 }
 
 /// ADR 0056 and ADR 0102: the expected input of a full input with no prior response
@@ -406,12 +408,12 @@ async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the
         &store,
         &admin,
         project,
-        ("48e", FULL, "48f"),
+        ("48e", FULL, "48f", RunPlace::AfterNewest),
         "1015807 - OTHERS",
     );
 
     assert_eq!(
-        (refused.await, served.await.unwrap().len()),
+        (refused.await.1, served.await.unwrap().len()),
         (json!(["refused", "conversation_too_long", 0]), 1)
     );
 }
@@ -489,7 +491,8 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
 }
 
 /// ADR 0102: a prior binding with no response reference sends the full input, so the
-/// earlier turns count, and the Run refuses before the dispatch above the window.
+/// earlier turns count, and the Run refuses before the dispatch above the window. A new version of
+/// that Run gets the same refusal, so its turn has no 重新生成 (#2656).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_prior_binding_with_no_reference_sends_a_full_input_that_must_fit() {
@@ -508,10 +511,16 @@ async fn a_prior_binding_with_no_reference_sends_a_full_input_that_must_fit() {
         .unwrap();
     let project = (&scope, chapter_id.as_str());
     let message = "Make Mara older.";
-    let refused = long_plan_run(&store, &admin, project, ("493", message, "494"), "1015808");
+    let run = |prefix, place| {
+        let turn = ("493", message, prefix, place);
+        long_plan_run(&store, &admin, project, turn, "1015808")
+    };
+    let (run_id, refused) = run("494", RunPlace::AfterNewest).await;
+    let (_, version) = run("4a7", RunPlace::VersionOf { run_id }).await;
 
+    let expected = json!(["refused", "conversation_too_long", 0]);
     assert_eq!(
-        (refused.await, served.await.unwrap().len()),
-        (json!(["refused", "conversation_too_long", 0]), 1)
+        (refused, version, served.await.unwrap().len()),
+        (expected.clone(), expected, 1)
     );
 }

@@ -154,7 +154,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   root.querySelector<HTMLButtonElement>("[data-begin-rename-project]")!.click();
   await expect.poll(() => row.querySelector('form[data-rename] input[name="rename-title"]')).not.toBeNull();
   const input = row.querySelector<HTMLInputElement>('form[data-rename] input[name="rename-title"]')!;
-  const renaming = { title: getComputedStyle(title).display, value: input.value,
+  const renaming = { title: getComputedStyle(title).display, value: input.value, selected: getSelection()!.toString(),
     font: getComputedStyle(input).fontFamily.startsWith('"Noto Serif SC"'),
     wide: input.getBoundingClientRect().width > row.getBoundingClientRect().width / 2,
     // The menu stays on the line of the input.
@@ -166,7 +166,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
     hidden: { menu: "0", row: "rgba(0, 0, 0, 0)" },
     focused: { active: true, menu: "1" },
     hovered: { menu: "1", row: HOVER },
-    renaming: { title: "none", value: "First Novel", font: true, wide: true, inline: true },
+    renaming: { title: "none", value: "First Novel", selected: "First Novel", font: true, wide: true, inline: true },
     unexpected: [],
   });
 });

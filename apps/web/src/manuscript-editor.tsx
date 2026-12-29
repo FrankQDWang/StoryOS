@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 
 import { heldBlocksKey, type HeldBlock, isHeld, keepsPlace, keptPlaceKey, landsPlace, leavesRemoved, shownBlocks, shownElement } from "./accepted-at-click.ts";
 import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidate-input-rule.ts";
@@ -43,7 +44,8 @@ import {
 
 import { keptPlaces, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
-import { jumpEnded, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
+import { dropHeldKey, jumpEnded, jumpOpens, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
+import { showStart, useLastPlace } from "./last-place.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
@@ -123,12 +125,14 @@ export interface ManuscriptEditorProps {
    */
   arrival?: ArrivalSink | undefined;
   /**
-   * The selection that the editor takes, with the focus, when it starts, as the caret of a hand-over or of a source
-   * link. It takes them only by the rule of chapter-open-focus.ts.
+   * The selection that the editor takes, with the focus, when it starts, as the one of a source link. It takes them only
+   * by the rule of chapter-open-focus.ts.
    */
   initialSelection?: EditorSelection | undefined;
   /** The selection that the editor takes from the editor part before it when it starts. The editor clears it after the use. */
   keptCaret?: { current: KeptCaret | undefined } | undefined;
+  /** The last place of the author in the Chapter: by the rule of `useLastPlace`. */
+  lastPlace?: Parameters<typeof useLastPlace>[1]["places"];
   /**
    * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
    * `undefined` for each edit that it takes (ADR 0136).
@@ -173,6 +177,12 @@ function syncManuscriptSurface(
   );
 }
 
+/** ProseMirror focuses only an editable view, and a read-only Arriving Chapter keeps the focus too (#1934). */
+function focusText(view: EditorView) {
+  if (view.editable) view.focus();
+  else view.dom.focus({ preventScroll: true });
+}
+
 const blockIdsOf = (blocks: readonly ManuscriptParagraph[] | undefined) => (blocks ?? []).map((block) => block.manuscript_block_id);
 
 export function ManuscriptEditor({
@@ -193,6 +203,7 @@ export function ManuscriptEditor({
   arrival,
   initialSelection,
   keptCaret,
+  lastPlace,
   onEditLimit,
 }: ManuscriptEditorProps) {
   const readOnlyTab = useReadOnlyTab();
@@ -361,7 +372,6 @@ export function ManuscriptEditor({
     onTransaction({ editor: current, transaction }) {
       // The text of a refused composition stays apart until its end draws the start document again.
       if (refusedCompositionRef.current !== undefined && !isStoryosHydrateTransaction(transaction)) return;
-      arrivalRef.current?.select({ anchor: current.state.selection.anchor, head: current.state.selection.head });
       const nextBlocks = readManuscriptParagraphs(current.state.doc);
       if (nextBlocks === undefined) return;
       const source = referenceSourceRef.current;
@@ -380,6 +390,7 @@ export function ManuscriptEditor({
       syncManuscriptSurface(current.view.dom, nextBlocks);
       const selectedBefore = selectedRef.current;
       const selectedAfter = selectedPlaces(current.state.doc, current.state.selection);
+      arrivalRef.current?.select({ selected: selectedAfter, blocks: blockIdsOf(nextBlocks), focused: true });
       if (!composingRef.current) {
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
@@ -473,7 +484,10 @@ export function ManuscriptEditor({
       return move === "undo" ? presses?.takesUndo === true : (presses?.count ?? 0) > 0 || history?.next("redo") !== undefined;
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
-    focus: () => { editor?.view.focus(); },
+    focus: () => {
+      dropHeldKey();
+      editor?.view.focus();
+    },
     caret: () => {
       if (editor === null) return undefined;
       const kept = keptPlaceKey.getState(editor.state);
@@ -503,7 +517,7 @@ export function ManuscriptEditor({
     const [anchor, head] = places === undefined ? [] : [positionOf(doc, places.anchor), positionOf(doc, places.head)];
     if (anchor === undefined || head === undefined) return false;
     editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, head)));
-    if (focused && showsJump()) editor.view.focus();
+    if (focused && showsJump()) focusText(editor.view);
     return true;
   };
   // A caret in a candidate waits until its card shows, or until an act of the author.
@@ -575,7 +589,10 @@ export function ManuscriptEditor({
     else editor.view.dom.tabIndex = -1;
   }, [editable, editor, arrival]);
 
-  // The editor of a hand-over starts with the caret of the Arriving Chapter.
+  useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
+    goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined && writing === undefined });
+
+  // A new Chapter, a source link, or ⌘Z opens its Chapter at the start.
   useEffect(() => {
     if (editor === null || initialSelection === undefined || !showsJump(initialSelection)) return;
     const size = editor.state.doc.content.size;
@@ -583,9 +600,9 @@ export function ManuscriptEditor({
     const { doc } = editor.state;
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(initialSelection.anchor)),
       doc.resolve(clamp(initialSelection.head)))));
-    // ProseMirror focuses only an editable view, and a read-only Arriving Chapter keeps the focus too (#1934).
-    if (editor.isEditable) editor.view.focus();
-    else editor.view.dom.focus({ preventScroll: true });
+    showStart(editor.view);
+    dropHeldKey();
+    focusText(editor.view);
   }, [editor]);
 
   useEffect(() => {
@@ -678,6 +695,7 @@ export function ManuscriptEditor({
         proposal.proposalId === focusProposal.proposalId && proposal.operationId === focusProposal.operationId
         && proposal.blockId === focusProposal.blockId)) {
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
+      jumpOpens();
     }
     const shown = jumpShown();
     showCards(undidCards && keptPlaceKey.getState(editor.state) === undefined);
@@ -736,8 +754,10 @@ export function ManuscriptEditor({
       }
       return;
     }
-    if (editable) placedRef.current = focusPlace;
-    else revealedRef.current = focusPlace;
+    if (editable) {
+      placedRef.current = focusPlace;
+      jumpOpens();
+    } else revealedRef.current = focusPlace;
     placedFocusRef.current = focusProposal;
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;

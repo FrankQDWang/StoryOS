@@ -64,7 +64,7 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
   const inView = end.bottom > Math.max(0, view?.top ?? 0)
     && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);
   const firstLine = kind === undefined ? undefined : shownFirstLine(editor.state, block);
-  return { from, to, entries, kind, firstLine, count: chapterCharacterCount([selectedText(editor, { from, to })]),
+  return { from, to, entries, kind, firstLine, count: chapterCharacterCount([editor.state.doc.textBetween(from, to)]),
     top: start.top, bottom: end.bottom, left: end.left, inView };
 }
 

@@ -27,7 +27,8 @@ const matchId = (index: number) => `${MATCHES_ID}-${index}`;
 const BEFORE_SHOWN = 10;
 
 type SearchOutcome =
-  | { kind: "ready"; query: string; page: SearchManuscriptResponse }
+  /** `again`: a later read of the same text, so the list keeps its scroll place and its highlighted match. */
+  | { kind: "ready"; query: string; page: SearchManuscriptResponse; again?: true }
   | { kind: "projection_not_ready" | "unavailable"; query: string };
 
 type Match = SearchManuscriptResponse["items"][number];
@@ -62,6 +63,16 @@ function opensSearch(event: KeyboardEvent): boolean {
 /** The identity of a match: its Chapter, its Block, and its range. */
 const matchKey = (match: Match) => `${match.chapter_id}:${match.manuscript_block_id}:${match.start}:${match.end}`;
 
+/** The match of `items` at `key`, or else the nearest one in the same Block: a save can move the range of a match. */
+function keptMatch(items: readonly Match[], key: string | undefined): string | undefined {
+  if (key === undefined || items.some((item) => matchKey(item) === key)) return key;
+  const [chapterId, blockId, start] = key.split(":");
+  const distance = (item: Match) => Math.abs(Number(item.start) - Number(start));
+  const near = items.filter((item) => item.chapter_id === chapterId && item.manuscript_block_id === blockId)
+    .reduce<Match | undefined>((best, item) => best === undefined || distance(item) < distance(best) ? item : best, undefined);
+  return near && matchKey(near);
+}
+
 export interface ManuscriptSearch {
   /** The search field is in the top row of the tree. */
   open: boolean;
@@ -80,15 +91,18 @@ export interface ManuscriptSearch {
  * manuscript. It starts after a typing pause of `SEARCH_PAUSE_MS` and not during an IME composition, and the answer
  * of an older text never replaces the matches of a newer text. The group of `currentChapterId` is first. Up and Down
  * move the highlighted match and keep the focus in the field. Enter or a click opens a match, and the open gives the
- * focus to the manuscript. Esc and the cross close the search.
+ * focus to the manuscript. Esc and the cross close the search. When the author comes back to the matches (the focus in
+ * the field, or the pointer over the list) after a save, the search reads them again one time.
  */
-export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, onSelectMatch,
+export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch,
   timers }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   chapterTitles: ReadonlyMap<string, string>;
   currentChapterId: string | undefined;
+  /** The Server revision of each part of the manuscript that the page knows now, by its name. A new one is a save. */
+  saved: Readonly<Record<string, string | undefined>>;
   onSelectMatch?: (place: SearchPlace) => void;
   timers?: PageTimers | undefined;
 }): ManuscriptSearch {
@@ -108,11 +122,27 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const timer = useRef<TimerHandle>(undefined);
   const backToToggle = useRef(false);
 
+  // True when something was saved since the start of the last read.
+  const stale = useRef(false);
+  const revisions = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [part, revision] of Object.entries(saved)) {
+      if (revision === undefined) continue;
+      const earlier = revisions.current.get(part);
+      if (earlier !== undefined && earlier !== revision) stale.current = true;
+      revisions.current.set(part, revision);
+    }
+  });
+
+  const read = (query: string) => {
+    stale.current = false;
+    return searchManuscript({ baseUrl, projectId, fetchImpl, request: {
+      schema_id: RELEASE_1_OPERATIONS.searchManuscript.requestSchema, selection: "manuscript", query_text: query,
+      required_watermark: null } });
+  };
   const run = (query: string) => {
     const mine = ++latest.current;
-    void searchManuscript({ baseUrl, projectId, fetchImpl, request: {
-      schema_id: RELEASE_1_OPERATIONS.searchManuscript.requestSchema, selection: "manuscript", query_text: query,
-      required_watermark: null } }).then((page) => {
+    void read(query).then((page) => {
       if (mine !== latest.current) return;
       setOutcome({ kind: "ready", query, page });
       setActive(undefined);
@@ -181,6 +211,18 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const current = showsMatches && outcome.kind === "ready" && outcome.query === text.trim() && rows.length > 0;
   const activeIndex = rows.findIndex((match) => matchKey(match) === active);
 
+  /** The author comes back to the matches. A search of the field wins, and after a failed read the earlier list stays. */
+  const comesBack = () => {
+    if (!stale.current || !showsMatches || outcome.kind !== "ready" || outcome.query !== text.trim()
+      || timer.current !== undefined) return;
+    const mine = ++latest.current;
+    const { query } = outcome;
+    void read(query).then((page) => {
+      if (mine !== latest.current) return;
+      setOutcome({ kind: "ready", query, page, again: true });
+      setActive((key) => keptMatch(page.items, key));
+    }, () => { if (mine === latest.current) stale.current = true; });
+  };
   // A click and a key open a match only when the matches are the answer to the text in the field.
   const choose = (match: Match | undefined) => {
     if (match === undefined || !current) return;
@@ -188,15 +230,19 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     onSelectMatch?.({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start),
       end: Number(match.end), text: outcome.query });
   };
-  // A new answer starts at the top of the list.
+  // A new answer starts at the top of the list, and a later read of the same text moves nothing.
+  const readAgain = outcome?.kind === "ready" && outcome.again === true;
   useLayoutEffect(() => {
-    if (scroller.current !== null) scroller.current.scrollTop = 0;
+    if (scroller.current !== null && !readAgain) scroller.current.scrollTop = 0;
   }, [outcome]);
+  const placed = useRef(outcome);
   useLayoutEffect(() => {
-    if (activeIndex >= 0) {
+    const moved = readAgain && placed.current !== outcome;
+    placed.current = outcome;
+    if (activeIndex >= 0 && !moved) {
       scroller.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
     }
-  }, [activeIndex]);
+  }, [activeIndex, outcome]);
 
   const field = open ? <>
     <span className="tree-search-symbol"><SearchSymbol /></span>
@@ -204,7 +250,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       role="combobox" aria-autocomplete="list" aria-expanded={current}
       aria-controls={current ? MATCHES_ID : undefined}
       aria-activedescendant={current && activeIndex >= 0 ? matchId(activeIndex) : undefined}
-      value={text}
+      value={text} onFocus={comesBack}
       onChange={(event) => {
         setText(event.currentTarget.value);
         if (!(event.nativeEvent as InputEvent).isComposing) schedule(event.currentTarget.value);
@@ -238,7 +284,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>
   </> : null;
 
-  const matches = !showsMatches ? null : <div className="tree-search-place">
+  const matches = !showsMatches ? null : <div className="tree-search-place" onPointerEnter={comesBack}>
     <section ref={scroller} className="tree-search-matches soft-edge"
       data-search-outcome={outcome.kind} data-search-query={outcome.query}
       {...(outcome.kind === "ready" ? {

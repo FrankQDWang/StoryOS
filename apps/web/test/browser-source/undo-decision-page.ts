@@ -67,7 +67,7 @@ export function eachFrame(seen: () => unknown) {
     return [...kinds].map((frame) => JSON.parse(frame) as unknown);
   };
 }
-export const rename = async (keys = "{End}!") => {
+export const rename = async (keys = "{ArrowRight}!") => {
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${keys}{Enter}`);

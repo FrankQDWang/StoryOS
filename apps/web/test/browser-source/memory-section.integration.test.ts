@@ -1321,8 +1321,8 @@ it.each([["gives the list", false], ["fails", true]] as const)(
     await change(4, "语调", "克制。");
     save();
     await expect.poll(() => changes(server).length).toBe(1);
-    // The card knows the save after the next frame. Before issue 2669, the Challenge request gave it that time.
-    await frames(1);
+    // The card knows that the save runs when its text no longer asks before a leave.
+    await expect.poll(leavePrompt).toBe(false);
     await sendHeld();
     deleting.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
     await expect.poll(readFailed).not.toBeNull();
@@ -2319,6 +2319,7 @@ it("disables 删除 of an entry in 人物 while a change of the same entry waits
   await change(4, "语调", "克制。");
   save();
   await expect.poll(controlState).toEqual(["off", "off"]);
+  await expect.poll(leavePrompt).toBe(false);
   // A delete with the answer `changed` makes the page read the list again.
   await remove(2);
   await sendHeld("characters");

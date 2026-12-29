@@ -52,6 +52,7 @@ function focusParagraphStart(
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+  editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }
 
 it("splits and joins adjacent Blocks and reopens the same identities", async () => {

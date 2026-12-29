@@ -3,6 +3,7 @@ import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@ti
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin, isHeld, keptPlaceKey, keptPlacePlugin, placeAfter } from "./accepted-at-click.ts";
+import { dropHeldKey } from "./chapter-open-focus.ts";
 import { type Place, positionOf } from "./kept-caret.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
@@ -205,6 +206,13 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   const wanted = doc.copy(Fragment.fromArray(next));
   if (wanted.eq(doc)) return;
   const transaction = editor.state.tr;
+  // The card whose button has the focus goes away with it, so the author goes on in the text.
+  const pressed = document.activeElement?.closest<HTMLElement>("[data-proposal-operation-id]");
+  const operation = changed === undefined && pressed != null && editor.view.dom.contains(pressed)
+    ? pressed.dataset.proposalOperationId : undefined;
+  const pressedCard = (of: ProseMirrorNode) => operation === undefined ? undefined
+    : of.content.content.find(({ attrs }) => attrs.operationId === operation);
+  const leaving = pressedCard(wanted) === undefined ? pressedCard(doc)?.attrs.blockId as string | undefined : undefined;
   // A replacement of the full document moves the caret to the end. An attribute change must not move it.
   if (sameShape(doc, wanted)) changeMarkup(transaction, doc, wanted, -1);
   else {
@@ -216,8 +224,9 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     const mapped = (place: ReturnType<typeof blockPlace>, position: number) => {
       const found = placeOf(transaction.doc, place);
       const { parent } = doc.resolve(position);
-      if (found !== undefined || parent.type.name !== "blockProposal") return found;
-      left = placeAfter(editor.state, String(parent.attrs.blockId));
+      const block = found === undefined && parent.type.name === "blockProposal" ? String(parent.attrs.blockId) : leaving;
+      if (block === undefined) return found;
+      left = placeAfter(editor.state, block);
       return positionOf(transaction.doc, left);
     };
     const [mappedFrom, mappedTo] = [mapped(from, anchor), mapped(to, head)];
@@ -231,6 +240,10 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   // The view scrolls only to a caret that has the focus.
   if (changed !== undefined && focusIsFree()) editor.view.focus();
   editor.view.dispatch(changed === undefined ? transaction : transaction.scrollIntoView());
+  if (leaving !== undefined) {
+    dropHeldKey();
+    editor.view.focus();
+  }
 }
 
 /** The identity of a top-level node: the ID of a manuscript Block, or the Proposal Operation of a candidate. */

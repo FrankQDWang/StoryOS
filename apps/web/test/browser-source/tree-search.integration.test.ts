@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { BLOCK, CHAPTER, OWNER } from "./scenario.ts";
@@ -360,7 +360,7 @@ it("closes an open menu of the tree when the matches come, and keeps a field of 
   expect({ opened, shown: visible("form[data-rename-chapter]"),
     value: document.querySelector<HTMLInputElement>('input[name="chapter-title"]')?.value,
     renames: workspace.server.requests.filter((name) => name.startsWith("PATCH")) })
-    .toEqual({ opened: true, shown: true, value: "Chapter A半", renames: [] });
+    .toEqual({ opened: true, shown: true, value: "半", renames: [] });
 });
 
 it("holds the typing pause of the search in a Project with no Chapter as in a Project with Chapters", async () => {
@@ -676,4 +676,74 @@ it("starts each new answer at the top of the list, and keeps 8 px free above the
   await expect.poll(edge).toBe("1");
   expect({ free, scroll: list().scrollTop, common: list().classList.contains("soft-edge") })
     .toEqual({ free: 8, scroll: 0, common: true });
+});
+
+// #2653: the list has the matches of its read, and a save after it can move them.
+describe("the matches when the author comes back to them", () => {
+  const many = (count: number, from = 0) => Array.from({ length: count }, (_, index) =>
+    searchMatch(CHAPTER_B, BLOCK, from + index * 2, from + index * 2 + 1));
+  const list = () => document.querySelector<HTMLElement>(".tree-search-matches")!;
+  const starts = () => options().map((option) => option.dataset.rangeStart);
+  const highlighted = () => options().find((option) => option.getAttribute("aria-selected") === "true")?.dataset.rangeStart;
+  const editorPanel = () => document.querySelector<HTMLElement>(".editor-panel h2")!;
+  /** The search of "a" with 40 matches, scrolled, with the highlight on the match 2, and a save after it. */
+  const saved = async () => {
+    const workspace = await openWorkspace((server) => {
+      Object.assign(server, { search: many(40), acceptEdits: true, sessionBases: true });
+    });
+    workspace.holdPauses();
+    await search(workspace, "a");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    list().scrollTop = 50;
+    await userEvent.click(workspace.editor());
+    const revision = () => document.querySelector<HTMLElement>("[data-authoritative-revision-id]")!.dataset;
+    const before = revision().authoritativeRevisionId;
+    await userEvent.keyboard("x");
+    await expect.poll(() => revision().authoritativeRevisionId !== before && revision().saveState === "saved").toBe(true);
+    workspace.server.search = many(39, 1);
+    return workspace;
+  };
+
+  it.each([
+    ["the pointer over the list", () => userEvent.hover(list())], ["the focus in the field", () => userEvent.click(field()!)],
+  ])("reads them again one time at %s after a save, and keeps the highlight and the scroll place", async (_, comes) => {
+    const workspace = await saved();
+    const away = { queries: workspace.server.searchQueries.length, first: starts()[0] };
+    await comes();
+    await expect.poll(() => starts().length).toBe(39);
+    const back = { first: starts()[0], highlighted: highlighted(), scroll: list().scrollTop };
+    await userEvent.hover(editorPanel());
+    await comes();
+    await frames();
+    expect({ away, back, queries: workspace.server.searchQueries }).toEqual({ away: { queries: 1, first: "0" },
+      back: { first: "1", highlighted: "1", scroll: 50 }, queries: ["a", "a"] });
+  });
+
+  it("keeps the earlier matches when that read fails, and reads them again at the next return", async () => {
+    const workspace = await saved();
+    workspace.server.refuse.add(SEARCH);
+    await userEvent.hover(list());
+    await expect.poll(() => workspace.server.searchQueries.length).toBe(2);
+    await frames();
+    const failed = { matches: starts().length, status: status() };
+    workspace.server.refuse.delete(SEARCH);
+    await userEvent.hover(editorPanel());
+    await userEvent.hover(list());
+    await expect.poll(() => starts().length).toBe(39);
+    expect(failed).toEqual({ matches: 40, status: "1 章，40 处" });
+  });
+
+  it("shows the matches of a text that the author types during that read", async () => {
+    const workspace = await saved();
+    workspace.server.hold(SEARCH);
+    await userEvent.click(field()!);
+    await expect.poll(() => workspace.server.isHeld(SEARCH)).toBe(true);
+    workspace.server.search = many(3);
+    typeSearch(field()!, "b");
+    workspace.pause();
+    await expect.poll(() => starts().length).toBe(3);
+    workspace.server.release(SEARCH);
+    await frames();
+    expect([starts().length, outcome()?.dataset.searchQuery]).toEqual([3, "b"]);
+  });
 });

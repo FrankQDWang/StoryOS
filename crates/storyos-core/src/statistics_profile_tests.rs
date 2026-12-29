@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn unicode_16_profile_matches_pinned_golden_cases() {
     let golden: serde_json::Value =
-        serde_json::from_str(include_str!("statistics_unicode_16_0_0_v1.golden.json"))
+        serde_json::from_str(include_str!("statistics_unicode_16_0_0_v2.golden.json"))
             .expect("the statistics golden file must be JSON");
     assert_eq!(
         golden["profile"],
@@ -27,13 +27,19 @@ fn unicode_16_profile_matches_pinned_golden_cases() {
 }
 
 #[test]
-fn empty_blocks_still_contribute_their_separating_lf() {
-    // Join reference: "\nHello\n\nworld\n" = 10 scalars + 4 LF separators.
+fn a_border_between_two_blocks_ends_a_word_and_is_no_character() {
     assert_eq!(
         count_stored_texts(["", "Hello", "", "world", ""]),
         TextStatistics {
             word_count: 2,
-            character_count: 14,
+            character_count: 10,
+        }
+    );
+    assert_eq!(
+        count_stored_texts(["Hel", "lo"]),
+        TextStatistics {
+            word_count: 2,
+            character_count: 5,
         }
     );
     assert_eq!(
@@ -47,7 +53,7 @@ fn empty_blocks_still_contribute_their_separating_lf() {
         count_stored_texts(["", ""]),
         TextStatistics {
             word_count: 0,
-            character_count: 1,
+            character_count: 0,
         }
     );
 }

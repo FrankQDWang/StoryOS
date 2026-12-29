@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use storyos_adapter_volcengine_responses::AgentPlanExchange;
 use storyos_application::{
     DestinationRequest, ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation,
-    PreDispatchRefusal, PreparedRequest, ProjectScope, complete_agent_run,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, RunPlace, complete_agent_run,
 };
 use storyos_core::ModelAdapter;
 
@@ -164,7 +164,8 @@ async fn each_next_run_continues_from_the_successor_that_completed_the_run_befor
 }
 
 /// The successor of a completed Run gives no complete response, so the latest response of the
-/// Conversation stays unknown, and the next Run refuses before the dispatch.
+/// Conversation stays unknown, and the next Run refuses before the dispatch. A new version of that
+/// Run gets the same refusal, so its turn has no 重新生成 (#2656).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_create() {
@@ -180,11 +181,24 @@ async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_c
     complete_plan(&store, &admin, &scope, &first).await;
     let second = next_run(&store, (&scope, &chapter_id), "499", "49a").await;
     complete_plan(&store, &admin, &scope, &second).await;
+    let version = Admission {
+        destination: plan(),
+        message: "Make Mara older.",
+        conversation: conversation_of("499"),
+        place: RunPlace::VersionOf {
+            run_id: second.clone(),
+        },
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "4a3")
+    .await;
+    complete_plan(&store, &admin, &scope, &version).await;
 
     assert_eq!(
         (
             outcome(&admin, &first).await,
-            outcome(&admin, &second).await
+            outcome(&admin, &second).await,
+            outcome(&admin, &version).await
         ),
         (
             json!([
@@ -198,6 +212,7 @@ async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_c
                 ],
                 [null]
             ]),
+            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
             json!(["refused", "expiry_rebuild_unknown_create", [], []]),
         )
     );

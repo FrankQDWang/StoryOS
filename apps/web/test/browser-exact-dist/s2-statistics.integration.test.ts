@@ -86,7 +86,7 @@ it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion"
   expect(afterA.getAttribute("data-statistics-snapshot-id")).toMatch(UUID);
   expect(afterA.getAttribute("data-statistics-watermark")).toMatch(/^[1-9][0-9]*$/);
   expect(afterA.getAttribute("data-statistics-counting-profile"))
-    .toBe("storyos.statistics.unicode-16.0.0.v1");
+    .toBe("storyos.statistics.unicode-16.0.0.v2");
 
   await selectTreeChapter(root, chapterBId);
   await expect.poll(() => {

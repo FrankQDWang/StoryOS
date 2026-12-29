@@ -44,6 +44,12 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
   }
 }
 
+/** In the frame of 300 x 150 px, the end of the text is outside the window at the left end of its scroll. */
+function showBlockEnd(frame: HTMLIFrameElement, block: number): void {
+  manuscriptEditor(appRoot(frame), applicationWindow(frame)).querySelectorAll(":scope > :is(p, h1)")[block]
+    ?.scrollIntoView({ block: "center", inline: "end" });
+}
+
 /**
  * Holds the selection reports of the page from the click to the key. The editor reads a click from the selection report
  * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
@@ -51,6 +57,7 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
 async function clickBlockAndPress(frame: HTMLIFrameElement, place: "end" | "start", block: number,
   key: "backspace" | "delete" | "enter" | "move_block_down" | "move_block_up" | "paragraph_menu" | "retype_block")
   : Promise<void> {
+  if (place === "end") showBlockEnd(frame, block);
   const realm = applicationWindow(frame);
   const hold = (event: Event) => { event.stopImmediatePropagation(); };
   realm.addEventListener("selectionchange", hold, true);
@@ -76,10 +83,21 @@ function selectInEditor(frame: HTMLIFrameElement, from: readonly [number, number
   realm.document.dispatchEvent(new realm.Event("selectionchange"));
 }
 
-/** Makes `away` and then `back` the Current Chapter, so the editor of `back` has no focus. Returns the saved revision. */
+/**
+ * Makes `away` and then `back` the Current Chapter. A Chapter opens at the last place of the author with the focus, so
+ * the caret goes to the start of the text before, and the editor of `back` loses the focus after. Its selection is then
+ * at the start of the Chapter. Returns the saved revision.
+ */
 async function reopenWithNoFocus(frame: HTMLIFrameElement, away: string, back: string): Promise<string> {
+  const realm = applicationWindow(frame);
+  const editor = manuscriptEditor(appRoot(frame), realm);
+  editor.focus();
+  realm.getSelection()?.setPosition(editor.querySelector(":scope > :is(p, h1)"), 0);
+  realm.document.dispatchEvent(new realm.Event("selectionchange"));
   await makeCurrent(frame, away, "Chapter B");
   await makeCurrent(frame, back, "Chapter A");
+  await expect.poll(() => realm.document.activeElement).toBe(manuscriptEditor(appRoot(frame), realm));
+  manuscriptEditor(appRoot(frame), realm).blur();
   expect(frame.contentDocument?.activeElement?.closest("[data-manuscript-editor]") ?? null).toBe(null);
   return waitSaved(appRoot(frame));
 }
@@ -148,7 +166,7 @@ it("opens with ⌘/ the paragraph menu of the clicked block, right after the fir
     .map((title) => chapterButton(root(), title)?.getAttribute("data-chapter-id") ?? "");
   await typeParagraphs(frame, ["甲段。", "乙段。", "丙段。"]);
   await reopenWithNoFocus(frame, chapterB, chapterA);
-  // The editor has its earlier caret at the end of the last block. The click goes to the second block.
+  // The editor has its caret at the start of the first block. The click goes to the second block.
   await clickBlockAndPress(frame, "end", 1, "paragraph_menu");
   const editor = manuscriptEditor(root(), applicationWindow(frame));
   const handle = () => root().querySelector("[data-paragraph-handle]")?.getAttribute("data-paragraph-handle");
@@ -174,6 +192,7 @@ it("removes the selected text of the Chapter with Backspace after a select-all, 
   /** Clicks at the end of the block `block`, presses `Cmd+A` and Backspace, and reads the result after a new load. */
   const clearAll = async (block: number, saved: string) => {
     await recordFrameRequests({ action: "start" });
+    showBlockEnd(frame, block);
     await applyTrustedInput({ operation: "click_block_end", block, key: "select_all" });
     await applyTrustedInput({ operation: "backspace" });
     await expect.poll(() => manuscriptBody(manuscriptEditor(root(), applicationWindow(frame))), { timeout: 10_000 })
@@ -198,7 +217,7 @@ it("removes the selected text of the Chapter with Backspace after a select-all, 
   expect(await clearAll(1, three)).toEqual({ body: "", authorEdits: 1, stored: [{ ...first, text: "" }] });
 });
 
-// After a Chapter switch, the selection of the editor is at the start of the Chapter. The keys that act there differ from
+// After `reopenWithNoFocus`, the selection of the editor is at the start of the Chapter. The keys that act there differ from
 // the keys that act at the clicked place. Delete differs only when the first block is empty.
 it.each([
   { key: "enter" as const, paragraphs: ["一甲", "二乙", "三丙"], block: 1, body: "一甲\n二乙\n\n三丙" },
@@ -329,7 +348,6 @@ it.each([
     stored: [[kind, "一甲"], ["paragraph", "二乙"]] });
   expect(await blocks()).toEqual([{ ...first, text: "一甲" }, third]);
 
-  // The new load gives a new editor with no focus.
   focusManuscriptEnd(manuscriptEditor(root(), applicationWindow(frame)), applicationWindow(frame));
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   const undone = await waitSaved(root(), joined);

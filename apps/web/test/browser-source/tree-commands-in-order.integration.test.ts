@@ -198,7 +198,7 @@ it("sends a delete that waited after the composition that is open at its turn", 
   editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   await expect.poll(() => commands(workspace), { timeout: 5_000 }).toEqual([RENAME_VOLUME, deletes(CHAPTER_C)]);
   await rests();
-  const rest = { volumes: ["Volume ANew"], chapters: ["Chapter A", "Chapter B"], sentences: [] };
+  const rest = { volumes: ["New"], chapters: ["Chapter A", "Chapter B"], sentences: [] };
   expect([during, page(), workspace.shown().body]).toEqual([[rest, [RENAME_VOLUME]], rest, "Base!"]);
 });
 
@@ -272,6 +272,6 @@ it("sends a command of the workspace in the view with no Chapter, after the dele
   await expect.poll(() => element(".no-chapter-line"), { timeout: 5_000 }).not.toBeNull();
   await expect.poll(() => commands(workspace), { timeout: 5_000 }).toEqual([CHAPTER_C, CHAPTER_B, CHAPTER].map(deletes).concat(RENAME_VOLUME));
   await rests();
-  expect([atPress, page()]).toEqual([{ volumes: ["Volume ANew"], chapters: [], sentences: [] },
-    { volumes: ["Volume ANew"], chapters: [], sentences: [] }]);
+  expect([atPress, page()]).toEqual([{ volumes: ["New"], chapters: [], sentences: [] },
+    { volumes: ["New"], chapters: [], sentences: [] }]);
 });

@@ -238,7 +238,7 @@ it.each(["the manuscript", "the page body"])("takes the rename back, and no earl
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
   await userEvent.click(workspace.page().querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
   await userEvent.click(workspace.page().querySelector('[data-menu-row="rename"]')!);
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
   await expect.poll(() => server.isHeld(RENAME_B)).toBe(true);
   const reads = sent(workspace, SESSION_READ);
   if (place === "the manuscript") await caretAtEnd();

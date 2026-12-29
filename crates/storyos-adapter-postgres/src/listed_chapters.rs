@@ -142,7 +142,7 @@ pub(crate) async fn read_listed_chapters(
               THEN CASE cardinality(live.member_ids) WHEN 1 THEN char_length(live.stored)
                    ELSE 0 END
               ELSE (
-                SELECT sum(char_length(block.value->>'text')) + count(*) - 1
+                SELECT sum(char_length(block.value->>'text'))
                   FROM (SELECT CASE WHEN pg_input_is_valid(live.stored, 'jsonb')
                                     THEN live.stored::jsonb END AS payload OFFSET 0) AS parsed
                  CROSS JOIN LATERAL jsonb_array_elements(

@@ -45,7 +45,7 @@ function composerPort(change: Partial<ComposerPort> = {}) {
       return true;
     },
     addSkill: (skill) => { calls.push(["skill", skill.name]); },
-    reveal: () => { calls.push(["reveal"]); }, leaves: () => {},
+    reveal: () => { calls.push(["reveal"]); },
     regenerable: undefined, regenerate: () => false,
     ...change };
   publishComposerPort(SCOPE, port);
@@ -113,7 +113,7 @@ it("shows 正文 and 小标题 only for a selection in one Block whose kind the 
   expect(seen).toEqual({
     paragraph: { kinds: ["正文*", "小标题"], count: "3 字", ...all },
     heading: { kinds: ["正文", "小标题*"], count: "2 字", ...all },
-    headingAndParagraph: { kinds: [], count: "5 字", ...all },
+    headingAndParagraph: { kinds: [], count: "4 字", ...all },
     withCandidate: { kinds: [], count: "2 字", ...all },
     inCandidate: { kinds: [], count: "4 字", ...all },
   });
@@ -131,7 +131,7 @@ it("shows the count only for several paragraphs of one kind, and no card in a re
   document.getSelection()!.setBaseAndExtent(textOf(readOnly.editor, 0), 0, textOf(readOnly.editor, 0), 2);
   await frames(5);
   expect({ several: several.kinds, count: several.count, readOnly: card() })
-    .toEqual({ several: [], count: "6 字", readOnly: null });
+    .toEqual({ several: [], count: "5 字", readOnly: null });
 });
 
 it("changes the kind of the Block by the present edit, and keeps the selection, the card, and the focus", async () => {

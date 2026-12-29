@@ -748,7 +748,7 @@ it.each([
   ["watch", "control", "RWXR", CHECKING, "working", 0],
   ["watch", "page", "RWR", "", "working", 0],
   ["watch", "hidden control", "RWXR", CHECKING, "working", 0],
-  ["watch", "hidden cancel", "RWXR", "任务已取消。", ANSWER, 0],
+  ["watch", "hidden cancel", "RWXR", "", ANSWER, 0],
   ["watch", "lost control", "RWX", "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。", SEARCHED, 1],
   ["wait", "control", "RWXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],

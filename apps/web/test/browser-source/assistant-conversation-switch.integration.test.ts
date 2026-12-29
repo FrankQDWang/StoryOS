@@ -687,6 +687,7 @@ const OPENED_PROPOSAL = runningRead("completed", { ...PROSE.decision, locations:
 const CANCELLED = runningRead("cancelled", { kind: "absent" });
 
 const CONTROL = "button[data-cancel-agent-run]";
+const LATE_CANCEL = "任务已结束，这次操作未执行。";
 
 it.each([
   ["the first Proposal read", PROPOSAL_READ_1, PROPOSAL_READ_2],
@@ -711,7 +712,10 @@ it.each([
 // A run control gets the outcome of its Run read when the panel applied the answer, with no wait for its Proposal read.
 it("gives the sentence of a run control after an open check at the answer of its Run read, before the Proposal read",
   async () => {
-  const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null } });
+  // The Run of the read is completed, so its cancel comes too late.
+  const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null,
+    [`POST /agent-runs/${RUNNING.runId}/cancel`]: () => jsonResponse({ ...cancelFixture, project_scope: scope,
+      receipt: { ...cancelFixture.receipt, project_scope: scope, result: "conflicted" }, effect: { kind: "conflicted", reason: "terminal_run" } }) } });
   const heldRead = `${runRoute(RUNNING)}#2`;
   panel.hold(heldRead, PROPOSAL_READ_1);
   await expect.poll(() => panel.watching()).toBe(1);
@@ -724,7 +728,7 @@ it("gives the sentence of a run control after an open check at the answer of its
 
   expect({ beforeProposal, status: panel.status(), opened: panel.opened, dispatch: panel.dispatch(),
     unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-    beforeProposal: { status: "任务已取消。", opened: [] }, status: "任务已取消。", opened: [PROPOSAL_1],
+    beforeProposal: { status: LATE_CANCEL, opened: [] }, status: LATE_CANCEL, opened: [PROPOSAL_1],
     dispatch: "completed", unexpected: [], unused: [] });
 });
 

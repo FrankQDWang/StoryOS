@@ -78,6 +78,7 @@ async function typeAndSave(page: Page, place: "start" | "end", text: string): Pr
     const selection = window.getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
     for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
     const block = atStart ? element.firstElementChild : element.lastElementChild;
     const before = document.createRange();
@@ -339,6 +340,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       range.collapse(false);
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
     });
     // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause).
     await writer.keyboard.insertText(" Unsent on page one.");

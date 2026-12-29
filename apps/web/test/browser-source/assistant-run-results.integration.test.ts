@@ -235,7 +235,8 @@ it("shows the line of a search by meaning with no error, in the current turn and
   });
 });
 
-// A Run with only a Memory write has its memory line and no answer actions (ADR 0130).
+// A Run with only a Memory write has its memory line and no answer actions (ADR 0130). The sentence of a cancelled Run is
+// below its results.
 it("shows the Memory write of a Run with no other result as its memory line, also of a cancelled Run in a history turn",
   async () => {
     // The author cancelled the earlier Run after its change settled. The entry is stored, so the Run read gives it.
@@ -257,7 +258,7 @@ it("shows the Memory write of a Run with no other result as its memory line, als
             "data-memory-line-entry")), turn?.querySelectorAll("[data-answer-actions]").length,
           turn?.querySelectorAll("[data-copy-answer]").length]))
           // As the last turn, the settled Run has its row, with no 复制.
-          .toEqual([[["已更新：伏笔 · 铜铃声"], [BELL], 0, 0], [["已记住：伏笔 · 铜铃"], [BELL], 1, 0]]);
+          .toEqual([[["已更新：伏笔 · 铜铃声", "任务已取消。"], [BELL], 0, 0], [["已记住：伏笔 · 铜铃"], [BELL], 1, 0]]);
       } finally {
         await panel.remove();
       }

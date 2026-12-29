@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The character count of the profile `storyos.statistics.unicode-16.0.0.v1`: the Unicode scalar values of the block
- * texts, joined with one line feed between two blocks.
+ * The character count of the profile `storyos.statistics.unicode-16.0.0.v2`: the Unicode scalar values of the block
+ * texts. The border between two blocks is no character.
  */
 export function chapterCharacterCount(texts: readonly string[]): number {
-  let count = Math.max(texts.length - 1, 0);
+  let count = 0;
   for (const text of texts) {
     for (const _scalar of text) count += 1;
   }

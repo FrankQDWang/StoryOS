@@ -1,5 +1,7 @@
 .editor-panel { display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
 
+.manuscript-column { display: contents; }
+
 .editor-panel h2,
 .manuscript-notice,
 .editor-status,

@@ -362,6 +362,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
     });
     // The wait is for the last draw of the candidate, which can put its text in a new node (issue 2534).
     await expect(page.locator(`[data-proposal-id="${firstProposalId}"]`))

@@ -267,7 +267,7 @@ it("takes the rename before the 接受 back with a second press, and shows both 
   const workspace = await start();
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
   await expect.poll(() => [workspace.server.answered.includes(RENAME_B), workspace.button(CHAPTER_B).textContent])
     .toEqual([true, "Chapter B!"]);
   await accepted(workspace);
@@ -407,7 +407,7 @@ it.each<[string, () => Promise<unknown>, string, string[]]>([
   ["the move of a Chapter", () => row(CHAPTER_B, "up"), RENAME_B, ["Chapter B", "Chapter A", "Chapter C"]],
   ["the rename of a Chapter", async () => {
     await row(CHAPTER_B, "rename");
-    await userEvent.keyboard("{End}!{Enter}");
+    await userEvent.keyboard("{ArrowRight}!{Enter}");
   }, RENAME_B, ["Chapter A", "Chapter B!", "Chapter C"]],
   ["a new Chapter", async () => {
     await row(CHAPTER_C, "after");

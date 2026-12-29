@@ -167,6 +167,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     range.collapse(true);
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
   });
   await second.keyboard.insertText("Now. ");
   await second.waitForFunction((expected) => {

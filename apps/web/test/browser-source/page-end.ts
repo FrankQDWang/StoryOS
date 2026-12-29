@@ -1,3 +1,5 @@
+import { forgetRecords } from "../../src/browser-record.ts";
+import { pageChoice } from "../../src/chapter-open-focus.ts";
 import type { PageTimers } from "../../src/page-timers.ts";
 import { closeUnsavedTexts, pageTexts } from "../../src/unsaved-texts.ts";
 
@@ -12,6 +14,8 @@ export async function endPage({ crash = false } = {}): Promise<void> {
   if (!crash) await closeUnsavedTexts();
   pageTexts.last = Promise.resolve(undefined);
   pageTexts.timers = {};
+  pageChoice.latest = undefined;
+  forgetRecords();
   given.now = {};
 }
 

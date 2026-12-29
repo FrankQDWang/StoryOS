@@ -7,6 +7,7 @@ import { givesKeyToComposition } from "./composing.ts";
 import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import type { ActFailure, SentRequest } from "./author-queue.ts";
 import type { AuthorAct } from "./tree-acts.ts";
+import { useTitleField } from "./title-field-focus.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
 const MENU_WIDTH = 172;
@@ -44,6 +45,7 @@ export function TreeItemActions({
   onRemove,
   changes,
   onUpdated,
+  focusText,
   creationRows,
 }: {
   kind: "chapter" | "volume";
@@ -62,12 +64,15 @@ export function TreeItemActions({
   changes: TreeChanges;
   /** Runs after an applied answer. It reads the tree. */
   onUpdated: () => void;
+  /** Gives the focus to the text after the rename. */
+  focusText?: (() => void) | undefined;
   /** The rows of the first group of the menu, which create a Chapter. */
   creationRows: readonly MenuRow[];
 }) {
   const text = TREE_ITEM[kind];
   const data = (name: string, value = itemId): Record<`data-${string}`, string> => ({ [`data-${name}`]: value });
   const [editing, setEditing] = useState(false);
+  const field = useTitleField(editing, focusText);
   const [menu, setMenu] = useState<MenuOpening>();
   const control = useRef<HTMLButtonElement>(null);
   const openMenu = (event: React.MouseEvent) => {
@@ -94,9 +99,10 @@ export function TreeItemActions({
       }
     }, lost)) last.current[act.kind] = own;
   };
-  const submitTitle = (typed: string) => {
+  const submitTitle = (typed: string, byKey = false) => {
     const after = typed.trim();
     if (!after || changes.refuses()) return;
+    if (byKey) field.closesByKey();
     closeForm();
     send({ kind: "rename", item: kind, target: itemId, before: title, after }, typed);
   };
@@ -111,16 +117,17 @@ export function TreeItemActions({
         {...data(`rename-${kind}`)}
         onSubmit={(event) => {
           event.preventDefault();
-          submitTitle(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""));
+          submitTitle(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""), true);
         }}
       >
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
+            onFocus={failure?.title === undefined ? field.selectsTitle : undefined}
             onBlur={(event) => { if (leftField(event.currentTarget)) submitTitle(event.currentTarget.value); }}
             onKeyDown={(event) => {
               if (givesKeyToComposition(event)) return;
-              if (event.key === "Escape") { setEditing(false); setFailure(undefined); }
+              if (event.key === "Escape") { field.closesByKey(); setEditing(false); setFailure(undefined); }
             }} />
         </label>
       </form>
