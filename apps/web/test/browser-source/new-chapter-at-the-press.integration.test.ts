@@ -366,6 +366,32 @@ it("keeps the caret of an arrow key when the editor of the new Chapter changes b
   await opens(workspace, "abc");
 });
 
+// The keys from the end of "ac", and then the ones from the end of "bac".
+it.each([
+  ["Home", "{Home}", "{Home}"],
+  ["⌘←", "{Meta>}{ArrowLeft}{/Meta}", "{Meta>}{ArrowLeft}{/Meta}"],
+  ["← for each letter", "{ArrowLeft}{ArrowLeft}", "{ArrowLeft}{ArrowLeft}{ArrowLeft}"],
+])(
+  "goes to the start of the text with %s directly after the new Chapter shows, and after its editor changes", async (_name, keys, laterKeys) => {
+    const workspace = await open();
+    workspace.server.hold(CREATE);
+    await presses();
+    await userEvent.keyboard("ac");
+    await userEvent.keyboard(keys);
+    await frames(3);
+    await userEvent.keyboard("b{End}");
+    await held(workspace, CREATE);
+    const editor = workspace.editor();
+    const typed = workspace.shown().body;
+    workspace.server.release(CREATE);
+    await expect.poll(() => workspace.editor() !== editor, { interval: 5 }).toBe(true);
+    await userEvent.keyboard(laterKeys);
+    await frames(3);
+    await userEvent.keyboard("d");
+    await opens(workspace, "dbac");
+    expect(typed).toBe("bac");
+  });
+
 it("shows the card of a selection that the author made in the new Chapter before its open", async () => {
   const workspace = await open((server) => { server.assistance = true; });
   await creates(workspace);

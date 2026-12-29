@@ -307,7 +307,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0168). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
-    timers: props.writingTimers }));
+    openedAt: state.chapter.project_activity_position, timers: props.writingTimers }));
   useEffect(() => () => { copies.close(); }, [copies]);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
   const sentenceStore = useRef<ShownSentence | undefined>(undefined);
@@ -638,10 +638,9 @@ function ProjectEditorView({
   const keepUntilAct = () => setShownSentence((current) => current?.untilAct === true ? current : undefined);
   useLayoutEffect(() => { sentenceStore.current = shownSentence?.untilAct === true ? shownSentence : undefined; });
   const [caret] = useState(() => {
-    const given = caretStore.current;
-    if (given?.chapterId !== state.chapter.chapter.chapter_id) return undefined;
-    caretStore.current = undefined;
-    return { selection: given.selection, kept: { current: given.kept } };
+    const own = caretStore.current?.chapterId === state.chapter.chapter.chapter_id ? caretStore.current : undefined;
+    if (own !== undefined) caretStore.current = undefined;
+    return { selection: own?.selection, kept: { current: own?.kept } };
   });
   // The search match that this editor selects, and the search match of the latest selection of this part. A switch
   // goes to the Chapter of that match, and it gives the match to the next editor part.
@@ -1077,6 +1076,8 @@ function ProjectEditorView({
     /** The author came back to the Chapter of this part before the page left it. The letters since then need the next part. */
     const staysHere = async () => {
       if (arrivals.now()?.hasInput() === true) return shows(state, { still: () => generation === switchGenerationRef.current, anew: true });
+      const own = arrivals.now()?.controls.current?.caret?.();
+      if (own?.focused === true) caret.kept.current = own;
       arrivals.leave();
       return false;
     };
@@ -1640,7 +1641,7 @@ function ProjectEditorView({
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           sentenceStore={decisionSentenceStore}
-          onDecisionEnd={() => {
+          onSuggestionsChange={() => {
             copies.proposalsChanged();
           }}
           shownWork={shownWork}
@@ -1716,8 +1717,8 @@ function ProjectEditorView({
           editorStopped={() => !authorQueue.snapshot().entries.some(isDecision)
             && (stopShows() || staysRef.current)}
           blocks={editorBlocks}
-          initialSelection={caret?.selection}
-          keptCaret={caret?.kept}
+          initialSelection={caret.selection}
+          keptCaret={caret.kept}
           lastPlace={lastPlaceIn(selectedChapterId)}
           referenceSource={{
             scope: state.project.project_scope,
@@ -1781,7 +1782,10 @@ function ProjectEditorView({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
-        onEvents={(events) => { copies.activity(events); onProjectActivity(events); }}
+        onEvents={(events) => {
+          copies.activity(events, selectedChapter.chapter.chapter_id);
+          onProjectActivity(events);
+        }}
         place={activityStore}
         stopped={activityStopped}
         onUnavailable={(code) => {

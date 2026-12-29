@@ -2,6 +2,7 @@ import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, SECOND, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { eachFrame, undo } from "./undo-decision-page.ts";
@@ -58,6 +59,41 @@ it("saves a letter in A after a click on B and back, while the command of B is o
   expect({ early, stored: page.server.texts[CHAPTER]!.body, switches: page.server.switches }).toEqual({
     early: { title: "Chapter A", body: "Base?", editable: true, alert: undefined, saves: 0 }, stored: "Base?",
     switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
+});
+
+// The hold gives the step that the way back meets: the quiet step of A, or the read or the command of B.
+it.each([
+  { hold: READ_B, clicks: true, body: "Base?!" },
+  { hold: READ_B, clicks: true, first: "+", body: "Base+?!" },
+  { hold: READ_B, clicks: false, body: "?!Base" },
+  { hold: READ_B, clicks: true, open: true, body: "Base\nSecond?!" },
+  { hold: SWITCH, clicks: true, body: "Base?!" },
+  { hold: SWITCH, clicks: false, body: "?!Base" },
+  { hold: AUTHOR_EDITS, clicks: true, body: "Basex?!" },
+])("keeps the caret in A after a click on B and back: $hold, a click in the text $clicks, a letter $first, a suggestion $open", async ({ hold, clicks, first, open, body }) => {
+  const page = await start((server) => {
+    if (open !== true) return;
+    const blocks = [{ manuscript_block_id: BLOCK, text: "Base" }, { manuscript_block_id: SECOND, text: "Second" }];
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond" };
+    suggest(server, ONE);
+  });
+  await page.copy(CHAPTER_B);
+  page.server.hold(hold);
+  if (hold === AUTHOR_EDITS) await page.typeAtEnd("x");
+  page.button(CHAPTER_B).click();
+  await held(page, hold);
+  await userEvent.click(page.button(CHAPTER));
+  await expect.poll(() => page.shown().title).toBe("Chapter A");
+  await frames(1);
+  if (clicks) await userEvent.click([...page.editor().querySelectorAll("p")].at(-1)!);
+  if (first !== undefined) await userEvent.keyboard(first);
+  page.server.release(hold);
+  await page.opened("Chapter A");
+  await userEvent.keyboard("?");
+  await frames(5);
+  await userEvent.keyboard("!");
+  await expect.poll(() => [page.server.texts[CHAPTER]!.body, page.saveState()]).toEqual([body, "saved"]);
+  expect(list()).toEqual([]);
 });
 
 it("saves a letter in A when the way back from B fails one time", async () => {

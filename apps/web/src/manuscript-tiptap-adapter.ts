@@ -14,6 +14,7 @@ import type { FirstLine } from "../../../generated/typescript/storyos-public-rel
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
 import { historyKey } from "./undo-key.ts";
+import { keyAfterFocus } from "./key-after-focus.ts";
 import { landingMark } from "./landing-mark.ts";
 import { markedBlock } from "./marked-block.ts";
 import {
@@ -488,6 +489,7 @@ export function storyosManuscriptExtensions(
         return [
           openCandidatesPlugin(),
           paragraphFirstLine,
+          keyAfterFocus(adoptPageSelection),
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
             props: {

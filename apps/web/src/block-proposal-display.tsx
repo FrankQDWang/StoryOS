@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onSuggestionsChange, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -125,8 +125,11 @@ export function BlockProposalDisplay({
   pageLeft?: (() => boolean) | undefined;
   /** Reads the Chapter, and opens the Project again when the Server has a later text. */
   checkText?: (() => Promise<void>) | undefined;
-  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0168). */
-  onDecisionEnd?: (() => void) | undefined;
+  /**
+   * The Server can have other open suggestions than the page knows (ADR 0168): after the end of a decision, and after an Author
+   * Undo. It runs before the read of the list that follows, so that the answer of that read counts.
+   */
+  onSuggestionsChange?: (() => void) | undefined;
   sentenceStore?: DecisionSentenceStore | undefined;
   /** Gets each decision as work of the page from its click to its result (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
@@ -456,8 +459,8 @@ export function BlockProposalDisplay({
     const refusal = acceptanceRefusals[proposalId];
     return refusal !== undefined && refusal.revisionId === proposal?.revision_id ? refusal : undefined;
   };
-  const onDecisionEndRef = useRef(onDecisionEnd);
-  onDecisionEndRef.current = onDecisionEnd;
+  const onSuggestionsChangeRef = useRef(onSuggestionsChange);
+  onSuggestionsChangeRef.current = onSuggestionsChange;
   // The end of the display ends the read of a decision, which can have no answer (#2541).
   const displayEnded = useRef(false);
   const endRead = useRef<(() => void) | undefined>(undefined);
@@ -990,7 +993,8 @@ export function BlockProposalDisplay({
       if (kind === "withdraw") decisions.change(key, { phase: "released" });
       const end = await sendDecision(kind, { ...ready, operationIds: act.target.operationIds ?? [act.target.operationId] }, {
         baseUrl: editorProps.baseUrl, projectId: scope.project_id, fetchImpl: editorProps.fetchImpl,
-        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id });
+        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id })
+        .finally(() => { onSuggestionsChangeRef.current?.(); });
       // A read in flight can have the state before the answer.
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
@@ -1004,8 +1008,6 @@ export function BlockProposalDisplay({
       // The answer is not one of the Server, for example the page of a proxy.
       comesBack(entry);
       await decisionFailed(act, { failure: "no_answer", answers: false });
-    } finally {
-      onDecisionEndRef.current?.();
     }
   };
   const undoEditor = useRef<UndoEditor>(null);
@@ -1030,10 +1032,12 @@ export function BlockProposalDisplay({
       dropReads(cards.map(({ proposalId }) => proposalId));
       if (!noCard && change?.hidden !== true) setReturned((current) => [...current, ...cards]);
       setUndidCards(true);
+      onSuggestionsChange?.();
       setSettlementRefresh((value) => value + 1);
     },
     onUnknown: (action) => {
       setUnknownText({ list: listReadStarts.current, undo: action });
+      onSuggestionsChange?.();
       setSettlementRefresh((value) => value + 1);
     },
     onPress: () => { onUndoPress?.(); }, onShows: (id) => { onUndoShows?.(id); }, onTree: async () => { await onUndoTree?.(); },

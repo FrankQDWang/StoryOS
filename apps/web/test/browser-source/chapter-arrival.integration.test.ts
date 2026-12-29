@@ -8,13 +8,13 @@ import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { frames } from "./frames.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import {
-  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createBrowserScenario,
 } from "./scenario.ts";
 import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
-  RUN, RETURN_C, seedRun,
+  RUN, RETURN_C, runEvent, seedRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
@@ -467,22 +467,8 @@ it("removes the fact of no open suggestion when a list of the same Proposal has 
   await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
 });
 
-/** An `agent_run_created` event at stream position 1. */
-async function runEvent() {
-  const payload = { kind: "agent_run_created", project_agent_id: "018f0000-0000-7001-8000-000000000451",
-    conversation_id: "018f0000-0000-7001-8000-000000000452",
-    memory_settings_revision: "018f0000-0000-7001-8000-000000000453", run_id: "018f0000-0000-7001-8000-000000000454" };
-  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-000000000455",
-    commandId: "018f0000-0000-7001-8000-000000000456", receiptId: "018f0000-0000-7001-8000-000000000457",
-    correlationId: "018f0000-0000-7001-8000-000000000458", revisionId: REVISION,
-    commitId: "018f0000-0000-7001-8000-000000000459", sequence: "1", occurredAt: "2026-08-20T04:00:01.000Z" });
-  return { ...base, event_schema: "storyos.event.agent-run-created.v1", event_kind: "agent_run_created",
-    aggregate_ref: { kind: "agent_run", id: payload.run_id }, payload,
-    payload_digest: { ...base.payload_digest, value_hex_lowercase: await sha256(JSON.stringify(payload)) } };
-}
-
 it("removes the fact of no open suggestion from each copy at a Proposal change, also for a read in flight", () => {
-  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope,
+  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope, openedAt: "4",
     baseUrl: location.origin, fetchImpl: async () => { throw new Error("no request"); } });
   const listed = (chapterId: string, proposalIds?: string[]) => copies.suggestionRead(chapterId)(proposalIds);
   const text = { title: "Chapter B", revisionId: "018f0000-0000-7001-8000-000000000805", blocks: [] };
@@ -498,11 +484,12 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   earlier([]);
   const after = facts();
   listed(CHAPTER_B, []);
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" }]);
+  copies.activity([{ stream_sequence: "5", event_kind: "agent_run_created" }], CHAPTER_B);
   const firstRun = facts();
   listed(CHAPTER_B, []);
-  // An event of another kind is no change.
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
+  // An event of another kind is no change, and also a Run event from before the open of the Project.
+  copies.activity([{ stream_sequence: "4", event_kind: "agent_run_created" },
+    { stream_sequence: "6", event_kind: "authoritative_author_edit_applied" }], CHAPTER_B);
   const seen = facts();
   listed(CHAPTER_C, []);
   // A list of one Chapter that is not its last list is a change for each copy. The same list again is no change.

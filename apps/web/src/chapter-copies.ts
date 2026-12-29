@@ -5,6 +5,7 @@ import type {
 import { readOpenProposalList } from "./open-proposal-list.ts";
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
+import type { ProjectActivityEvent } from "./editor-types.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
 /** The time that the pointer stays on a Chapter of the contents before the tab reads that Chapter (ADR 0168). */
@@ -45,8 +46,11 @@ export interface ChapterCopies {
   readSuggestions(chapterId: string): Promise<void>;
   /** The tab learned of a new or changed Proposal of the Project. */
   proposalsChanged(): void;
-  /** The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event is a change. */
-  activity(events: readonly { event_id: string; event_kind: string }[]): void;
+  /**
+   * The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event is a change, and the tab reads
+   * the open suggestions of the open Chapter again. The first read of a page also gives the events from before `openedAt`.
+   */
+  activity(events: readonly Pick<ProjectActivityEvent, "event_kind" | "stream_sequence">[], openChapterId: string): void;
   /** The pointer came onto (`inside`) or left a Chapter of the contents. */
   pointer(chapterId: string, inside: boolean): void;
   /** Stops the stay timers and the records of the reads in flight. */
@@ -77,8 +81,10 @@ export function chapterText(read: GetChapterResponse): ChapterText {
     blocks: editorParagraphs(read.chapter.current_revision.blocks) };
 }
 
-export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: {
+export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timers = {} }: {
   scope: ProjectScope;
+  /** The Activity position of the read that opened the Project. Each read of the open suggestions starts after it. */
+  openedAt: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   timers?: PageTimers | undefined;
@@ -149,8 +155,10 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
       noSuggestion.clear();
       changed();
     },
-    activity(events) {
-      if (events.some((event) => event.event_kind.startsWith("agent_run_"))) copies.proposalsChanged();
+    activity(events, openChapterId) {
+      if (!events.some((event) => event.event_kind.startsWith("agent_run_") && BigInt(event.stream_sequence) > BigInt(openedAt))) return;
+      copies.proposalsChanged();
+      void copies.readSuggestions(openChapterId);
     },
     pointer(chapterId, inside) {
       const stay = stays.get(chapterId);
