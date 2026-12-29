@@ -55,7 +55,7 @@ export const otherCards = (cards: readonly Card[], decided: (card: Card) => bool
     pendingOperationIds: (card.pendingOperationIds ?? []).filter((id) => !ended.includes(id)) }));
 };
 
-/** A kept card that no read gives now: it takes no input and no decision. In 需要处理 (`stopped`) it has no button. */
+/** A kept card that no read gives now: it takes no input and no decision (`withKeptCards` gives them back). In 需要处理 (`stopped`) it has no button. */
 export const keptCard = (card: Card, stopped: boolean): Card => ({ ...card, focused: false, eligible: false,
   candidateEditable: false, rejectEligible: false, withdrawEligible: false,
   waits: stopped ? undefined : cardAtClick(card) });
@@ -68,7 +68,8 @@ export const endedInRead = (card: Card, proposal: BlockProposalInspect | undefin
 export const samePart = (left: Card) => (right: Card) => left.blockId === right.blockId && left.operationId === right.operationId;
 
 /**
- * The cards of the reads, and the kept cards that no read gives (`added`). A card that a decision kept has its buttons. The
+ * The cards of the reads, and the kept cards that no read gives (`added`). A card that a decision kept has its buttons and
+ * takes input: with no answer of the read after a decision, it stays for a long time. The
  * cards of a decision that ⌘Z took back (`undone`) show at once, and they wait for a read from after the Undo. With `stops`,
  * each card waits: the page takes no decision before the end of an Undo whose text it does not know. The
  * Server gives no card back while another open candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
@@ -89,7 +90,7 @@ export function withKeptCards({ cards, kept, undone, openCandidates, stopped, st
     && other.operationId !== card.operationId));
   const added = taken ? [] : notRead.map((card) => {
     const kept = keptCard(card, stopped);
-    return waits(card) || stopped ? kept : pressableCard(kept, kept.waits);
+    return waits(card) || stopped ? kept : { ...pressableCard(kept, kept.waits), candidateEditable: card.candidateEditable === true };
   });
   return { cards: [...waiting, ...added], added };
 }
