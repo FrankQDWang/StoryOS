@@ -215,7 +215,7 @@ it("puts a letter on the next Revision of a candidate that the editor does not h
   const other = id("0f7");
   const latest = server.candidates.get(OPERATION)!.target.revision_id;
   typeCandidate("xyz", "xyz1", latest);
-  server.candidates.set(id("0d4"), { target: { ...candidateTarget(other), operation_id: id("0d4"), manuscript_block_id: id("0b3") }, text: "y" });
+  server.candidates.set(id("0d4"), { target: { ...candidateTarget(other), proposal_id: id("0d5"), operation_id: id("0d4"), manuscript_block_id: id("0b3") }, text: "y" });
   typeCandidate("xyz1", "xyz12", latest);
   await saved();
   expect([server.candidates.get(OPERATION)!.text, await list(), opens]).toEqual(["xyz12", [], 1]);

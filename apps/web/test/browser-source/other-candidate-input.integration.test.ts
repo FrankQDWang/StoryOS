@@ -72,20 +72,20 @@ it.each(["has no answer", "fails"])("saves a letter in a candidate while the rea
   const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => { Object.assign(server, { undoEdits: true }); });
   const { server } = workspace;
   await expect.poll(texts).toEqual(["First new.", "Second new."]);
-  // The other suggestion comes after the first cards.
+  // The other suggestion comes after the first cards, and the save of a letter starts the read of the list.
   suggestOther(server);
   const read = `GET ${P}/proposals/${server.derived[0]![0]}`;
   if (end === "fails") server.routes.set(read, () => jsonResponse({}, 404));
   else server.hold(read);
-  document.dispatchEvent(new Event("visibilitychange"));
+  await typeIn(0, "a", 2);
   await expect.poll(() => server.requests.includes(read)).toBe(true);
   const accept = () => document.querySelector("[data-proposal-accept]:not(:disabled)");
-  await typeIn(0, "a", 2);
-  await saves(workspace, ["First new.a", "Second new."]);
+  await typeIn(0, "b", 2);
+  await saves(workspace, ["First new.ab", "Second new."]);
   expect([accept(), server.unexpected]).toEqual([null, []]);
   if (end === "fails") return;
   server.release(read);
-  await saves(workspace, ["First new.a", "Second new.", "Third new."]);
+  await saves(workspace, ["First new.ab", "Second new.", "Third new."]);
   await expect.poll(accept).not.toBeNull();
 });
 

@@ -340,14 +340,13 @@ it.each(["no save", "a save"])("saves text of a save that did not arrive one tim
   await userEvent.keyboard("b");
   await expect.poll(asksToStay).toBe(false);
   if (act === "a save") server.editElsewhere(CHAPTER);
-  const both = act === "a save" ? `${BASE}~ab` : `${BASE}ab`;
   for (let load = 0; load < 2; load += 1) {
     await workspace.reload(true);
     await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
-      .toEqual([both, true, "saving", []]);
+      .toEqual([`${BASE}ab`, true, "saving", []]);
   }
   server.refuse.delete(AUTHOR_EDITS);
-  await goesOn(workspace, both, "First new.", []);
+  await goesOn(workspace, act === "a save" ? `${BASE}~ab` : `${BASE}ab`, "First new.", []);
 });
 
 it("puts text of a save that did not arrive into the list when it does not fit after a save of another tab", async () => {
