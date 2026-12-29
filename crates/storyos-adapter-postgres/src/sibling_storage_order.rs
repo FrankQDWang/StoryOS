@@ -95,8 +95,32 @@ impl VolumeChapters {
     }
 }
 
+/// The storage writes of the new place of a Volume or a Chapter.
+pub(crate) enum PlaceWrite {
+    Keep,
+    Reorder(SiblingOrder),
+    ToVolume(String, IncomingChapter),
+}
+
+impl PlaceWrite {
+    pub(crate) async fn write(
+        &self,
+        client: &crate::statement_cache::Client,
+        scope: &ProjectScope,
+        object_id: &str,
+    ) -> Result<(), ProjectCommandError> {
+        match self {
+            Self::Keep => Ok(()),
+            Self::Reorder(order) => write_sibling_order(client, scope, order).await,
+            Self::ToVolume(volume_id, incoming) => {
+                move_to_volume(client, scope, object_id, volume_id, incoming).await
+            }
+        }
+    }
+}
+
 /// Moves the Chapter `chapter_id` to the Volume `volume_id`. Its old key stays free.
-pub(crate) async fn move_to_volume(
+async fn move_to_volume(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     chapter_id: &str,

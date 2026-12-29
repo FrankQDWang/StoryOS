@@ -4,7 +4,7 @@ use crate::statement_cache::Client;
 use storyos_application::ProjectCommandError;
 
 use crate::command_sequence::unavailable;
-use crate::sibling_storage_order::{IncomingChapter, SiblingOrder, StoredChapter, VolumeChapters};
+use crate::sibling_storage_order::{PlaceWrite, SiblingOrder, StoredChapter, VolumeChapters};
 use crate::undo_compensation::{StructureCommand, UndoRequest};
 
 pub(crate) struct ObservedStructureFrontier {
@@ -67,15 +67,8 @@ enum PriorPlace {
     },
 }
 
-/// The storage writes that move a Volume or a Chapter to its prior place.
-pub(super) enum MovedBack {
-    Keep,
-    Reorder(SiblingOrder),
-    ToVolume(String, IncomingChapter),
-}
-
 impl PriorSibling {
-    pub(super) fn moved_back(&self, object_id: &str) -> Result<MovedBack, ProjectCommandError> {
+    pub(super) fn moved_back(&self, object_id: &str) -> Result<PlaceWrite, ProjectCommandError> {
         let (order, siblings) = match &self.place {
             PriorPlace::Present { order, siblings } => (order, siblings),
             PriorPlace::Other {
@@ -84,7 +77,7 @@ impl PriorSibling {
                 chapters,
             } => {
                 let incoming = chapters.incoming(object_id, next_chapter_id.as_deref())?;
-                return Ok(MovedBack::ToVolume(volume_id.clone(), incoming));
+                return Ok(PlaceWrite::ToVolume(volume_id.clone(), incoming));
             }
         };
         let prior_order: u64 = order.parse().map_err(unavailable)?;
@@ -94,12 +87,12 @@ impl PriorSibling {
         };
         let current_order = index as u64 + 1;
         if current_order == prior_order {
-            return Ok(MovedBack::Keep);
+            return Ok(PlaceWrite::Keep);
         }
         if !(1..=ids.len() as u64).contains(&prior_order) {
             return Err(unavailable("the prior place is outside the live siblings"));
         }
-        Ok(MovedBack::Reorder(
+        Ok(PlaceWrite::Reorder(
             siblings.clone().moved(current_order, prior_order),
         ))
     }

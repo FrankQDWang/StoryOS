@@ -17,10 +17,7 @@ use crate::command_sequence::{
     StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
 use crate::create_chapter::read_volume_join;
-use crate::sibling_storage_order::{
-    IncomingChapter, SiblingOrder, StoredChapter, VolumeChapters, move_to_volume,
-    write_sibling_order,
-};
+use crate::sibling_storage_order::{PlaceWrite, SiblingOrder, StoredChapter, VolumeChapters};
 use crate::structural_authority_settlement::{
     StructureTransitionSequences, TreeObject, rename_object,
 };
@@ -59,13 +56,6 @@ enum Place {
         prior_volume_id: String,
         prior_next_chapter_id: Option<String>,
     },
-}
-
-/// The storage writes of the new place.
-enum PlaceWrite {
-    Keep,
-    Reorder(SiblingOrder),
-    Move(String, IncomingChapter),
 }
 
 impl ProjectCommand for UpdateChapterInput {
@@ -247,7 +237,7 @@ impl ProjectCommand for UpdateChapterInput {
                 activity["prior_volume_id"] = prior_volume_id.into();
                 activity["prior_next_chapter_id"] = prior_next_chapter_id.into();
                 let incoming = chapters.incoming(chapter_id, chapters.live_at(applied.order))?;
-                PlaceWrite::Move(volume_id, incoming)
+                PlaceWrite::ToVolume(volume_id, incoming)
             }
         };
         Ok(CommandWrite::with_rows(
@@ -266,18 +256,7 @@ impl ProjectCommand for UpdateChapterInput {
                     let (renamed, placed) = tokio::join!(
                         biased;
                         rename_object(client, scope, TreeObject::Chapter, chapter_id, &title),
-                        async {
-                            match &write {
-                                PlaceWrite::Keep => Ok(()),
-                                PlaceWrite::Reorder(order) => {
-                                    write_sibling_order(client, scope, order).await
-                                }
-                                PlaceWrite::Move(volume_id, incoming) => {
-                                    move_to_volume(client, scope, chapter_id, volume_id, incoming)
-                                        .await
-                                }
-                            }
-                        },
+                        write.write(client, scope, chapter_id),
                     );
                     renamed.and(placed)
                 })

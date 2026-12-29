@@ -6,7 +6,7 @@ use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
 mod frontier;
-use frontier::{MovedBack, load_structure_frontier};
+use frontier::load_structure_frontier;
 pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
@@ -17,7 +17,6 @@ use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
     ActionDisposition, CommitCounters, insert_author_action, one_row, unavailable,
 };
-use crate::sibling_storage_order::{move_to_volume, write_sibling_order};
 use crate::undo_compensation::{
     CompensationAdapter, CompensationReplay, StructureCommand, UndoRequest,
 };
@@ -306,13 +305,8 @@ async fn restore_updated_sibling(
         biased;
         rename_object(client, scope, kind, object_id, &prior.title),
         async {
-            match prior.moved_back(object_id)? {
-                MovedBack::Keep => Ok(()),
-                MovedBack::Reorder(order) => write_sibling_order(client, scope, &order).await,
-                MovedBack::ToVolume(volume_id, incoming) => {
-                    move_to_volume(client, scope, object_id, &volume_id, &incoming).await
-                }
-            }
+            let place = prior.moved_back(object_id)?;
+            place.write(client, scope, object_id).await
         },
     );
     renamed.and(ordered)
