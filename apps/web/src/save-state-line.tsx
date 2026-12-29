@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { type PressedSave, useSaveKey } from "./save-key.ts";
+import { useSaveKey } from "./save-key.ts";
 
 /** 保存中 shows only when the state stays `saving` for this time with no applied save. */
 export const SLOW_SAVE_MS = 5_000;
@@ -14,35 +14,36 @@ export const SAVED_MS = 2_000;
  * also a save in a candidate that moves only its Proposal Revision, adds one to `settlements`. A decision that waits for
  * its answer is `saving` here. The element of the line keeps the state of the text in `data-save-state`.
  *
- * ⌘S shows 保存中 at once until all text is saved, then 已保存 for `SAVED_MS`. Another state ends the press.
+ * ⌘S shows 保存中 at once until all text is saved, then 已保存 for `SAVED_MS`. Another state ends the press, and so does a
+ * text that goes into 本地恢复内容, because the Server did not take it. The press also ends with its line.
  */
-export function SaveStateText({ state, revision, settlements, opening, undoing, pressedSave, allSaved }: {
+export function SaveStateText({ state, revision, settlements, opening, undoing, sendNow, allSaved, listWrites }: {
   state: string;
   revision: string;
   settlements: number;
   opening: boolean;
   undoing: boolean;
-  pressedSave: PressedSave;
+  /** Sends the text that waits, with no idle wait. */
+  sendNow: () => void;
   /** With the state `saved`: false when the page has text that waits for another Chapter, or does not know the text. */
   allSaved: boolean;
+  /** Counts the writes that put a text into 本地恢复内容. */
+  listWrites: number;
 }) {
   const saving = state === "saving";
-  const [press, setPress] = useState<"waits" | "saved" | undefined>(pressedSave.waits ? "waits" : undefined);
-  const [presses, setPresses] = useState(0);
-  const now = press === undefined || undoing || opening ? undefined
-    : state === "saved" && allSaved ? "saved" : saving && press === "waits" ? "waits" : undefined;
-  if (now !== press) setPress(now);
+  const [press, setPress] = useState<{ step: "waits" | "saved"; listWrites: number }>();
+  const step = press === undefined || undoing || opening || listWrites !== press.listWrites ? undefined
+    : state === "saved" && allSaved ? "saved" : saving && press.step === "waits" ? "waits" : undefined;
+  if (step !== press?.step) setPress(step && { step, listWrites });
   useSaveKey(() => {
-    pressedSave.send();
-    setPress("waits");
-    setPresses((count) => count + 1);
+    sendNow();
+    setPress({ step: "waits", listWrites });
   });
-  useLayoutEffect(() => { pressedSave.waits = press === "waits"; });
   useEffect(() => {
-    if (press !== "saved") return undefined;
+    if (press?.step !== "saved") return undefined;
     const timer = setTimeout(() => setPress(undefined), SAVED_MS);
     return () => clearTimeout(timer);
-  }, [press, presses]);
+  }, [press]);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -52,8 +53,8 @@ export function SaveStateText({ state, revision, settlements, opening, undoing, 
   }, [saving, revision, settlements]);
   return undoing ? "正在撤销…"
     : opening ? "正在打开本章…"
-    : state === "saved" ? (now === "saved" ? "已保存" : null)
-    : saving ? (slow || now === "waits" ? "保存中" : null)
+    : state === "saved" ? (step === "saved" ? "已保存" : null)
+    : saving ? (slow || step === "waits" ? "保存中" : null)
     : state === "needs_attention" ? "需要处理"
     : "未保存";
 }

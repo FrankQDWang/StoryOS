@@ -26,11 +26,3 @@ export function useSaveKey(press?: () => void): void {
     return () => { globalThis.removeEventListener("keydown", listener, true); };
   }, []);
 }
-
-/** The save of ⌘S. It lives longer than each status line, because the editor part can start again before the save ends. */
-export interface PressedSave {
-  /** Sends the text that waits, with no idle wait. */
-  readonly send: () => void;
-  /** True from the press until all text is saved. */
-  waits: boolean;
-}

@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, VOLUME, asksToStay, openWorkspace, saveTries, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, asksToStay, openWorkspace, saveTries, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import { CHAPTER, PROJECT } from "./scenario.ts";
@@ -81,29 +81,6 @@ it("keeps an open composition at ⌘S, and shows 已保存 after its text is sav
   await expect.poll(workspace.footer).toBe("已保存");
 
   expect([during, workspace.server.texts[CHAPTER]!.body]).toEqual([["保存中", "Base甲zhong", 0], "Base甲中"]);
-});
-
-// The editor part starts again when the Server has the new Chapter.
-it("goes on with ⌘S in a new Chapter that the Server does not have yet", async () => {
-  const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, sessionBases: true, undoEdits: true, deleteChapter: true });
-  });
-  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
-  workspace.server.hold(create);
-  await click("[data-add-chapter]");
-  await click('[data-chapter-placement="append"]');
-  await expect.poll(() => element("form[data-create-chapter] input")).not.toBeNull();
-  await userEvent.keyboard("New{Enter}");
-  await expect.poll(() => workspace.server.isHeld(create)).toBe(true);
-  await applyTrustedInput({ operation: "insert_text", text: "甲" });
-  await expect.poll(() => workspace.shown().body).toBe("甲");
-  await save();
-  await frames(3);
-  const during = workspace.footer();
-  workspace.server.release(create);
-  await expect.poll(workspace.footer).toBe("已保存");
-
-  expect([during, workspace.server.texts[workspace.server.created.at(-1)!]?.body]).toEqual(["保存中", "甲"]);
 });
 
 /** Sends the key to the element with the focus. True when the browser would open its save dialog. */

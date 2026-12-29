@@ -102,7 +102,6 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
-import type { PressedSave } from "./save-key.ts";
 import { SaveStateText } from "./save-state-line.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
@@ -147,7 +146,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   caretStore: { current: ChapterCaret | undefined };
   /** The waiting selection. It stays through the change of the editor part (ADR 0168). */
   waitingStore: { current: WaitingSelection | undefined };
-  pressedSave: PressedSave;
+  /** Sends the text that waits, with no idle wait (⌘S). */
+  sendNow: () => void;
   /** The pauses before the next open of a new Chapter that failed. */
   openPauses: RetryPauses;
 }
@@ -544,7 +544,7 @@ function ProjectEditorView({
   onStatus, onUndoTree, arrivals, openPauses,
   copies,
   paragraphFirstLine, onProjectActivity,
-  caretStore, waitingStore, pressedSave, placeStore, sentenceStore, decisionSentenceStore, activityStore,
+  caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore,
   requestRecord, projectEdit,
 }: ProjectEditorViewProps) {
   const readOnlyTab = useReadOnlyTab();
@@ -1769,7 +1769,7 @@ function ProjectEditorView({
         <SaveStateText state={saveStateWith(arriving, decisionUnanswered && shownSaveState === "saved" ? "saving" : shownSaveState)}
           revision={authoritativeRevision} settlements={settlements}
           opening={arriving?.selected === true && !arriving.accepts()}
-          undoing={undoing} pressedSave={pressedSave} allSaved={allSaved} />
+          undoing={undoing} sendNow={sendNow} allSaved={allSaved} listWrites={listWrites ?? 0} />
       </small>
       <ProjectActivityStatus
         workspace={
@@ -1858,7 +1858,7 @@ function EmptyProjectReadyView({
   authorQueue,
   arrivals,
   waitingStore,
-  pressedSave,
+  sendNow,
   settingsControl,
   paragraphFirstLine,
   searchTimers,
@@ -1869,7 +1869,7 @@ function EmptyProjectReadyView({
   authorQueue: AuthorQueue;
   arrivals: Arrivals;
   waitingStore: { current: WaitingSelection | undefined };
-  pressedSave: PressedSave;
+  sendNow: () => void;
   settingsControl: SettingsControl;
   searchTimers: PageTimers | undefined;
   project: GetProjectResponse;
@@ -1978,7 +1978,8 @@ function EmptyProjectReadyView({
           <div className="editor-status">
             <small data-save-state={saveState} data-editor-failure={arriving.failure() ?? ""}>
               <SaveStateText state={saveState} revision="" settlements={0} opening={false}
-                undoing={undo.undoing} pressedSave={pressedSave} allSaved={textsView?.waitsForOpen === false} />
+                undoing={undo.undoing} sendNow={sendNow} allSaved={textsView?.waitsForOpen === false}
+                listWrites={textsView?.listWrites ?? 0} />
             </small>
           </div>
         </>}
@@ -2272,7 +2273,7 @@ function Stage1View({
   const [histories] = useState((): ChapterHistories => createChapterHistories(() => authorQueue.snapshot()));
   const caretStore = useRef<ChapterCaret>(undefined);
   const waitingStore = useRef<WaitingSelection>(undefined);
-  const [pressedSave] = useState((): PressedSave => ({ send: () => { void textsRef.current?.flush(); }, waits: false }));
+  const [sendNow] = useState(() => () => { void textsRef.current?.flush(); });
   const [openPauses] = useState(() => createRetryPauses(writingTimers));
   const texts = current.kind === "empty-project-ready" ? current.texts
     : current.kind === "project-ready" && current.editor.kind === "editor-ready" ? current.editor.texts : undefined;
@@ -2419,7 +2420,7 @@ function Stage1View({
         histories={histories}
         caretStore={caretStore}
         waitingStore={waitingStore}
-        pressedSave={pressedSave}
+        sendNow={sendNow}
         openPauses={openPauses}
       />
     </ReadOnlyTab>;
@@ -2460,7 +2461,7 @@ function Stage1View({
         authorQueue={authorQueue}
         arrivals={arrivals}
         waitingStore={waitingStore}
-        pressedSave={pressedSave}
+        sendNow={sendNow}
       />
     </ReadOnlyTab>;
   }
