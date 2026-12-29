@@ -111,10 +111,11 @@ ADR 0107 applies. The page puts its unsaved text on the current Chapter in a new
 Editor Session, block by block:
 
 - A block that the two tabs changed has the two changes. Two additions at one
-  place stay one after the other, the saved one first, and a text that has the
-  whole other one stays alone. When the two rewrote the same words, the text of
-  the tab stays, and the other text goes in after it as a paragraph with a new
-  Block ID. The kind comes from the tab only when the tab changed it.
+  place stay one after the other, the saved one first, and a change that has
+  the whole other one stays alone. When the two rewrote the same words, the
+  text of the tab stays, and the other text goes in after it as a paragraph
+  with a new Block ID. The kind comes from the tab only when the tab changed
+  it.
 - A block that only one tab changed has that change.
 - A block that the tab added or moved goes after the nearest earlier block of
   the tab, with its Block ID and its kind, also when it is empty.
