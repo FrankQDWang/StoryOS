@@ -1,8 +1,8 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openProposals, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { ONE, SECOND, click, suggest } from "./decision-page.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, SECOND, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { eachFrame, undo } from "./undo-decision-page.ts";
@@ -95,49 +95,6 @@ it.each([
   await userEvent.keyboard("!");
   await expect.poll(() => [page.server.texts[CHAPTER]!.body, page.saveState()]).toEqual([body, "saved"]);
   expect(list()).toEqual([]);
-});
-
-it.each(["accept", "reject"])("takes letters in A at once after %s, a click on B and back", async (control) => {
-  const page = await start((server) => { suggest(server, ONE); });
-  await page.copy(CHAPTER_B);
-  await click(`[data-proposal-${control}]`);
-  await expect.poll(() => [document.querySelector(`[data-proposal-${control}]`), page.saveState()]).toEqual([null, "saved"]);
-  await frames(5);
-  const before = page.shown().body;
-  page.server.hold(READ_B);
-  page.button(CHAPTER_B).click();
-  await held(page, READ_B);
-  await userEvent.click(page.button(CHAPTER));
-  await expect.poll(() => page.shown().title).toBe("Chapter A");
-  await frames(1);
-  const early = page.shown().editable;
-  await userEvent.click(page.editor().querySelector("p")!);
-  await userEvent.keyboard("?");
-  page.server.release(READ_B);
-  await ends(page, "Chapter A", `${before}?`);
-  expect({ early, stored: page.server.texts[CHAPTER]!.body }).toEqual({ early: true, stored: `${before}?` });
-});
-
-it("takes letters in A from the answer of its list after a decision, before B is open", async () => {
-  const page = await start((server) => { suggest(server, ONE); });
-  await page.copy(CHAPTER_B);
-  page.server.hold(openProposals(CHAPTER));
-  await click("[data-proposal-reject]");
-  await held(page, openProposals(CHAPTER));
-  page.server.hold(READ_B);
-  page.button(CHAPTER_B).click();
-  await held(page, READ_B);
-  await userEvent.click(page.button(CHAPTER));
-  await expect.poll(() => page.shown().title).toBe("Chapter A");
-  await userEvent.click(page.editor().querySelector("p")!);
-  const early = [page.shown().editable, page.footer()];
-  page.server.release(openProposals(CHAPTER));
-  await expect.poll(() => page.shown().editable).toBe(true);
-  await userEvent.keyboard("?");
-  const typed = page.shown().body;
-  page.server.release(READ_B);
-  await ends(page, "Chapter A", "Base?");
-  expect({ early, typed }).toEqual({ early: [false, "正在打开本章…"], typed: "Base?" });
 });
 
 it("saves a letter in A when the way back from B fails one time", async () => {

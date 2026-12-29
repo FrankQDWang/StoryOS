@@ -990,9 +990,7 @@ export function BlockProposalDisplay({
       if (kind === "withdraw") decisions.change(key, { phase: "released" });
       const end = await sendDecision(kind, { ...ready, operationIds: act.target.operationIds ?? [act.target.operationId] }, {
         baseUrl: editorProps.baseUrl, projectId: scope.project_id, fetchImpl: editorProps.fetchImpl,
-        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id })
-        // Before the reads of the result, which tell the open suggestions again.
-        .finally(() => { onDecisionEndRef.current?.(); });
+        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id });
       // A read in flight can have the state before the answer.
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
@@ -1006,6 +1004,8 @@ export function BlockProposalDisplay({
       // The answer is not one of the Server, for example the page of a proxy.
       comesBack(entry);
       await decisionFailed(act, { failure: "no_answer", answers: false });
+    } finally {
+      onDecisionEndRef.current?.();
     }
   };
   const undoEditor = useRef<UndoEditor>(null);

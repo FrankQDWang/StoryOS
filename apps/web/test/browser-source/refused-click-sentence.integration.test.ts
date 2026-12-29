@@ -326,13 +326,13 @@ it.each([
       await typeInParagraph(tab.host);
       const from = transport.requests.length;
       await userEvent.click(await controlOf(tab.host, proposal, label));
-      await expect.poll(() => statusText(tab.host, proposal)).toBe(NOT_SAVED);
+      await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: NOT_SAVED, authorEdits: ["command"], requests: [],
           // The save waits for an answer, and the editor does not stop (#2579).
-          commands: 0, calls: [], unexpected: [],
+          commands: 0, calls: ["onDecisionEnd"], unexpected: [],
           failures: 0 });
     });
   } finally {
@@ -703,11 +703,11 @@ it("a Rejection whose flush ends with the text not saved shows the candidate aga
         expect({ card: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`),
           status: statusText(tab.host, proposal) }).toEqual({ card: null, status: null });
         transport.release();
-        await expect.poll(() => statusText(tab.host, proposal)).toContain(NOT_SAVED);
+        await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
           unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}${NOT_SAVED}`,
-          calls: [], commands: 0, unexpected: [] });
+          calls: ["onDecisionEnd"], commands: 0, unexpected: [] });
       });
     } finally {
       await test.close();

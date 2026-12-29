@@ -247,7 +247,8 @@ function adoptPageSelection(view: EditorView): void {
  * caret at the start of the text less than 200 ms after a focus, and in a timer of 20 ms after it. At a blur it reads none.
  */
 function keepsKeyMoves(view: EditorView) {
-  // The library has no public way to end its time after a focus.
+  // The library has no public way to end its time after a focus. With only listeners of `keydown` and `selectionchange`,
+  // the library still puts its caret back at two quick keys, and the next letter goes to the earlier place.
   const input = "input" in view && isRecord(view.input) ? view.input : undefined;
   let keyed = false;
   const take = () => { if (keyed && !view.isDestroyed && !view.composing) adoptPageSelection(view); };
