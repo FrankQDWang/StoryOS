@@ -30,7 +30,6 @@ const paragraph = (manuscriptBlockId: string, text: string, firstLine?: Manuscri
  */
 function mergedText(before: string, mine: string, there: string): string | undefined {
   if (mine === before) return there;
-  if (there === before) return mine;
   const [own, other] = [contiguousUtf16Replace(before, mine), contiguousUtf16Replace(before, there)];
   if (own === undefined || other === undefined) return undefined;
   const samePlace = own.from === other.from && own.to === other.to;

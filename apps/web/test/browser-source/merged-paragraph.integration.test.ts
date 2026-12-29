@@ -47,7 +47,9 @@ it.each<[string, readonly [number, number], string, string, readonly string[], n
   const workspace = await start();
   await meets(workspace, other, () => types(0, letters, text));
   await rests(workspace, [...after, FERRY]);
-  expect([SENTENCE.length, document.activeElement === workspace.editor()]).toEqual([13, true]);
+  const { anchorNode, anchorOffset, isCollapsed } = getSelection()!;
+  expect([SENTENCE.length, document.activeElement === workspace.editor(), anchorNode?.textContent, anchorOffset, isCollapsed])
+    .toEqual([13, true, after[0], caret, true]);
   await applyImeComposition({ text: "chuan", replacementStart: caret, replacementEnd: caret, selectionStart: 5, selectionEnd: 5 });
   await expect.poll(() => paragraphs()[0]).toContain("chuan");
   await applyTrustedInput({ operation: "insert_text", text: SENTENCE });
