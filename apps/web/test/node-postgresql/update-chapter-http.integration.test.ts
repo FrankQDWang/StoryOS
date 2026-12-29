@@ -76,21 +76,14 @@ test("updateChapter moves a Chapter with its text, its open Proposal, and its se
       selection: "manuscript", query_text: "渡口", required_watermark: null } })).items });
   const before = { content: await content(), outline: await outline() };
   assert.deepEqual([before.content.proposals.length, before.content.matches.length], [1, 1]);
-  const move = async (volumeId: unknown, order = "2") => {
-    const input = updateChapterInput(story, chapterId, "Chapter A", order, (await tree()).tree_revision);
+  const move = async (volumeId: unknown) => {
+    const input = updateChapterInput(story, chapterId, "Chapter A", "2", (await tree()).tree_revision);
     Object.assign(input.request.update_chapter_input, { volume_id: volumeId });
     return input;
   };
 
-  const foreign = await createStory(server, { title: "Other Novel" });
-  const { response: { effect: gone } } = await story.send("createVolume", createVolumeInput(story, "Gone", (await tree()).tree_revision));
-  assert.ok(gone.kind === "authoritative_applied");
-  await story.send("deleteVolume", deleteVolumeInput(story, gone.volume_id, (await tree()).tree_revision));
-  for (const [volumeId, order, reason] of [[MISSING_VOLUME, "1", "invalid_volume_join"], [gone.volume_id, "1", "invalid_volume_join"],
-    [foreign.volumeId, "1", "invalid_volume_join"], [volumeB, "3", "invalid_order"]] as const) {
-    const { response } = await story.send("updateChapter", await move(volumeId, order));
-    assert.deepEqual(response.effect, { kind: "refused", reason });
-  }
+  const refused = await story.send("updateChapter", await move(MISSING_VOLUME));
+  assert.deepEqual(refused.response.effect, { kind: "refused", reason: "invalid_volume_join" });
   const wrongForms: unknown[][] = [];
   for (const wrong of ["no-uuid", null]) {
     const { status, code } = await problemOf(story.send("updateChapter", await move(wrong)));

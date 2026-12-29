@@ -133,15 +133,13 @@ export function TreeItemActions({
     const slot = `${kindOfAct} ${itemId}`;
     // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
     const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
-    const added = changes.add(act, (end) => {
+    if (changes.add(act, (end) => {
       if (end.kind === "applied") onUpdated();
       else if ("treeRead" in end && memory.last.get(slot) === own) {
         setFailure({ sentence: failureSentence(kindOfAct, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
           ...typed === undefined ? {} : { title: typed } });
       }
-    }, lost);
-    if (added) memory.last.set(slot, own);
-    return added;
+    }, lost)) memory.last.set(slot, own);
   };
   const submitTitle = (typed: string, byKey = false) => {
     const after = typed.trim();

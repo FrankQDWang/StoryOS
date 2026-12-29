@@ -431,11 +431,10 @@ export function createChapterInput(project: TestProject, volumeId: string, title
 
 /** The input of `updateChapter`. */
 export function updateChapterInput(project: TestProject, chapterId: string, title: string, order: string,
-  expectedTreeRevision: string, volumeId?: string): CommandInput<"updateChapter"> {
+  expectedTreeRevision: string): CommandInput<"updateChapter"> {
   return { request: {
     command_schema: "storyos.command.update-chapter.request.v1",
-    update_chapter_input: { title, order, ...volumeId === undefined ? {} : { volume_id: volumeId },
-      expected_tree_revision: expectedTreeRevision, ...project.binding() },
+    update_chapter_input: { title, order, expected_tree_revision: expectedTreeRevision, ...project.binding() },
   }, path: { chapterId } };
 }
 
