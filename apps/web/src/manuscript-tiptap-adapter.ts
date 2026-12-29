@@ -270,17 +270,21 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
  */
 export type BlockEditKind = "retype" | "up" | "down" | "delete" | FirstLine;
 
-/** True, after a call of `refuse` with its owner, when the caret is in a candidate that takes no letter now. The browser gives no `beforeinput` there. */
-function refusesCandidate(view: EditorView, refuse?: (owners: string[]) => void): boolean {
-  const { parent } = view.state.selection.$head;
-  if (parent.type.name !== "blockProposal" || parent.attrs.candidateEditable === true) return false;
+/**
+ * True, after a call of `refuse` with its owner, when an input over `range` goes into a candidate that takes no letter now.
+ * The browser gives no `beforeinput` there.
+ */
+function refusesCandidate(view: EditorView, { from, to }: InputRange, refuse?: (owners: string[]) => void): boolean {
+  const { doc } = view.state;
+  const { parent } = doc.resolve(firstOwnerRange(doc, from, to).from);
+  if (parent.type.name !== "blockProposal" || (parent.attrs.candidateEditable ?? parent.attrs.eligible) === true) return false;
   refuse?.([ownerOf(parent)]);
   return true;
 }
 
 /** True, after a call of `refuse`, when the rule refuses the input over `range` (`refusedBlocks`). */
 function refusesInput(view: EditorView, range: InputRange, refuse?: (blockIds: string[]) => void): boolean {
-  if (refusesCandidate(view, refuse)) return true;
+  if (refusesCandidate(view, range, refuse)) return true;
   const refused = refusedBlocks(view.state, range);
   if (refused.length > 0) showRefusal(view, refused, refuse);
   return refused.length > 0;
@@ -685,7 +689,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         if (selectAllKey(view, event)) event.preventDefault();
         return true;
       },
-      keypress: (view: EditorView) => cardButtonFocused(view.dom) || refusesCandidate(view, refuse),
+      keypress: (view: EditorView) => cardButtonFocused(view.dom) || refusesCandidate(view, view.state.selection, refuse),
       paste: keptFromText,
       beforeinput: (view: EditorView, event: Event) => {
         if (keptFromText(view, event)) return true;

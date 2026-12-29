@@ -161,6 +161,13 @@ it("typing over two candidates changes only the first candidate", async () => {
     selection: { anchor: 10, head: 10 }, captured: [`candidate ${FIRST}`] });
 });
 
+it.each([["forward", 9, 14], ["backward", 14, 9]])("typing over a candidate and one that takes no letter changes the first one: %s", async (_way, anchor, head) => {
+  const [hello, one, two] = TWO.content!;
+  const content = { ...TWO, content: [hello!, one!, { ...two!, attrs: { ...two!.attrs, candidateEditable: false } }] };
+  expect(await edit(content, anchor, head, type("X"))).toEqual({ chapter: ["Hello"], candidates: ["OX", "Two"],
+    selection: { anchor: 10, head: 10 }, captured: [`candidate ${FIRST}`] });
+});
+
 it("a crossing selection keeps both references for the Agent, and an edit of the Block of the candidate is refused",
   async () => {
     const captured: string[] = [];
