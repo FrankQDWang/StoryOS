@@ -151,9 +151,10 @@ const sentenceShown = (tab: Tab) => expect.poll(() =>
   tab.host.querySelector("[data-proposal-input-refused]")?.textContent ?? null).toBe(SENTENCE);
 
 /** Pastes, cuts, or drops `text` with an event of the page, and gives the text that the event wrote to the clipboard. */
-function clipboard(editor: HTMLElement, type: "paste" | "cut" | "drop", text = "雨", at?: Place): string {
+function clipboard(editor: HTMLElement, type: "paste" | "cut" | "drop", text = "雨", at?: Place, html?: string): string {
   const data = new DataTransfer();
   if (type !== "cut") data.setData("text/plain", text);
+  if (html !== undefined) data.setData("text/html", html);
   if (type === "drop") {
     const box = textOf(editor, at!).getBoundingClientRect();
     editor.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data,
@@ -198,6 +199,9 @@ const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<v
     act: async (editor) => clipboard(editor, "paste") },
   { input: "Backspace over the edge of the paragraph", from: [0, 2], to: [1, 3], act: key("{Backspace}") },
   { input: "a paste after ⌘A", from: [1, 2], before: selectAll, act: async (editor) => clipboard(editor, "paste") },
+  { input: "a formatted paste after ⌘A", from: [1, 2], before: selectAll,
+    act: async (editor) => clipboard(editor, "paste", "雨", undefined, "<b>雨</b>") },
+  { input: "a letter after ⌘A", from: [1, 2], before: selectAll, act: letter },
   { input: "a cut after ⌘A", from: [1, 2], before: selectAll, act: async (editor) => clipboard(editor, "cut") },
   { input: "Enter after ⌘A", from: [1, 2], before: selectAll, act: key("{Enter}") },
   { input: "Backspace after ⌘A", from: [1, 2], before: selectAll, act: key("{Backspace}") },
@@ -243,7 +247,7 @@ const selectionPlaces = (editor: HTMLElement) => {
 };
 
 /** The compositions that each start over a selection that names the paragraph with the candidate, `target`. */
-const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; candidate?: true;
+const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; before?: () => Promise<void>; candidate?: true;
   ime?: [Place, Place] }[] = [
   { start: "the caret in the paragraph", target: 0, from: [0, 4] },
   { start: "a selection in the paragraph", target: 0, from: [0, 1], to: [0, 3] },
@@ -251,6 +255,7 @@ const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; can
   { start: "a selection from the paragraph above into the paragraph", target: 1, from: [0, 2], to: [1, 3] },
   { start: "a selection from the paragraph into its candidate text", target: 0, from: [0, 2], to: ["candidate", 3],
     candidate: true },
+  { start: "the text of the Chapter after ⌘A", target: 0, from: [1, 2], before: selectAll, ime: [[0, 0], [1, 6]] },
   // The input method moves the selection of the page before the editor reads it.
   { start: "a selection of the input method in the paragraph, with the caret in the next paragraph", target: 0,
     from: [1, 2], ime: [[0, 1], [0, 3]] },
@@ -262,10 +267,11 @@ for (const kind of ["change", "removal"] as const) {
     + "and leaves no text, the start selection, and no open composition", async () => {
     const results: Record<string, unknown> = {};
     const rows = COMPOSITIONS.filter((row) => kind === "change" || row.candidate !== true);
-    for (const { start, target, from, to = from, ime } of rows) {
+    for (const { start, target, from, to = from, before: prepare, ime } of rows) {
       const [imeFrom, imeTo]: [Place, Place] = ime ?? [from, to];
       await withCandidate(kind, async (tab) => {
         await select(tab.editor, from, to);
+        await prepare?.();
         const before = shown(tab);
         let atStart: unknown[] = [];
         tab.editor.addEventListener("compositionstart", () => { atStart = selectionPlaces(tab.editor); },

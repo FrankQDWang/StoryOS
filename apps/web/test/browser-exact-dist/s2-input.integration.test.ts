@@ -179,7 +179,10 @@ it("settles IME, clipboard, drop, and contiguous Block replacement without reusi
   expect(pastedOnce.blocks[0]?.manuscript_block_id).toBe(leftId);
   expect(firstMintedId).toMatch(UUID);
 
-  await childWindow.navigator.clipboard.writeText("Gamma\nDelta");
+  // The security policy of the page refuses the HTML parse of the editor library, so the page takes the plain text (#2633).
+  const source = { "text/plain": "Gamma\n\nDelta", "text/html": "<p><b>Gamma</b></p><p>Delta</p>" };
+  await childWindow.navigator.clipboard.write([new childWindow.ClipboardItem(Object.fromEntries(Object.entries(source)
+    .map(([type, text]) => [type, new Blob([text], { type })])))]);
   selectAll(editor, childWindow);
   await applyTrustedInput({ operation: "paste" });
   await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe("Gamma\nDelta");

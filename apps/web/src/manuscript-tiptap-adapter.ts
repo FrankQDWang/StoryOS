@@ -5,7 +5,7 @@ import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
-import { AllSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { keydownHandler } from "@tiptap/pm/keymap";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
@@ -298,8 +298,7 @@ function showRefusal(view: EditorView, refused: string[], refuse?: (blockIds: st
 
 /** The selection of an input as the author made it: the selection of the page (#2019), or else of the editor. */
 function madeSelection(view: EditorView): InputRange {
-  const { from, to } = view.state.selection instanceof AllSelection ? view.state.selection
-    : pageSelection(view) ?? view.state.selection;
+  const { from, to } = pageSelection(view) ?? view.state.selection;
   return { from, to };
 }
 
@@ -472,6 +471,13 @@ export function storyosManuscriptExtensions(
           // The present edit of the place of the current Block: the Block goes one place up or down.
           "Mod-ArrowUp": () => editCurrentBlock(this.editor.view, "up", onCandidateRefusal),
           "Mod-ArrowDown": () => editCurrentBlock(this.editor.view, "down", onCandidateRefusal),
+          // From the first caret to the last one, as the author selects the text by hand, so each input takes it (#2635).
+          "Mod-a": () => {
+            const { doc, tr } = this.editor.state;
+            this.editor.view.dispatch(tr.setSelection(
+              TextSelection.create(doc, Selection.atStart(doc).from, Selection.atEnd(doc).to)));
+            return true;
+          },
           "Mod-Alt-1": () => retypeCurrentBlock(this.editor.view, onCandidateRefusal),
           "Mod-b": () => true,
           "Mod-i": () => true,
@@ -629,9 +635,9 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       const { key } = event;
       // The first line is the edit of one paragraph, so the rule of an open candidate reads only that paragraph.
       if (firstLineKey(view, event, refuse)) return true;
-      // After the check, each deletion key deletes a select-all here. A deletion key with no modifier also deletes a
-      // selection here, or joins into an empty first Block. Else the keymap of TipTap deletes, and the page deletes for a
-      // key that the keymap does not have (`beforeinput`).
+      // After the check, each deletion key deletes a selection here. A deletion key with no modifier also joins into an
+      // empty first Block here. Else the keymap of TipTap deletes, and the page deletes for a key that the keymap does not
+      // have (`beforeinput`).
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       const enter = key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey;
       const deletion = deletionKey(view, event);
@@ -642,44 +648,9 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         if (plain) adoptPageSelection(view);
       }
       if (deletion === undefined) return false;
-      if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      return plain && (deleteNonEmptySelection(view)
-        || joinIntoEmptyFirstBlock(view, deletion === "backward" ? "Backspace" : "Delete"));
-    },
-    handlePaste: (view: EditorView, event: ClipboardEvent) => {
-      event.preventDefault();
-      if (refusesInput(view, madeSelection(view), refuse)) return true;
-      adoptPageSelection(view);
-      dispatchPlainTextReplacement(
-        view,
-        "paste",
-        event.clipboardData?.getData("text/plain") ?? "",
-      );
-      return true;
-    },
-    handleDrop: (view: EditorView, event: DragEvent) => {
-      event.preventDefault();
-      // A drop on the empty surfaces of the editor goes to the end of the block above it. A drop in
-      // the side padding beside a block goes to the line beside it, as a drop in text does.
-      const beside = event.target === view.dom ? blockBeside(view, event.clientY) : undefined;
-      const above = event.target === view.dom && beside === undefined ? endOfBlockAbove(view, event.clientY) : undefined;
-      const left = beside === undefined ? event.clientX
-        : Math.min(Math.max(event.clientX, beside.left + 1), beside.right - 1);
-      const dropPos = view.posAtCoords({ left, top: event.clientY });
-      const parent = dropPos === null ? undefined : view.state.doc.resolve(dropPos.pos).parent.type.name;
-      const target = above ?? (parent === "paragraph" || parent === "heading" || parent === "blockProposal"
-        ? dropPos?.pos : undefined);
-      if (refusesInput(view, target === undefined ? madeSelection(view) : { from: target, to: target }, refuse)) {
-        return true;
-      }
-      if (target !== undefined) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)));
-      dispatchPlainTextReplacement(
-        view,
-        "drop",
-        event.dataTransfer?.getData("text/plain") ?? "",
-      );
-      return true;
+      return deleteNonEmptySelection(view)
+        || plain && joinIntoEmptyFirstBlock(view, deletion === "backward" ? "Backspace" : "Delete");
     },
     handleDOMEvents: {
       keydown: (view: EditorView, event: KeyboardEvent) => {
@@ -690,7 +661,28 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         return true;
       },
       keypress: (view: EditorView) => cardButtonFocused(view.dom) || refusesCandidate(view, view.state.selection, refuse),
-      paste: keptFromText,
+      // These two come before the library, which reads the HTML with a Trusted Types policy that the page refuses (#2633).
+      paste: (view: EditorView, event: Event) => {
+        if (keptFromText(view, event)) return true;
+        // The browser pastes by itself during a composition.
+        if (!(event instanceof ClipboardEvent) || !view.editable || view.composing) return false;
+        event.preventDefault();
+        const text = plainTextOf(event.clipboardData);
+        if (text === "" || refusesInput(view, madeSelection(view), refuse)) return true;
+        adoptPageSelection(view);
+        dispatchPlainTextReplacement(view, "paste", text);
+        return true;
+      },
+      drop: (view: EditorView, event: Event) => {
+        if (!(event instanceof DragEvent) || !view.editable) return false;
+        event.preventDefault();
+        const text = plainTextOf(event.dataTransfer);
+        const target = dropTarget(view, event);
+        if (text === "" || target === undefined || refusesInput(view, { from: target, to: target }, refuse)) return true;
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)));
+        dispatchPlainTextReplacement(view, "drop", text);
+        return true;
+      },
       beforeinput: (view: EditorView, event: Event) => {
         if (keptFromText(view, event)) return true;
         if (!(event instanceof InputEvent) || event.isComposing) return false;
@@ -708,7 +700,12 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
           view.dispatch(view.state.tr.deleteSelection());
           return true;
         }
-        if (deletion || event.data === null || !narrowToFirstOwner(view)) return false;
+        if (deletion || event.data === null) return false;
+        // The browser puts a text over two Blocks in a paragraph of its own.
+        if (!narrowToFirstOwner(view)) {
+          if (view.composing || view.state.doc.resolve(made.from).sameParent(view.state.doc.resolve(made.to))) return false;
+          adoptPageSelection(view);
+        }
         event.preventDefault();
         view.dispatch(view.state.tr.insertText(event.data));
         return true;
@@ -754,17 +751,27 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
   };
 }
 
-/** Deletes a select-all and keeps the first block with its identity and kind (#2015). */
-function deleteSelectAll(view: EditorView): boolean {
-  const { doc } = view.state;
-  const start = isBlockNode(doc.firstChild?.type.name ?? "") ? 1 : 0;
-  const end = isBlockNode(doc.lastChild?.type.name ?? "") ? doc.content.size - 1 : doc.content.size;
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start, end)));
-  narrowToFirstOwner(view);
-  const { from, to, $from, $to } = view.state.selection;
-  if (from === to || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
-  view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
-  return true;
+/**
+ * The text of a clipboard or of a drag. In the text of a formatted source, one or two line breaks are one border of a
+ * paragraph, so an empty paragraph of the source stays.
+ */
+function plainTextOf(data: DataTransfer | null): string {
+  const text = data?.getData("text/plain") ?? "";
+  return data?.types.includes("text/html") === true ? text.replace(/(?:\r\n|\n|\r){1,2}/g, "\n") : text;
+}
+
+/**
+ * The position of a drop, or undefined at a place with no text. A drop on the empty surfaces of the editor goes to the end
+ * of the block above it. A drop in the side padding beside a block goes to the line beside it, as a drop in text does.
+ */
+function dropTarget(view: EditorView, event: DragEvent): number | undefined {
+  const beside = event.target === view.dom ? blockBeside(view, event.clientY) : undefined;
+  if (event.target === view.dom && beside === undefined) return endOfBlockAbove(view, event.clientY);
+  const left = beside === undefined ? event.clientX : Math.min(Math.max(event.clientX, beside.left + 1), beside.right - 1);
+  const position = view.posAtCoords({ left, top: event.clientY })?.pos;
+  if (position === undefined) return undefined;
+  const parent = view.state.doc.resolve(position).parent.type.name;
+  return isBlockNode(parent) || parent === "blockProposal" ? position : undefined;
 }
 
 /** The box of the block of the editor whose vertical span contains `clientY`, if one does. */

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
@@ -224,6 +224,17 @@ it.each(["the request", "the answer"])(
   expect(server.undoKeys.length).toBe(1);
 });
 
+// Issue 2572: no save and no Undo comes before the composition.
+it("shows the save state again after a composition with no text", async () => {
+  const workspace = await open();
+  await end(0);
+  await applyImeComposition({ text: "ni", replacementStart: 4, replacementEnd: 4, selectionStart: 2, selectionEnd: 2 });
+  await expect.poll(() => [workspace.saveState(), page(workspace).body]).toEqual(["saving", "Baseni"]);
+  await applyImeComposition({ operation: "cancel" });
+  await expect.poll(() => [workspace.saveState(), workspace.footer(), page(workspace).body]).toEqual(["saved", "", "Base"]);
+  expect(count(workspace, AUTHOR_EDITS)).toBe(0);
+});
+
 it("reads the tree and shows no sentence when the lost answer after new input was of an Undo that applied", async () => {
   const workspace = await renamed();
   const goesOn = await losesFirst(workspace, true);
@@ -291,6 +302,80 @@ it.each<[string, Act, Act, string[], string?]>([
   await expect.poll(commands).toEqual([UNDO, UNDO, ...sent]);
   await moment();
   expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, ...sent], opened === undefined ? [] : [opened]]);
+});
+
+// Issue 2576: a read of an open that gets no answer ends as a failed one.
+/** Only the first request with this name gets no answer. */
+const once = (name: string) => {
+  let left = 1;
+  return (each: string) => each === name && left-- > 0;
+};
+describe("a read with no answer", () => {
+  const laterText = async (silent: (name: string) => boolean) => {
+    const workspace = await open();
+    shortLimits();
+    workspace.server.editElsewhere(CHAPTER);
+    workspace.server.silent = silent;
+    document.dispatchEvent(new Event("visibilitychange"));
+    return workspace;
+  };
+  it("ends the open of a later text without the Project", async () => {
+    const { root } = await laterText((name) => name === `GET ${P}`);
+    await expect.poll(() => root.querySelector('section[role="alert"] h1')?.textContent).toBe("StoryOS 无法打开项目");
+  });
+  it("shows the later text with 需要处理 without the Editor Session", async () => {
+    const workspace = await laterText((name) => name === SESSION_READ);
+    await shows(workspace, { body: "Base~", editable: false, footer: "需要处理" });
+  });
+  it.each([["the Project", `GET ${P}`], ["the Editor Session", SESSION_READ]])(
+    "shows the later text when the first read of %s has no answer", async (_name, read) => {
+      await shows(await laterText(once(read)), { body: "Base~" });
+    });
+  it("keeps the input when the check at the front gets no Chapter, and the next check takes the later text", async () => {
+    const workspace = await laterText((name) => name === `GET ${P}/chapters/${CHAPTER}`);
+    await expect.poll(() => count(workspace, `GET ${P}/chapters/${CHAPTER}`)).toBeGreaterThan(1);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(page(workspace)).toMatchObject({ body: "Base", editable: true, footer: "" });
+    workspace.server.silent = undefined;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await shows(workspace, { body: "Base~" });
+  });
+});
+
+describe("a jump to another Chapter with no answer", () => {
+  const jumps = [["a row of the contents", (workspace: Workspace) => userEvent.click(workspace.button(CHAPTER_C))],
+    ["the return to a Chapter", () => click("[data-proposal-return]")]] as const;
+  const rows = jumps.flatMap(([name, jump]) => [READ_C, SWITCH].map((request) => [name, request, jump] as const));
+  const opened = async () => {
+    const workspace = await openWorkspace((server) => {
+      server.acceptEdits = true;
+      seedRun(server, CHAPTER_C, [RETURN_C]);
+    });
+    await expect.poll(() => document.querySelector("[data-proposal-return]")).not.toBeNull();
+    shortLimits();
+    return workspace;
+  };
+  const at = (workspace: Workspace) => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable];
+  it.each(rows)("opens the Chapter by %s after one silent %s", async (_name, request, jump) => {
+    const workspace = await opened();
+    workspace.server.silent = once(request);
+    await jump(workspace);
+    await expect.poll(() => at(workspace)).toEqual(["Chapter C", false, true]);
+    expect(count(workspace, SWITCH)).toBe(request === SWITCH ? 2 : 1);
+  });
+  // The Server did a switch whose answers were lost. A selection in the contents then reads the Project, and a return keeps the
+  // end of a result that is not known: no input until the next selection.
+  it.each([[...rows[0]!, "Chapter A", true], [...rows[1]!, "Chapter C", true], [...rows[2]!, "Chapter A", true], [...rows[3]!, "Chapter A", false]] as const)(
+    "ends a jump by %s with a silent %s, and the next click opens the Chapter", async (_name, request, jump, title, editable) => {
+      const workspace = await opened();
+      workspace.server.silent = (name) => name === request;
+      await jump(workspace);
+      await expect.poll(() => count(workspace, request)).toBe(2);
+      await expect.poll(() => at(workspace)).toEqual([title, false, editable]);
+      workspace.server.silent = undefined;
+      await userEvent.click(workspace.button(CHAPTER_C));
+      await expect.poll(() => at(workspace)).toEqual(["Chapter C", false, true]);
+    });
 });
 
 it("goes on after an Undo whose tree read never answers", async () => {

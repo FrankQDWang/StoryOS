@@ -1,5 +1,6 @@
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { endedByLimit } from "./decision-request-limit.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { nothingApplied, forgetFlight } from "./refused-command.ts";
 
@@ -49,12 +50,15 @@ export type OwnedCommand<Request extends { command_schema: string }, Response> =
 export const endsWithoutRetry = (error: unknown): boolean =>
   historicalAcknowledgementUnavailable(error) || nothingApplied(error);
 
-/** Gives the result of `send`, and calls it one more time after a failure, unless the failure ends the command. */
+/**
+ * Gives the result of `send`, and calls it one more time after a failure, unless the failure ends the command or came after
+ * the repeat of `openFetch`.
+ */
 export async function withOneRetry<Result>(send: () => Promise<Result>): Promise<Result> {
   try {
     return await send();
   } catch (error) {
-    if (endsWithoutRetry(error)) throw error;
+    if (endsWithoutRetry(error) || endedByLimit(error)) throw error;
     return send();
   }
 }

@@ -88,7 +88,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
     {index === unknownPlace ? <UnknownCallList run={run} /> : null}
     {result.kind === "research_artifact" && context !== undefined
       ? <ResearchTurn context={context} run={run} artifactId={result.research_artifact_id} /> : null}
-    {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree}
+    {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree} decided={context?.decided}
       sourceChapterId={sourceChapterId} onNavigate={onNavigate} /> : null}
   </Fragment>)}
   {callLines === undefined ? null

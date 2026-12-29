@@ -727,8 +727,7 @@ export function BlockProposalDisplay({
       proposalId: proposal.proposal_id,
       operationId: operation.operation_id,
       focused: editorProps.focusProposal?.proposalId === proposal.proposal_id
-        && editorProps.focusProposal.operationId === operation.operation_id
-        && editorProps.focusProposal.revisionId === proposal.revision_id,
+        && editorProps.focusProposal.operationId === operation.operation_id,
       pendingOperationIds: proposal.operations.filter((item) => item.resolution === "pending" && !settledEarlier(proposal, item.operation_id)
         && !isTakenAway(proposal, item.operation_id)).map((item) => item.operation_id).sort(),
       atomicBundle: proposal.bundle_policy === "atomic",

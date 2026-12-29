@@ -66,6 +66,8 @@ export type AssistantContext = {
   scope: ProjectScope;
   chapterId?: string;
   tree?: GetManuscriptTreeResponse | undefined;
+  /** The changes that the author decided on this page, `proposalId:operationId`. */
+  decided?: ReadonlySet<string>;
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. The composer then waits for it. */
   waitsForSave?: boolean;
@@ -620,7 +622,7 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || context === undefined ? null
                     : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
-                    : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
+                    : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
                       sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
@@ -680,7 +682,7 @@ export function WritingAssistantPanel({
                   {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}
                   {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
-                    : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
+                    : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)

@@ -6,6 +6,7 @@ import type {
   GetChapterResponse,
   ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { openFetch } from "./decision-request-limit.ts";
 import type { QuietRefusal } from "./editor-session-writing.ts";
 import type { PendingEditProjection } from "./editor-types.ts";
 
@@ -60,7 +61,7 @@ export async function openSelectedChapter(options: {
       baseUrl: options.baseUrl,
       projectId: options.projectId,
       chapterId: options.chapterId,
-      fetchImpl: options.fetchImpl,
+      fetchImpl: openFetch(options.fetchImpl),
     });
     const chapterView = chapterValue as {
       project_scope?: { owner_user_id?: unknown; project_id?: unknown };
