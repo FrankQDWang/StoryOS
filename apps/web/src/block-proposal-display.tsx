@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, onSuggestionsChange, startSuggestionRead, suggestionChanges, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -125,6 +125,8 @@ export function BlockProposalDisplay({
   pageLeft?: (() => boolean) | undefined;
   /** Reads the Chapter, and opens the Project again when the Server has a later text. */
   checkText?: (() => Promise<void>) | undefined;
+  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0168). */
+  onDecisionEnd?: (() => void) | undefined;
   sentenceStore?: DecisionSentenceStore | undefined;
   /** Gets each decision as work of the page from its click to its result (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
@@ -137,12 +139,8 @@ export function BlockProposalDisplay({
   onUndoTree?: UndoView["onTree"] | undefined;
   onUndoOpens?: UndoView["onOpens"] | undefined;
   onUndoMoved?: UndoView["onMoved"] | undefined;
-  /** The Server can have other open suggestions than the page: after an Author Undo, or a decision that did not apply. */
-  onSuggestionsChange?: (() => void) | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
   startSuggestionRead?: (() => (proposalIds: readonly string[] | undefined) => void) | undefined;
-  /** Another value after each change of the suggestions that this display did not read. It then reads the list again. */
-  suggestionChanges?: number | undefined;
   /**
    * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0168). Its input goes to `input`
    * while `editable` is true. The editor and the Proposal states of this Chapter end. The reads and the state of this
@@ -458,6 +456,8 @@ export function BlockProposalDisplay({
     const refusal = acceptanceRefusals[proposalId];
     return refusal !== undefined && refusal.revisionId === proposal?.revision_id ? refusal : undefined;
   };
+  const onDecisionEndRef = useRef(onDecisionEnd);
+  onDecisionEndRef.current = onDecisionEnd;
   // The end of the display ends the read of a decision, which can have no answer (#2541).
   const displayEnded = useRef(false);
   const endRead = useRef<(() => void) | undefined>(undefined);
@@ -509,7 +509,7 @@ export function BlockProposalDisplay({
       }
     });
     return () => { active = false; };
-  }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements, suggestionChanges,
+  }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
     locators.map((locator) => locator.proposalId).join("|"),
     editorProps.baseUrl, editorProps.fetchImpl]);
 
@@ -834,11 +834,6 @@ export function BlockProposalDisplay({
   const shownRead = (proposalId: string) => reads.find((read): read is AnsweredRead =>
     read.proposal?.proposal_id === proposalId);
 
-  /** Takes the fact "no open suggestion" away in the step that starts the next reads, so that they can give it again. */
-  const suggestionsChanged = () => {
-    onSuggestionsChange?.();
-    setSettlementRefresh((value) => value + 1);
-  };
   /** The Server applied a Rejection or a Withdrawal. */
   const resolved = ({ key, act: { target: { proposalId }, operationIds } }: DecisionEntry, revisionId: string | undefined, action: string | null) => {
     releaseCandidateReferences(scope, proposalId, true, operationIds);
@@ -859,7 +854,7 @@ export function BlockProposalDisplay({
       : failure === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
         : failure === "later_revision" ? NOT_ACCEPTED_SENTENCES.conflicted : REFUSED_SENTENCES[kind];
     if (sentence !== undefined) notApplied(proposalId, sentence);
-    suggestionsChanged();
+    setSettlementRefresh((value) => value + 1);
     if (failure !== "no_answer" || failed.answers) {
       await opensAgain(false).catch(() => {});
       return;
@@ -911,7 +906,7 @@ export function BlockProposalDisplay({
       if (effect.kind !== "applied") {
         comesBack(entry);
         notAccepted(receipt.proposal_id, response);
-        suggestionsChanged();
+        setSettlementRefresh((value) => value + 1);
         return "checks";
       }
       // A reference to the accepted candidate text now refers to the same text in the Chapter.
@@ -933,7 +928,7 @@ export function BlockProposalDisplay({
       if (effect.kind !== "resolved") {
         comesBack(entry);
         notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，拒绝结果请检查。" : REFUSED_SENTENCES.reject);
-        suggestionsChanged();
+        setSettlementRefresh((value) => value + 1);
         return "checks";
       }
       const { author_action_sequence: action } = effect;
@@ -949,8 +944,8 @@ export function BlockProposalDisplay({
     },
     withdraw: async (entry, { effect }) => {
       const { proposalId } = entry.act.target;
+      setSettlementRefresh((value) => value + 1);
       if (effect.kind === "resolved") {
-        setSettlementRefresh((value) => value + 1);
         historyOfProposal(proposalId)?.decided(effect.author_action_sequence, entry.place);
         const own = histories?.proposalChapters.get(proposalId);
         if (own !== undefined) histories!.of(own).decisions.set(effect.author_action_sequence, { cards: entry.act.cards.map(unrejectedCard), hidden: true });
@@ -962,7 +957,6 @@ export function BlockProposalDisplay({
       comesBack(entry);
       notApplied(proposalId, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
         : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
-      suggestionsChanged();
       return "checks";
     },
   };
@@ -996,7 +990,9 @@ export function BlockProposalDisplay({
       if (kind === "withdraw") decisions.change(key, { phase: "released" });
       const end = await sendDecision(kind, { ...ready, operationIds: act.target.operationIds ?? [act.target.operationId] }, {
         baseUrl: editorProps.baseUrl, projectId: scope.project_id, fetchImpl: editorProps.fetchImpl,
-        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id });
+        cryptoImpl: editorProps.cryptoImpl, editorSessionId: workspace.partition.editor_session_id })
+        // Before the reads of the result, which tell the open suggestions again.
+        .finally(() => { onDecisionEndRef.current?.(); });
       // A read in flight can have the state before the answer.
       proposalReads.current?.discardOpen(proposalId);
       if ("answer" in end) {
@@ -1034,11 +1030,11 @@ export function BlockProposalDisplay({
       dropReads(cards.map(({ proposalId }) => proposalId));
       if (!noCard && change?.hidden !== true) setReturned((current) => [...current, ...cards]);
       setUndidCards(true);
-      suggestionsChanged();
+      setSettlementRefresh((value) => value + 1);
     },
     onUnknown: (action) => {
       setUnknownText({ list: listReadStarts.current, undo: action });
-      suggestionsChanged();
+      setSettlementRefresh((value) => value + 1);
     },
     onPress: () => { onUndoPress?.(); }, onShows: (id) => { onUndoShows?.(id); }, onTree: async () => { await onUndoTree?.(); },
     onOpens: async (id, pressed) => { await onUndoOpens?.(id, pressed); }, onMoved: async (late) => { await onUndoMoved?.(late); },

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { ACTIVITY, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, openProposals, openWorkspace, runEvent } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, CHAPTER_B, P, PROPOSAL, READ_B, openProposals, openWorkspace, runEvent } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { cards, click, FIRST_PART, keyOf, ONE, open, RECOVERY, reroute, ROUTES, SESSION, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
@@ -23,22 +23,21 @@ const rests = async ({ server, saveState }: Workspace) => {
   await frames(10);
   await expect.poll(() => [saveState(), server.requests.length - server.answered.length]).toEqual(["saved", 0]);
 };
-/** Clicks `other` and `chapter` again at once, clicks the text, and types three letters, before the read of `other` has its answer. */
-async function comesBack(page: Workspace, block = 1, chapter = CHAPTER, other = CHAPTER_B) {
-  const read = `GET ${P}/chapters/${other}`;
-  page.server.hold(read);
-  page.button(other).click();
-  await expect.poll(() => page.server.isHeld(read)).toBe(true);
-  page.button(chapter).click();
+/** Clicks Chapter B and Chapter A again at once, clicks the text, and types three letters, before the read of B has its answer. */
+async function comesBack(page: Workspace, block = 1) {
+  page.server.hold(READ_B);
+  page.button(CHAPTER_B).click();
+  await expect.poll(() => page.server.isHeld(READ_B)).toBe(true);
+  page.button(CHAPTER).click();
   await frames(3);
   const [footer, { editable }] = [page.footer(), page.shown()];
   await userEvent.click(page.editor().querySelectorAll("p")[block]!);
   await userEvent.keyboard("{End}xyz");
   await frames(5);
   const typed = page.shown().body;
-  page.server.release(read);
+  page.server.release(READ_B);
   await rests(page);
-  return { footer, editable, typed, stored: page.server.texts[chapter]!.body };
+  return { footer, editable, typed, stored: page.server.texts[CHAPTER]!.body };
 }
 const taken = (body: string) => ({ footer: "", editable: true, typed: body, stored: body });
 const lists = (page: Workspace) => page.server.requests.filter((name) => name === LIST).length;
@@ -106,19 +105,6 @@ it("reads the suggestions one time at a load, also when the first Activity read 
   await rests(page);
 
   expect(lists(page)).toBe(1);
-});
-
-it("takes the letters at once in Chapter B when a decision of Chapter A ended after the open of B", async () => {
-  const page = await start(WITHDRAWN);
-  page.server.holdAnswer(ROUTES.withdraw);
-  await click("[data-proposal-withdraw]");
-  await expect.poll(() => page.server.isHeld(ROUTES.withdraw)).toBe(true);
-  page.button(CHAPTER_B).click();
-  await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
-  page.server.release(ROUTES.withdraw);
-  await rests(page);
-
-  expect(await comesBack(page, 0, CHAPTER_B, CHAPTER_C)).toEqual(taken("Betaxyz"));
 });
 
 it.each(["the list", "the open"])("keeps the caret of a click in Chapter A before the page knows its suggestions, when %s answers first", async (first) => {

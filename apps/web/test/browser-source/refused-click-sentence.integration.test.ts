@@ -184,7 +184,7 @@ async function typeInParagraph(host: HTMLElement) {
 }
 
 /**
- * The mounted display of `proposals`. `calls` gets each call of `onAccepted`. `props` are more
+ * The mounted display of `proposals`. `calls` gets each call of `onAccepted` and `onDecisionEnd`. `props` are more
  * props of the display, or a function that gives them from the writing controller.
  */
 async function display(workspace: EditorReadyState, proposals: Proposal[], transport: Transport,
@@ -196,7 +196,8 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
     const tab = await renderTab(workspace, proposals.map((item) => ({ proposalId: item.proposal_id,
       runId: item.source.run_id, decisionId: item.source.decision_id })), transport.fetchImpl,
     async (settled) => { calls.push(`onAccepted ${settled}`); },
-    (writing) => Object.defineProperties({ onSuggestionReads: (part: SuggestionReadPart) => { transport.report(part); } },
+    (writing) => Object.defineProperties({ onDecisionEnd: () => { calls.push("onDecisionEnd"); },
+      onSuggestionReads: (part: SuggestionReadPart) => { transport.report(part); } },
     Object.getOwnPropertyDescriptors(more(writing))));
     try {
       await expect.poll(() => page(tab.host).controls.length).toBeGreaterThan(0);
@@ -325,7 +326,7 @@ it.each([
       await typeInParagraph(tab.host);
       const from = transport.requests.length;
       await userEvent.click(await controlOf(tab.host, proposal, label));
-      await expect.poll(tab.decisions).toBe(0);
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(NOT_SAVED);
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
@@ -373,7 +374,7 @@ it("a settled sentence of a Proposal whose Operation stays open shows only as th
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await scriptClick(await controlOf(tab.host, proposal, "接受"));
-      await expect.poll(tab.decisions).toBe(0);
+      await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
         unexpected: transport.unexpected }).toEqual({ status: "正文已变化，候选文字尚未接受。", commands: 1,
@@ -403,7 +404,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       const during = statusText(tab.host, proposal);
       transport.control.hold = undefined;
       transport.release();
-      await expect.poll(tab.decisions).toBe(0);
+      await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       // The sentence of the refusal can show in a render after the last read (issue 2313).
       await expect.poll(() => ({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
@@ -488,7 +489,7 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
 it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
     await scriptClick(await controlOf(tab.host, first, "拒绝"));
-    await expect.poll(tab.decisions).toBe(0);
+    await expect.poll(() => calls).toContain("onDecisionEnd");
     await settled(transport);
     expect({ first: statusText(tab.host, first), second: statusText(tab.host, second),
       commands: transport.commands.map(({ route }) => route), unexpected: transport.unexpected })
@@ -539,7 +540,7 @@ it("a read with no click that finds each Operation resolved shows no sentence of
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await display(workspace, [proposal], transport, async (other, calls) => {
           await scriptClick(await controlOf(other.host, proposal, "拒绝"));
-          await expect.poll(tab.decisions).toBe(0);
+          await expect.poll(() => calls).toContain("onDecisionEnd");
         });
         const reads = transport.events.filter((event) => event === "read rejected").length;
         transport.control.failList = true;
@@ -674,7 +675,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
       await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
       transport.control.hold = undefined;
       transport.release();
-      await expect.poll(tab.decisions).toBe(0);
+      await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       // The sentence of the refusal can show in a render after the last read (issue 2313).
       await expect.poll(() => ({ after: statusText(tab.host, proposal), commands: transport.commands.length,
@@ -702,7 +703,7 @@ it("a Rejection whose flush ends with the text not saved shows the candidate aga
         expect({ card: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`),
           status: statusText(tab.host, proposal) }).toEqual({ card: null, status: null });
         transport.release();
-        await expect.poll(tab.decisions).toBe(0);
+        await expect.poll(() => statusText(tab.host, proposal)).toContain(NOT_SAVED);
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
           unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}${NOT_SAVED}`,

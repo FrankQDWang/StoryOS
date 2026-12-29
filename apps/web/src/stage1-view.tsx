@@ -228,6 +228,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   decisionSentenceStore: DecisionSentenceStore;
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
   activityStore: { current: ActivityTabPosition | undefined };
+  /** The Activity position of the read that opened the Project. Each read of the open suggestions starts after it. */
+  openedAt: string;
   /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
   requestRecord: ReplacedVersionsSource | undefined;
 }
@@ -307,12 +309,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0168). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
-    position: state.chapter.project_activity_position, timers: props.writingTimers }));
+    timers: props.writingTimers }));
   useEffect(() => () => { copies.close(); }, [copies]);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
   const sentenceStore = useRef<ShownSentence | undefined>(undefined);
   const decisionSentenceStore: DecisionSentenceStore = useRef(undefined);
   const activityStore = useRef<ActivityTabPosition | undefined>(undefined);
+  const [openedAt] = useState(state.chapter.project_activity_position);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
     if (copies.get(state.chapter.chapter.chapter_id) === undefined) {
@@ -518,6 +521,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           sentenceStore={sentenceStore}
           decisionSentenceStore={decisionSentenceStore}
           activityStore={activityStore}
+          openedAt={openedAt}
           requestRecord={requestRecord}
           onUndoTree={readTree}
           onStatus={setStatus} />
@@ -544,7 +548,7 @@ function ProjectEditorView({
   onStatus, onUndoTree, arrivals, openPauses,
   copies,
   paragraphFirstLine, onProjectActivity,
-  caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore,
+  caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore, openedAt,
   requestRecord, projectEdit,
 }: ProjectEditorViewProps) {
   const readOnlyTab = useReadOnlyTab();
@@ -1076,10 +1080,7 @@ function ProjectEditorView({
     const covered = arrivals.now() !== undefined;
     newestRef.current = covered ? chapterId : undefined;
     const stays = covered ? undefined : leaveChapter();
-    /**
-     * The author came back to the Chapter of this part before the page left it. The letters since then need the next part, and
-     * the editor of this part takes a caret with no letter.
-     */
+    /** The author came back to the Chapter of this part before the page left it. The letters since then need the next part. */
     const staysHere = async () => {
       if (arrivals.now()?.hasInput() === true) return shows(state, { still: () => generation === switchGenerationRef.current, anew: true });
       const own = arrivals.now()?.controls.current?.caret?.();
@@ -1574,7 +1575,6 @@ function ProjectEditorView({
     return () => { globalThis.removeEventListener("beforeunload", prompt); };
   }, [writing]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
-  const suggestionChanges = useSyncExternalStore(copies.subscribe, () => copies.otherChanges(selectedChapterId));
   /** True while the page can go on to another Chapter. */
   const pageOpens = () => switchRef.current !== undefined || undoOpensRef.current !== undefined
     || navigationRuns(proposalNavigation);
@@ -1648,6 +1648,9 @@ function ProjectEditorView({
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           sentenceStore={decisionSentenceStore}
+          onDecisionEnd={() => {
+            copies.proposalsChanged();
+          }}
           shownWork={shownWork}
           decisions={authorQueue}
           onDecisionPress={() => { actBegins({ ofChapter: selectedChapter.chapter.chapter_id }); }}
@@ -1736,8 +1739,6 @@ function ProjectEditorView({
           editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp && !leaving}
           // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
           startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
-          suggestionChanges={suggestionChanges}
-          onSuggestionsChange={() => { copies.proposalsChanged(); }}
           persistWorkspace={
             state.editor.kind === "editor-ready"
               && selectedChapter.chapter.chapter_id === currentChapterId
@@ -1788,7 +1789,13 @@ function ProjectEditorView({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
-        onEvents={(events) => { copies.activity(events); onProjectActivity(events); }}
+        onEvents={(events) => {
+          // The first Activity read of a page also gives Runs from before its open.
+          const runs = events.filter((event) => event.event_kind.startsWith("agent_run_") && BigInt(event.stream_sequence) > BigInt(openedAt));
+          copies.activity(runs);
+          if (runs.length > 0) void copies.readSuggestions(selectedChapter.chapter.chapter_id);
+          onProjectActivity(events);
+        }}
         place={activityStore}
         stopped={activityStopped}
         onUnavailable={(code) => {

@@ -23,9 +23,9 @@ const DECISIONS: Decision[] = [
   { control: "撤回", plan: withdrawn, settled: { kind: "resolved" }, proposal: recoveryConflict },
 ];
 
-/** The mounted display of the Proposal of `decision`. `calls` gets each call of `onAccepted`. */
+/** The mounted display of the Proposal of `decision`. `calls` gets each call of `onAccepted` and of `onDecisionEnd`. */
 async function withDisplay(decision: Decision, answers: Answer[], options: FakeOptions, check: (view: {
-  transport: ReturnType<typeof server>; calls: string[]; decisions: () => number; click: () => Promise<void>;
+  transport: ReturnType<typeof server>; calls: string[]; click: () => Promise<void>;
   /** From now, the flush of the editor waits until `release`. */
   hold: () => { flushes: () => number; release: () => void }; unmount: () => Promise<void> }) => Promise<void>) {
   const test = await openJournalAppendTestWorkspace();
@@ -39,6 +39,7 @@ async function withDisplay(decision: Decision, answers: Answer[], options: FakeO
       const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
         decisionId: proposal.source.decision_id }], transport.fetchImpl,
       async (settled) => { calls.push(`onAccepted ${settled}`); }, (writing) => ({
+        onDecisionEnd: () => { calls.push("onDecisionEnd"); },
         writing: { ...writing, flush: async () => {
           flush.count += 1;
           const flushed = writing.flush();
@@ -49,7 +50,7 @@ async function withDisplay(decision: Decision, answers: Answer[], options: FakeO
       const unmount = async () => { mounted = false; await tab.unmount(); };
       try {
         await expect.poll(() => page(tab.host).controls.map(([, label]) => label)).toContain(decision.control);
-        await check({ transport, calls, decisions: tab.decisions, unmount,
+        await check({ transport, calls, unmount,
           click: async () => {
             const control = [...tab.host.querySelectorAll("button")].find((button) => button.textContent === decision.control)!;
             await act(async () => { control.click(); });
@@ -70,28 +71,28 @@ async function withDisplay(decision: Decision, answers: Answer[], options: FakeO
 }
 
 it.each(DECISIONS)("sends $control after an unmount during the save before it", async (decision) => {
-  await withDisplay(decision, [decision.settled], {}, async ({ transport, decisions, click, hold, unmount }) => {
+  await withDisplay(decision, [decision.settled], {}, async ({ transport, calls, click, hold, unmount }) => {
     const flush = hold();
     await click();
     await expect.poll(flush.flushes).toBe(1);
     await unmount();
     const during = transport.commands.length;
     flush.release();
-    await expect.poll(decisions).toBe(0);
+    await expect.poll(() => calls).toContain("onDecisionEnd");
     expect([during, transport.commands.length]).toEqual([0, 1]);
   });
 });
 
 it.each(DECISIONS)("ends $control with no answer after an unmount while its command is open", async (decision) => {
   await withDisplay(decision, ["lost", "lost", "lost"], { holdDecisions: true },
-    async ({ transport, calls, decisions, click, unmount }) => {
+    async ({ transport, calls, click, unmount }) => {
       await click();
       await expect.poll(transport.held).toBe(1);
       await unmount();
       const during = [...calls];
       transport.release();
-      await expect.poll(decisions).toBe(0);
-      expect({ during, calls, commands: transport.commands.length, keys: transport.keys.length })
-        .toEqual({ during: [], calls: ["onAccepted false"], commands: 3, keys: 1 });
+      await expect.poll(() => calls).toEqual(["onDecisionEnd", "onAccepted false"]);
+      expect({ during, commands: transport.commands.length, keys: transport.keys.length })
+        .toEqual({ during: [], commands: 3, keys: 1 });
     });
 });

@@ -468,7 +468,7 @@ it("removes the fact of no open suggestion when a list of the same Proposal has 
 });
 
 it("removes the fact of no open suggestion from each copy at a Proposal change, also for a read in flight", () => {
-  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope, position: "4",
+  const copies = createChapterCopies({ scope: createBrowserScenario().project.project_scope,
     baseUrl: location.origin, fetchImpl: async () => { throw new Error("no request"); } });
   const listed = (chapterId: string, proposalIds?: string[]) => copies.suggestionRead(chapterId)(proposalIds);
   const text = { title: "Chapter B", revisionId: "018f0000-0000-7001-8000-000000000805", blocks: [] };
@@ -484,11 +484,11 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   earlier([]);
   const after = facts();
   listed(CHAPTER_B, []);
-  copies.activity([{ stream_sequence: "5", event_kind: "agent_run_created" }]);
+  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" }]);
   const firstRun = facts();
   listed(CHAPTER_B, []);
-  // An event of another kind is no change, and also a Run event from before the open of the Project.
-  copies.activity([{ stream_sequence: "4", event_kind: "agent_run_created" }, { stream_sequence: "6", event_kind: "authoritative_author_edit_applied" }]);
+  // An event of another kind is no change.
+  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
   const seen = facts();
   listed(CHAPTER_C, []);
   // A list of one Chapter that is not its last list is a change for each copy. The same list again is no change.
@@ -497,11 +497,9 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   listed(CHAPTER_B, []);
   listed(CHAPTER_C, ["018f0000-0000-7001-8000-000000000461"]);
   const sameList = facts();
-  // Each change that the display of Chapter B did not read: the first change, the Run event, and the two lists of Chapter C.
-  const others = copies.otherChanges(CHAPTER_B);
   listed(CHAPTER_C);
 
-  expect({ others, before, after, firstRun, seen, newList, sameList, incomplete: facts() }).toEqual({ others: 3, before: [true, true],
+  expect({ before, after, firstRun, seen, newList, sameList, incomplete: facts() }).toEqual({ before: [true, true],
     after: [false, false], firstRun: [false, false], seen: [true, false], newList: [false, false],
     sameList: [true, false], incomplete: [false, false] });
 });
@@ -1106,11 +1104,8 @@ it("keeps the focus and the caret of a click in an Arriving Chapter with no lett
 
     const body = `${"Beta".slice(0, offset)}?${"Beta".slice(offset)}`;
     await expect.poll(workspace.ready).toEqual({ ...READY, body });
-    // The changed list of Chapter B takes the fact of Chapter A away, so the display of A reads its list again.
-    const listOfA = openProposals(CHAPTER);
-    const since = { get requests() { return workspace.server.requests.slice(before).filter((name) => name !== listOfA); } };
-    await expectRequests(since, 0, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY], ...SAVE_B);
-    expect(workspace.server.requests.slice(before).filter((name) => name === listOfA).length).toBe(1);
+    await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
+      [...PANEL_READS, ACTIVITY], ...SAVE_B);
     expect({ reopened, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ reopened: { focus: true,
       caret: offset }, stored: body });
   });
