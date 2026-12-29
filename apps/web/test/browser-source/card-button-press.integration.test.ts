@@ -290,15 +290,15 @@ describe("the card of the editor", () => {
 
   // The cards below a closed card move up, so the pointer is then beside the button of the press.
   it.each([
-    { name: "another paragraph", blockId: SECOND_BLOCK, by: "Space" as const, clicked: ["接受"], kept: true },
-    { name: "another paragraph", blockId: SECOND_BLOCK, by: "mouse" as const, clicked: [], kept: true },
-    { name: "the same paragraph", blockId: BLOCK, by: "mouse" as const, clicked: [], kept: false },
-  ])("records a press with $by while the earlier candidate of $name closes", async ({ blockId, by, clicked, kept }) => {
+    { name: "another paragraph", blockId: SECOND_BLOCK, by: "Space" as const, clicked: ["接受"] },
+    { name: "another paragraph", blockId: SECOND_BLOCK, by: "mouse" as const, clicked: [] },
+    { name: "the same paragraph", blockId: BLOCK, by: "mouse" as const, clicked: [] },
+  ])("records a press with $by while the earlier candidate of $name closes", async ({ blockId, by, clicked }) => {
     const second = candidate({ proposalId: OTHER, operationId: OTHER, blockId });
     const dom = open([candidate(), second]);
     const button = dom.querySelector(`[data-proposal-id="${OTHER}"] [data-proposal-accept]`)!;
     expect({ clicked: await pressDuring(dom, `[data-proposal-id="${OTHER}"] [data-proposal-accept]`,
-      [second], by), kept: button.isConnected }).toEqual({ clicked, kept });
+      [second], by), kept: button.isConnected }).toEqual({ clicked, kept: true });
   });
 
   it("keeps the pair under the pointer when another candidate gets a revision", async () => {

@@ -493,7 +493,7 @@ it("checks again after input during the quiet step of the front check, and catch
     document.dispatchEvent(new Event("visibilitychange"));
     await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
     await type(root, "人");
-    server.writeInOtherTab();
+    server.writeInOtherTab(revision(LATER_REVISION, "雨夜，风起。", "渡口。无"));
     edit.open();
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,

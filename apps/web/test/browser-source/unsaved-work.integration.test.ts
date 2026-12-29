@@ -203,7 +203,7 @@ it.each(["no load", "a load"].flatMap((load) => ["no save", "a save", "another C
       await goesOn(workspace, "Beta", undefined, []);
       expect(server.texts[CHAPTER]!.body).toBe(`${BASE}a`);
     }
-    else await goesOn(workspace, `${BASE}a`, "First new.", []);
+    else await goesOn(workspace, act === "a save" ? `${BASE}~a` : `${BASE}a`, "First new.", []);
   });
 
 it("saves a letter in a candidate of a save that did not arrive", async () => {
@@ -285,7 +285,7 @@ it("keeps the letters on the page when the disk is full and the Project opens ag
     for (const spy of spies) spy.mockRestore();
   }
   document.dispatchEvent(new Event("visibilitychange"));
-  await goesOn(workspace, `${BASE}ab`, "First new.", []);
+  await goesOn(workspace, `${BASE}~ab`, "First new.", []);
 });
 
 /** The answers of the read of the stored Editor Session that name no Session, and if the next load opens it again. */
@@ -340,13 +340,14 @@ it.each(["no save", "a save"])("saves text of a save that did not arrive one tim
   await userEvent.keyboard("b");
   await expect.poll(asksToStay).toBe(false);
   if (act === "a save") server.editElsewhere(CHAPTER);
+  const both = act === "a save" ? `${BASE}~ab` : `${BASE}ab`;
   for (let load = 0; load < 2; load += 1) {
     await workspace.reload(true);
     await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
-      .toEqual([`${BASE}ab`, true, "saving", []]);
+      .toEqual([both, true, "saving", []]);
   }
   server.refuse.delete(AUTHOR_EDITS);
-  await goesOn(workspace, `${BASE}ab`, "First new.", []);
+  await goesOn(workspace, both, "First new.", []);
 });
 
 it("puts text of a save that did not arrive into the list when it does not fit after a save of another tab", async () => {

@@ -1455,6 +1455,8 @@ function ProjectEditorView({
     newChapters.leave();
     refuseHandOver();
     endUndoSentence();
+    // After the command moved the base, or gave no answer, the editor takes no input, and the sentence stays as the reason.
+    let stops = false;
     navigateProposal({ state, destination, onEnded: destination.chapterId === currentChapterId ? undefined : leaveChapter(),
       navigation: proposalNavigation, writing, baseUrl, fetchImpl, cryptoImpl,
       onCommandSent: () => {
@@ -1464,6 +1466,7 @@ function ProjectEditorView({
       // After an effect, the Editor Session has a new base, so this editor accepts no input until a reopen, and the
       // next selection expects the new Current Chapter.
       onCommandEnded: (end) => {
+        stops = end.kind !== "not_moved";
         if (end.kind === "unknown") setResultUnknown(true);
         if (end.kind === "moved") {
           serverChapterRef.current = end.currentChapterId;
@@ -1483,7 +1486,7 @@ function ProjectEditorView({
         }
         onProposalOpened(next, focus);
       },
-      onFailure: showUndoSentence, onLocator: openedProposal,
+      onFailure: (text) => { (stops ? setSwitchRecovery : showUndoSentence)(text); }, onLocator: openedProposal,
     });
   };
   // A switch that gave no Arrival Input to this editor part ended, or an act of the queue, or the wait of a new Chapter, so

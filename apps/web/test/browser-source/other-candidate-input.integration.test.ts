@@ -67,17 +67,18 @@ it.each([["another part", 1, OTHER_PART], ["another Proposal", 2, THIRD_PART]] a
     await saves(workspace, all);
   });
 
-// The page reads the other Proposal with no end, or its read fails for good. Only the decisions need that read.
+// The page reads the other Proposal with no end, or its read fails for good. A letter does not wait for that read. Only the decisions need that read.
 it.each(["has no answer", "fails"])("saves a letter in a candidate while the read of another Proposal %s", async (end) => {
-  let read = "";
-  const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
-    Object.assign(server, { undoEdits: true });
-    suggestOther(server);
-    read = `GET ${P}/proposals/${server.derived[0]![0]}`;
-    if (end === "fails") server.routes.set(read, () => jsonResponse({}, 404));
-    else server.hold(read);
-  }, ".block-proposal");
+  const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => { Object.assign(server, { undoEdits: true }); });
   const { server } = workspace;
+  await expect.poll(texts).toEqual(["First new.", "Second new."]);
+  // The other suggestion comes after the first cards.
+  suggestOther(server);
+  const read = `GET ${P}/proposals/${server.derived[0]![0]}`;
+  if (end === "fails") server.routes.set(read, () => jsonResponse({}, 404));
+  else server.hold(read);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => server.requests.includes(read)).toBe(true);
   const accept = () => document.querySelector("[data-proposal-accept]:not(:disabled)");
   await typeIn(0, "a", 2);
   await saves(workspace, ["First new.a", "Second new."]);

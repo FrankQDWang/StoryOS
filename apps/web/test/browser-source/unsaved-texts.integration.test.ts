@@ -211,7 +211,7 @@ it("puts a letter on the next Revision of a candidate that the editor does not h
   await saved();
   expect([revisions.length, server.candidates.get(OPERATION)!.text, server.text(), await list(), opens]).toEqual([2, "xyz", "Basea", [], 1]);
   expect(server.requests[1]!.request.proposal_target!.revision_id).toBe(revisions[1]);
-  // A new suggestion comes between two letters of one text: the request names it too.
+  // A new suggestion comes between two letters of one text: the request names only the Revision of its own candidate.
   const other = id("0f7");
   const latest = server.candidates.get(OPERATION)!.target.revision_id;
   typeCandidate("xyz", "xyz1", latest);
@@ -334,7 +334,7 @@ const AT_A_LOAD: Record<string, readonly [end: (work: () => Promise<Response>) =
   "the Server has the save": [lost, () => {}, "Basea", [], 1],
   "the Server does not have the save": [offline, () => {}, "Basea", [], 1],
   "another browser changed the Chapter": [offline, () => { server.write(CHAPTER, [paragraph("Base"), paragraph("new", SECOND)]); }, "Basea\nnew", [], 2],
-  "another browser changed the paragraph": [offline, () => { server.write(CHAPTER, [paragraph("Base2")]); }, "Basea", [], 2],
+  "another browser changed the paragraph": [offline, () => { server.write(CHAPTER, [paragraph("Base2")]); }, "Base2a", [], 2],
   "another browser deleted the last Chapter": [lost, () => { server.chapters.delete(CHAPTER); }, "", [], 1],
 };
 it.each(Object.entries(AT_A_LOAD))("gives a letter with no answer its end at the next load: %s", async (_name, [end, before, onServer, rows, keys]) => {

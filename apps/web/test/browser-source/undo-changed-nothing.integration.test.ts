@@ -253,8 +253,8 @@ it("catches up at the next save after an Undo that changed nothing, and keeps th
   await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
   server.editElsewhere(CHAPTER);
   await userEvent.keyboard("y");
-  await expect.poll(() => [server.texts[CHAPTER]!.body, page(workspace)]).toEqual(["Basexy",
-    { body: "Basexy", editable: true, alert: undefined, save: "saved", footer: "" }]);
+  await expect.poll(() => [server.texts[CHAPTER]!.body, page(workspace)]).toEqual(["Basex~y",
+    { body: "Basex~y", editable: true, alert: undefined, save: "saved", footer: "" }]);
 });
 
 // Row 7. After the Server applied the rename, it is the latest Author Action.

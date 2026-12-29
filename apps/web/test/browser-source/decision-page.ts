@@ -316,8 +316,7 @@ export const reroute = (server: Server, name: string, answer: (before: Answer, i
   const before = server.routes.get(name) as Answer;
   server.routes.set(name, (init) => answer(before, init));
 };
-export async function open(fields: object, prepare: (server: Server) => void = () => {},
-  ready = "[data-proposal-reject], [data-proposal-withdraw]") {
+export async function open(fields: object, prepare: (server: Server) => void = () => {}) {
   const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]].map(([id, text]) =>
     ({ manuscript_block_id: id!, text: text! }));
   const workspace = await openWorkspace((server) => {
@@ -327,7 +326,7 @@ export async function open(fields: object, prepare: (server: Server) => void = (
     prepare(server);
     releaseAll = () => { for (const name of Object.values(ROUTES)) if (server.isHeld(name)) server.release(name); };
   });
-  await expect.poll(() => element(ready)).not.toBeNull();
+  await expect.poll(() => element("[data-proposal-reject], [data-proposal-withdraw]")).not.toBeNull();
   return workspace;
 }
 export const count = (names: readonly string[], name: string) => names.filter((item) => item === name).length;

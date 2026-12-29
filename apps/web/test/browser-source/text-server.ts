@@ -55,7 +55,7 @@ export function createTextServer(projectId = PROJECT) {
     // `load_chapter_proposal_heads`: an edit of a candidate names the head of its Proposal, and an edit of the Chapter the ones of its Blocks.
     const heads = [...candidates.values()].filter((item) => target?.proposal_id === item.target.proposal_id
       || request.expected_proposal_head_revision_ids.includes(item.target.revision_id)
-      || JSON.stringify(primitives).includes(item.target.manuscript_block_id!)).map((item) => item.target.revision_id).sort();
+      || target == null && JSON.stringify(primitives).includes(item.target.manuscript_block_id!)).map((item) => item.target.revision_id).sort();
     if (String(heads) !== String(request.expected_proposal_head_revision_ids)) return conflict("proposal_head_present");
     if (target != null) {
       const candidate = candidates.get(target.operation_id)!;
