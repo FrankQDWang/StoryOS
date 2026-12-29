@@ -13,8 +13,6 @@ import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { end } from "./undo-decision-page.ts";
 
-
-
 const block = (at: number) => `018f0000-0000-7001-8000-0000000000b${at}`;
 export const TEXTS = ["Base", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
 export const IDS = [BLOCK, SECOND, THIRD, block(4), block(5), block(6), block(7), block(8)];
