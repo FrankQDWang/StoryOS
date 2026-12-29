@@ -5,7 +5,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
-import { jsonResponse } from "./scenario.ts";
+import { jsonResponse, noConversations } from "./scenario.ts";
 
 const OWNER = "018f0000-0000-7001-8000-000000199001";
 const PROJECT = "018f0000-0000-7001-8000-000000199002";
@@ -59,6 +59,7 @@ function fakeServer(titles: readonly string[] | undefined, lost: readonly string
       case `GET ${P}/manuscript/tree`: return jsonResponse({ project_scope: SCOPE, tree_revision: "1",
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199012", project_scope: SCOPE }, volumes });
       case `GET ${P}/assistance`: return jsonResponse({ ...assistanceFixture, project_scope: SCOPE });
+      case `GET ${P}/conversations`: return jsonResponse(noConversations(SCOPE));
       case `GET ${P}/skills`: return jsonResponse({ ...skillsFixture, project_scope: SCOPE, skills: [] });
       default:
         unexpected.push(request);

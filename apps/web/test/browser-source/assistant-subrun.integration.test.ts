@@ -10,7 +10,7 @@ import { runAnswers } from "../../src/subrun-drawer.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
@@ -188,6 +188,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   const signals: (AbortSignal | null | undefined)[] = [];
   const routes = new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
+    [`GET ${project}/conversations`, () => jsonResponse(noConversations(scope))],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
     [`GET ${project}/agent-runs/${run}`, () => jsonResponse({ ...next(run, reads), run_id: run })],
     [`GET ${project}/agent-runs/${run}/watch`, (init) => watch.answer(init)],
@@ -305,7 +306,7 @@ it("shows each Subrun as one line with its state in its group, above the plan wh
           .join(" ");
       });
       const title = withPlan.cards()[0]!.querySelector<HTMLElement>(".work-text")!;
-      const during = [live?.textContent, live?.getAttribute("aria-expanded"), shownCards(withPlan.cards()),
+      const during = [live?.querySelector(".work-text")?.textContent, live?.getAttribute("aria-expanded"), shownCards(withPlan.cards()),
         new Set(marks).size, work()?.nextElementSibling?.firstElementChild?.hasAttribute("data-assistant-plan"),
         title.scrollWidth > title.clientWidth, getComputedStyle(title).textOverflow];
       await withPlan.tick();

@@ -57,7 +57,10 @@ const recorded = { kind: "research_artifact", decision_id: id(0x10e0e), research
 const answer = { kind: "answer", decision_id: id(0x10e0b), text: "改好了。" };
 /** The function request `decisionId`, as the Run read gives it before the Run settles. */
 const request = (decisionId = DECISION) => ({ kind: "tool_request", decision_id: decisionId, calls: [] });
-const ended = { status: "completed", run_preview: undefined, ended_at: "2026-11-10T03:00:42.000Z", decision: changed };
+// The start time of the Run that the fake Server admitted. Its work ends 42 s after it.
+let started = 0;
+const endedAt = () => new Date(started + 42_000).toISOString();
+const ended = () => ({ status: "completed", run_preview: undefined, ended_at: endedAt(), decision: changed });
 
 const turn = () => document.querySelector("[data-assistant-current-run]")!;
 const line = () => turn().querySelector<HTMLButtonElement>("[data-run-preview-notice]");
@@ -76,7 +79,11 @@ const work = () => [...document.querySelector(
     : [[...list.children].map((item) => item.querySelector(".work-text")?.textContent ?? item.textContent)]];
 });
 const proposalRows = () => turn().querySelectorAll("[data-proposal-location]").length;
-const sent = () => sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
+async function sent() {
+  const message = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
+  started = Date.parse(String(message.workspace.server.run!.started_at));
+  return message;
+}
 
 /** Runs `sample` at each animation frame until `stop`. */
 function eachFrame<T>(sample: () => T) {
@@ -260,7 +267,7 @@ it("removes the line and its text with no step when the author cancels the Run",
   line()!.click();
   await expect.poll(texts, PACED).toEqual([CHANGE]);
   // The Server gives no Run Preview for a settled Run.
-  give({ status: "cancelled", run_preview: undefined, ended_at: ended.ended_at });
+  give({ status: "cancelled", run_preview: undefined, ended_at: endedAt() });
 
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章"]);
   expect(turn().textContent).not.toContain(CHANGE.slice(0, 5));
@@ -307,7 +314,7 @@ it("shows the two steps in their groups while the Run works, after its end, and 
   await expect.poll(work)
     .toEqual([first.text, "读了 1 章", second.text, "做了 1 步", third.text, "做了 1 步", PROCESSING]);
   const later = artifacts();
-  give({ ...ended, results: [recorded, proposal, answer] });
+  give({ ...ended(), results: [recorded, proposal, answer] });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章"]);
   await expect.poll(artifacts).toBe(1);
   await workspace.reload();
@@ -325,7 +332,7 @@ it("shows the two steps in their groups while the Run works, after its end, and 
 
 it("shows the folded line with the time after a Run that only wrote a change", async () => {
   const { give } = await sent();
-  give({ ...ended, timeline: [change(0x1)], results: [proposal, answer] });
+  give({ ...ended(), timeline: [change(0x1)], results: [proposal, answer] });
 
   await expect.poll(work).toEqual(["用时 42 秒 · 做了 1 步"]);
 });

@@ -20,7 +20,7 @@ import { addDraftReferences, clearDraftReferences, draftEntries, selectionRefere
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
 
 // The requests of one send of the writing assistant (#2059).
@@ -28,6 +28,7 @@ const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const P = `/api/v1/projects/${PROJECT}`;
 const ASSISTANCE = `GET ${P}/assistance`;
 const SKILLS = `GET ${P}/skills`;
+const CONVERSATIONS = `GET ${P}/conversations`;
 const TREE = `GET ${P}/manuscript/tree`;
 const CREATE = `POST ${P}/agent-runs`;
 const RUN = `GET ${P}/agent-runs/${createFixture.effect.run_id}`;
@@ -81,6 +82,7 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   const routes: Record<string, (init: RequestInit | undefined, url: URL) => Response> = {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills }),
+    [CONVERSATIONS]: () => jsonResponse(noConversations(scope)),
     [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
     [CREATE]: admission,
@@ -284,7 +286,8 @@ it.each([
     reading: { availability: "available", dispatch: "sending", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
     first: TREE,
-    rest: [CREATE, ASSISTANCE],
+    // The panel is empty again, so it reads the last Conversation.
+    rest: [CREATE, ASSISTANCE, CONVERSATIONS],
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
   });
@@ -521,7 +524,7 @@ function seen() {
   return {
     current: current === null ? null : { message: current.querySelector(".assistant-author-message")?.textContent,
       labels: texts(current, "[data-sent-reference-label], [data-sent-skill-label]"),
-      processing: current.querySelector("[data-assistant-run-status]")?.textContent ?? null },
+      processing: current.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null },
     history: texts(document, "[data-assistant-history-run] .assistant-author-message"),
     text: document.querySelector("textarea")!.value,
     chips: texts(document, ".composer-references .reference-label"),

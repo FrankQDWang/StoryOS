@@ -18,6 +18,7 @@ import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { baseColour } from "./base-colour.ts";
+import { frames } from "./frames.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, emptyActivityStream, jsonResponse } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
@@ -66,6 +67,10 @@ type Setup = {
   createHeld?: Promise<void>;
   /** The Skills of the deployment. */
   skills?: object[];
+  /** The start of each Run. */
+  started?: string;
+  /** Each Run read answers after this promise. */
+  runHeld?: Promise<void>;
   /** The earlier exchanges of the stored record. */
   history?: object[];
 };
@@ -100,6 +105,7 @@ async function openPanel(setup: Setup) {
       chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"), snapshotId: id("f93"),
       conversationId: setup.lost }));
   }
+  const started = setup.started ?? "2026-11-16T09:30:00.000Z";
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
   const watch = runWatchFake();
@@ -107,7 +113,7 @@ async function openPanel(setup: Setup) {
   // A settled Run has an advisory decision, and its results end with the final answer, as the Server gives them.
   const settled = (run: StoredRun) => ["completed", "refused", "cancelled"].includes(run.status);
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
-    run_id: run.runId, conversation_id: run.conversationId, status: run.status,
+    run_id: run.runId, conversation_id: run.conversationId, status: run.status, started_at: started,
     results: settled(run) ? [...run.before ?? [],
       { kind: "answer", decision_id: id("f99"), text: `Answer to ${run.message}` }] : [],
     decision: settled(run)
@@ -151,7 +157,7 @@ async function openPanel(setup: Setup) {
         runs: rows.map((run) => {
           const read = runRead(run);
           return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
-            created_at: "2026-11-16T09:30:00.000Z", decision: read.decision, results: read.results,
+            created_at: started, decision: read.decision, results: read.results,
             unknown_create_successor: read.unknown_create_successor,
             ...run.uses === undefined ? {} : { skill_uses: run.uses },
             ...run.unknownCalls === undefined ? {} : { unknown_calls: run.unknownCalls } };
@@ -159,7 +165,10 @@ async function openPanel(setup: Setup) {
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
     const read = newest(name, "");
-    if (read !== undefined) return jsonResponse(runRead(read));
+    if (read !== undefined) {
+      await setup.runHeld;
+      return jsonResponse(runRead(read));
+    }
     if (setup.lost !== undefined && name === "GET /activity") return emptyActivityStream();
     if (name !== "POST /agent-runs") {
       unexpected.push(name);
@@ -262,7 +271,14 @@ async function openPanel(setup: Setup) {
         + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum, [data-assistant-unknown-calls] li")]
         .map((line) => line.textContent)),
     status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
-    runStatus: () => host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
+    runStatus: () => host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
+    /** The time of the live line. */
+    time: () => host.querySelector("[data-work-time]")?.textContent ?? null,
+    /** The line of the empty panel: its text, and whether its button takes a press. */
+    lastLine: () => {
+      const line = host.querySelector("[data-last-conversation]");
+      return line === null ? null : [line.textContent, !line.querySelector("button")!.disabled];
+    },
   };
   return panel;
 }
@@ -618,21 +634,99 @@ it("paces the first Work Note of the newest Run of an opened Conversation that h
   expect(lengths[0]).toBeLessThanOrEqual(3);
 });
 
-it("shows an empty panel in a new browser session and reads no Conversation", async () => {
-  const panel = await openPanel({ runs: earlier });
+// Issue 2645: the row of the Conversation gives the start of its newest Run before the Run read.
+it("shows the time of the newest Run of a Conversation from its open in 历史对话", async () => {
+  let answer = () => {};
+  const claimed = run(id("f14"), A, "A in progress", { status: "claimed" });
+  const setup: Setup = { runs: [earlier[0]!, claimed], stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
+    started: new Date(Date.now() - 600_000).toISOString() };
+  const panel = await openPanel(setup);
+  setup.runHeld = new Promise<void>((resolve) => { answer = resolve; });
+  await panel.open(A);
+  const before = [panel.runStatus(), panel.time()];
+  await act(async () => { answer(); });
+  await expect.poll(() => panel.requests.at(-1)).toMatch(/\/watch$/);
+  const line = ["正在处理…", expect.stringMatching(/^10 分 \d+ 秒$/)];
 
-  expect({ exchanges: panel.exchanges(), requests: panel.requests }).toEqual({ exchanges: [], requests: MOUNTED });
+  expect([before, [panel.runStatus(), panel.time()]]).toEqual([line, line]);
 });
 
+it("shows an empty panel in a new browser session and reads no Conversation, only their list", async () => {
+  const panel = await openPanel({ runs: earlier });
+
+  expect({ exchanges: panel.exchanges(), line: panel.lastLine(), requests: panel.requests })
+    .toEqual({ exchanges: [], line: null, requests: [...MOUNTED, "GET /conversations"] });
+});
+
+// Issue 2639: the line of an empty panel to the newest Conversation.
+const LIST = [entry(A, "A first", "2026-11-16T10:15:00.000Z"), entry(B, "B first", "2026-11-16T09:45:00.000Z")];
+const LINE = () => [`上次的对话：A first${since("2026-11-16T10:15:00.000Z")}`, true];
+
+it("shows the newest Conversation in an empty panel, and a click opens it as its row in 历史对话 does", async () => {
+  const panel = await openPanel({ runs: earlier, list: LIST });
+  const empty = { line: panel.lastLine(), focus: document.activeElement === document.body };
+  await panel.click("[data-last-conversation] button");
+
+  expect({ empty, line: panel.lastLine(), exchanges: panel.exchanges(), focus: document.activeElement === panel.historyButton() })
+    .toEqual({ empty: { line: LINE(), focus: true }, line: null,
+      exchanges: [["dialogue-style-guide", "A first", "Answer to A first"], ["A second", "Answer to A second"]], focus: true });
+});
+
+it("shows the line again after 新对话 with the list of that time, and not with a Conversation, also after a reload", async () => {
+  const setup: Setup = { runs: earlier, stored: current, list: LIST };
+  const panel = await openPanel(setup);
+  const lists = () => panel.requests.filter((name) => name === "GET /conversations").length;
+  const shows = [panel.lastLine(), lists()];
+  await panel.reload();
+  const reloaded = [panel.lastLine(), lists()];
+  setup.list = [entry(B, "B first", "2026-11-16T10:20:00.000Z"), ...LIST];
+  await panel.click("[data-assistant-new-conversation]");
+
+  expect({ shows, reloaded, fresh: panel.lastLine() }).toEqual({ shows: [null, 0], reloaded: [null, 0],
+    fresh: [`上次的对话：B first${since("2026-11-16T10:20:00.000Z")}`, true] });
+});
+
+it.each(["failed", "other_scope"] as const)("shows no line and no message when the read of the list is %s", async (list) => {
+  const panel = await openPanel({ runs: earlier, list });
+
+  expect({ line: panel.lastLine(), text: panel.host.querySelector(".assistant-conversation")?.textContent, status: panel.status() })
+    .toEqual({ line: null, text: "", status: null });
+});
+
+it.each([["a send", false], ["a message that waits for the save", true]])(
+  "takes the line away at %s, and the message starts a new Conversation", async (_, saving) => {
+    const panel = await openPanel({ runs: earlier, list: LIST, saving });
+    const before = panel.lastLine();
+    await panel.send("C first");
+    const after = panel.lastLine();
+    if (saving) await panel.saved();
+
+    expect({ before, after, conversations: panel.creates.map((request) => request.create_agent_run_input.conversation) })
+      .toEqual({ before: LINE(), after: null, conversations: [{ kind: "new" }] });
+  });
+
+it("shows no line when the list answers after a send", async () => {
+  let answer = () => {};
+  const panel = await openPanel({ runs: earlier, list: LIST, listHeld: new Promise<void>((resolve) => { answer = resolve; }) });
+  const waiting = panel.lastLine();
+  await panel.send("C first");
+  await act(async () => { answer(); });
+  await frames(2);
+
+  expect([waiting, panel.lastLine(), panel.exchanges()]).toEqual([null, null, [["C first", "Answer to C first"]]]);
+});
+
+// The empty panel then reads the list for its line.
+const LISTED = "GET /conversations";
 it.each([
   ["a Conversation of the Project", { requested: A, runs: [earlier[0]!, run(id("f17"), A, "A second")] },
     [`GET /conversations/${A}`, `GET /agent-runs/${id("f17")}`], null],
-  ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
-  ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
+  ["a value that is not a UUID", { requested: "conversation-a" }, [LISTED], NOT_FOUND],
+  ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`, LISTED], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
-    conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`], NOT_FOUND],
+    conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`, LISTED], NOT_FOUND],
   ["a Run read of another Conversation", { requested: A, runOverride: { conversation_id: B } },
-    [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
+    [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`, LISTED], NOT_FOUND],
   ["a panel with a request that is not settled", { requested: A, stored: run(id("f15"), B, "B waits", { status: "queued" }) },
     [`GET /agent-runs/${id("f15")}`, `GET /agent-runs/${id("f15")}/watch`], NOT_FOUND],
 ] as const)("opens the Conversation of the address for %s, or gives one sentence", async (_, setup, requests, status) => {

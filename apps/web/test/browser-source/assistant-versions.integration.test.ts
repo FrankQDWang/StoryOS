@@ -18,7 +18,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { authorCanSend } from "./send-control.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 // The versions of a turn in the assistant panel (#2407, ADR 0137 to ADR 0139): the row of each turn, 重新生成, and
 // the change of the version; and a branch of a Conversation (#2408, ADR 0140). The panel shows one path and follows
@@ -94,7 +94,8 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
     const url = new URL(input instanceof Request ? input.url : input);
     const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
     asked.push(name);
-    const answer = queues.get(name)?.shift();
+    const answer = queues.get(name)?.shift()
+      ?? (name === `GET ${P}/conversations` ? () => jsonResponse(noConversations(scope)) : undefined);
     if (answer === undefined) {
       unexpected.push(name);
       throw new TypeError(`unexpected request ${name}`);

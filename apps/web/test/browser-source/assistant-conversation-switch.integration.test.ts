@@ -374,7 +374,7 @@ it.each(["queued", "claimed", "paused"] as const)(
     await panel.select(A);
     await expect.poll(panel.exchanges)
       .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third"]]);
-    const held = panel.currentSection()?.querySelector("[data-assistant-run-status]")?.textContent ?? null;
+    const held = panel.currentSection()?.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null;
     await panel.release(A3);
 
     expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
@@ -420,7 +420,8 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
       [part, panel.currentSection()!.querySelectorAll(selector).length]));
     panel.hold(A3);
     await panel.select(A);
-    const held = { lines: [...panel.currentSection()!.children].map((element) => element.textContent), parts: parts(),
+    const held = { lines: [...panel.currentSection()!.children]
+      .map((element) => (element.querySelector(".work-text") ?? element).textContent), parts: parts(),
       requests: panel.requested().filter((request) => request.includes(A3_ID)) };
     await panel.release(A3);
 

@@ -11,7 +11,7 @@ import { nothingWaits } from "../support/inline-chapter-creation.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
 import { closeOpenedChapter, historicalProblem, mountApp, openedChapterRoute, VOLUME }
   from "./historical-acknowledgement-fixture.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, trackDatabase }
+import { BLOCK, CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, trackDatabase, noConversations }
   from "./scenario.ts";
 
 // A rename, an archive, and a restore of a Project show at the click, and a failure shows the state from before the
@@ -543,6 +543,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     // A failed assistance read goes again, so the Server answers that the assistant is unavailable.
     if (name === `GET ${API}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope,
       assistance: { ...assistanceFixture.assistance, availability: "unavailable" } });
+    if (name === `GET ${API}/conversations`) return jsonResponse(noConversations(scope));
     if (panels.includes(name)) return jsonResponse(NOT_FOUND, 404);
     if (name === `GET ${API}/chapters/${CHAPTER}/open-proposals`) {
       return jsonResponse({ ...openProposalsFixture, project_scope: scope, chapter_id: CHAPTER, proposals: [] });

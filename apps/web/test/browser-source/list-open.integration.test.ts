@@ -5,7 +5,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
-import { jsonResponse } from "./scenario.ts";
+import { jsonResponse, noConversations } from "./scenario.ts";
 import { historyEntries } from "../support/history-entries.ts";
 
 const OWNER = "018f0000-0000-7001-8000-000000000001";
@@ -122,6 +122,7 @@ function twoProjectServer() {
         volumes: [] });
     });
     routes.set(`GET ${P}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope(projectId) }));
+    routes.set(`GET ${P}/conversations`, async () => jsonResponse(noConversations(scope(projectId))));
     routes.set(`GET ${P}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope(projectId),
       skills: [] }));
   }

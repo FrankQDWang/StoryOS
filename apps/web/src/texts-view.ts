@@ -45,6 +45,8 @@ export interface TextsView {
   readonly chapterSaved: boolean;
   /** The page does not say 已保存 while the store has a text with no end, also one of another Chapter. */
   readonly saveState: "saving" | "saved" | "needs_attention";
+  /** Letters from before the load wait for the open of their Chapter. `saveState` does not tell them. */
+  readonly waitsForOpen: boolean;
   /** The texts of the open Chapter and of its candidates that have no end. */
   readonly texts: readonly UnsavedText[];
   readonly session: GetEditorSessionResponse | undefined;

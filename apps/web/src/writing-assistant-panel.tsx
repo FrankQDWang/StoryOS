@@ -28,13 +28,13 @@ import {
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
-import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
+import { ConversationHistoryMenu, LastConversationLine } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
-import { PROCESSING_WORDS, RunWorkList } from "./run-work-list.tsx";
+import { ProcessingLine, RunWorkList } from "./run-work-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -285,10 +285,11 @@ export function WritingAssistantPanel({
       clicked = true;
       requestAnimationFrame(() => { clicked = false; });
     };
-    // The copy of the question at the top is not a part of the conversation, so its text moves no view.
+    // The copy of the question at the top and the time of the live line move no view.
+    const still = (node: Node) =>
+      (node instanceof Element ? node : node.parentElement)?.closest("[data-question-pin], [data-work-time]") != null;
     const changed = new MutationObserver((records) => {
-      const pin = view.querySelector("[data-question-pin]");
-      const parts = records.filter((record) => !pin?.contains(record.target));
+      const parts = records.filter((record) => !still(record.target));
       const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
       if (folds.length > 0) {
         follow.folded(folds.some((record) => record.oldValue !== null
@@ -551,6 +552,10 @@ export function WritingAssistantPanel({
     <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
 
+  // The panel shows no Conversation and no message. Its first reads come before the read of the line.
+  const empty = context !== undefined && availability !== "unknown" && current === undefined && shownHistory.length === 0
+    && shownOpening === undefined;
+
   const composer = useComposerPort(context?.scope);
   // 重新生成 of the last turn of the shown path shows only when its press can start (the one rule of the composer).
   const againRun = composer?.regenerable;
@@ -596,6 +601,12 @@ export function WritingAssistantPanel({
         </header>
         <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
           <QuestionPin />
+          {empty ? <LastConversationLine scope={context.scope} baseUrl={context.baseUrl} fetchImpl={context.fetchImpl}
+            after={context.reads?.ended} now={now} disabled={historyLocked} onSelect={(conversationId) => {
+              requests?.select(conversationId);
+              // As after a choice in the menu.
+              historyControl.current?.focus();
+            }} /> : null}
           {availability === "unavailable" ? (
             <p className="assistant-status">{ASSISTANCE_UNAVAILABLE_SENTENCE}</p>
           ) : null}
@@ -656,8 +667,8 @@ export function WritingAssistantPanel({
               {currentRun !== undefined || !waiting ? null
                 : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                  : <p className="work-live" data-assistant-run-status=""><span className="work-text">
-                    {PROCESSING_WORDS}</span></p>}
+                  // The time of the row is the start of its Run. A send has no Run yet.
+                  : <ProcessingLine startedAt={shownOpening === undefined ? undefined : newestRow?.created_at} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
                 Run works keeps its rows (issue 2530). */}
               {currentRun === undefined ? null : <>

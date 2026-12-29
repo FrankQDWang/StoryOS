@@ -18,7 +18,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
 
 // ADR 0089: the author selects Skills with the $ or / picker, Enter sends
@@ -121,8 +121,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       return setup.skills === "failed" ? jsonResponse({ code: "service_unavailable" }, 503)
         : jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [DIALOGUE, COMMS] });
     }
-    if (setup.conversation !== undefined && route === `GET ${project}/conversations`) return jsonResponse({
-      ...listFixture, project_scope: scope, conversations: [{ ...listFixture.conversations[0]!,
+    if (route === `GET ${project}/conversations`) return jsonResponse(setup.conversation === undefined ? noConversations(scope)
+      : { ...listFixture, project_scope: scope, conversations: [{ ...listFixture.conversations[0]!,
         conversation_id: CONVERSATION }] });
     if (setup.conversation !== undefined && route === `GET ${project}/conversations/${CONVERSATION}`) {
       if (setup.conversation === "held") await conversationHeld;

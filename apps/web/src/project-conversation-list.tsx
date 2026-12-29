@@ -1,8 +1,8 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
 import { listProjectConversations } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  ListProjectConversationsResponse, ProjectScope,
+  ListProjectConversationsResponse, ProjectConversationEntry, ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { Menu, type MenuRow } from "./menu.tsx";
 import { relativeTime } from "./relative-time.ts";
@@ -13,6 +13,50 @@ const MENU_WIDTH = 300;
 // The limit cuts a row in half, so that the author sees that the list scrolls.
 const MENU_MAX_HEIGHT = 405;
 
+const labelOf = (entry: ProjectConversationEntry): string => entry.label.trim() || "无标题对话";
+
+function EntryTime({ entry, now }: { entry: ProjectConversationEntry; now: Date }) {
+  return <time dateTime={entry.newest_run_created_at}>{relativeTime(new Date(entry.newest_run_created_at), now)}</time>;
+}
+
+type ConversationReads = { scope: ProjectScope; baseUrl: string; fetchImpl: typeof fetch };
+
+/** The Project Conversations, the newest first. An answer of another Project is a failure. */
+async function readConversations({ scope, baseUrl, fetchImpl }: ConversationReads): Promise<ListProjectConversationsResponse> {
+  const response = await listProjectConversations({ baseUrl, fetchImpl, projectId: scope.project_id });
+  if (response.project_scope.owner_user_id !== scope.owner_user_id
+    || response.project_scope.project_id !== scope.project_id) throw new Error("The answer is of another Project.");
+  return response;
+}
+
+/**
+ * The line of an empty panel that opens the newest Conversation (docs/design/ui-standards.md, "Writing assistant"). It
+ * reads the list one time, after the end of `after`. With no Conversation or a failed read, it shows nothing.
+ */
+export function LastConversationLine({ after, now, disabled, onSelect, ...reads }: ConversationReads & {
+  after: Promise<unknown> | undefined;
+  now: Date;
+  disabled: boolean;
+  onSelect: (conversationId: string) => void;
+}) {
+  const [entry, setEntry] = useState<ProjectConversationEntry>();
+  const read = useEffectEvent(async (isActive: () => boolean) => {
+    await after;
+    if (!isActive()) return;
+    const [newest] = (await readConversations(reads)).conversations;
+    if (isActive()) setEntry(newest);
+  });
+  useEffect(() => {
+    let active = true;
+    read(() => active).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return entry === undefined ? null : <p className="assistant-last-conversation" data-last-conversation="" aria-live="off">
+    <span>上次的对话：</span><button type="button" disabled={disabled}
+      onClick={() => onSelect(entry.conversation_id)}>{labelOf(entry)}</button><EntryTime entry={entry} now={now} />
+  </p>;
+}
+
 /**
  * The menu of 历史对话: the Project Conversations of the Project, the newest first, each with the relative time of its
  * newest Run. The open Conversation has the check, and a choice of it reads it again, as an open does. The
@@ -20,10 +64,7 @@ const MENU_MAX_HEIGHT = 405;
  * Conversation.
  */
 export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConversationId, control, onSelect,
-  onClose }: {
-  scope: ProjectScope;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
+  onClose }: ConversationReads & {
   currentConversationId: string | undefined;
   control: RefObject<HTMLElement | null>;
   onSelect: (conversationId: string) => void;
@@ -33,11 +74,8 @@ export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConv
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    void listProjectConversations({ baseUrl, fetchImpl, projectId: scope.project_id }).then((response) => {
-      if (!active) return;
-      if (response.project_scope.owner_user_id === scope.owner_user_id
-        && response.project_scope.project_id === scope.project_id) setList(response);
-      else setFailed(true);
+    void readConversations({ scope, baseUrl, fetchImpl }).then((response) => {
+      if (active) setList(response);
     }, () => {
       if (active) setFailed(true);
     });
@@ -45,11 +83,11 @@ export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConv
   }, [baseUrl, fetchImpl, scope.owner_user_id, scope.project_id]);
   const now = new Date();
   const rows: MenuRow[] = failed || list === undefined ? [] : list.conversations.map((entry) => ({
-    key: entry.conversation_id, label: entry.label.trim() || "无标题对话",
+    key: entry.conversation_id, label: labelOf(entry),
     // A branch has the fork before its label (ADR 0140).
     ...(entry.branched_from === undefined ? {} : { symbol: <ForkSymbol size={15} name="分出的对话" /> }),
     checked: entry.conversation_id === currentConversationId,
-    note: <time dateTime={entry.newest_run_created_at}>{relativeTime(new Date(entry.newest_run_created_at), now)}</time>,
+    note: <EntryTime entry={entry} now={now} />,
     data: { "data-assistant-conversation-entry": entry.conversation_id },
     onChoose: () => onSelect(entry.conversation_id) }));
   const status = failed ? CONVERSATION_LIST_UNAVAILABLE_SENTENCE : list === undefined ? "正在读取…"

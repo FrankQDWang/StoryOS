@@ -30,7 +30,7 @@ import "../support/short-poll.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision,
   closeTrackedDatabases, createBrowserScenario, deleteJournal, jsonResponse, projectUpdatedEvent, requestResult,
-  trackDatabase,
+  trackDatabase, noConversations,
 } from "./scenario.ts";
 
 // A Project opens, and opens again after a command, with fewer requests in series (#1875).
@@ -104,7 +104,8 @@ const snapshotRead = (snapshotId: string) => `GET ${P}/snapshots/${snapshotId}`;
 const openProposalsRead = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
 const ASSISTANCE = `GET ${P}/assistance`;
 const SKILLS = `GET ${P}/skills`;
-const PANEL_READS = [TREE, `GET ${P}/activity`, STATISTICS, ASSISTANCE, SKILLS];
+const CONVERSATIONS = `GET ${P}/conversations`;
+const PANEL_READS = [TREE, `GET ${P}/activity`, STATISTICS, ASSISTANCE, SKILLS, CONVERSATIONS];
 const UNAVAILABLE_SENTENCE = "写作助手当前不可用。你仍可以直接写作。";
 const CONVERSATION = "018f0000-0000-7001-8000-000000000891";
 const RUN = "018f0000-0000-7001-8000-000000000892";
@@ -298,6 +299,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       return jsonResponse({ ...assistanceFixture, project_scope: scope,
         assistance: { ...assistanceFixture.assistance, availability: assistant ?? "unavailable" } });
     }
+    if (name === CONVERSATIONS) return jsonResponse(noConversations(scope));
     if (name === SKILLS && assistant !== undefined) return jsonResponse({ ...skillsFixture, project_scope: scope });
     if (name === CONVERSATION_READ) {
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
@@ -2124,7 +2126,7 @@ const NEW_TAB_STEPS = [
   [PROTOCOL, PROJECT_READ, LIST],
   [chapterRead(CHAPTER), TREE, STATISTICS, ASSISTANCE, SKILLS],
   [SESSION_CREATE],
-  [openProposalsRead(CHAPTER), ACTIVITY_READ],
+  [openProposalsRead(CHAPTER), ACTIVITY_READ, CONVERSATIONS],
   [PROPOSAL_READ],
 ];
 /** The open ends with the answer of the creation (step 3). */
@@ -2199,7 +2201,7 @@ it.each([
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
-  await server.requestsEnded(13);
+  await server.requestsEnded(14);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
   await expect.poll(() => control()?.disabled).toBe(false);
@@ -2215,7 +2217,7 @@ it.each([
     statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from,
-    unexpected: server.log.unexpected }).toEqual({ open: 13, screen: expected, requests, unexpected: [] });
+    unexpected: server.log.unexpected }).toEqual({ open: 14, screen: expected, requests, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */

@@ -18,7 +18,7 @@ import {
   deleteJournal,
   emptyActivityStream,
   jsonResponse,
-  trackDatabase } from "./scenario.ts";
+  trackDatabase, noConversations } from "./scenario.ts";
 
 const VOLUME = "018f0000-0000-7001-8000-0000001988a1";
 const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
@@ -72,6 +72,7 @@ it.each(Object.keys(STATISTICS_READS))(
     if (route === `GET ${P}/activity`) return emptyActivityStream();
     const scope = scenario.project.project_scope;
     if (route === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (route === `GET ${P}/chapters/${CHAPTER}/open-proposals`) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",

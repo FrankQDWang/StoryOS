@@ -20,7 +20,7 @@ import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEdita
   from "../support/manuscript-surface.ts";
 import {
   CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse,
-  createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody, trackDatabase,
+  createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody, trackDatabase, noConversations,
 } from "./scenario.ts";
 import { endPage, pageFetch } from "./page-end.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
@@ -175,6 +175,7 @@ function fakeServer(applies?: Revision | Revision[]) {
       }
     }
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (route === `GET ${project}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
@@ -835,7 +836,7 @@ it("puts a save with an unknown result into the list at a load after a second br
 // before the read of that Session.
 const LOAD_READS = ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects", `${PROJECT_READ}/manuscript/tree`,
   `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`, `${PROJECT_READ}/skills`,
-  `${PROJECT_READ}/editor-sessions/${SESSION}`, ACTIVITY_READ];
+  `${PROJECT_READ}/conversations`, `${PROJECT_READ}/editor-sessions/${SESSION}`, ACTIVITY_READ];
 
 for (const unavailable of [true, false]) {
   // While the result is not known, the page sends no other command. The open waits 3 s at most.
@@ -1003,7 +1004,7 @@ it.each([
     expect({ requests: server.requests.slice(before).sort(),
       unexpected: server.unexpected }).toEqual({ requests: [...creates, "GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects",
       `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`,
-      `${PROJECT_READ}/skills`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
+      `${PROJECT_READ}/skills`, `${PROJECT_READ}/conversations`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
       // One repeat gives the stored Receipt, and the tree tells why the text of the other Chapter goes into the list.
       AUTHOR_EDIT, `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`,
       `${PROJECT_READ}/editor-sessions/${SESSION}`].sort(), unexpected: [] });

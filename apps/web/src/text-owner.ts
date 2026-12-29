@@ -417,6 +417,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
         chapterSaved: own.length === 0 && !server.isBehind,
         saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.some(({ chapter_id: chapter }) => !forOpen.has(chapter)) || server.isBehind || writes.waits ? "saving" : "saved",
+        waitsForOpen: texts.all.some(({ chapter_id: chapter }) => forOpen.has(chapter)),
         texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
