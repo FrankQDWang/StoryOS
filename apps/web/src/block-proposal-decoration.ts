@@ -3,7 +3,6 @@ import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@ti
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin, isHeld, keptPlaceKey, keptPlacePlugin, placeAfter } from "./accepted-at-click.ts";
-import { candidateLines } from "./candidate-lines.ts";
 import { dropHeldKey } from "./chapter-open-focus.ts";
 import { type Place, positionOf } from "./kept-caret.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
@@ -341,7 +340,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [keptCards, proposalChangeMarks(), candidateLines(), heldBlocksPlugin(), keptPlacePlugin()];
+    return [keptCards, proposalChangeMarks(), heldBlocksPlugin(), keptPlacePlugin()];
   },
   renderHTML({ node }) {
     const waits = node.attrs.waits as CardAtClick | null;

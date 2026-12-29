@@ -39,7 +39,7 @@ pub struct ProposedEdit {
 impl ProposedEdit {
     /// The prose changes of the call against the declared targets, when the prose change
     /// validation accepts them. A block that is not a target keeps an empty base, so the
-    /// validation refuses it.
+    /// validation refuses it. The candidates have no empty lines, and the arguments keep them.
     pub fn validate(
         &self,
         targets: &[DeclaredLocation],
@@ -59,7 +59,9 @@ impl ProposedEdit {
                     base_authoritative_revision_id: target
                         .map(|target| target.base_revision_id.clone())
                         .unwrap_or_default(),
-                    candidate_text: change.candidate_text.clone(),
+                    candidate_text: crate::accept_proposal::without_empty_lines(
+                        &change.candidate_text,
+                    ),
                     explanation: change.explanation.clone(),
                 }
             })

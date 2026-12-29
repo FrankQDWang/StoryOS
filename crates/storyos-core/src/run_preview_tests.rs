@@ -78,13 +78,13 @@ fn each_propose_edit_call_gives_its_change_texts_in_call_order() {
         message("the passage."),
         call(
             "propose_edit",
-            r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":"Rain.","explanation":"Why."},{"block_id":"b2","candidate_text":"Wi"#,
+            r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":"Rain.\n\nSea.","explanation":"Why."},{"block_id":"b2","candidate_text":"\nWi"#,
         ),
     ];
 
     assert_eq!(
         of_items(&items),
-        preview(None, Some(&["Old.", "Rain.", "Wi"]))
+        preview(None, Some(&["Old.", "Rain.\nSea.", "Wi"]))
     );
 }
 

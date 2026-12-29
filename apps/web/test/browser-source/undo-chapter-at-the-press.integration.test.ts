@@ -4,9 +4,9 @@ import { userEvent } from "vitest/browser";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { CHAPTER_C, openProposals, openWorkspace, P, UNDO, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { drawnValues, frames } from "./frames.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
-import { frameOfUndo, undo } from "./undo-decision-page.ts";
+import { eachFrame, frameOfUndo, undo } from "./undo-decision-page.ts";
 
 // ADR 0168: ⌘Z of a new Chapter, or of the delete of the open one, shows the Chapter that its result opens at the press.
 useArrivalWorkspace();
@@ -126,7 +126,7 @@ it("stays in Chapter A with a sentence when the Server refuses the Undo and the 
   await undo();
   await held(page, UNDO);
   await userEvent.keyboard("!");
-  const drawn = drawnValues(() => ({ title: page.shown().title, body: page.shown().body }));
+  const drawn = eachFrame(() => ({ title: page.shown().title, body: page.shown().body }));
   page.server.release(UNDO);
   await expect.poll(sentence).toBeDefined();
   await saved(page, "Chapter A", "Ba!se", sentence());

@@ -9,7 +9,7 @@ use crate::{
 pub struct RunPreview {
     pub answer_text: Option<String>,
     /// The text of each started `candidate_text` of each `propose_edit` call by the rule of ADR
-    /// 0109, in call order.
+    /// 0109, in call order, with no empty lines, as its candidate.
     pub change_texts: Option<Vec<String>>,
     /// The started Work Note of each function call that is not stored, in the order of the calls
     /// (ADR 0144, issue 2524). A call with no note gives none.
@@ -70,6 +70,7 @@ impl RunPreview {
             .filter(|item| is_call(item, ToolOperation::ProposeEdit) && !resolved(item))
             .filter_map(|item| item.arguments.as_deref())
             .flat_map(crate::propose_edit_preview::started_candidate_texts)
+            .map(|text| crate::accept_proposal::without_empty_lines(&text))
             .collect();
         let work_notes: Vec<String> = (items.iter())
             .filter(is_function_call)

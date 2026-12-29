@@ -89,7 +89,6 @@
 
 /* The border of two lines: the last line box of a paragraph also has the space after it, and the text keeps its place. */
 .manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + 1em); content: ""; vertical-align: top; }
-.manuscript-editor :is(.candidate-line-hidden, .candidate-last-line-end ~ .ProseMirror-trailingBreak) { display: none; }
 
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;

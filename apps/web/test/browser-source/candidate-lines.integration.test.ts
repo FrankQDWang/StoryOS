@@ -7,7 +7,7 @@ import type { FirstLine } from "../../../../generated/typescript/storyos-public-
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { click, FIRST_PART, open as openPage, useDecisionPage } from "./decision-page.ts";
+import { answer, decide, FIRST_PART, open as openPage, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK_IDS, blocks, candidateOf, showEditor, unmountEditor } from "./manuscript-editor-harness.ts";
 import { CHAPTER } from "./scenario.ts";
@@ -51,20 +51,21 @@ const contentHeight = (parts: readonly Element[]) => {
 
 const paragraph = (text: string, first_line?: FirstLine): ManuscriptParagraph =>
   ({ manuscript_block_id: BLOCK_IDS[0]!, text, ...first_line === undefined ? {} : { first_line } });
-/** The candidate, the default of the Project, the first line of the target, and the paragraphs after 接受 (`split_accepted_candidate`). */
+/** The candidate, the default of the Project, the first line of the target, and the paragraphs of the same look (`split_accepted_candidate`). */
 it.each<[string, FirstLine, FirstLine | undefined, string[]]>([
   ["雨停了。", "indented", undefined, ["雨停了。"]],
   [`雨停了。↵${LONG}↵「走吧。」`, "indented", undefined, ["雨停了。", LONG, "「走吧。」"]],
   [`雨停了。↵${LONG}↵「走吧。」`, "flush", undefined, ["雨停了。", LONG, "「走吧。」"]],
   [`${LONG}↵${LONG}`, "indented", "flush", [LONG, LONG]],
   [`${LONG}↵${LONG}`, "flush", "indented", [LONG, LONG]],
-  ["↵↵雨停了。↵↵↵他没有回头。↵↵", "indented", undefined, ["雨停了。", "他没有回头。"]],
   ["雨停了。↵ ↵他没有回头。", "indented", undefined, ["雨停了。", " ", "他没有回头。"]],
-])("shows %s with the default %s and the first line %s as after 接受", async (text, paragraphFirstLine, own, accepted) => {
+  // The Server gives no empty line of the model, but the author can make one. 接受 takes it away.
+  ["↵雨停了。↵↵他没有回头。↵", "indented", undefined, ["", "雨停了。", "", "他没有回头。", ""]],
+])("shows %s with the default %s and the first line %s as its paragraphs", async (text, paragraphFirstLine, own, paragraphs) => {
   await showEditor([paragraph("旧文字。", own)], { paragraphFirstLine, proposals: [candidateOf(BLOCK_IDS[0]!, feeds(text))] });
   const [before, stored] = [{ places: linePlaces([candidate()]), height: contentHeight([candidate()]) }, candidate().textContent];
   await unmountEditor();
-  const { editor } = await showEditor(accepted.map((part, index) =>
+  const { editor } = await showEditor(paragraphs.map((part, index) =>
     ({ ...paragraph(part, index === 0 ? own : undefined), manuscript_block_id: BLOCK_IDS[index]! })), { paragraphFirstLine });
   const parts = [...editor.querySelectorAll(":scope > p")];
   const after = { places: linePlaces(parts), height: contentHeight(parts) };
@@ -85,16 +86,13 @@ it("keeps the marks of the changed words over a line feed, and the places of the
   expect({ marks: marks.trim(), before }).toEqual({ marks: "风小了。", before: after });
 });
 
-it("shows one empty line for a candidate with only line feeds, and changes no candidate of a small heading", async () => {
-  await showEditor([paragraph("旧文字。")], { proposals: [candidateOf(BLOCK_IDS[0]!, "\n\n")] });
-  const empty = contentHeight([candidate()]);
-  await unmountEditor();
-  await showEditor(blocks({ heading: "旧标题" }), { proposals: [candidateOf(BLOCK_IDS[0]!, "一\n\n二")] });
-  const heading = linePlaces([candidate()]).map(([left, top]) => [left, top]);
+it("changes no candidate of a small heading", async () => {
+  await showEditor(blocks({ heading: "旧标题" }), { proposals: [candidateOf(BLOCK_IDS[0]!, "一\n二")] });
+  const places = linePlaces([candidate()]).map(([left, top]) => [left, top]);
   const lineHeight = Number.parseFloat(getComputedStyle(candidate()).lineHeight);
   await unmountEditor();
 
-  expect({ empty, heading }).toEqual({ empty: lineHeight, heading: [[0, 0], [0, 2 * lineHeight]] });
+  expect(places).toEqual([[0, 0], [0, lineHeight]]);
 });
 
 /** The page with one candidate of `text`, where the caret is at `|`, or the selection is between two of them. */
@@ -113,66 +111,58 @@ async function openAt(text: string) {
     await frames(2);
   };
   await select(from, to);
-  /** The text with the caret, and the number of the lines that show. */
+  /** The text with the caret. */
   const shown = () => {
     const now = editor.state.doc.nodeAt(start - 1)!.textContent;
     const { from: at, to: end, $from } = editor.state.selection;
     const marked = $from.parent.type.name !== "blockProposal" ? now : at === end ? `${now.slice(0, at - start)}|${now.slice(at - start)}`
       : `${now.slice(0, at - start)}|${now.slice(at - start, end - start)}|${now.slice(end - start)}`;
-    return [marked.replaceAll("\n", "↵"), candidate().querySelectorAll(".candidate-line-end").length + 1];
+    return marked.replaceAll("\n", "↵");
   };
-  return { workspace, editor, shown, select, start };
+  return { workspace, shown, select };
 }
 
 const [LINE_START, LINE_END] = ["{Meta>}{ArrowLeft}{/Meta}", "{Meta>}{ArrowRight}{/Meta}"];
-it.each<[string, string[], string, number]>([
-  // An empty line that the author makes shows, also when the caret is not in it.
-  ["甲|乙↵丙", ["{Enter}", "x"], "甲↵x|乙↵丙", 3],
-  ["甲|↵丙", ["{Enter}"], "甲↵|↵丙", 3],
-  ["甲↵丙|", ["{Enter}", "{Enter}"], "甲↵丙↵↵|", 4],
-  ["甲↵丙|", ["{Enter}", "{Enter}", "x"], "甲↵丙↵↵x|", 4],
-  ["甲↵|丙", ["{Enter}"], "甲↵↵|丙", 3],
-  ["|甲↵丙", ["{Enter}"], "↵|甲↵丙", 3],
-  ["甲↵|丙", ["{Enter}", "{Backspace}"], "甲↵|丙", 2],
-  ["甲↵x|↵丙", ["{Backspace}"], "甲↵|↵丙", 3],
-  // One press takes away what shows as one border.
-  ["甲↵|丙", ["{Backspace}", "x"], "甲x|丙", 1],
-  ["甲↵↵|丙", ["{Backspace}"], "甲|丙", 1],
-  ["甲|↵丙", ["{Delete}"], "甲|丙", 1],
-  ["甲|↵↵丙", ["{Delete}"], "甲|丙", 1],
-  ["甲|↵", ["x"], "甲x|↵", 1],
-  ["↵|甲", ["x"], "↵x|甲", 1],
-  // The caret goes only to a line that shows.
-  ["甲|↵↵丙", ["{ArrowRight}", "x"], "甲↵↵x|丙", 2],
-  ["甲↵↵|丙", ["{ArrowLeft}", "x"], "甲x|↵↵丙", 2],
-  ["甲|乙↵↵丙丁", ["{ArrowDown}", "x", "{ArrowUp}"], "甲|乙↵↵丙x丁", 2],
-  ["甲↵丙|丁↵戊", [LINE_START, "x", LINE_END, "y"], "甲↵x丙丁y|↵戊", 3],
-  ["甲|乙↵丙丁", ["{Shift>}{ArrowDown}{/Shift}", "x"], "甲x|丁", 1],
-])("goes from %s with %j to %s in %i lines", async (from, keys, to, lines) => {
+it.each<[string, string[], string]>([
+  ["甲|乙↵丙", ["{Enter}", "x"], "甲↵x|乙↵丙"],
+  ["甲↵丙|", ["{Enter}", "{Enter}", "x"], "甲↵丙↵↵x|"],
+  ["甲↵|丙", ["{Enter}"], "甲↵↵|丙"],
+  ["|甲↵丙", ["{Enter}"], "↵|甲↵丙"],
+  ["甲↵|丙", ["{Backspace}", "x"], "甲x|丙"],
+  ["甲↵↵|丙", ["{Backspace}"], "甲↵|丙"],
+  ["甲|↵丙", ["{Delete}"], "甲|丙"],
+  ["甲|↵丙", ["{ArrowRight}", "x"], "甲↵x|丙"],
+  ["甲↵|丙", ["{ArrowLeft}", "x"], "甲x|↵丙"],
+  ["甲|乙↵丙丁", ["{ArrowDown}", "x", "{ArrowUp}"], "甲|乙↵丙x丁"],
+  ["甲|乙↵↵丙丁", ["{ArrowDown}", "x"], "甲乙↵x|↵丙丁"],
+  ["甲↵丙|丁↵戊", [LINE_START, "x", LINE_END, "y"], "甲↵x丙丁y|↵戊"],
+  ["甲|乙↵丙丁", ["{Shift>}{ArrowDown}{/Shift}", "x"], "甲x|丁"],
+])("goes from %s with %j to %s", async (from, keys, to) => {
   const { shown } = await openAt(from);
   for (const key of keys) {
     await userEvent.keyboard(key);
     await frames(2);
   }
 
-  await expect.poll(shown).toEqual([to, lines]);
+  await expect.poll(shown).toBe(to);
 });
 
-it("copies the text with each of its line feeds, and shows each line of a paste as a paragraph", async () => {
+it("copies the text with its line feeds, and shows each line of a paste as a paragraph", async () => {
   await updateClipboardPermission({ action: "grant" });
   onTestFinished(async () => { await updateClipboardPermission({ action: "clear" }); });
-  const { shown, select } = await openAt("甲|乙↵↵丙|丁");
+  const { shown, select } = await openAt("甲|乙↵丙|丁");
   await userEvent.keyboard("{Meta>}c{/Meta}");
-  await expect.poll(() => navigator.clipboard.readText()).toBe("乙\n\n丙");
+  await expect.poll(() => navigator.clipboard.readText()).toBe("乙\n丙");
   await navigator.clipboard.writeText("一\n二");
-  await select(6);
+  await select(5);
   await userEvent.keyboard("{Meta>}v{/Meta}");
 
-  await expect.poll(shown).toEqual(["甲乙↵↵丙丁一↵二|", 3]);
+  await expect.poll(shown).toBe("甲乙↵丙丁一↵二|");
+  expect(linePlaces([candidate()]).map(([left]) => left)).toEqual(Array(3).fill(linePlaces([candidate()])[0]![0]));
 });
 
-it("keeps one composition and the place of its line at the start of a line after a hidden empty line", async () => {
-  const { workspace, shown } = await openAt("甲↵↵|丙");
+it("keeps one composition and the place of its line at the start of a line", async () => {
+  const { workspace, shown } = await openAt("甲↵|丙");
   const places = () => linePlaces([candidate()]).map(([left, top]) => [left, top]);
   const before = places();
   const events: string[] = [];
@@ -181,43 +171,28 @@ it("keeps one composition and the place of its line at the start of a line after
   for (const text of ["z", "zhong"]) {
     await applyImeComposition({ text, selectionStart: text.length, selectionEnd: text.length });
     await frames(2);
-    during.push([...shown(), places()]);
+    during.push([shown(), places()]);
   }
   await applyTrustedInput({ operation: "insert_text", text: "中" });
-  await expect.poll(shown).toEqual(["甲↵↵中|丙", 2]);
+  await expect.poll(shown).toBe("甲↵中|丙");
 
-  expect({ during, after: places(), events }).toEqual({ during: [["甲↵↵z|丙", 2, before], ["甲↵↵zhong|丙", 2, before]],
+  expect({ during, after: places(), events }).toEqual({ during: [["甲↵z|丙", before], ["甲↵zhong|丙", before]],
     after: before, events: ["compositionstart", "compositionend"] });
 });
 
-it("shows the card of selected text at a selection that ends at a hidden line feed", async () => {
-  const { workspace, shown } = await openAt("|甲乙↵↵丙");
-  const card = () => {
-    const box = document.querySelector("[data-selection-card]")?.getBoundingClientRect();
-    return box && [box.left, box.top];
-  };
-  await userEvent.keyboard("{Shift>}{Meta>}{ArrowRight}{/Meta}{/Shift}");
-  await expect.poll(card).toBeDefined();
-  const [text, place] = [shown()[0], card()];
-  // The end of a drag at the start of the last line.
-  workspace.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
-  getSelection()!.setBaseAndExtent(candidate().firstChild!, 0, [...candidate().childNodes].find((node) => node.textContent === "丙")!, 0);
-  await expect.poll(shown).toEqual(["|甲乙↵↵|丙", 2]);
-  await frames(3);
-
-  expect({ text, place: card() }).toEqual({ text: "|甲乙|↵↵丙", place });
-});
-
 it("keeps the lines at their distances from the press of 接受 to the saved text, and the view does not scroll to another place", async () => {
-  const { workspace } = await openAt(`雨停了|。↵↵${LONG}↵他没有回头。`);
-  const paragraphs = () => [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")].slice(0, 3);
-  const before = linePlaces([candidate()]);
-  const scroll = document.querySelector(".editor-panel")!.scrollTop;
-  await click("button[data-proposal-accept]");
-  await expect.poll(() => paragraphs().map((part) => part.innerText)).toEqual(["雨停了。", LONG, "他没有回头。"]);
-  const pressed = linePlaces(paragraphs());
-  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe(`雨停了。\n${LONG}\n他没有回头。\nSecond\nThird`);
+  const { workspace } = await openAt(`雨停了|。↵${LONG}↵他没有回头。`);
+  const lines = ["雨停了。", LONG, "他没有回头。"];
+  const seen = () => {
+    const paragraphs = [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")].slice(0, 3);
+    return { texts: paragraphs.map((part) => part.innerText), places: linePlaces(paragraphs), scroll: document.querySelector(".editor-panel")!.scrollTop };
+  };
+  const shows = { texts: lines, places: linePlaces([candidate()]), scroll: seen().scroll };
+  await decide(workspace, "accept");
+  const pressed = seen();
+  await answer(workspace, "accept");
   await expect.poll(workspace.saveState).toBe("saved");
 
-  expect({ pressed, saved: linePlaces(paragraphs()), scroll: document.querySelector(".editor-panel")!.scrollTop }).toEqual({ pressed: before, saved: before, scroll });
+  expect({ pressed, saved: seen(), stored: workspace.server.texts[CHAPTER]!.body })
+    .toEqual({ pressed: shows, saved: shows, stored: [...lines, "Second", "Third"].join("\n") });
 });

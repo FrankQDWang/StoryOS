@@ -2,9 +2,9 @@ import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { drawnValues, frames } from "./frames.ts";
+import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
-import { undo } from "./undo-decision-page.ts";
+import { eachFrame, undo } from "./undo-decision-page.ts";
 
 // ADR 0168: a letter in a Chapter that the author clicked goes into the owner of the unsaved text at once.
 useArrivalWorkspace();
@@ -69,7 +69,7 @@ it("saves a letter in A when the way back from B fails one time", async () => {
   page.button(CHAPTER).click();
   await expect.poll(() => page.shown().title).toBe("Chapter A");
   await page.typeAtEnd("?");
-  const drawn = drawnValues(page.shown);
+  const drawn = eachFrame(page.shown);
   page.server.conflicts.add(CHAPTER);
   page.stopIdle();
   page.server.release(SWITCH);

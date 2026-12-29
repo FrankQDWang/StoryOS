@@ -61,7 +61,7 @@ fn produce_fake_prose_changes(
     if author_message.ends_with("SCRIPT:split_first_remove_last")
         && let Some(first) = candidates.first_mut()
     {
-        first.candidate_text.push_str("\nThe river rose.");
+        first.candidate_text.push_str("\n\nThe river rose.\n");
     }
     if let Some(last) = candidates.last_mut() {
         if author_message.ends_with("SCRIPT:remove_unexplained") {

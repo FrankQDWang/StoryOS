@@ -2,7 +2,7 @@ use super::{
     AcceptProposal, AcceptProposalConflict, AcceptProposalInvalid, AcceptProposalOutcome,
     AcceptProposalRefusal, AcceptanceBase, AcceptanceCondition, AcceptanceTargetResolution,
     AcceptanceValidation, ProposalBundlePolicy, ProposalOperationSelection,
-    ProposalSelectionIntent, accept_proposal, classify_proposal_selection,
+    ProposalSelectionIntent, accept_proposal, classify_proposal_selection, without_empty_lines,
 };
 use crate::TransitionOutcome;
 
@@ -309,4 +309,23 @@ fn every_acceptance_outcome_round_trips_through_its_receipt_codes() {
         .receipt_result_kind(),
         "invalid"
     );
+}
+
+#[test]
+fn a_candidate_of_the_model_has_only_the_lines_that_an_acceptance_makes_blocks_of() {
+    let cases = [
+        ("Rain.", "Rain."),
+        ("\n\nRain.\nWind.", "Rain.\nWind."),
+        ("Rain.\n\n\nWind.", "Rain.\nWind."),
+        ("Rain.\nWind.\n\n", "Rain.\nWind."),
+        ("Rain.\n  \nWind.", "Rain.\n  \nWind."),
+        // The empty text removes the Block, and a text of only line feeds does not.
+        ("", ""),
+        ("\n", "\n"),
+        ("\n\n", "\n\n"),
+    ];
+
+    for (text, candidate) in cases {
+        assert_eq!(without_empty_lines(text), candidate, "{text:?}");
+    }
 }
