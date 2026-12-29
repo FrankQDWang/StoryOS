@@ -210,10 +210,12 @@ it("ends the later press when the full disk does not take the text of a press, a
   await pressed(workspace, 3);
   const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("Full", "UnknownError"); });
   workspace.server.release(UNDO);
-  await expect.poll(() => put.mock.calls.length).toBeGreaterThan(0);
+  // The save of the text and then the next press find the full disk.
+  await expect.poll(() => [put.mock.calls.length > 1, workspace.shown().editable, workspace.footer()]).toEqual([true, true, "需要处理"]);
   put.mockRestore();
-  // The text of the page is the one of the first 接受 with no letter, and not the text that the last press showed.
-  await expect.poll(() => page(workspace)).toEqual([...RESTS(NEW, TWO_PARTS.slice(1)).slice(0, -1), UNCHANGED]);
+  // The text of the page is the one of the first 接受 with no letter, and not the text that the last press showed. 需要处理
+  // told the end of that press, so no other sentence shows.
+  await expect.poll(() => page(workspace)).toEqual(RESTS(NEW, TWO_PARTS.slice(1)));
   expect(count(workspace, UNDO)).toBe(1);
 });
 
