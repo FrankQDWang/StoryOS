@@ -15,8 +15,8 @@ import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
 export type CreateChapterAct = Extract<CreateAct, { kind: "create-chapter" }>;
 
 /** The press that shows a new Chapter. `start` is its caret with the focus of that time, or none when the author went to a field. */
-export interface NewChapterPress { readonly act: CreateChapterAct; readonly start: EditorSelection | undefined }
-export function pressNewChapter(act: CreateChapterAct, toField: boolean): NewChapterPress {
+export interface ArrivalPress { readonly act: CreateChapterAct; readonly start: EditorSelection | undefined }
+export function pressNewChapter(act: CreateChapterAct, toField: boolean): ArrivalPress {
   if (toField) return { act, start: undefined };
   const start: EditorSelection = { anchor: 1, head: 1 };
   chooseJump(start);
@@ -27,7 +27,7 @@ export function pressNewChapter(act: CreateChapterAct, toField: boolean): NewCha
  * A Chapter that the author made, on the page from the press to the open of its Editor Session (#2676). Its letters go
  * into the owner of the unsaved text at once, so the open sends them as each other text.
  */
-export interface NewChapter extends ArrivalSink {
+export interface ArrivingChapter extends ArrivalSink {
   readonly chapterId: string;
   readonly title: string;
   readonly history: ChapterEditHistory;
@@ -47,7 +47,7 @@ export interface NewChapter extends ArrivalSink {
   version(): number;
 }
 
-function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, histories: ChapterHistories): NewChapter {
+function createArrivingChapter({ act, start }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
   const { target: chapterId, title } = act;
   const history = histories.of(chapterId);
   // The text that the Server gives a new Chapter.
@@ -120,13 +120,13 @@ const hasChapter = (tree: Tree | undefined, id: string) =>
   tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === id)) === true;
 
 /** The new Chapter of the page. One for the two views of a Project, because a command can change the view during the wait. */
-export interface NewChapters {
-  readonly shown: NewChapter | undefined;
+export interface Arrivals {
+  readonly shown: ArrivingChapter | undefined;
   /** True when the Server has it and the page still wants it, so its Editor Session can open. */
   readonly opens: boolean;
   /** The same for a step that runs between two draws. */
-  now(): NewChapter | undefined;
-  show(press: NewChapterPress): void;
+  now(): ArrivingChapter | undefined;
+  show(press: ArrivalPress): void;
   /** `deleted`: the Server does not have the Chapter now. */
   leave(end?: "left" | "deleted"): void;
 }
@@ -136,11 +136,11 @@ export interface NewChapters {
  * acts of the author does not have it: the Server refused its create, or the author deleted it. Nothing ends it during a
  * composition, because the browser would drop that text.
  */
-export function useNewChapters({ queue, texts, histories, openChapterId, edits }: { queue: AuthorQueue; texts: UnsavedTexts | undefined;
-  histories: ChapterHistories; openChapterId: string | undefined; edits: boolean }): NewChapters {
+export function useArrivals({ queue, texts, histories, openChapterId, edits }: { queue: AuthorQueue; texts: UnsavedTexts | undefined;
+  histories: ChapterHistories; openChapterId: string | undefined; edits: boolean }): Arrivals {
   const { confirmed, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
-  const [given, setGiven] = useState<NewChapter>();
-  const left = useRef<{ chapter: NewChapter; end: MadeEnd }>(undefined);
+  const [given, setGiven] = useState<ArrivingChapter>();
+  const left = useRef<{ chapter: ArrivingChapter; end: MadeEnd }>(undefined);
   /** The new Chapter that the Server had. */
   const applied = useRef<string>(undefined);
   useSyncExternalStore(given?.subscribe ?? noChanges, () => given?.version());
@@ -150,7 +150,7 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
   if (shown !== given) setGiven(undefined);
   const now = useRef(shown);
   now.current = shown;
-  const endOf = (chapter: NewChapter): MadeEnd => {
+  const endOf = (chapter: ArrivingChapter): MadeEnd => {
     if (left.current?.chapter === chapter) return left.current.end;
     const { confirmed: tree, entries: open } = queue.snapshot();
     const wasThere = applied.current === chapter.chapterId || hasChapter(tree, chapter.chapterId);
@@ -171,7 +171,7 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
     opens: wanted && hasChapter(confirmed, given.chapterId) && !createOf(entries, given.chapterId),
     show(press) {
       if (texts === undefined) return;
-      now.current = createNewChapter(press, texts, histories);
+      now.current = createArrivingChapter(press, texts, histories);
       setGiven(now.current);
     },
     leave(end = "left") {
@@ -185,10 +185,10 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
 }
 
 /** The state line while a new Chapter shows. */
-export const saveStateWith = <State extends string>(chapter: NewChapter | undefined, state: State): State | "needs_attention" =>
+export const saveStateWith = <State extends string>(chapter: ArrivingChapter | undefined, state: State): State | "needs_attention" =>
   chapter?.failure() === undefined ? state : "needs_attention";
 
 /** The editor of a new Chapter. */
-export const newChapterView = (chapter: NewChapter): ArrivingView => ({
+export const arrivingView = (chapter: ArrivingChapter): ArrivingView => ({
   key: `new:${chapter.chapterId}`, blocks: chapter.blocks(), editable: chapter.failure() === undefined, input: chapter,
   initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history });
