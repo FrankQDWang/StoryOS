@@ -16,7 +16,13 @@ const TREE = `GET ${P}/manuscript/tree`;
 const CHAPTERS = `POST ${P}/volumes/${VOLUME}/chapters`;
 const RENAME_VOLUME = `PATCH ${P}/volumes/${VOLUME}`;
 const REMOVE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
-const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
+const VOLUME_B = "018f0000-0000-7001-8000-000000264701";
+/** The titles of the Chapters, with the Volume before the title of a Chapter that is not in the first one. */
+const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => {
+  const volume = item.closest<HTMLElement>("li[data-volume-id]")!;
+  return volume.dataset.volumeId === VOLUME ? item.textContent
+    : `${volume.querySelector("[data-volume-title]")!.textContent}: ${item.textContent}`;
+});
 const sentence = () => element('.editor-panel [role="alert"]')?.textContent;
 const undoing = () => document.body.textContent.includes("正在撤销");
 const seen = () => [titles(), undoing()];
@@ -42,15 +48,21 @@ const deletes = async (chapter: string) => {
   await menu(chapter, "delete");
   await click("[data-confirm-delete-chapter]");
 };
+const moveToVolume = async (chapter: string) => {
+  await menu(chapter, "volume");
+  await click(`[data-move-to-volume="${VOLUME_B}"]`);
+};
 const NAMES = ["Chapter A", "Chapter B", "Chapter C"];
 /** Each command, the tree with it, and the request. The open Chapter is A. */
 const COMMANDS: Record<string, readonly [() => Promise<unknown>, string, readonly string[]]> = {
   "a rename": [() => rename(), RENAME_B, ["Chapter A", "Chapter B!", "Chapter C"]],
   "a move": [() => menu(CHAPTER_B, "down"), RENAME_B, ["Chapter A", "Chapter C", "Chapter B"]],
+  "a move to another Volume": [() => moveToVolume(CHAPTER_B), RENAME_B, ["Chapter A", "Chapter C", "Volume B: Chapter B"]],
   "a delete": [() => deletes(CHAPTER_C), REMOVE_C, ["Chapter A", "Chapter B"]],
 };
 const page = (prepare: Parameters<typeof start>[1] = () => {}) => start(ONE, (server) => {
   server.deleteChapter = true;
+  server.laterVolumes.push({ id: VOLUME_B, title: "Volume B" });
   prepare?.(server);
 });
 /** Does the command `name`, and waits for its answer. */
@@ -168,7 +180,7 @@ it("shows the rename again at ⇧⌘Z before the request of its ⌘Z", async () 
   expect([titles()[1], count(workspace, UNDO)]).toEqual(["Chapter B!", 0]);
 });
 
-it.each(["a rename", "a move"].flatMap((name) => [[name, "comes"], [name, "fails"]] as const))(
+it.each(["a rename", "a move", "a move to another Volume"].flatMap((name) => [[name, "comes"], [name, "fails"]] as const))(
   "shows no frame of %s from a tree read of before ⌘Z, when the read after the Undo %s", async (name, after) => {
     const [act, request, tree] = COMMANDS[name]!;
     const workspace = await page();
@@ -212,7 +224,7 @@ it.each(["applies", "fails"])("keeps the page after ⌘Z and ⇧⌘Z of a rename
   const caught = (event: ErrorEvent | PromiseRejectionEvent) => { errors.push("reason" in event ? event.reason : event.error); };
   window.addEventListener("error", caught);
   window.addEventListener("unhandledrejection", caught);
-  const volume = () => element("[data-volume-title]")?.textContent;
+  const volume = () => element(`li[data-volume-id="${VOLUME}"] [data-volume-title]`)?.textContent;
   workspace.server.hold(RENAME_VOLUME);
   await click(`[data-create-chapter-menu="${VOLUME}"]`);
   await click('[data-menu-row="rename"]');
@@ -233,6 +245,41 @@ it.each(["applies", "fails"])("keeps the page after ⌘Z and ⇧⌘Z of a rename
   expect([errors, count(workspace, RENAME_VOLUME), count(workspace, UNDO), workspace.server.volumeTitle,
     volume() ?? element<HTMLInputElement>('[name="volume-title"]')?.value])
     .toEqual([[], 1, 0, way === "fails" ? "Volume A" : "Volume A!", "Volume A!"]);
+});
+
+it("keeps the open Chapter, its caret, and its text over a move of it to another Volume, and takes back a later letter first", async () => {
+  const workspace = await page();
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await workspace.opened("Chapter B");
+  await quiet();
+  await end(0);
+  const editor = element("[data-manuscript-editor]");
+  const [before, text] = [caret(), body(workspace)];
+  const switches = count(workspace, SWITCH);
+  workspace.server.hold(RENAME_B);
+  await moveToVolume(CHAPTER_B);
+  await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
+  const tree = COMMANDS["a move to another Volume"]![2];
+  const saved = () => expect.poll(() => [workspace.saveState(), workspace.server.texts[CHAPTER_B]!.body]).toEqual(["saved", body(workspace)]);
+  const shownPage = () => [titles(), workspace.shown().title, element("[aria-current=true]")?.textContent, body(workspace),
+    element("[data-manuscript-editor]") === editor];
+  expect([shownPage(), caret()]).toEqual([[tree, "Chapter B", "Chapter B", text, true], before]);
+  workspace.server.release(RENAME_B);
+  await quiet();
+  await end(0);
+  await userEvent.keyboard("x");
+  await saved();
+  expect(shownPage()).toEqual([tree, "Chapter B", "Chapter B", `${text}x`, true]);
+  await undo();
+  await expect.poll(shownPage).toEqual([tree, "Chapter B", "Chapter B", text, true]);
+  await undo();
+  await expect.poll(shownPage).toEqual([NAMES, "Chapter B", "Chapter B", text, true]);
+  await expect.poll(() => count(workspace, UNDO)).toBeGreaterThan(0);
+  await quiet();
+  await saved();
+  await frames(10);
+  expect([shownPage(), workspace.server.volumeOf, count(workspace, SWITCH) - switches, sentence()])
+    .toEqual([[NAMES, "Chapter B", "Chapter B", text, true], {}, 0, undefined]);
 });
 
 it("goes on typing over ⌘Z of a rename", async () => {

@@ -120,10 +120,11 @@ function goesTo(card: DOMRect, from: Point, to: Point): boolean {
   return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
 }
 
-/** The place of the second card: beside the menu, with its first row at the height of `row`, or over it with no room below. */
+/** The place of the second card: beside the menu, with its first row at the height of `row`, or over it with no room below. With no room for its width, it is on the side with more room. */
 function cardPlace(row: HTMLElement, width: number): MenuPlace {
   const menu = row.closest(".menu")!.getBoundingClientRect();
-  const right = menu.right + CARD_GAP + width <= innerWidth - WINDOW_EDGE;
+  const room = innerWidth - WINDOW_EDGE - menu.right - CARD_GAP;
+  const right = room >= width || room >= menu.left - CARD_GAP - WINDOW_EDGE;
   return { x: right ? menu.right + CARD_GAP : menu.left - CARD_GAP, y: row.getBoundingClientRect().top - CARD_HEAD, width,
     edge: right ? "left" : "right", side: "below", maxHeight: CARD_MAX_HEIGHT, minHeight: Infinity };
 }

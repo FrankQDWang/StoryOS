@@ -81,6 +81,14 @@ function applied(volumes: Volume[], { schema, id }: Command, input: Input): Volu
   }
   if (schema === "create-volume") return numbered([...volumes, { volume_id: input.volume_id!, title: input.title!, order: "", chapters: [] }]);
   if (schema === "update-volume") return move(volumes);
+  if (schema === "update-chapter" && input.volume_id !== undefined) {
+    const chapter = { ...volumes.flatMap((volume) => volume.chapters).find((item) => idOf(item) === id)!, title: input.title! };
+    return volumes.map((volume) => {
+      const rest = volume.chapters.filter((item) => idOf(item) !== id);
+      if (volume.volume_id === input.volume_id) rest.splice(Number(input.order) - 1, 0, chapter);
+      return { ...volume, chapters: numbered(rest) };
+    });
+  }
   if (schema === "update-chapter") return volumes.map((volume) => ({ ...volume, chapters: move(volume.chapters) }));
   return volumes.map((volume) => {
     if (volume.volume_id !== id) return volume;
@@ -190,7 +198,7 @@ async function open(end: End = "applied",
       const { correlation_id: _id, ...fields } = value as Record<string, unknown>;
       // The page makes the ids of a new item.
       shown[field] = { ...fields, ..."identity" in fields ? { identity: Object.keys(fields.identity as object) }
-        : "volume_id" in fields ? { volume_id: "new" } : {} };
+        : "volume_id" in fields && !("order" in fields) ? { volume_id: "new" } : {} };
     }
     if (recording) sent.push(`${route}${body === undefined ? "" : ` ${JSON.stringify(shown)}`}`);
     if (route === `GET ${API}/manuscript/tree`) {
@@ -325,6 +333,13 @@ async function menu(page: Opened, row: string, action: string) {
   click(document, action);
 }
 
+/** Clicks the row of the second card of 移到其他卷 that `volume` selects. */
+async function moveToVolume(page: Opened, row: string, volume = `[data-move-to-volume="${VOLUME_B}"]`) {
+  await menu(page, row, '[data-chapter-move="volume"]');
+  await expect.poll(() => document.querySelector(volume) != null).toBe(true);
+  click(document, volume);
+}
+
 async function type(page: Opened, title: string) {
   await expect.poll(() => page.input() != null).toBe(true);
   const input = page.input()!;
@@ -352,6 +367,8 @@ const ACTIONS: { name: string; act: (page: Opened) => Promise<void>; outline: un
     outline: [["Volume A", ["A", "C", "B"]], ["Volume B", []]] },
   { name: "a move down of a Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER), '[data-chapter-move="down"]'),
     outline: [["Volume A", ["B", "A", "C"]], ["Volume B", []]] },
+  { name: "a move of a Chapter to another Volume", act: (page) => moveToVolume(page, CHAPTER_ROW(CHAPTER_B)),
+    outline: [["Volume A", ["A", "C"]], ["Volume B", ["B"]]] },
   { name: "a move up of a Volume", act: (page) => menu(page, VOLUME_ROW(VOLUME_B), '[data-volume-move="up"]'),
     outline: [["Volume B", []], ["Volume A", ["A", "B", "C"]]] },
   { name: "a move down of a Volume", act: (page) => menu(page, VOLUME_ROW(VOLUME), '[data-volume-move="down"]'),
@@ -501,6 +518,9 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     { name: "a rename of a Volume", end: "refused", sentence: "无法重命名卷。", after: RENAMED_VOLUME },
     { name: "a move up of a Chapter", end: "conflicted", sentence: "目录已改变，请刷新后重试。", after: BEFORE },
     { name: "a move up of a Chapter", end: "refused", sentence: "无法移动章节。", after: BEFORE },
+    { name: "a move of a Chapter to another Volume", end: "conflicted", sentence: "目录已改变，请刷新后重试。", after: BEFORE },
+    { name: "a move of a Chapter to another Volume", end: "refused", sentence: "无法移动章节。", after: BEFORE },
+    { name: "a move of a Chapter to another Volume", end: "failure", sentence: "移动未确认。请重试。", after: BEFORE },
     { name: "a move up of a Volume", end: "refused", sentence: "无法移动卷。", after: BEFORE },
     { name: "a move up of a Volume", end: "failure", sentence: "移动未确认。请重试。", after: BEFORE },
     { name: "a create of a Chapter", end: "conflicted", sentence: "目录已改变，请取消后重新选择位置。", after: CREATED_CHAPTER },
@@ -881,6 +901,11 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
       await menu(page, NEW_ROW, '[data-chapter-placement="after"]'); await type(page, "Next");
     }, outline: [["Volume A", ["A", "B", "C", "New", "Next"]], ["Volume B", []]], refused: { ...NO_CHAPTER,
       outline: [["Volume A", ["A", "B", "C", "✎New", "✎Next"]], ["Volume B", []]] } },
+    { name: "a move of the new Chapter to another Volume", create: "Chapter", act: (page) => moveToVolume(page, NEW_ROW),
+      outline: [["Volume A", ["A", "B", "C"]], ["Volume B", ["New"]]], refused: NO_CHAPTER },
+    { name: "a move of a Chapter to the new Volume", create: "Volume",
+      act: (page) => moveToVolume(page, CHAPTER_ROW(CHAPTER_B), "[data-menu-card] [data-menu-row]:last-child"),
+      outline: [["Volume A", ["A", "C"]], ["Volume B", []], ["New", ["B"]]], refused: NO_VOLUME },
     { name: "a delete of the new Volume", create: "Volume", act: async (page) => {
       await menu(page, NEW_VOLUME_ROW, "[data-delete-volume]"); click(page.root, `${NEW_VOLUME_ROW} [data-confirm-delete-volume]`);
     }, outline: BEFORE, refused: { sentences: [], outline: BEFORE } },
@@ -1068,7 +1093,8 @@ const sentCommand = (method: string, path: string, schema: string, input: Record
   `${method} ${API}/${path} ${JSON.stringify({ command_schema: `storyos.command.${schema}.request.v1`,
     [`${schema.replace("-", "_")}_input`]: { ...input, expected_tree_revision: "3", ...ENVELOPE } })}`,
 ];
-const update = (item: "chapter" | "volume", id: string, title: string, order: string) => [...sentCommand("PATCH", `${item}s/${id}`, `update-${item}`, { title, order }), TREE_READ];
+const update = (item: "chapter" | "volume", id: string, title: string, order: string, volume_id?: string) =>
+  [...sentCommand("PATCH", `${item}s/${id}`, `update-${item}`, { title, order, ...volume_id === undefined ? {} : { volume_id } }), TREE_READ];
 const created = (input: Record<string, unknown>) => [...sentCommand("POST", `volumes/${VOLUME}/chapters`, "create-chapter", input), TREE_READ];
 const NEW_IDS = ["chapter_id", "first_block_id"];
 const REQUESTS: Record<string, string[]> = {
@@ -1076,6 +1102,7 @@ const REQUESTS: Record<string, string[]> = {
   "a rename of a Volume": update("volume", VOLUME_B, "New", "2"),
   "a move up of a Chapter": update("chapter", CHAPTER_C, "C", "2"),
   "a move down of a Chapter": update("chapter", CHAPTER, "A", "2"),
+  "a move of a Chapter to another Volume": update("chapter", CHAPTER_B, "B", "1", VOLUME_B),
   "a move up of a Volume": update("volume", VOLUME_B, "Volume B", "1"),
   "a move down of a Volume": update("volume", VOLUME, "Volume A", "2"),
   "a create of a Chapter": created({ title: "New", identity: NEW_IDS }),

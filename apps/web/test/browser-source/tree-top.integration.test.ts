@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { CHAPTER, OWNER } from "./scenario.ts";
-import { CHAPTER_B, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // The top row of the manuscript tree and the menus of the tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -16,6 +16,7 @@ beforeAll(async () => {
   await loaded;
 });
 
+const LATER = ["018f0000-0000-7001-8000-000000264701", "018f0000-0000-7001-8000-000000264702"] as const;
 const LIST = "GET /api/v1/projects";
 const other = (id: string, title: string, archived = false) => ({
   project_scope: { owner_user_id: OWNER, project_id: `018f0000-0000-7001-8000-00000023220${id}` }, title,
@@ -237,8 +238,42 @@ it.each([
     left: Math.round(menu.left - at.x), top: Math.round(menu.top - at.y),
     marked: getComputedStyle(row).backgroundColor !== getComputedStyle(document.querySelector("nav")!).backgroundColor,
   }).toEqual({
-    rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["上移", ""], ["下移", ""]], [["删除章节", ""]]],
+    rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["上移", ""], ["下移", ""], ["移到其他卷", "off"]], [["删除章节", ""]]],
     name: "章菜单", width: 172, left: 0, top: 0, marked: true });
+});
+
+it("shows the other Volumes with their counts in the card of 移到其他卷, and at the choice opens the closed Volume and"
+  + " gives the focus to the ⋯ of the Chapter in it", async () => {
+  await openWorkspace((server) => {
+    server.undoEdits = true;
+    server.laterVolumes.push({ id: LATER[0], title: "Volume B" }, { id: LATER[1], title: "Volume C" });
+    server.volumeOf[CHAPTER_C] = LATER[1];
+  });
+  const volume = (id: string) => document.querySelector<HTMLElement>(`li[data-volume-id="${id}"]`)!;
+  const outline = () => [...document.querySelectorAll<HTMLElement>("li[data-volume-id]")].map((item) =>
+    [...item.querySelectorAll("[data-chapter-title]")].filter((title) => title.checkVisibility()).map((title) => title.textContent));
+  const card = async (chapter: string) => {
+    await userEvent.click(document.querySelector(`[data-chapter-menu="${chapter}"]`)!, { force: true });
+    await userEvent.click(document.querySelector('[data-chapter-move="volume"]')!);
+    return rows("data-menu-card");
+  };
+  const first = await card(CHAPTER_B);
+  const heading = document.querySelector("[data-menu-card] .menu-heading")!.textContent;
+  await userEvent.keyboard("{Escape}{Escape}");
+  const last = await card(CHAPTER_C);
+  await userEvent.keyboard("{Escape}{Escape}");
+  await userEvent.click(volume(LATER[1]).querySelector("[aria-expanded]")!);
+  const closed = outline();
+  await card(CHAPTER_B);
+  await userEvent.click(document.querySelector(`[data-move-to-volume="${LATER[1]}"]`)!);
+  const more = document.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`);
+
+  expect({ heading, first, last, closed, moved: outline(), focus: document.activeElement === more,
+    menus: document.querySelectorAll(".menu").length }).toEqual({ heading: "移到",
+    first: [[["Volume B还没有章", ""], ["Volume C1 章", ""]]], last: [[["Volume A2 章", ""], ["Volume B还没有章", ""]]],
+    closed: [["Chapter A", "Chapter B"], [], []], moved: [["Chapter A"], [], ["Chapter C", "Chapter B"]], focus: true, menus: 0 });
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  expect([outline(), document.activeElement === more]).toEqual([[["Chapter A"], [], ["Chapter C", "Chapter B"]], true]);
 });
 
 it("greys 上移 of the first Chapter and 下移 of the last Chapter", async () => {
@@ -252,5 +287,6 @@ it("greys 上移 of the first Chapter and 下移 of the last Chapter", async () 
   };
 
   expect([await moves(chapters[0]!), await moves(chapters[chapters.length - 1]!)]).toEqual([
-    [["重命名", ""], ["上移", "off"], ["下移", ""]], [["重命名", ""], ["上移", ""], ["下移", "off"]]]);
+    [["重命名", ""], ["上移", "off"], ["下移", ""], ["移到其他卷", "off"]],
+    [["重命名", ""], ["上移", ""], ["下移", "off"], ["移到其他卷", "off"]]]);
 });

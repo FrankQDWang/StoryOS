@@ -179,6 +179,8 @@ export function arrivalServer() {
     compensates: true,
     /** The Volumes after Volume A. */
     laterVolumes: [] as { id: string; title: string }[],
+    /** The later Volume of each Chapter that is not in the first one. */
+    volumeOf: {} as Record<string, string>,
     /**
      * The text of the candidate of `operationId` before and after `primitives`, with the Revision of its Proposal now.
      * `revise` puts the text there, and gives the new Revision and its undo.
@@ -384,6 +386,8 @@ export function arrivalServer() {
     for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
     Object.assign(texts, Object.fromEntries(entries));
   };
+  const chaptersOf = (volumeId: string | undefined) => Object.keys(texts).filter((id) => server.volumeOf[id] === volumeId)
+    .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) }));
   /** With `undoEdits`, a command of the tree is an Author Action, and its Undo gives the Chapters from before it. */
   const treeAction = (back?: () => void) => {
     if (!server.undoEdits) return null;
@@ -496,10 +500,9 @@ export function arrivalServer() {
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
         ...open().kind === "empty" && server.undoEdits && actions.length > 0
           ? { author_undo_frontier_sequence: actions.at(-1)!.sequence } : {},
-        volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: Object.keys(texts)
-          .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) },
+        volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: chaptersOf(undefined) },
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
-          chapters: [] }))] });
+          chapters: chaptersOf(id) }))] });
     }
     if (name === AUTHOR_EDITS) {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
@@ -928,23 +931,28 @@ export function arrivalServer() {
       return jsonResponse(reply);
     }
     if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
-      const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
+      const input = (JSON.parse(String(init?.body)) as {
+        update_chapter_input: { title: string; order: string; volume_id?: string } })
         .update_chapter_input;
       const { title } = texts[CHAPTER_B]!;
       const entries = Object.entries(texts);
       const from = entries.findIndex(([id]) => id === CHAPTER_B);
-      if (server.undoEdits && title === input.title && input.order === String(from + 1)) {
+      if (server.undoEdits && title === input.title && input.order === String(from + 1) && input.volume_id === undefined) {
         return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { kind: "no_effect", reason: "unchanged" } });
       }
       const author_action_sequence = treeAction(() => {
         const now = Object.entries(texts);
         now.splice(from, 0, ...now.splice(now.findIndex(([id]) => id === CHAPTER_B), 1));
         order(now);
+        if (input.volume_id !== undefined) Reflect.deleteProperty(server.volumeOf, CHAPTER_B);
         texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title };
       });
       if (server.undoEdits) {
-        entries.splice(Number(input.order) - 1, 0, ...entries.splice(from, 1));
+        // The page sends the last place of another Volume.
+        const place = input.volume_id === undefined ? Number(input.order) - 1 : entries.length - 1;
+        entries.splice(place, 0, ...entries.splice(from, 1));
         order(entries);
+        if (input.volume_id !== undefined) server.volumeOf[CHAPTER_B] = input.volume_id;
       }
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
       treeRevision += 1;
