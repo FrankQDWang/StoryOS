@@ -70,7 +70,7 @@ it("gives the jumps back in another Chapter when the Server refuses the 撤回",
   await click("[data-proposal-withdraw]");
   expect(jumps()).toEqual([false, false]);
   await userEvent.click(chapter(CHAPTER_B));
-  await expect.poll(() => ready().title).toBe("Chapter B");
+  await expect.poll(() => [ready().title, "arriving" in ready(), ready().editable]).toEqual(["Chapter B", false, true]);
   expect(jumps()).toEqual([false, false]);
   server.release(ROUTES.withdraw);
   await expect.poll(jumps).toEqual([true, true]);
