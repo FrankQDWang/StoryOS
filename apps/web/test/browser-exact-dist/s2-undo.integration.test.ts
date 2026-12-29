@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, recordFrameRequests, updateClientSessionCookie } from "../support/browser-command-client.ts";
 import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import {
   focusManuscriptEnd,
@@ -17,6 +17,7 @@ import {
   openApplicationFrame,
   openChapterEditor,
   openProjectWithChapters,
+  submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -37,7 +38,21 @@ async function readRevision(frame: HTMLIFrameElement, projectId: string, chapter
   return chapter.chapter.current_revision;
 }
 
-it("undoes the admitted Author Actions one at a time, also after a reload", async () => {
+/** 撤销 is disabled, and a press of the key sends no Undo before the request of the next act `act`, which would go after it. */
+async function takesNothing(root: Element, act: () => Promise<unknown>): Promise<void> {
+  const more = root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!;
+  more.click();
+  await expect.poll(() => root.ownerDocument.querySelector<HTMLButtonElement>('[data-manuscript-menu] [data-menu-row="undo"]')?.disabled).toBe(true);
+  more.click();
+  more.focus();
+  await recordFrameRequests({ action: "start" });
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await act();
+  const commands = (await recordFrameRequests({ action: "read" })).filter((request) => !request.startsWith("GET "));
+  expect([commands.length > 0, commands.filter((request) => request.endsWith("/author-actions/undo"))]).toEqual([true, []]);
+}
+
+it("undoes only the latest Author Action, and nothing from before a reload", async () => {
   const { frame, projectId, chapterId } = await openChapterEditor(
     "StoryOS exact-dist undo",
     "Undo Novel",
@@ -105,18 +120,18 @@ it("undoes the admitted Author Actions one at a time, also after a reload", asyn
     reopenedRoot.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier")
   ).toBe(helloFrontier);
 
-  // The next Undo reverses the earlier edit, and the editor stays writable.
+  // The earlier edit is from before the load, so it stays (#2632).
   const reopenedWindow = applicationWindow(reopened);
-  reopenedEditor.focus();
-  focusManuscriptEnd(reopenedEditor, reopenedWindow);
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => manuscriptBody(reopenedEditor), { timeout: 10_000 }).toBe("");
-  await waitSaved(reopenedRoot);
-  expect((await readRevision(reopened, projectId, chapterId)).blocks).toEqual(before.blocks);
-  await expect.poll(() =>
-    reopenedRoot.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier")
-  ).not.toBe(helloFrontier);
-  expect(reopenedEditor.getAttribute("contenteditable")).toBe("true");
+  await takesNothing(reopenedRoot, async () => {
+    expect(manuscriptBody(reopenedEditor)).toBe("Hello");
+    reopenedEditor.focus();
+    focusManuscriptEnd(reopenedEditor, reopenedWindow);
+    await applyTrustedInput({ operation: "insert_text", text: "!" });
+    await waitSaved(reopenedRoot, reopenedRevision.revision_id);
+  });
+  expect((await readRevision(reopened, projectId, chapterId)).blocks).toEqual([
+    { manuscript_block_id: blockId, block_kind: "paragraph", text: "Hello!" },
+  ]);
 });
 
 it("takes a rename and the letters before and after it back in the order of the author", async () => {
@@ -149,7 +164,7 @@ it("takes a rename and the letters before and after it back in the order of the 
   }
 });
 
-it("gives the deleted only Chapter back with its text, also after a reload", async () => {
+it("gives the deleted only Chapter back with its text, and not after a reload", async () => {
   const { frame, projectId } = await openChapterEditor("StoryOS exact-dist undo empty", "Undo Empty Novel");
   const type = async (root: Element) => {
     const editor = manuscriptEditor(root, applicationWindow(frame));
@@ -171,6 +186,14 @@ it("gives the deleted only Chapter back with its text, also after a reload", asy
       await destroyApplicationFrame(shown);
       next = await openApplicationFrame("StoryOS exact-dist undo empty reload", `/projects/${projectId}`);
       await expect.poll(() => state(next), { timeout: 10_000 }).toBe("empty-project-ready");
+    }
+    if (reload) {
+      await takesNothing(appRoot(next), async () => {
+        await submitVolumeForm(next, "Later");
+        await nothingWaits(appRoot(next));
+      });
+      expect(state(next)).toBe("empty-project-ready");
+      return next;
     }
     // The key works from each place that is no text field, and the test command needs a focused element.
     appRoot(next).querySelector<HTMLButtonElement>("[data-manuscript-more]")!.focus();

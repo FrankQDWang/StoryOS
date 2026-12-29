@@ -87,11 +87,12 @@ it("takes a rename back that is on its way at the press, and shows the title of 
   await rests(workspace, { text: `${OLD}x`, undos: 1 });
 });
 
-it("counts each press during a rename, and a ⇧⌘Z takes the last one away", async () => {
+it("takes the rename and the letter back at the presses during it, and a ⇧⌘Z does the letter again", async () => {
   const workspace = await heldRename();
+  // The third press has no act.
   for (const key of [undo, undo, undo, redo]) await key();
   workspace.server.release(RENAME_B);
-  await rests(workspace, { undos: 1 });
+  await rests(workspace, { text: `${OLD}x`, undos: 1 });
 });
 
 it("keeps a rename when ⇧⌘Z takes the press during it away", async () => {
@@ -271,30 +272,15 @@ it("does a press while the page opens a later text of another tab", async () => 
   await rests(workspace, { text: `${OLD}~` });
 });
 
-/** The latest action is a 拒绝 from before the load, so the page cannot show its undo. */
-const beforeLoad = async () => {
+const rejected = async () => {
   const workspace = await start();
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.shown().editable, workspace.saveState()]).toEqual([[], true, "saved"]);
-  await workspace.reload();
-  await expect.poll(() => workspace.shown().editable).toBe(true);
   await end(2);
   return workspace;
 };
-it("takes no letter from ⌘Z of an old change until the change is back, and then types on", async () => {
-  const workspace = await beforeLoad();
-  await undoGoes(workspace);
-  await expect.poll(() => [workspace.shown().editable, workspace.footer()]).toEqual([false, UNDOING]);
-  await userEvent.keyboard("q");
-  expect(body(workspace)).toBe(OLD);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [cards(), workspace.shown().editable, workspace.footer()]).toEqual([PART, true, ""]);
-  await userEvent.keyboard("q");
-  await rests(workspace, { text: `${OLD}q`, undos: 1 });
-});
-
-it("leaves ⌘Z to the input method in an open composition, also when an old change is next", async () => {
-  const workspace = await beforeLoad();
+it("leaves ⌘Z to the input method in an open composition, also when a decision is next", async () => {
+  const workspace = await rejected();
   const composed = await mark(workspace, "ni");
   await undo();
   expect([body(workspace), workspace.shown().editable, workspace.footer()]).toEqual([composed, true, ""]);
@@ -302,10 +288,12 @@ it("leaves ⌘Z to the input method in an open composition, also when an old cha
   await rests(workspace, { text: composed.replace("ni", "你") });
 });
 
-it("takes input again after an undo of an old change that changed nothing", async () => {
-  const workspace = await beforeLoad();
+it("takes input again after an undo of a new Chapter that changed nothing", async () => {
+  const workspace = await typed((server) => { server.deleteChapter = true; });
+  await createChapter();
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.footer()]).toEqual(["Chapter D", true, ""]);
   await undoGoes(workspace);
-  workspace.server.undoElsewhere();
+  workspace.server.act("plain");
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.shown().editable, workspace.shown().alert, workspace.footer()]).toEqual([true, UNCHANGED, ""]);
 });
@@ -388,8 +376,8 @@ it("takes a letter back at the press while the undo from before it still runs", 
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual([`${OLD}x`, "saved"]);
 });
 
-it("shows the undo of an old change that went out before a command of the tree", async () => {
-  const workspace = await beforeLoad();
+it("shows the undo of a decision that went out before a command of the tree", async () => {
+  const workspace = await rejected();
   workspace.server.holdAnswer(UNDO);
   await undo();
   await heldUndo(workspace);
@@ -474,6 +462,27 @@ it("does a ⇧⌘Z from the open of a search result in the Chapter of the result
   await redo();
   workspace.server.release(SWITCH);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", undefined, "saved"]);
+});
+
+// The letter of Chapter B is only a ⇧⌘Z then, so the page has no act that ⌘Z takes back.
+it.each(["the key", "the ⋯"])("takes a ⇧⌘Z away with a ⌘Z after it while a Chapter opens: %s", async (way) => {
+  const workspace = await stepInB();
+  await opens(workspace, "Chapter B");
+  await undo();
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", undefined, "saved"]);
+  await opens(workspace, "Chapter A");
+  await resultWaits(workspace, SWITCH);
+  await redo();
+  if (way === "the key") await undo();
+  else {
+    await click("[data-manuscript-more]");
+    await click('[data-manuscript-menu] [data-menu-row="undo"]:not(:disabled)');
+  }
+  const edits = count(workspace, AUTHOR_EDITS);
+  workspace.server.release(SWITCH);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable]).toEqual(["Chapter B", false, true]);
+  await frames(10);
+  expect([inB(workspace), count(workspace, AUTHOR_EDITS)]).toEqual([["Chapter B", "Beta", "", undefined, "saved"], edits]);
 });
 
 it("keeps a press through a switch whose two answers do not come", async () => {

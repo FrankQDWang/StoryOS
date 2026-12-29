@@ -14,7 +14,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, 
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
-import { rename } from "./undo-decision-page.ts";
+import { rename, renames } from "./undo-decision-page.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -355,6 +355,14 @@ it.each([
       .toEqual({ notice: "Beta?", made: [], unexpected: [] });
   });
 
+async function undoesRename(workspace: Workspace) {
+  workspace.server.undoEdits = true;
+  await renames(workspace);
+  // The Undo gets the answer of the test.
+  workspace.server.undoEdits = false;
+  focusManuscriptEnd(workspace.editor(), window);
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+}
 // A 撤销 that works at the click is a part of the state that the click shows. With no known result, the Server can have
 // the earlier text.
 it.each([
@@ -362,10 +370,7 @@ it.each([
     prepare: (server: Server) => {
       Object.assign(server, { undo: true, undoAnswer: { ...undoFixture, effect: { kind: "later" } } });
     },
-    start: async (workspace: Workspace) => {
-      focusManuscriptEnd(workspace.editor(), window);
-      await applyTrustedInput({ operation: "undo_latest_author_action" });
-    } },
+    start: undoesRename },
 ])("gives one sentence and 重试 and sends no command after $name", async ({ held, prepare, start }) => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {
@@ -412,10 +417,7 @@ it.each([
     effect: { kind: "unavailable", reason: "no_frontier" } } },
   { name: "a refused Author Undo", undoAnswer: undefined }].map(({ name, undoAnswer }) => ({ name, held: UNDO,
     prepare: (server: Server) => { Object.assign(server, { undo: true, undoAnswer }); },
-    start: async (workspace: Workspace) => {
-      focusManuscriptEnd(workspace.editor(), window);
-      await applyTrustedInput({ operation: "undo_latest_author_action" });
-    } })),
+    start: undoesRename })),
 ])("gives one sentence after $name, and 重试 exports", async ({ held, prepare, start }) => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {

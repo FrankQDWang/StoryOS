@@ -5,11 +5,12 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, refusedSave, suggestBlockEdit, useArrivalWorkspace,
+import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, refusedSave, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { renames } from "./undo-decision-page.ts";
 
 // Issue 2561: the cards of the candidates stay while the author types in another paragraph and the page saves it. The
 // author types in Third, below the cards.
@@ -371,25 +372,21 @@ it.each(DECISIONS)("sends a %s that the author pressed while an Author Undo wait
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control), (server) => { answers(server, commands); server.undoEdits = true; });
   const { server } = workspace;
-  // After a reload the page has no step for the first letter, and a letter and its deletion have none (#2577).
-  await userEvent.keyboard("x");
-  await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Base\nSecond\nThirdx", "saved"]);
-  await workspace.reload();
-  await expect.poll(() => button(control)).not.toBeNull();
+  // A letter and its deletion have no step, so the press is for the rename (#2577).
+  await renames(workspace);
   server.holdAnswer(AUTHOR_EDITS);
   await applyTrustedInput({ operation: "click_block_end", block: 2 });
   await typeLetter(workspace, "y");
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => document.body.textContent).toContain("正在撤销…");
+  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
   await userEvent.click(button(control)!);
   expect(commands).toEqual([]);
   server.release(AUTHOR_EDITS);
   await expect.poll(() => commands).toMatchObject([{ path }]);
   const last = server.requests.filter((name) => name === UNDO || name.endsWith(path)).map((name) => name === UNDO);
   expect(last).toEqual([true, false]);
-  await expect.poll(() => document.body.textContent).not.toContain("正在撤销…");
 });
 
 /** The text of the manuscript before the caret, for the place of a composition. */

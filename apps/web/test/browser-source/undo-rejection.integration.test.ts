@@ -7,18 +7,19 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, 
   type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { UNCHANGED, NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun, heldUndo,
-  listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
+import { UNCHANGED, NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
+  heldUndo, listOther, proposals, redo, rename, serverText, start, undo, renames } from "./undo-decision-page.ts";
 
 // Issue 2563: ⌘Z after 拒绝 shows the card again at the press, and the Server follows.
 useDecisionPage();
 
 const INDEPENDENT = { ...TWO, bundle_policy: "independent" };
-/** An action from before the load, which only the Server can take back. `earlier.back` is true after its Undo. */
-const withEarlier = () => {
-  const earlier = { back: false };
-  return { earlier, prepare: (server: Workspace["server"]) => { server.act("plain", () => { earlier.back = true; }); } };
-};
+/** The page with an earlier act of the author, which only the Server can take back. `isBack` is true after its Undo. */
+async function withEarlier(...options: Parameters<typeof start>) {
+  const workspace = await start(...options);
+  await renames(workspace);
+  return { workspace, isBack: () => workspace.server.texts[CHAPTER_B]!.title === "Chapter B" };
+}
 async function rejected(workspace: Workspace, left: readonly string[] = []) {
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([left, "saved", true]);
@@ -44,10 +45,9 @@ async function heldReject(workspace: Workspace, answer = true) {
   await expect.poll(() => workspace.server.isHeld(ROUTES.reject)).toBe(true);
 }
 
-it.each([["an earlier action", true], ["no action at the load", false]] as const)(
+it.each([["an earlier act", true], ["no earlier act", false]] as const)(
   "shows the card in the frame of ⌘Z after 拒绝 with %s, and the next decisions work", async (_name, has) => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, has ? prepare : undefined);
+  const workspace = has ? (await withEarlier()).workspace : await start();
   const place = () => {
     const { top, height } = document.querySelector(".block-proposal")!.getBoundingClientRect();
     return [top, height];
@@ -69,7 +69,7 @@ it.each([["an earlier action", true], ["no action at the load", false]] as const
   await redo();
   expect(cards()).toEqual(PART);
   await accepted(workspace);
-  expect(earlier.back).toBe(false);
+  expect(workspace.button(CHAPTER_B).textContent).toBe(has ? "Chapter B!" : "Chapter B");
 });
 
 it("takes the 拒绝 and the letters around it back in the order of the author", async () => {
@@ -144,19 +144,12 @@ it.each(["接受 then 拒绝", "拒绝 then 接受"])("takes %s of two parts bac
   expect(proposals()).toEqual([PROPOSAL, PROPOSAL]);
 });
 
-it.each([["in this page", false], ["after a reload", true]] as const)(
-  "goes on to the act before with the same press when the card cannot come back, %s", async (_name, reloads) => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, prepare);
+it("goes on to the act before with the same press when the card cannot come back", async () => {
+  const { workspace, isBack } = await withEarlier();
   await rejected(workspace);
-  if (reloads) {
-    await workspace.reload();
-    await expect.poll(() => workspace.shown().editable).toBe(true);
-    await end(0);
-  }
   workspace.server.reserved = true;
   await undo();
-  await expect.poll(() => earlier.back).toBe(true);
+  await expect.poll(isBack).toBe(true);
   await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([[], ...RESTS(OLD)]);
   expect(count(workspace, UNDO)).toBe(2);
 });
@@ -172,28 +165,26 @@ it("takes the letter before the 拒绝 back with the same press when the card ca
 });
 
 it("passes the letter in a candidate that stays rejected with the same press", async () => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, prepare);
+  const { workspace, isBack } = await withEarlier();
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard("{End}y");
   await expect.poll(() => [candidate(), workspace.saveState(), buttons()]).toEqual(["First new.y", "saved", READY]);
   await rejected(workspace);
   workspace.server.reserved = true;
   await undo();
-  await expect.poll(() => earlier.back).toBe(true);
+  await expect.poll(isBack).toBe(true);
   await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([[], ...RESTS(OLD)]);
   expect(count(workspace, UNDO)).toBe(3);
 });
 
 it.each([["gives the card back", false], ["goes on to the act before when the card cannot come back", true]] as const)(
   "%s, and stays in its Chapter, while another tab has another Chapter open", async (_name, reserved) => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, (server) => { server.sessionBases = true; prepare(server); });
+  const { workspace, isBack } = await withEarlier(ONE, (server) => { server.sessionBases = true; });
   await rejected(workspace);
   workspace.server.reserved = reserved;
   workspace.server.moveTo(CHAPTER_B);
   await undo();
-  await expect.poll(() => [cards(), buttons(), earlier.back]).toEqual(reserved ? [[], [], true] : [PART, READY, false]);
+  await expect.poll(() => [cards(), buttons(), isBack()]).toEqual(reserved ? [[], [], true] : [PART, READY, false]);
   await expect.poll(() => [...rests(workspace), workspace.shown().editable]).toEqual([...RESTS(OLD), true]);
   await frames(5);
   expect(workspace.ready().title).toBe("Chapter A");
@@ -224,31 +215,23 @@ it.each([
     await typedInCandidate(workspace);
     await typed(workspace, 2, "p", T);
   }, [[OLD, [], false], [OLD, [], true]]],
-].flatMap(([name, fields, acts, presses]) => [false, true].map((reloads) => ({ name, fields, acts, presses, reloads }) as {
-  name: string; fields: object; acts: (workspace: Workspace) => Promise<void>; presses: unknown[][]; reloads: boolean })))(
-  "goes on below a card that cannot come back: $name, after a reload: $reloads", async ({ fields, acts, presses, reloads }) => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(fields, prepare);
+] as [string, object, (workspace: Workspace) => Promise<void>, unknown[][]][])(
+  "goes on below a card that cannot come back: %s", async (_name, fields, acts, presses) => {
+  const { workspace, isBack } = await withEarlier(fields);
   await acts(workspace);
   await rejected(workspace);
-  if (reloads) {
-    await workspace.reload();
-    await expect.poll(() => workspace.shown().editable).toBe(true);
-    await end(2);
-  }
   workspace.server.reserved = true;
   for (const [text, shown, back] of presses) {
     await undo();
-    await expect.poll(() => [body(workspace), serverText(workspace), cards(), earlier.back, workspace.saveState(),
+    await expect.poll(() => [body(workspace), serverText(workspace), cards(), isBack(), workspace.saveState(),
       workspace.shown().alert]).toEqual([text, text, shown, back, "saved", undefined]);
     await expect.poll(() => workspace.shown().editable).toBe(true);
   }
 });
 
 it("does each press of ⌘Z ⌘Z when the first one goes on below a card that cannot come back", async () => {
-  const { earlier, prepare } = withEarlier();
-  const later = withEarlier();
-  const workspace = await start(ONE, (server) => { prepare(server); later.prepare(server); });
+  const { workspace, isBack } = await withEarlier();
+  await rename();
   await rejected(workspace);
   workspace.server.reserved = true;
   workspace.server.holdAnswer(UNDO);
@@ -256,7 +239,7 @@ it("does each press of ⌘Z ⌘Z when the first one goes on below a card that ca
   await heldUndo(workspace);
   await undo();
   workspace.server.release(UNDO);
-  await expect.poll(() => [later.earlier.back, earlier.back]).toEqual([true, true]);
+  await expect.poll(isBack).toBe(true);
   await expect.poll(() => [...rests(workspace), workspace.shown().editable]).toEqual([...RESTS(OLD), true]);
   expect(count(workspace, UNDO)).toBe(3);
 });
@@ -275,13 +258,9 @@ it("saves each letter of ⌘Z ⌘Z ⌘Z in its order when the presses waited for
   await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([PART, ...RESTS(OLD)]);
 });
 
-it("keeps the frontier of the first answer for the press that goes on, with a second press and no record", async () => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, prepare);
+it("keeps the act of the press that goes on, with a second press", async () => {
+  const { workspace, isBack } = await withEarlier();
   await rejected(workspace);
-  await workspace.reload();
-  await expect.poll(() => workspace.shown().editable).toBe(true);
-  await end(0);
   workspace.server.reserved = true;
   workspace.server.holdAnswer(UNDO);
   await undo();
@@ -292,7 +271,7 @@ it("keeps the frontier of the first answer for the press that goes on, with a se
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
   await frames(5);
-  expect([other, earlier.back, workspace.shown().editable, count(workspace, UNDO)]).toEqual([false, false, true, 2]);
+  expect([other, isBack(), workspace.shown().editable, count(workspace, UNDO)]).toEqual([false, false, true, 2]);
 });
 
 it("keeps the decision of another tab above a letter in a candidate with no card, and takes the step before the letter", async () => {
@@ -313,8 +292,7 @@ it("keeps the decision of another tab above a letter in a candidate with no card
 });
 
 it("takes no decision of another tab back when it goes on after a card that cannot come back", async () => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, prepare);
+  const { workspace, isBack } = await withEarlier();
   await rejected(workspace);
   workspace.server.reserved = true;
   workspace.server.holdAnswer(UNDO);
@@ -324,15 +302,14 @@ it("takes no decision of another tab back when it goes on after a card that cann
   workspace.server.act("plain", () => { other = true; });
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
-  expect([other, earlier.back, workspace.shown().editable]).toEqual([false, false, true]);
-  // The next press is a new one.
+  // The Server takes nothing back below the decision of the other tab.
   await undo();
-  await expect.poll(() => [other, earlier.back]).toEqual([true, false]);
+  await frames(5);
+  expect([other, isBack(), workspace.shown().editable, workspace.shown().alert]).toEqual([false, false, true, undefined]);
 });
 
 it("keeps the new card of the paragraph, and goes on to the act before", async () => {
-  const { earlier, prepare } = withEarlier();
-  const workspace = await start(ONE, prepare);
+  const { workspace, isBack } = await withEarlier();
   await heldReject(workspace);
   workspace.server.reserved = true;
   workspace.server.release(ROUTES.reject);
@@ -340,7 +317,7 @@ it("keeps the new card of the paragraph, and goes on to the act before", async (
   await expect.poll(() => [proposals(), buttons()]).toEqual([[P2], READY]);
   const shown = eachFrame(proposals);
   await undo();
-  await expect.poll(() => earlier.back).toBe(true);
+  await expect.poll(isBack).toBe(true);
   await expect.poll(() => [buttons(), ...rests(workspace)]).toEqual([READY, ...RESTS(OLD)]);
   expect(shown()).toEqual([[P2]]);
 });
@@ -447,21 +424,6 @@ it("does a 拒绝 of the card that ⌘Z gave back again after a reload with no a
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undo();
   await expect.poll(() => [cards(), buttons()]).toEqual([PART, READY]);
-});
-
-it("waits for the Server after a reload", async () => {
-  const workspace = await start();
-  await typed(workspace, 2, "p", `${OLD}p`);
-  await rejected(workspace);
-  await workspace.reload();
-  await expect.poll(() => workspace.shown().editable).toBe(true);
-  await end(0);
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
-  expect([cards(), workspace.footer()]).toEqual([[], "正在撤销…"]);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [cards(), buttons(), ...rests(workspace)]).toEqual([PART, READY, ...RESTS(`${OLD}p`)]);
 });
 
 it.each([["the list", openProposals(CHAPTER)], ["the Proposal", PROPOSAL_READ]] as const)(

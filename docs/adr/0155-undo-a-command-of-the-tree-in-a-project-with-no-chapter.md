@@ -6,6 +6,6 @@ The two fields protect the text of a Chapter and the base of an editor. Such a P
 
 ## Considered options
 
-- Keep the ID of the last Editor Session in the page. Rejected: another browser does not have it, and a Project that never had a Chapter has none.
+- Keep the ID of the last Editor Session in the page. Rejected: a Project that never had a Chapter has none.
 - A new command for the tree only. Rejected: it is a second Undo for the same act.
 - The Frontier in each tree read. Rejected: a page with an editor has it from its Editor Session, so there would be two sources.

@@ -134,11 +134,6 @@ const EARLIER: Record<string, readonly [(workspace: Workspace) => Promise<void>,
     await workspace.server.editCandidateElsewhere(FIRST_PART.operation_id, "X");
     await workspace.reload();
   }, "XFirst new.a", "Second new."],
-  "⌘Z after a load took a saved letter back": [async (workspace) => {
-    await savedLetter(workspace);
-    document.querySelector<HTMLElement>("[data-manuscript-editor]")!.focus();
-    await userEvent.keyboard("{Meta>}z{/Meta}");
-  }, "First new.", "Second new."],
   "a load came between the save of another part and that of an earlier letter": [async (workspace) => {
     const { server } = workspace;
     server.hold(AUTHOR_EDITS);

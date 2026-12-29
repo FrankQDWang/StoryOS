@@ -355,11 +355,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     // sends it after the first one has its result.
     const revisedText = `${firstProposal.candidate_text} Keep this line.`;
     const candidateText = page.locator(`[data-proposal-id="${firstProposalId}"] .block-proposal-text`);
-    // The wait is for the last draw of the candidate, which can put its text in a new node (issue 2534).
-    await expect(page.locator(`[data-proposal-id="${firstProposalId}"]`))
-      .toHaveAttribute("data-proposal-eligibility", "eligible");
-    await candidateText.click();
-    await candidateText.evaluate((element) => {
+    const caretAtEnd = () => candidateText.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
       range.collapse(false);
@@ -368,19 +364,16 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       selection?.addRange(range);
       document.dispatchEvent(new Event("selectionchange"));
     });
+    // The wait is for the last draw of the candidate, which can put its text in a new node (issue 2534).
+    await expect(page.locator(`[data-proposal-id="${firstProposalId}"]`))
+      .toHaveAttribute("data-proposal-eligibility", "eligible");
+    await candidateText.click();
+    await caretAtEnd();
     await page.keyboard.insertText(" Keep this line.");
     await page.locator('[data-save-state="saving"]').waitFor();
     await candidatePosted;
     try {
-      await candidateText.evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        range.collapse(false);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        document.dispatchEvent(new Event("selectionchange"));
-      });
+      await caretAtEnd();
       // The author types in the same candidate while its edit is in progress.
       await page.keyboard.insertText(" This must wait.");
       assert.equal(await candidateText.textContent(), `${revisedText} This must wait.`);
@@ -415,23 +408,14 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, before.chapter);
     await candidateText.click();
     assert.equal(await editor.evaluate((element) => document.activeElement === element), true);
-    // The input during the request is its own undo group, so the first Undo removes only that input.
-    const followerUndo = page.waitForResponse((response) =>
-      response.url().endsWith("/author-actions/undo")
-        && response.request().method() === "POST");
-    await page.keyboard.press("ControlOrMeta+Z");
-    assert.equal((await followerUndo).status(), 200);
-    const unfollowed = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
-    assert.equal(unfollowed.candidate_text, revisedText);
-    await page.waitForFunction(({ proposalId, revisionId }) =>
-      document.querySelector(`[data-proposal-id="${proposalId}"]`)
-        ?.getAttribute("data-proposal-revision-id") === revisionId,
-    { proposalId: firstProposalId, revisionId: unfollowed.revision_id });
-    const undoResponse = page.waitForResponse((response) =>
-      response.url().endsWith("/author-actions/undo")
-        && response.request().method() === "POST");
-    await page.keyboard.press("ControlOrMeta+Z");
-    assert.equal((await undoResponse).status(), 200);
+    // The two inputs are from before the load, so the author deletes them (#2632).
+    await caretAtEnd();
+    for (let letter = 0; letter < " Keep this line. This must wait.".length; letter += 1) await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Backspace");
+    await expect(candidateText).toHaveText(firstProposal.candidate_text);
+    await expect.poll(async () => (await getProposal({ ...options, proposalId: firstProposalId })).proposal.candidate_text)
+      .toBe(firstProposal.candidate_text);
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     const restored = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
     assert.equal(restored.candidate_text, firstProposal.candidate_text);
     assert.notEqual(restored.revision_id, revised.revision_id);
@@ -441,7 +425,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(revised.validation_receipt.kind, "present");
     if (restored.validation_receipt.kind !== "present"
       || revised.validation_receipt.kind !== "present") {
-      throw new Error("Candidate Undo requires fresh validation");
+      throw new Error("A candidate edit requires fresh validation");
     }
     assert.notEqual(restored.validation_receipt.validation_receipt_id,
       revised.validation_receipt.validation_receipt_id);
@@ -698,8 +682,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, freshChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-plain-follow-up.png"), fullPage: true });
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
-      createChapter: 1, applyAuthorEdit: 5, undoLatestAuthorAction: 2, updateProjectAssistance: 1,
-      createAgentRun: 4, acceptProposal: 1, rejectProposalOperations: 1 }, authorActions: 11 });
+      createChapter: 1, applyAuthorEdit: 6, updateProjectAssistance: 1,
+      createAgentRun: 4, acceptProposal: 1, rejectProposalOperations: 1 }, authorActions: 10 });
     assert.deepEqual(errors, []);
   } finally {
     releaseReloadRun();

@@ -169,9 +169,8 @@ it("refuses a paste that makes the Chapter larger than the store holds", async (
 });
 
 // #2389: two typed inputs whose request is above the size limit together go as two Author Edits. The second one waits
-// until the Server answered the first one, and then it is its own Undo step: an Undo compensates the second, and the
-// next Undo the first.
-it("saves two inputs above the size limit together as two Author Edits, and two Undos compensate them in turn",
+// until the Server answered the first one.
+it("saves two inputs above the size limit together as two Author Edits",
   async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.undoEdits = true; });
   // 510,000 letters: one request is about 543 KB, two are above 1 MiB, and the Chapter with both is below 1 MiB.
@@ -188,16 +187,6 @@ it("saves two inputs above the size limit together as two Author Edits, and two 
   expect({ lengths: page(workspace).paragraphs.map((text) => text?.length), texts: requests.map(({ texts }) => texts),
     groups: new Set(requests.map(({ group }) => group)).size })
     .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 2 });
-  // After a reload the page has no step of its own, so each key is an Author Undo (#2577).
-  await workspace.reload();
-  focusManuscriptEnd(workspace.editor(), window);
-  for (const length of [4 + part.length, 4]) {
-    await applyTrustedInput({ operation: "undo_latest_author_action" });
-    await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([length]);
-    await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
-  }
-  expect({ line: page(workspace).line, failure: page(workspace).failure, paragraphs: page(workspace).paragraphs })
-    .toEqual({ line: "", failure: "", paragraphs: ["Base"] });
 });
 
 // #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page goes on at the text of

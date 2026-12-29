@@ -199,7 +199,8 @@ it("keeps an open composition while the Undo of a 接受 lands", async () => {
   await rests(workspace, ["Base", "Second", "Third中"], ID);
 });
 
-it.each([["⌘Z", 1, 0, "Beta"], ["⌘Z ⌘Z ⇧⌘Z", 2, 1, "Beta"], ["⌘Z ⇧⌘Z", 1, 1, "Betab"]])("does %s of the time of a switch in the Chapter at its end", async (_name, undos, redos, text) => {
+// The second ⌘Z has no act, so ⇧⌘Z does the first one again.
+it.each([["⌘Z", 1, 0, "Beta"], ["⌘Z ⌘Z ⇧⌘Z", 2, 1, "Betab"], ["⌘Z ⇧⌘Z", 1, 1, "Betab"]])("does %s of the time of a switch in the Chapter at its end", async (_name, undos, redos, text) => {
   const workspace = await start();
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.shown().title, page(workspace)]).toEqual(["Chapter B", READY]);

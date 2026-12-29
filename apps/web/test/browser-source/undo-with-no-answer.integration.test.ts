@@ -15,7 +15,6 @@ import { REMOVE, UNCHANGED, count, deletesC, eachFrame, end, losesFirst, opens, 
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-const UNDOING = "正在撤销…";
 const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true }); });
 const page = (workspace: Workspace) => {
   const { body, editable, alert } = workspace.shown();
@@ -25,15 +24,6 @@ const shows = (workspace: Workspace, expected: object) => expect.poll(() => page
   .toEqual({ body: "Base", editable: true, alert: undefined, footer: "", renamed: false, ...expected });
 const keys = ({ server }: Workspace) => new Set(server.undoKeys).size;
 const comesBack = ({ server }: Workspace) => { server.refuse.clear(); };
-/** The saved letter `x` from before the load of the page. The editor takes no input during its Undo. */
-async function oldLetter() {
-  const workspace = await open();
-  await workspace.typeAtEnd("x");
-  await expect.poll(() => [count(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
-  await workspace.reload();
-  await shows(workspace, { body: "Basex" });
-  return workspace;
-}
 /** A rename as the latest act. The author can type during its Undo. */
 async function renamed() {
   const workspace = await open();
@@ -43,8 +33,8 @@ async function renamed() {
   return workspace;
 }
 
-it.each([["old text", oldLetter], ["a rename", renamed]])("sends one request for the Undo of %s", async (_name, prepare) => {
-  const workspace = await prepare();
+it("sends one request for the Undo of a rename", async () => {
+  const workspace = await renamed();
   const before = workspace.server.requests.length;
   await undo();
   await shows(workspace, {});
@@ -62,14 +52,14 @@ it.each<[string, () => Response]>([
   ["an answer that is no JSON", proxy(200, "<html></html>")],
   ["a rate limit of another sender", () => new Response("Slow down", { status: 429, headers: { "retry-after": "60" } })],
 ])("sends the Undo again with its key after %s, and the next answer tells its result", async (_name, answer) => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   const { server } = workspace;
   server.hold(UNDO);
   server.undoEdits = false;
   server.routes.set(UNDO, answer);
   await undo();
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
-  await shows(workspace, { body: "Basex", editable: false, footer: UNDOING });
+  await shows(workspace, {});
   server.hold(UNDO);
   server.release(UNDO);
   await expect.poll(() => [server.undoKeys.length, server.isHeld(UNDO)]).toEqual([2, true]);
@@ -84,11 +74,11 @@ it.each<[string, () => Response]>([
   ["no problem", proxy(400, "Bad request")],
   ["a code that is not of StoryOS", proxy(408, '{"code":"timeout"}')],
 ])("ends the Undo with the sentence after a refusal with %s, and the next press has its key", async (_name, answer) => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   workspace.server.undoEdits = false;
   workspace.server.routes.set(UNDO, answer);
   await undo();
-  await shows(workspace, { body: "Basex", alert: UNCHANGED });
+  await shows(workspace, { renamed: true, alert: UNCHANGED });
   workspace.server.undoEdits = true;
   await undo();
   await shows(workspace, {});
@@ -96,7 +86,7 @@ it.each<[string, () => Response]>([
 });
 
 it("shows the result of an Undo that applied when the Server refuses the request after the lost answer", async () => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   const { server } = workspace;
   // With a route, the fake keeps no answer for the repeat.
   server.routes.set(UNDO, problem(404, "resource_unavailable"));
@@ -104,12 +94,11 @@ it("shows the result of an Undo that applied when the Server refuses the request
   server.undoEdits = false;
   await goesOn();
   await shows(workspace, {});
-  expect([server.undoKeys.length, server.texts[CHAPTER]!.body]).toEqual([2, "Base"]);
+  expect([server.undoKeys.length, server.texts[CHAPTER_B]!.title]).toEqual([2, "Chapter B"]);
 });
 
-it.each([["old text", oldLetter, { body: "Basex" }], ["a rename", renamed, { renamed: true }]] as const)(
-  "ends the Undo of %s with the sentence when the Server never answers, and the next press has its key", async (_name, prepare, before) => {
-  const workspace = await prepare();
+it("ends the Undo of a rename with the sentence when the Server never answers, and the next press has its key", async () => {
+  const workspace = await renamed();
   const { server } = workspace;
   shortLimits();
   // The Server never gets the Undo.
@@ -117,8 +106,8 @@ it.each([["old text", oldLetter, { body: "Basex" }], ["a rename", renamed, { ren
   server.silent = (name) => name === UNDO;
   await undo();
   // ⌘Z of a rename shows the earlier title until the page knows that no answer comes.
-  await shows(workspace, _name === "a rename" ? {} : { ...before, editable: false, footer: UNDOING });
-  await shows(workspace, { ...before, alert: UNCHANGED });
+  await shows(workspace, {});
+  await shows(workspace, { renamed: true, alert: UNCHANGED });
   // Two tries, the read, and the third try.
   expect(count(workspace, UNDO)).toBe(3);
   server.silent = undefined;
@@ -128,9 +117,8 @@ it.each([["old text", oldLetter, { body: "Basex" }], ["a rename", renamed, { ren
   expect([count(workspace, UNDO), keys(workspace)]).toEqual([4, 1]);
 });
 
-it.each([["old text", oldLetter], ["a rename", renamed]] as const)(
-  "shows the result of the Undo of %s that applied when no answer comes, with no sentence", async (_name, prepare) => {
-  const workspace = await prepare();
+it("shows the result of the Undo of a rename that applied when no answer comes, with no sentence", async () => {
+  const workspace = await renamed();
   workspace.server.lostUndo = 3;
   await undo();
   await expect.poll(() => workspace.server.undoKeys.length).toBe(3);
@@ -153,7 +141,7 @@ it("shows the result of an Undo that applied when no answer comes, and keeps the
 });
 
 it("shows the result with no sentence when only the first read after an Undo with no answer fails", async () => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   const { server } = workspace;
   server.lostUndo = 3;
   server.refuse.add(SESSION_READ);
@@ -162,20 +150,20 @@ it("shows the result with no sentence when only the first read after an Undo wit
   await undo();
   await expect.poll(() => count(workspace, SESSION_READ)).toBe(reads + 1);
   comesBack(workspace);
-  await expect.poll(() => page(workspace).body, { timeout: 5_000 }).toBe("Base");
+  await expect.poll(() => [count(workspace, SESSION_READ) > reads + 1, workspace.saveState()], { timeout: 5_000 }).toEqual([true, "saved"]);
   await shows(workspace, {});
   expect(alerts()).toEqual(["none"]);
 });
 
 it("finds the result at the next press when the Undo applied, and the network was away for each request after it", async () => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   const { server } = workspace;
   server.lostUndo = 1;
   server.refuse.add(SESSION_READ);
   await undo();
-  // The page tries the read three times.
+  // The page tries the read three times. The read of the tree has the earlier title.
   await expect.poll(() => page(workspace).alert, { timeout: 5_000 }).toBe(UNCHANGED);
-  await shows(workspace, { body: "Basex", alert: UNCHANGED });
+  await shows(workspace, { alert: UNCHANGED });
   comesBack(workspace);
   await undo();
   await shows(workspace, {});
@@ -247,7 +235,7 @@ it("reads the tree and shows no sentence when the lost answer after new input wa
 });
 
 it("ends an Undo with no result when the page of the Project ends", async () => {
-  const workspace = await oldLetter();
+  const workspace = await renamed();
   workspace.server.lostUndo = 1;
   workspace.server.hold(UNDO);
   await undo();
@@ -255,7 +243,7 @@ it("ends an Undo with no result when the page of the Project ends", async () => 
   await workspace.reload();
   workspace.server.release(UNDO);
   await moment();
-  await shows(workspace, { body: "Basex" });
+  await shows(workspace, { renamed: true });
   expect(workspace.server.undoKeys.length).toBe(1);
 });
 
@@ -263,10 +251,9 @@ it("ends an Undo with no result when the page of the Project ends", async () => 
 const moment = () => new Promise((resolve) => { setTimeout(resolve, 300); });
 const order = ({ server }: Workspace) => server.requests.filter((name) => name === UNDO || name === SWITCH);
 
-it.each([["old text", oldLetter], ["a rename with a letter after it", renamed]])("opens another Chapter only after the result of a lost Undo: %s", async (name, prepare) => {
-  const workspace = await prepare();
+it.each([["a rename", false], ["a rename with a letter after it", true]])("opens another Chapter only after the result of a lost Undo: %s", async (_name, typed) => {
+  const workspace = await renamed();
   const goesOn = await losesFirst(workspace, true);
-  const typed = name !== "old text";
   if (typed) await workspace.typeAtEnd("q");
   await userEvent.click(workspace.button(CHAPTER_B));
   await moment();

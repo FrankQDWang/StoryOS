@@ -20,23 +20,16 @@ const blocksOf = (text: UnsavedText, side: "before" | "after") => text.candidate
 export function marksGo(text: UnsavedText, { marks, history }: TextMarks, session: GetEditorSessionResponse): string | undefined {
   if (history === undefined) return undefined;
   const saves = text.candidate !== undefined ? history.savesIn(ownerOf(text.candidate)).at(blocksOf(text, "before"))
-    : history.saves.at(session.base_snapshot.materialized_revision.blocks, session.author_undo_frontier_sequence);
+    : history.saves.at(session.base_snapshot.materialized_revision.blocks);
   const cancel = marks.find((mark) => mark.move === "cancel");
   return cancel !== undefined ? saves.cancels(blocksOf(text, "after"), cancel.above)
     : marks.some((mark) => mark.move === "undo") ? saves.after(blocksOf(text, "after")) : undefined;
 }
 
 /** The Server took the text as `action`. A text of the Chapter also needs `chapterMarksEnd`. */
-export function marksEnd(text: UnsavedText, { marks, history }: TextMarks, action: string): void {
-  if (history === undefined) return;
-  history.acts.see(BigInt(action));
-  const takenBack = text.sent?.compensated_source_sequence;
-  const moves = marks.filter((mark) => mark.move !== undefined);
-  if (takenBack != null || moves.length > 0) history.noWayBack.set(action, "barrier");
-  if (moves.at(-1)?.move === "redo") history.redone.add(action);
-  if (text.candidate !== undefined) {
-    history.savesIn(ownerOf(text.candidate)).settled(action, blocksOf(text, "after"), takenBack ?? undefined);
-  }
+export function marksEnd(text: UnsavedText, { history }: TextMarks, action: string): void {
+  if (history === undefined || text.candidate === undefined) return;
+  history.savesIn(ownerOf(text.candidate)).settled(action, blocksOf(text, "after"), text.sent?.compensated_source_sequence ?? undefined);
 }
 
 /** The page has the Editor Session after the save `action` of a text of the Chapter. */
