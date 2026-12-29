@@ -1968,9 +1968,9 @@ it.each([
       empty: [...workspace.root.querySelectorAll("p")].some((line) => line.textContent === "还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。"),
       alert: workspace.root.querySelector('[role="alert"]')?.textContent }))
       .toEqual({ editor: null, empty: true, alert: undefined });
-    // The open of a Project with no Current Chapter reads with no order between the reads.
+    // The open of a Project with no Current Chapter reads with no order between the reads. The panel reads after them.
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH], [READ_B, `GET ${P}`,
-      "GET /api/v1/projects", SESSION_READ, `GET ${P}/manuscript/tree`, `GET ${P}/assistance`, `GET ${P}/skills`]);
+      "GET /api/v1/projects", SESSION_READ, `GET ${P}/manuscript/tree`, `GET ${P}/assistance`, `GET ${P}/skills`], [LAST_CONVERSATION]);
   }
   expect({ end, switches: workspace.server.switches }).toEqual({ end,
     switches: refuse !== undefined ? [] : [[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_B]] });
