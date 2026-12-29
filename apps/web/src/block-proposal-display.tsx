@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -38,6 +38,7 @@ import { currentRead, ProposalReadCache, proposalLocatorOf, readProposal, type P
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
 import { retryWaits } from "./run-watch.ts";
+import { focusIsFree } from "./tree-change.ts";
 import { RemoveSymbol } from "./ui-symbols.tsx";
 import { endedInRead, ofDecision, otherCards, samePart, undoneCard, unrejectedCard, useReadAfterFailure, withKeptCards }
   from "./waiting-cards.ts";
@@ -1086,6 +1087,13 @@ export function BlockProposalDisplay({
     });
   };
 
+  // The button outside the text goes with its focus, and the author goes on in the text. The editor gives its controls again
+  // in this draw, so the text takes the focus after it.
+  const textAfterButton = useCallback((button: HTMLButtonElement | null) => () => {
+    if (button !== null && document.activeElement === button) {
+      queueMicrotask(() => { if (focusIsFree()) editorProps.historyControls?.current?.focus?.(); });
+    }
+  }, [editorProps.historyControls]);
   // A kept card with no read shows its sentence too.
   const statuses = [...reads.map(({ locator, proposal }) => ({ proposalId: locator.proposalId, proposal })),
     ...[...new Set(shown.added.map((card) => card.proposalId))].flatMap((proposalId) =>
@@ -1140,7 +1148,7 @@ export function BlockProposalDisplay({
           候选文字暂不可用，请检查当前章节和正文。
           {absentTargets.filter((item) => item.proposalId === locator.proposalId && item.rejectEligible).map((item) => (
             <button type="button" className="block-proposal-reject" data-proposal-reject={item.proposalId}
-              key={item.operationId}
+              key={item.operationId} ref={textAfterButton}
               onClick={() => decide("reject", { proposalId: item.proposalId, operationId: item.operationId,
                 revisionId: proposal?.revision_id ?? "",
                 ...(proposal?.bundle_policy === "atomic" ? { operationIds: proposal.operations
