@@ -144,7 +144,6 @@ for (const texts of [["一二", "三", "四五"], ["一二"], [""], ["", "三", 
   it.each(texts.length > 1 && texts.at(-1) === "" ? INPUTS.filter((row) => row.act !== composes) : INPUTS)(`replaces all text with $input after the key of select-all, and one ⌘Z gives it back: ${JSON.stringify(texts)}`,
     async ({ after, act: input }) => {
       await updateClipboardPermission({ action: "grant" });
-      await navigator.clipboard.writeText("");
       const workspace = await openWith(texts);
       await applyTrustedInput({ operation: "select_all" });
       await input(workspace);

@@ -549,7 +549,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `DELETE ${API}/chapters/${CHAPTER}`) {
       empty = true; changed = true;
-      return jsonResponse({ receipt: deleteChapterFixture.receipt, effect: { ...deleteChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME } });
+      return jsonResponse({ project: { ...deleteChapterFixture.project, open: open() }, receipt: deleteChapterFixture.receipt,
+        effect: { ...deleteChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME } });
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
@@ -563,8 +564,6 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000230007", project_scope: scope },
         volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: [] }] });
     }
-    // The open after the delete reads the deleted Chapter before it reads the Project.
-    if (empty && name === `GET ${API}/chapters/${CHAPTER}`) return jsonResponse(NOT_FOUND, 404);
     return workspace(method, path);
   };
   const fetchImpl: typeof fetch = async (input, init) => {

@@ -26,6 +26,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
+import { forgetChanges } from "./decided-changes.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -2417,7 +2418,10 @@ function Stage1View({
     const stop = onProjectDeleted((projectId) => { if (projectId === openScope.project_id) shut(); });
     return () => { document.removeEventListener("visibilitychange", front); stop(); };
   }, [openScope?.owner_user_id, openScope?.project_id, baseUrl, fetchImpl]);
-  useEffect(() => () => { void closeUnsavedTexts(); }, []);
+  useEffect(() => () => {
+    void closeUnsavedTexts();
+    forgetChanges();
+  }, []);
   useEffect(() => {
     if (deleted) return undefined;
     const prompt = (event: BeforeUnloadEvent) => {
