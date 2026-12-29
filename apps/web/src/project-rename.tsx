@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 import { givesKeyToComposition } from "./composing.ts";
 import type { ProjectChange } from "./project-change.ts";
-import { useTextAfterField } from "./title-field-focus.ts";
+import { useTitleField } from "./title-field-focus.ts";
 
 /**
  * The rename of a Project title in its place, for the workspace and the home page. `begin` opens the form. Enter or
@@ -14,29 +14,29 @@ export function useProjectRename(change: ProjectChange, projectId: string, focus
   const [editing, setEditing] = useState(false);
   const cancelled = useRef(false);
   const { failure } = change;
-  const submit = (typed: string) => {
+  const submit = (typed: string, byKey = false) => {
     if (cancelled.current || change.waits || !typed.trim()) return;
+    if (byKey) field.closesByKey();
     // The form closes at the click, so its blur sends nothing.
     setEditing(false);
     change.rename(typed);
   };
   const open = editing || failure?.typed !== undefined;
-  const endsByKey = useTextAfterField(open, focusText);
+  const field = useTitleField(open, focusText);
   const begin = () => { cancelled.current = false; change.dismiss(); setEditing(true); };
   const form = open ? <form
     data-rename={projectId}
     onSubmit={(event) => {
       event.preventDefault();
-      endsByKey();
-      submit(String(new FormData(event.currentTarget).get("rename-title") ?? ""));
+      submit(String(new FormData(event.currentTarget).get("rename-title") ?? ""), true);
     }}
   >
     <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
       maxLength={1024} defaultValue={failure?.typed ?? change.title}
-      onFocus={(event) => { if (failure?.typed === undefined) event.currentTarget.select(); }}
+      onFocus={failure?.typed === undefined ? field.selectsTitle : undefined}
       onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
         if (givesKeyToComposition(event) || event.key !== "Escape" || change.waits) return;
-        endsByKey();
+        field.closesByKey();
         cancelled.current = true; setEditing(false); change.dismiss();
       }} />
   </form> : null;
