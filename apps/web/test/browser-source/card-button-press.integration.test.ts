@@ -313,7 +313,7 @@ describe("the card of the editor", () => {
     expect(shown()).toBe(before);
   });
 
-  // The button of a closed candidate does not become the button of the next one.
+  // The button of a closed candidate does not become the button of the next one, and the text takes the focus when the candidate goes (#2655).
   it("draws a new card for another candidate of the paragraph, and for a removal", () => {
     const second = candidate({ proposalId: OTHER, operationId: OTHER, text: "Another text." });
     const removal = candidate({ removal: true, revisionId: R2, text: "", explanation: "说明" });
@@ -322,7 +322,7 @@ describe("the card of the editor", () => {
       const button = dom.querySelector<HTMLButtonElement>("button[data-proposal-accept]")!;
       button.focus();
       projectBlockProposals(editors[0]!, [next]);
-      expect({ gone: !button.isConnected, focus: document.activeElement === document.body, drawing: drawing(dom) })
+      expect({ gone: !button.isConnected, focus: document.activeElement === (next === removal ? document.body : dom), drawing: drawing(dom) })
         .toEqual({ gone: true, focus: true, drawing: drawing(open([next])) });
     }
   });

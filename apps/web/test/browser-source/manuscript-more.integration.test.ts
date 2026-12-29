@@ -39,7 +39,7 @@ const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
 const rename = async () => {
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
 };
 const typeAtEnd = async (text: string) => {
   await applyTrustedInput({ operation: "click_block_end", block: 0 });

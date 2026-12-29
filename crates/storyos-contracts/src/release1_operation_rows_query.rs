@@ -127,7 +127,7 @@ pub(super) const GET_STATISTICS_ROW: OperationRow = OperationRow {
         r#"{
       "completeness": "complete",
       "correlation_id": "018f0000-0000-7001-8000-000000000072",
-      "counting_profile": "storyos.statistics.unicode-16.0.0.v1",
+      "counting_profile": "storyos.statistics.unicode-16.0.0.v2",
       "current_chapter": {
         "chapter_id": "018f0000-0000-7001-8000-000000000003",
         "character_count": "5",
@@ -319,7 +319,7 @@ const GET_STATISTICS_RESPONSE: &[Patch] = &[
         ],
     ),
     Patch(
-        Edit::Const("storyos.statistics.unicode-16.0.0.v1"),
+        Edit::Const("storyos.statistics.unicode-16.0.0.v2"),
         &["/properties/counting_profile"],
     ),
     Patch(

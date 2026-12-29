@@ -13,15 +13,17 @@ use std::time::{Duration, Instant};
 use storyos_core::{TextStatistics, count_stored_text, count_stored_texts};
 
 /// The earlier Chapter counting shape: collect Block references, join the
-/// complete Chapter with LF, then count the temporary String.
+/// complete Chapter with LF, then count the temporary String without the LFs.
 fn joined_reference(texts: &[String]) -> TextStatistics {
-    count_stored_text(
+    let mut joined = count_stored_text(
         &texts
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join("\n"),
-    )
+    );
+    joined.character_count -= texts.len() as u64 - 1;
+    joined
 }
 
 /// One representative multi-Block Chapter: mixed Chinese and English prose,

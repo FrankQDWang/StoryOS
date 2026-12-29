@@ -42,6 +42,7 @@ export async function verifyConflictedProposalRecovery(input: {
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
   });
   await page.keyboard.press("ControlOrMeta+C");
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), proposal.candidate_text);

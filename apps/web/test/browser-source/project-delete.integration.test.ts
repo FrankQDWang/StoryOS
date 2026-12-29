@@ -29,9 +29,10 @@ function question(): string | undefined {
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
 const journal = (owner: string, project: string) => `storyos-local-edit-journal:${owner}:${project}`;
-const copyKeys = (project: string) => ["prose_request", "run_control", "selection_references", "active_session"]
+const copyKeys = (project: string) => ["prose_request", "run_control", "selection_references", "message_draft",
+  "active_session"]
   .map((name) => `${name}:${OWNER}:${project}`);
-const browserKeys = (project: string) => ["active_session", "reasoning_effort"].map((name) => `${name}:${OWNER}:${project}`);
+const browserKeys = (project: string) => ["active_session", "reasoning_effort", "last_places"].map((name) => `${name}:${OWNER}:${project}`);
 
 /** Gives `project` a Journal and a value in each storage key of its copies. */
 async function storeCopies(owner: string, project: string) {

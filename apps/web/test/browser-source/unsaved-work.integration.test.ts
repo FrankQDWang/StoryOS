@@ -557,7 +557,7 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
       server.editElsewhere(CHAPTER);
       server.moveTo(CHAPTER_B);
     }
-    const stored = async () => [{ ...localStorage }, ...(await inJournal("metadata", (store) => store.getAll()) as { key: string }[])
+    const stored = async () => [Object.entries(localStorage).filter(([key]) => !key.startsWith("last_places:")), ...(await inJournal("metadata", (store) => store.getAll()) as { key: string }[])
       .filter(({ key }) => key.includes(id!))];
     const before = await stored();
     STEPS[step]!(server);

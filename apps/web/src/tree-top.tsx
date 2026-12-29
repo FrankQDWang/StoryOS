@@ -37,7 +37,7 @@ export function TreeTop({ title, search, plusSlot }: {
  * the title in its place. The menu shows the open Project and the last list at the click, and a new list read replaces
  * the list when it answers. Another Project and 全部项目 open with a page load, as the address of the Project does.
  */
-export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave }: {
+export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave, focusText }: {
   change: ProjectChange;
   projectId: string;
   baseUrl: string;
@@ -47,8 +47,10 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave }: {
    * it.
    */
   leave: (href: string) => boolean;
+  /** Gives the focus to the text after the rename. */
+  focusText?: () => void;
 }) {
-  const rename = useProjectRename(change, projectId);
+  const rename = useProjectRename(change, projectId, focusText);
   const [open, setOpen] = useState(false);
   // The form takes the place of the title, and so closes the menu.
   if (open && rename.open) setOpen(false);

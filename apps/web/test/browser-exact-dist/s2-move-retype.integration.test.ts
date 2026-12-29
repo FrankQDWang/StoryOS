@@ -58,6 +58,7 @@ function focusBlock(
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+  editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }
 
 it("moves and retypes Blocks with stable identity and refuses copy as a move", async () => {

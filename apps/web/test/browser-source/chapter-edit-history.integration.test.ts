@@ -43,7 +43,7 @@ const typed = async (workspace: Workspace, block: number, text: string) => {
   await userEvent.keyboard(text);
   await expect.poll(() => workspace.saveState()).toBe("saved");
 };
-const clickRenameB = async (typedTitle = "{End}!") => {
+const clickRenameB = async (typedTitle = "{ArrowRight}!") => {
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${typedTitle}{Enter}`);
@@ -482,7 +482,8 @@ it.each<[string, string, (workspace: Workspace) => Promise<unknown>, (string | u
   await saved(workspace, "Base\nSecond\nThird");
   await undo();
   await expect.poll(() => titleB(workspace)).toBe("Chapter B");
-  expect([names(workspace), count(workspace, UNDO)]).toEqual([expected, 1]);
+  // The title shows at the press, before the request.
+  await expect.poll(() => [names(workspace), count(workspace, UNDO)]).toEqual([expected, 1]);
 });
 
 it("stops a held key before a rename, and the next press takes the rename back", async () => {
@@ -677,7 +678,7 @@ it("keeps the redo after a rename that changes nothing, and has no act for it", 
   await typed(workspace, 0, "a");
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
-  await clickRenameB("{End}");
+  await clickRenameB("{ArrowRight}");
   await expect.poll(() => titleB(workspace)).toBe("Chapter B");
   await end(0);
   await redo();
@@ -696,7 +697,7 @@ it("sends a rename after the save of the letter before it, and ⌘Z takes the re
   await userEvent.keyboard("a");
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard("{ArrowRight}!{Enter}");
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   await undo();
   await frames(5);
@@ -1456,6 +1457,7 @@ it.each(["with a click in the text below", "from the page body"])(
   await expect.poll(texts).toEqual(["Fqirst new.", "Second new."]);
   if (from === "from the page body") {
     workspace.editor().querySelectorAll(":scope > p")[62]!.scrollIntoView();
+    (document.activeElement as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
   } else await end(62);
   const inView = () => {

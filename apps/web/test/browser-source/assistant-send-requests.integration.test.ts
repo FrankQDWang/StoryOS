@@ -640,7 +640,7 @@ it("keeps the exchange and gives the message back when the command gets no answe
     });
   });
 
-// The record and the draft are as before the click, so a reload shows the page of `main`.
+// The browser storage has the message and its draft from the click to the store of the record (#2634).
 it("shows the page from before the click after a reload between the click and the store of the record", async () => {
   // The draft cache of the page can hold the reference of an earlier test, and then `openPanel` writes no draft into
   // the browser storage. The draft is empty first, so the stored draft has the reference.
@@ -663,8 +663,7 @@ it("shows the page from before the click after a reload between the click and th
     commands: panel.requests.filter((request) => request === CREATE).length }).toEqual({
     stored: { kept: true, waiting: before },
     clicked: { current: SHOWN, history: [], text: "", chips: [], status: null },
-    // The input and the Skills are not stored, so the reload has only the reference, as on `main`.
-    reloaded: { current: null, history: [], text: "", chips: [REFERENCE_LABEL], status: null },
+    reloaded: BEFORE,
     recorded: undefined, commands: 0,
   });
 });

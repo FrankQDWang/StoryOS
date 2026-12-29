@@ -502,7 +502,7 @@ it("keeps the lines at the right edge and the character count when the first lin
     await frames(2);
     expect({ indents: indents(editor), after: shown() }).toEqual({ indents: ["h:flush", "p:flush", "p:indented"],
       after: before });
-    expect(before.count).toBe(13);
+    expect(before.count).toBe(11);
   } finally {
     await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
     host.remove();

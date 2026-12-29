@@ -19,7 +19,7 @@ const PENDING = "操作结果待确认。重新打开后将检查同一条操作
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 
 /** The status of the Run that the panel reads first. `unread` is a read that never answers. */
-type RunState = "claimed" | "paused" | "completed" | "unread";
+type RunState = "claimed" | "paused" | "cancelled" | "completed" | "unread";
 
 /**
  * The panel reads the Run in `state`, and the author presses "停止" when the panel shows it. A
@@ -143,11 +143,13 @@ it("sends the same cancellation one time again after a lost acknowledgement and 
 });
 
 it.each([
-  ["a settled Run", "completed" as const, "completed"],
-  ["a Run that the panel did not read", "unread" as const, "idle"],
-])("shows no cancel control for %s and sends no command", async (_, state, dispatch) => {
+  ["a settled Run", "completed" as const, "completed", null],
+  // The page of a later load has the sentence from the Run.
+  ["a Run that the author stopped before the page load", "cancelled" as const, "cancelled", "任务已取消。"],
+  ["a Run that the panel did not read", "unread" as const, "idle", null],
+])("shows no cancel control for %s and sends no command", async (_, state, dispatch, status) => {
   const result = await cancelFrom(state);
 
-  expect({ control: result.before.control, dispatch: result.before.dispatch, commands: result.commands.length })
-    .toEqual({ control: null, dispatch, commands: 0 });
+  expect({ control: result.before.control, dispatch: result.before.dispatch, status: result.before.status,
+    commands: result.commands.length }).toEqual({ control: null, dispatch, status, commands: 0 });
 });

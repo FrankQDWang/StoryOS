@@ -88,7 +88,7 @@ async fn store_text(admin: &Client, chapter_id: &str, stored: &str, members: usi
 }
 
 /// The count of the database is the count of `count_stored_texts`, which counts Unicode scalar
-/// values and one line feed between two Blocks.
+/// values and nothing between two Blocks.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_database_counts_the_characters_as_the_statistics_do() {

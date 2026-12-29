@@ -59,6 +59,7 @@ function caretAtStart(editor: HTMLElement, index: number, realm: Window & typeof
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+  editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }
 
 it("stores the input of the earlier Chapter at the selection, stores the keys in the Arriving Chapter one time after the hand-over, and runs a second selection after it",

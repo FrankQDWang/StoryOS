@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import {
-  DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, type ShownRun,
+  CANCELLED_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, type ShownRun,
 } from "../../src/assistant-run-outcome.ts";
 import { seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -77,12 +77,14 @@ const ROWS: readonly Row[] = [
   { name: "was refused", run: { status: "refused", decision: { kind: "execution_refused", capability: "destination_refused" } },
     current: [WORK, DESTINATION_REFUSED_SENTENCE], history: [WORK, DESTINATION_REFUSED_SENTENCE],
     text: DESTINATION_REFUSED_SENTENCE },
-  { name: "was cancelled", run: { status: "cancelled", decision: { kind: "absent" } }, current: [WORK], history: [WORK] },
+  { name: "was cancelled", run: { status: "cancelled", decision: { kind: "absent" } },
+    current: [WORK, CANCELLED_SENTENCE], history: [WORK, CANCELLED_SENTENCE] },
   { name: "stopped with no result", run: { status: "waiting", decision: { kind: "absent" } },
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
     unknownCalls: [{ ...UNKNOWN_CALL, decision_id: id(0xd02) }],
-    current: [WORK, FAILED_LINE, UNKNOWN_LINE], history: [WORK, FAILED_LINE, UNKNOWN_LINE], text: FAILED_LINE },
+    current: [WORK, FAILED_LINE, UNKNOWN_LINE, CANCELLED_SENTENCE],
+    history: [WORK, FAILED_LINE, UNKNOWN_LINE, CANCELLED_SENTENCE], text: FAILED_LINE },
   { name: "completed after an unknown call", run: { status: "completed", decision: advisory },
     results: () => [answer], unknownCalls: unknown, current: [WORK, ANSWER, UNKNOWN_LINE],
     history: [WORK, ANSWER, UNKNOWN_LINE] },

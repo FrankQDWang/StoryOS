@@ -12,7 +12,7 @@ const LIST_HEIGHT = 226;
 
 /**
  * The Skill picker of the composer (ADR 0089) and the Skills that the next message
- * selects. The selection is state of the composer only, so a reload of the page drops it.
+ * selects. The composer keeps the selection with its message (message-draft.ts).
  */
 export function useSkillPicker({ skills, message, allowed, onMessage, composer }: {
   /** The Skills of the deployment, or `undefined` when the read failed. */
@@ -60,7 +60,7 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
     /** Puts back the Skills of a message that the Server did not admit (ADR 0123). */
     restore: (skills: readonly SkillPackageReference[]) => setSelected(() => [...skills]),
     remove: (name: string) => setSelected((now) => now.filter((skill) => skill.name !== name)),
-    /** Adds a Skill that the card of selected text chose, when the message does not select it and has room. */
+    /** Adds a Skill of the card of selected text or of the kept message, when the message has room for it. */
     add: (skill: SkillPackageReference) => setSelected((now) => now.length >= SKILL_SELECTION_LIMIT
       || now.some((item) => item.name === skill.name) ? now : [...now, skill]),
     /** Call it from the change handler of the text field. */

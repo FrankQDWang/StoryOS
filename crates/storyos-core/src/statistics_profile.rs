@@ -1,6 +1,6 @@
 //! Pinned Unicode 16.0.0 writing-statistics profile.
 
-pub const STATISTICS_COUNTING_PROFILE: &str = "storyos.statistics.unicode-16.0.0.v1";
+pub const STATISTICS_COUNTING_PROFILE: &str = "storyos.statistics.unicode-16.0.0.v2";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TextStatistics {
@@ -8,9 +8,8 @@ pub struct TextStatistics {
     pub character_count: u64,
 }
 
-/// One-pass counting state. Pushing every scalar of a text stream produces
-/// the same result as counting a materialized copy of that stream, so callers
-/// can count joined Blocks without allocating the joined String.
+/// One-pass counting state, so callers count the Blocks of a Chapter without
+/// allocating a joined String.
 #[derive(Default)]
 struct CountingAccumulator {
     word_count: u64,
@@ -53,22 +52,16 @@ pub fn count_stored_text(text: &str) -> TextStatistics {
     accumulator.finish()
 }
 
-/// Count Block texts after the same newline join used for Chapter display body.
+/// Count the Block texts of a Chapter.
 ///
-/// The scalar stream is byte-for-byte the join of the texts with one LF
-/// between adjacent Blocks, but no joined String is materialized.
+/// The border between two Blocks ends a word, and it is no character.
 pub fn count_stored_texts<'a, I>(texts: I) -> TextStatistics
 where
     I: IntoIterator<Item = &'a str>,
 {
     let mut accumulator = CountingAccumulator::default();
-    let mut is_first = true;
     for text in texts {
-        if is_first {
-            is_first = false;
-        } else {
-            accumulator.push_scalar('\n');
-        }
+        accumulator.in_word = false;
         accumulator.push_text(text);
     }
     accumulator.finish()

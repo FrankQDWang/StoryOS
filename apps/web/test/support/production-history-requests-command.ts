@@ -414,6 +414,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
         range.collapse(false);
         window.getSelection()?.removeAllRanges();
         window.getSelection()?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
       });
       await page.keyboard.insertText(SENTENCE);
       assert.equal((await saved).status(), 200);

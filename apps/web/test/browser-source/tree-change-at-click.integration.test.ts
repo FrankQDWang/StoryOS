@@ -535,6 +535,21 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     expect([page.input()?.value, page.sent.filter((entry) => entry.includes('"title":"New"')).length]).toEqual(["  New ", 1]);
   });
 
+  it.each([["a Chapter", CHAPTER_ROW(CHAPTER_B), "[data-begin-rename-chapter]", "无法重命名章节。"],
+    ["a Volume", VOLUME_ROW(VOLUME_B), "[data-begin-rename-volume]", "无法重命名卷。"]] as const)(
+    "selects the old title at 重命名 of %s, and nothing when the typed title comes back", async (_name, row, action, sentence) => {
+      const page = await open("refused");
+      await menu(page, row, action);
+      await expect.poll(() => document.activeElement === page.input() && page.input() !== null).toBe(true);
+      await userEvent.keyboard("New{Enter}");
+      await page.gate.reached;
+      page.gate.release();
+      await expect.poll(() => page.sentence()).toBe(sentence);
+      const input = page.input()!;
+      expect([input.value, input.selectionEnd! - input.selectionStart!, page.sent.filter((entry) => entry.includes('"title":"New"')).length])
+        .toEqual(["New", 0, 1]);
+    });
+
   it("changes nothing at the click of a delete of a Volume with Chapters, and shows the refusal", async () => {
     const page = await open("refused");
     await menu(page, VOLUME_ROW(VOLUME), "[data-delete-volume]");

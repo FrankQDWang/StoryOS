@@ -48,6 +48,7 @@ function selectAll(editor: HTMLElement, realm: Window & typeof globalThis): void
   range.selectNodeContents(editor);
   selection.removeAllRanges();
   selection.addRange(range);
+  editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }
 
 async function readRevision(frame: HTMLIFrameElement, projectId: string, chapterId: string) {
@@ -208,6 +209,7 @@ it("settles IME, clipboard, drop, and contiguous Block replacement without reusi
   editor.focus();
   selection.removeAllRanges();
   selection.addRange(cutRange);
+  editor.ownerDocument.dispatchEvent(new childWindow.Event("selectionchange"));
   await applyTrustedInput({ operation: "cut" });
   await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe("Gelta");
   await waitSaved(root, pasted.revision_id);

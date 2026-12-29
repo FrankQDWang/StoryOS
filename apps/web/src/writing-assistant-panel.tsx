@@ -23,7 +23,8 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { shownPreview } from "./assistant-run-preview.ts";
 import type { TimerHandle } from "./page-timers.ts";
 import {
-  answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
+  answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
+  type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -389,10 +390,10 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   // The follow of the stored record starts after the assistance read and the Skills read.
-  useEffect(() => {
-    requests?.start();
-    return () => { requests?.close(); };
-  }, [requests]);
+  useEffect(() => { requests?.start(); }, [requests]);
+  // The end is in the commit that removes the panel, so a message that has no command then gets none, and the composer
+  // of the next view takes it.
+  useLayoutEffect(() => () => { requests?.close(); }, [requests]);
 
   const terminal = run !== undefined && settledRun(run);
 
@@ -451,9 +452,9 @@ export function WritingAssistantPanel({
     if (context === undefined || requests === undefined) return false;
     const sent = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
       available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen,
-      onReturned: () => {
+      onReturned: (recorded) => {
         setStarted(false);
-        send.onReturned();
+        send.onReturned(recorded);
       } });
     if (sent) {
       setRefused(false);
@@ -627,6 +628,7 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
+              {exchange.run?.status !== "cancelled" ? null : <p className="assistant-result">{CANCELLED_SENTENCE}</p>}
               {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
                 ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
                   copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
@@ -688,6 +690,8 @@ export function WritingAssistantPanel({
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               </>}
+              {currentRun?.status !== "cancelled" ? null
+                : <p className="assistant-result" role="status">{CANCELLED_SENTENCE}</p>}
               {/* The end of the turn: the plan of a Run that works, then the row. The end of the Run puts the row in the
                 place of the plan in one render, and a row that shows with the plan stays. */}
               {!planShows && !rowShows ? null : <div className="assistant-turn-end">
@@ -727,7 +731,7 @@ export function WritingAssistantPanel({
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
           onControlHeld={(held) => requests?.holdControl(held)}
-          onReveal={onReveal} onLeave={() => requests?.close() === true}
+          onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.
