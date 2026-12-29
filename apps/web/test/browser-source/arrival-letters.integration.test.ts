@@ -2,7 +2,7 @@ import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { frames } from "./frames.ts";
+import { drawnValues, frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { undo } from "./undo-decision-page.ts";
 
@@ -69,17 +69,43 @@ it("saves a letter in A when the way back from B fails one time", async () => {
   page.button(CHAPTER).click();
   await expect.poll(() => page.shown().title).toBe("Chapter A");
   await page.typeAtEnd("?");
+  const drawn = drawnValues(page.shown);
   page.server.conflicts.add(CHAPTER);
   page.stopIdle();
   page.server.release(SWITCH);
   await expect.poll(() => [page.server.switches.length, page.idles(), saves(page)]).toEqual([2, 1, 1]);
-  const during = page.shown();
+  // The page opens B, the Chapter of the Server, behind A.
+  await frames(5);
   page.server.conflicts.delete(CHAPTER);
   page.stopIdle(false);
   page.runIdle();
   await ends(page, "Chapter A", "Base?");
-  expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ stored: "Base?",
-    during: { title: "Chapter A", body: "Base?", editable: true, alert: undefined } });
+  await frames(2);
+  expect({ drawn: drawn(), stored: page.server.texts[CHAPTER]!.body }).toEqual({ stored: "Base?",
+    drawn: [{ title: "Chapter A", body: "Base?", editable: true, alert: undefined }] });
+});
+
+it("puts a letter after a saved one while the way back from B waits", async () => {
+  const page = await start();
+  await page.copy(CHAPTER_B);
+  page.server.hold(SWITCH);
+  page.button(CHAPTER_B).click();
+  await held(page, SWITCH);
+  page.button(CHAPTER).click();
+  await expect.poll(() => page.shown().title).toBe("Chapter A");
+  await page.typeAtEnd("?");
+  page.server.conflicts.add(CHAPTER);
+  page.stopIdle();
+  page.server.release(SWITCH);
+  await expect.poll(() => [page.server.switches.length, page.idles(), saves(page)]).toEqual([2, 1, 1]);
+  await frames(5);
+  await page.typeAtEnd("!");
+  const typed = page.shown().body;
+  page.server.conflicts.delete(CHAPTER);
+  page.stopIdle(false);
+  page.runIdle();
+  await ends(page, "Chapter A", "Base?!");
+  expect({ typed, stored: page.server.texts[CHAPTER]!.body, list: list() }).toEqual({ typed: "Base?!", stored: "Base?!", list: [] });
 });
 
 it("a letter in A just before the click on B, then A again", async () => {
