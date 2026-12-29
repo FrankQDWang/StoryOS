@@ -1,5 +1,4 @@
 import { getManuscriptTree, getProposal, listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { editorParagraphs } from "./chapter-copies.ts";
 import type { TextReads } from "./texts-view.ts";
 
 /** What the owner of the unsaved text reads of the Server, with the routes of the page. */

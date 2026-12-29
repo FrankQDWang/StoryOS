@@ -243,10 +243,10 @@ type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPl
 
 const noChanges = () => () => {};
 
-/** The Chapter that a state opens. */
 /** True for an open with no answer to one of its reads. The open of an Arriving Chapter with letters then goes again. */
 const openStopped = (state: ControlledProjectState): boolean => state.kind === "project-blocked"
   || state.kind === "project-ready" && state.editor.kind === "editor-read-only-recovery";
+/** The Chapter that a state opens. */
 const openChapterOf = ({ project: { project }, chapter }: ProjectReadyState): string =>
   project.open.kind === "current_chapter" ? project.open.current_chapter_id : chapter.chapter.chapter_id;
 
