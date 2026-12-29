@@ -5,7 +5,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
-import { heldBlocksKey, type HeldBlock, keepsPlace, keptPlaceKey, landsPlace, shownBlocks, shownElement } from "./accepted-at-click.ts";
+import { heldBlocksKey, type HeldBlock, isHeld, keepsPlace, keptPlaceKey, landsPlace, leavesRemoved, shownBlocks, shownElement } from "./accepted-at-click.ts";
 import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidate-input-rule.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
@@ -472,8 +472,12 @@ export function ManuscriptEditor({
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
-    caret: () => editor === null ? undefined : { selected: selectedPlaces(editor.state.doc, editor.state.selection),
-      blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), focused: editor.view.hasFocus() },
+    caret: () => {
+      if (editor === null) return undefined;
+      const kept = keptPlaceKey.getState(editor.state);
+      return { selected: kept === undefined ? selectedPlaces(editor.state.doc, editor.state.selection) : { anchor: kept, head: kept },
+        blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), focused: editor.view.hasFocus() };
+    },
     showCaret,
   }));
   /**
@@ -482,7 +486,7 @@ export function ManuscriptEditor({
    */
   const showCaret = ({ selected, blocks: earlier, focused }: KeptCaret): boolean => {
     if (editor === null) return false;
-    // The place of an Author Undo that waits is the later one.
+    // The place in a text that waits is the later one.
     if (keptPlaceKey.getState(editor.state) !== undefined) return true;
     const places = keptPlaces(selected, earlier, blocks);
     const { doc, tr } = editor.state;
@@ -612,6 +616,8 @@ export function ManuscriptEditor({
     // The end of a refused composition in a held Block leaves the element of its text, so the Block is drawn new.
     if (heldBlocks.length > 0 && refusedCompositions > 0) holds([]);
     holds(heldBlocks);
+    const leaves = leavesRemoved(editor.state);
+    if (leaves !== undefined) editor.view.dispatch(leaves);
   }, [editor, heldKey, refusedCompositions]);
 
   // From its press, an Author Undo has the caret at its change, as in an ordinary editor.
@@ -822,12 +828,15 @@ export function ManuscriptEditor({
     textTakenRef.current = textGiven;
     if (undone === undefined) undidRef.current = undefined;
     const kept = keptPlaceKey.getState(editor.state);
-    if (kept !== undefined) editor.view.dispatch((undone === undefined ? landsPlace : keepsPlace)(editor.state, kept));
+    if (kept !== undefined) {
+      const place = keptPlaces({ anchor: kept, head: kept }, blockIdsOf(rendered), blocks)!.head;
+      editor.view.dispatch(undone === undefined && !isHeld(editor.state, kept.owner) ? landsPlace(editor.state, place) : keepsPlace(editor.state, kept));
+    }
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
   }, [textGiven, blocks.map((block) => `${blockForm(block)}:${block.text}`).join(" "),
-    written?.projection.save_state, editor, refusedCompositions, undone?.key]);
+    written?.projection.save_state, editor, refusedCompositions, undone?.key, heldKey]);
 
   useEffect(() => {
     const sink = arrival ?? writing;

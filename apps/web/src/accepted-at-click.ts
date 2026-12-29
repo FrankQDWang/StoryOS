@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
+import { keptPlaces, ownerOf, type Place, positionOf } from "./kept-caret.ts";
 import { candidateParts } from "./selection-reference-draft.ts";
 import "./accepted-at-click.css";
 
@@ -28,8 +28,9 @@ export function returnedBlocks(state: EditorState): ReadonlyMap<string, string |
 }
 
 /**
- * The one place of the caret while an Author Undo waits: the change in the text that shows, or the paragraph that comes back
- * and that the author clicked. The document can have another text there, so the caret of the editor stands near it.
+ * The one place of the caret in a text that shows and that the document does not have: the change of an Author Undo that
+ * waits, the paragraph that comes back and that the author clicked, or the end of an accepted text. The caret of the
+ * editor stands near it.
  */
 export const keptPlaceKey = new PluginKey<Place | undefined>("storyos-kept-place");
 
@@ -41,11 +42,39 @@ export function keepsPlace(state: EditorState, place: Place): Transaction {
   return state.tr.setSelection(position === undefined ? TextSelection.atStart(state.doc) : TextSelection.create(state.doc, position))
     .setMeta(keptPlaceKey, { place });
 }
-/** The Undo ended, so the document has the text that shows. The caret goes to its place, and the view stays. */
+/** The document has the text that shows. The caret goes to its place, and the view stays. */
 export function landsPlace(state: EditorState, place: Place): Transaction {
   const position = positionOf(state.doc, place);
   const transaction = state.tr.setMeta(keptPlaceKey, { place: undefined });
   return position === undefined ? transaction : transaction.setSelection(TextSelection.create(state.doc, position));
+}
+/** True while the page shows another text in the Block `owner` than the document has. */
+export const isHeld = (state: EditorState, owner: string): boolean => (heldBlocksKey.getState(state) ?? []).some(({ blockId }) => blockId === owner);
+
+const removedBlocks = (state: EditorState) =>
+  new Set((heldBlocksKey.getState(state) ?? []).flatMap((item) => "removal" in item ? [item.blockId] : []));
+/**
+ * Where an ordinary editor has the caret when its card at the paragraph `blockId` goes away, or this paragraph: at
+ * the end of the paragraph, of the accepted text there, or of the paragraph before an accepted removal. When the removal
+ * was the first paragraph, it is the start of the next one.
+ */
+export function placeAfter(state: EditorState, blockId: string): Place {
+  const removed = removedBlocks(state);
+  const blocks: { manuscript_block_id: string; text: string }[] = [];
+  state.doc.forEach((node) => {
+    if (node.type.name !== "blockProposal") blocks.push({ manuscript_block_id: String(node.attrs.id), text: node.textContent });
+  });
+  const end = { owner: blockId, offset: Infinity };
+  const place = keptPlaces({ anchor: end, head: end }, blocks.map((block) => block.manuscript_block_id),
+    blocks.filter((block) => !removed.has(block.manuscript_block_id)))!.head;
+  return place.offset > 0 ? { owner: place.owner, offset: Infinity } : place;
+}
+/** Moves the caret out of a paragraph that an accepted removal hides, or gives undefined with none there. */
+export function leavesRemoved(state: EditorState): Transaction | undefined {
+  const id = String(state.selection.$head.parent.attrs.id);
+  if (!removedBlocks(state).has(id)) return undefined;
+  const place = placeAfter(state, id);
+  return place.owner === id ? undefined : isHeld(state, place.owner) ? keepsPlace(state, place) : landsPlace(state, place);
 }
 export const keptPlacePlugin = () => new Plugin<Place | undefined>({
   key: keptPlaceKey,

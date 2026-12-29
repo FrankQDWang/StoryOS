@@ -2,7 +2,8 @@ import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
-import { heldBlocksPlugin, keptPlacePlugin } from "./accepted-at-click.ts";
+import { heldBlocksPlugin, isHeld, keptPlaceKey, keptPlacePlugin, placeAfter } from "./accepted-at-click.ts";
+import { type Place, positionOf } from "./kept-caret.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
 import { focusIsFree } from "./tree-change.ts";
@@ -210,8 +211,17 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     const { anchor, head } = editor.state.selection;
     const [from, to] = [changed ?? blockPlace(doc, anchor), changed ?? blockPlace(doc, head)];
     transaction.replaceWith(0, doc.content.size, wanted.content);
-    // The caret stays at its offset in its Block or candidate.
-    const [mappedFrom, mappedTo] = [placeOf(transaction.doc, from), placeOf(transaction.doc, to)];
+    let left: Place | undefined;
+    /** The caret stays at its offset in its Block or candidate. With no card, it goes where an ordinary editor puts it. */
+    const mapped = (place: ReturnType<typeof blockPlace>, position: number) => {
+      const found = placeOf(transaction.doc, place);
+      const { parent } = doc.resolve(position);
+      if (found !== undefined || parent.type.name !== "blockProposal") return found;
+      left = placeAfter(editor.state, String(parent.attrs.blockId));
+      return positionOf(transaction.doc, left);
+    };
+    const [mappedFrom, mappedTo] = [mapped(from, anchor), mapped(to, head)];
+    if (left !== undefined && isHeld(editor.state, left.owner)) transaction.setMeta(keptPlaceKey, { place: left });
     if (mappedFrom !== undefined && mappedTo !== undefined) {
       transaction.setSelection(TextSelection.create(transaction.doc, mappedFrom, mappedTo));
     }
