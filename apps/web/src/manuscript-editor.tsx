@@ -471,7 +471,9 @@ export function ManuscriptEditor({
     refuses: (blockIds) => { refuseInputRef.current([...blockIds]); },
   }, [editor]);
   const cardRef = useRef<SelectionCardControls>(null);
-  const [keptCard] = useState(() => keptCaret?.current?.card);
+  const [kept] = useState(() => keptCaret?.current);
+  const authoredRef = useRef(false);
+  useEffect(() => arrival === undefined ? undefined : onAuthorAct(() => { authoredRef.current = true; }), [arrival]);
   useImperativeHandle(historyControls, () => ({
     can: (move) => {
       if (editor === null || editorStoppedRef.current?.() === true) return false;
@@ -488,9 +490,12 @@ export function ManuscriptEditor({
       const kept = keptPlaceKey.getState(editor.state);
       // A card with no text closes when the editor takes no input. A card with text stays, and `takeCard` gives it later.
       const card = cardRef.current?.card();
-      return { selected: kept === undefined ? selectedPlaces(editor.state.doc, editor.state.selection) : { anchor: kept, head: kept },
+      const focused = editor.view.hasFocus();
+      // The browser moves the selection of a key before it tells the editor.
+      const selection = focused && editor.state.selection instanceof TextSelection && pageSelection(editor.view) || editor.state.selection;
+      return { selected: kept === undefined ? selectedPlaces(editor.state.doc, selection) : { anchor: kept, head: kept },
         blocks: (kept === undefined ? readManuscriptParagraphs(editor.state.doc) : shownTextRef.current) ?? [],
-        focused: editor.view.hasFocus(), card: card?.text === "" ? card : undefined };
+        focused, authored: focused && authoredRef.current, card: card?.text === "" ? card : undefined };
     },
     takeCard: () => {
       const card = cardRef.current?.take();
@@ -1042,7 +1047,7 @@ export function ManuscriptEditor({
     </p>
     {referenceSource === undefined || readOnlyTab ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
-        onShown={setCardShown} controls={cardRef} kept={keptCard} />}
+        onShown={setCardShown} controls={cardRef} kept={kept?.card} authored={kept?.authored} />}
     <ParagraphHandle editor={editor} editable={editable && arrival === undefined} cardShown={cardShown}
       source={referenceSource} tracked={trackedReferencesRef.current} />
   </>;

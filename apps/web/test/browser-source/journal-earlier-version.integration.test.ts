@@ -24,7 +24,7 @@ import {
   jsonResponse,
   requestResult,
   requireEditorReady,
-  trackDatabase,
+  trackDatabase, noConversations,
 } from "./scenario.ts";
 
 // A Journal of version 3 or 4 has no upgrade path (ADR 0099). The page opens the Server text read-only, and the
@@ -114,6 +114,7 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
     if (route === `GET /api/v1/projects/${PROJECT}/skills`) {
       return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     }
+    if (route === `GET /api/v1/projects/${PROJECT}/conversations`) return jsonResponse(noConversations(scope));
     if (route === `POST /api/v1/projects/${PROJECT}/manuscript/exports`) {
       admitted = true;
       return jsonResponse(forProject(exportedFixture));

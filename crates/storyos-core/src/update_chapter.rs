@@ -1,4 +1,4 @@
-//! Pure Core classification for Update Chapter (rename and reorder).
+//! Pure Core classification for Update Chapter (rename, reorder, and move to another Volume).
 
 use super::TransitionOutcome;
 use crate::transition_outcome::reason_codes;
@@ -6,6 +6,19 @@ use crate::transition_outcome::reason_codes;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChapterJoin {
     ExactScope,
+    Invalid,
+}
+
+/// The Volume that has the Chapter after the update.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChapterVolume {
+    Present {
+        chapter_count: u64,
+    },
+    /// `chapter_count` does not count the Chapter that moves.
+    Other {
+        chapter_count: u64,
+    },
     Invalid,
 }
 
@@ -18,7 +31,7 @@ pub struct UpdateChapter {
     pub current_title: String,
     pub order: u64,
     pub current_order: u64,
-    pub chapter_count: u64,
+    pub volume: ChapterVolume,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,6 +62,7 @@ pub enum UpdateChapterConflict {
 pub enum UpdateChapterRefusal {
     InvalidChapterJoin,
     InvalidTitle,
+    InvalidVolumeJoin,
     InvalidOrder,
 }
 
@@ -63,10 +77,12 @@ reason_codes!(UpdateChapterConflict {
 reason_codes!(UpdateChapterRefusal {
     InvalidChapterJoin => "invalid_chapter_join",
     InvalidTitle => "invalid_title",
+    InvalidVolumeJoin => "invalid_volume_join",
     InvalidOrder => "invalid_order",
 });
 
-/// Classify one Update Chapter against exact Scope, Chapter join, expected revision, title, and order.
+/// Classify one Update Chapter against exact Scope, Chapter join, title, Volume, order,
+/// and expected revision.
 pub fn update_chapter(command: &UpdateChapter) -> UpdateChapterResult {
     if command.chapter_join == ChapterJoin::Invalid {
         return UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidChapterJoin);
@@ -74,13 +90,20 @@ pub fn update_chapter(command: &UpdateChapter) -> UpdateChapterResult {
     if command.title.is_empty() || command.title.len() > 1024 {
         return UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidTitle);
     }
-    if command.order < 1 || command.order > command.chapter_count {
+    let (moves, places) = match command.volume {
+        ChapterVolume::Present { chapter_count } => (false, chapter_count),
+        ChapterVolume::Other { chapter_count } => (true, chapter_count + 1),
+        ChapterVolume::Invalid => {
+            return UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidVolumeJoin);
+        }
+    };
+    if !(1..=places).contains(&command.order) {
         return UpdateChapterResult::Refused(UpdateChapterRefusal::InvalidOrder);
     }
     if command.expected_tree_revision != command.current_tree_revision {
         return UpdateChapterResult::Conflicted(UpdateChapterConflict::StaleTreeRevision);
     }
-    if command.title == command.current_title && command.order == command.current_order {
+    if !moves && command.title == command.current_title && command.order == command.current_order {
         return UpdateChapterResult::NoEffect(UpdateChapterNoEffect::Unchanged);
     }
     UpdateChapterResult::Applied(UpdateChapterApplied {

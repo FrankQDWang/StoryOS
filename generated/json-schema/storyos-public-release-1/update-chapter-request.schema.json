@@ -2,6 +2,7 @@
   "$defs": {
     "UpdateChapterInput": {
       "additionalProperties": false,
+      "description": "`order` is the place of the Chapter in its Volume after the update. `volume_id` moves the Chapter to\nthat Volume, whose places go from 1 to the count of its live Chapters plus 1. The Volume that has\nthe Chapter already is the same as no `volume_id`.",
       "properties": {
         "client_contract_revision": {
           "type": "string"
@@ -25,6 +26,10 @@
           "minLength": 1,
           "type": "string",
           "x-storyos-max-utf8-bytes": 1024
+        },
+        "volume_id": {
+          "format": "uuid",
+          "type": "string"
         }
       },
       "required": [

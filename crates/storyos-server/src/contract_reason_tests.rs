@@ -128,6 +128,10 @@ fn every_chapter_reason_maps_to_its_public_reason() {
             UpdateChapterRefusal::InvalidChapterJoin,
             contracts::UpdateChapterRefusalReason::InvalidChapterJoin,
         ),
+        (
+            UpdateChapterRefusal::InvalidVolumeJoin,
+            contracts::UpdateChapterRefusalReason::InvalidVolumeJoin,
+        ),
     ]);
     assert_maps(vec![(
         DeleteChapterNoEffect::AlreadyRemoved,

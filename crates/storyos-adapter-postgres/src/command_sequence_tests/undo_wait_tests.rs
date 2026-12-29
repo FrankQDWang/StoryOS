@@ -11,8 +11,8 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{self, edit, on};
 use crate::shared_tests::command_sequence_secondary_operation::TwoOperationProposal;
 use crate::shared_tests::command_sequence_structure::{
-    delete_chapter_call, delete_volume_call, move_chapter_call, move_volume_call,
-    update_chapter_call, update_volume_call,
+    delete_chapter_call, delete_volume_call, move_chapter_call, move_chapter_to_volume_call,
+    move_volume_call, update_chapter_call, update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, run_without_foreign_keys, stores,
@@ -232,6 +232,10 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
     second_of!([0x1590, 0x16f0], |base| {
         undo_of!(store, admin: "MoveChapter" update_chapter move_chapter_call(base))
     });
+    second_of!([0x32d0, 0x32e0], |base| {
+        undo_of!(store, admin: "MoveChapterToVolume" update_chapter
+            move_chapter_to_volume_call(base))
+    });
     second_of!([0x3fd0, 0x4100], |base| {
         undo_of!(store, admin: "DeleteVolume" delete_volume delete_volume_call(base))
     });
@@ -261,6 +265,7 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
             "RenameChapter: authoritative_applied, 4, state",
             "MoveVolume: authoritative_applied, 4, no state",
             "MoveChapter: authoritative_applied, 4, state",
+            "MoveChapterToVolume: authoritative_applied, 4, state",
             "DeleteVolume: authoritative_applied, 4, no state",
             "DeleteChapter: authoritative_applied, 4, no state",
         ]

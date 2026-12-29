@@ -99,7 +99,7 @@ export interface SelectionCardControls {
  * keyboard selection, and it takes no focus. Tab from the selection goes into it. Its send and its Skills go by the
  * composer (`ComposerPort`). When it closes with text in its field, the text and its references go into the composer.
  */
-export function SelectionCard({ editor, source, tracked, onShown, controls, kept }: {
+export function SelectionCard({ editor, source, tracked, onShown, controls, kept, authored: made = false }: {
   editor: Editor;
   source: EditorReferenceSource;
   tracked: Set<string>;
@@ -108,6 +108,8 @@ export function SelectionCard({ editor, source, tracked, onShown, controls, kept
   controls?: Ref<SelectionCardControls>;
   /** The open card of the earlier editor part of this Chapter. It stays when its selection has the same text. */
   kept?: KeptCard | undefined;
+  /** The author made the first selection of the editor in the earlier part, which showed no card. */
+  authored?: boolean | undefined;
 }) {
   useReferenceCopy(editor, source, tracked);
   const draft = useReferenceDraft(source.scope);
@@ -123,7 +125,7 @@ export function SelectionCard({ editor, source, tracked, onShown, controls, kept
   const dismissed = useRef<string>(undefined);
   // True after a key or a press of the author in the editor, until the editor loses the focus. Only such a selection
   // opens a card: a selection that the program makes (a search match) does not.
-  const authored = useRef(false);
+  const authored = useRef(made);
   // True when the field lost the focus because the selection left the view, until the focus goes to a place again.
   const hiddenFocus = useRef(false);
 

@@ -113,7 +113,7 @@ pub(super) const CREATE_CHAPTER_ROW: OperationRow = OperationRow {
 
 pub(super) const UPDATE_CHAPTER_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::command(&UPDATE_CHAPTER),
-    summary: "Rename or reorder one named Chapter",
+    summary: "Rename, reorder, or move one named Chapter",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
         SchemaSource::typed(
@@ -325,7 +325,10 @@ const CREATE_CHAPTER_RESPONSE: &[Patch] = &[
 const UPDATE_CHAPTER_REQUEST: &[Patch] = &[
     Patch(
         UUID,
-        &["/$defs/UpdateChapterInput/properties/correlation_id"],
+        &[
+            "/$defs/UpdateChapterInput/properties/correlation_id",
+            "/$defs/UpdateChapterInput/properties/volume_id",
+        ],
     ),
     Patch(
         U64,

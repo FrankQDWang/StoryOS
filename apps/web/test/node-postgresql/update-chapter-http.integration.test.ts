@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { getChapter, getManuscriptTree, getProject,
+import { getChapter, getEditorSession, getManuscriptTree, getProject, listChapterOpenProposals, searchManuscript,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { UUID_V7, appliedVolume, assertForeignRefused, createChapterInput, createProject, createStory, createVolumeInput,
-  deleteVolumeInput, problemOf, serverForFile, updateChapterInput, updateVolumeInput,
+import { UUID_V7, addVolume, appliedVolume, assertForeignRefused, authorEditInput, authorUndoInput, createChapterInput, createProject,
+  createStory, createVolumeInput, deleteVolumeInput, drainLeftoverWork, openProposal, problemOf, serverForFile, updateChapterInput, updateVolumeInput,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
@@ -52,6 +52,60 @@ test("updateChapter applies, replays, refuses, and conflicts", async () => {
   assert.deepEqual(missing.response.effect, { kind: "refused", reason: "invalid_chapter_join" });
   assert.equal((await problemOf(story.send("updateChapter", updateChapterInput(story, chapterId, "", "2", "5")))).status, 400);
   await assertForeignRefused(story, "updateChapter", updateChapterInput(story, chapterId, "Stolen Chapter", "1", "5"));
+});
+
+test("updateChapter moves a Chapter with its text, its open Proposal, and its search matches, and an Undo takes it back", async () => {
+  await drainLeftoverWork();
+  const story = await createStory(server, { title: "Move Novel", chapters: ["Chapter A", "Chapter B"], assistance: true });
+  const [chapterId = ""] = story.chapterIds;
+  const { baseUrl, projectId, fetchImpl, volumeId: volumeA } = story;
+  const session = await story.openEditorSession();
+  const editorSessionId = session.editor_session.editor_session_id;
+  const chapter = async () => (await getChapter({ baseUrl, projectId, chapterId, fetchImpl })).chapter;
+  const typed = await story.send("applyAuthorEdit", authorEditInput(story, { chapterId, editorSessionId, sequence: 1,
+    head: (await chapter()).current_revision, from: 0, to: 0, text: "渡口的船" }));
+  assert.equal(typed.response.effect.kind, "authoritative_applied");
+  await openProposal(story);
+  const { volumeId: volumeB } = await addVolume(story, ["Chapter C"], "Volume B");
+  const tree = () => getManuscriptTree({ baseUrl, projectId, fetchImpl });
+  const outline = async () => (await tree()).volumes.map((volume) => [volume.title,
+    volume.chapters.map(({ title, order }) => [title, order])]);
+  const content = async () => ({ chapter: await chapter(),
+    proposals: (await listChapterOpenProposals({ baseUrl, projectId, chapterId, fetchImpl })).proposals,
+    matches: (await searchManuscript({ baseUrl, projectId, fetchImpl, request: { schema_id: "storyos.query.manuscript-search.request.v1",
+      selection: "manuscript", query_text: "渡口", required_watermark: null } })).items });
+  const before = { content: await content(), outline: await outline() };
+  assert.deepEqual([before.content.proposals.length, before.content.matches.length], [1, 1]);
+  const move = async (volumeId: unknown) => {
+    const input = updateChapterInput(story, chapterId, "Chapter A", "2", (await tree()).tree_revision);
+    Object.assign(input.request.update_chapter_input, { volume_id: volumeId });
+    return input;
+  };
+
+  const refused = await story.send("updateChapter", await move(MISSING_VOLUME));
+  assert.deepEqual(refused.response.effect, { kind: "refused", reason: "invalid_volume_join" });
+  const wrongForms: unknown[][] = [];
+  for (const wrong of ["no-uuid", null]) {
+    const { status, code } = await problemOf(story.send("updateChapter", await move(wrong)));
+    wrongForms.push([status, code]);
+  }
+  assert.deepEqual(wrongForms, [[400, "invalid_request"], [422, "invalid_request_shape"]]);
+  assert.deepEqual({ content: await content(), outline: await outline() }, before);
+
+  const moved = await story.send("updateChapter", await move(volumeB));
+  assert.equal(moved.response.effect.kind, "authoritative_applied");
+  const after = [["Volume A", [["Chapter B", "1"]]], ["Volume B", [["Chapter C", "1"], ["Chapter A", "2"]]]];
+  assert.deepEqual({ content: await content(), outline: await outline() }, { ...before, outline: after });
+  assert.deepEqual(await moved.command.send(), { response: moved.response, body: moved.body });
+  assert.deepEqual(await outline(), after);
+
+  const frontier = (await getEditorSession({ baseUrl, projectId, editorSessionId, fetchImpl })).author_undo_frontier_sequence ?? "";
+  assert.equal(frontier, moved.response.receipt.author_action_sequence);
+  const undone = await story.send("undoLatestAuthorAction", authorUndoInput(story, { expectedFrontier: frontier,
+    expectedRevisionId: before.content.chapter.current_revision.revision_id, editorSessionId }));
+  assert.equal(undone.response.effect.kind, "compensated");
+  assert.deepEqual({ content: await content(), outline: await outline() }, before);
+  assert.equal((await tree()).volumes[0]?.volume_id, volumeA);
 });
 
 test("updateChapter replays its first acknowledgements after later changes and a Server restart", async () => {

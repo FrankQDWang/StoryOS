@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::optional_field::present;
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
 use crate::release1_author_edit::DomainReceipt;
 
@@ -16,7 +17,7 @@ pub(super) const UPDATE_CHAPTER: QueryOperation = QueryOperation {
     request_schema: UPDATE_CHAPTER_REQUEST_SCHEMA_ID,
     response_schema: UPDATE_CHAPTER_RESPONSE_SCHEMA_ID,
     responses: &[
-        (200, "Chapter renamed or reordered"),
+        (200, "Chapter renamed, reordered, or moved"),
         (400, "Invalid request"),
         (401, "Authentication required"),
         (403, "Request origin refused"),
@@ -36,11 +37,22 @@ pub(super) const UPDATE_CHAPTER: QueryOperation = QueryOperation {
 pub const UPDATE_CHAPTER_PATH: &str = UPDATE_CHAPTER.path;
 pub const UPDATE_CHAPTER_METHOD: &str = UPDATE_CHAPTER.method.as_str();
 
+/// `order` is the place of the Chapter in its Volume after the update. `volume_id` moves the Chapter to
+/// that Volume, whose places go from 1 to the count of its live Chapters plus 1. The Volume that has
+/// the Chapter already is the same as no `volume_id`.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateChapterInput {
     pub title: String,
     pub order: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "String")]
+    #[ts(optional)]
+    pub volume_id: Option<String>,
     pub expected_tree_revision: String,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
@@ -72,6 +84,7 @@ pub enum UpdateChapterRefusalReason {
     InvalidTitle,
     InvalidOrder,
     InvalidChapterJoin,
+    InvalidVolumeJoin,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

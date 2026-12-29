@@ -21,7 +21,7 @@ import {
   recordingFetch,
   VOLUME,
 } from "./historical-acknowledgement-fixture.ts";
-import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase }
+import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations }
   from "./scenario.ts";
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
@@ -38,6 +38,7 @@ const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 // The reads of the workspace beside the card. The Project has no open Proposal and no Skill.
 const WORKSPACE_READS: Record<string, () => Response> = {
   [`GET /api/v1/projects/${PROJECT}/assistance`]: () => jsonResponse({ ...assistanceFixture, project_scope: SCOPE }),
+  [`GET /api/v1/projects/${PROJECT}/conversations`]: () => jsonResponse(noConversations(SCOPE)),
   [`GET /api/v1/projects/${PROJECT}/skills`]: () => jsonResponse({ ...skillsFixture, project_scope: SCOPE,
     skills: [] }),
   [`GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER}/open-proposals`]: () => jsonResponse({ ...openProposalsFixture,

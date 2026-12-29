@@ -101,6 +101,10 @@ mod update_volume_rank_batch_tests;
 mod sibling_storage_order_tests;
 
 #[cfg(test)]
+#[path = "move_chapter_tests.rs"]
+mod move_chapter_tests;
+
+#[cfg(test)]
 #[path = "numeric_tree_order_tests.rs"]
 mod numeric_tree_order_tests;
 

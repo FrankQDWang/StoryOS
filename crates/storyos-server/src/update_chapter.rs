@@ -1,4 +1,4 @@
-use storyos_application::{ChapterId, UpdateChapterInput};
+use storyos_application::{ChapterId, UpdateChapterInput, VolumeId};
 use storyos_core::TransitionOutcome;
 
 use super::command_admission::{
@@ -32,11 +32,13 @@ pub(super) async fn update_chapter(
         &UPDATE_CHAPTER,
         |body: &contracts::UpdateChapterRequest| {
             let input = &body.update_chapter_input;
+            let volume_id = input.volume_id.as_deref().map(canonical_uuid).transpose()?;
             Ok(UpdateChapterInput {
                 expected_tree_revision: positive(&input.expected_tree_revision)?,
                 order: positive(&input.order)?,
                 title: structure_title(&input.title)?,
                 chapter_id: ChapterId::new(chapter_id.clone()),
+                volume_id: volume_id.map(VolumeId::new),
             })
         },
     )

@@ -1,12 +1,12 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { givesKeyToComposition } from "./composing.ts";
-import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
+import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveToVolumeSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import type { ActFailure, SentRequest } from "./author-queue.ts";
-import type { AuthorAct } from "./tree-acts.ts";
+import type { AuthorAct, Tree } from "./tree-acts.ts";
 import { useTitleField } from "./title-field-focus.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
@@ -23,6 +23,35 @@ const TREE_ITEM = {
     deleteLabel: "删除卷", confirmLabel: "确认删除此卷？",
   },
 } as const;
+
+/** A failed act of an item. A failed rename gives the typed text back to the form (ADR 0123). */
+interface ItemFailure { sentence: string; title?: string; focus: boolean; lost?: SentRequest | undefined }
+/**
+ * What the tree keeps for each item, by its id, because a move to another Volume makes the row again: the failure that
+ * shows, the last act of each kind, and the item whose ⋯ had the focus when its row went.
+ */
+export interface TreeItemMemory {
+  failures: ReadonlyMap<string, ItemFailure>;
+  fail: (itemId: string, failure: ItemFailure | undefined) => void;
+  /** A later act of a kind that ends with no sentence makes the sentence of an earlier one false. */
+  last: Map<string, object>;
+  focused: { current: string | undefined };
+}
+
+export function useTreeItemMemory(): TreeItemMemory {
+  const [failures, setFailures] = useState<TreeItemMemory["failures"]>(new Map());
+  const [last] = useState(() => new Map<string, object>());
+  const focused = useRef<string>(undefined);
+  return { failures, last, focused, fail: (itemId, failure) => {
+    setFailures((now) => {
+      if (failure === undefined && !now.has(itemId)) return now;
+      const next = new Map(now);
+      if (failure === undefined) next.delete(itemId);
+      else next.set(itemId, failure);
+      return next;
+    });
+  } };
+}
 
 const failureSentence = (act: "rename" | "move", noun: string, failure: ActFailure): string => ({
   refused: act === "move" ? `无法移动${noun}。` : `无法重命名${noun}。`,
@@ -47,6 +76,8 @@ export function TreeItemActions({
   onUpdated,
   focusText,
   creationRows,
+  otherVolumes,
+  memory,
 }: {
   kind: "chapter" | "volume";
   itemId: string;
@@ -68,10 +99,16 @@ export function TreeItemActions({
   focusText?: (() => void) | undefined;
   /** The rows of the first group of the menu, which create a Chapter. */
   creationRows: readonly MenuRow[];
+  /** The Volumes that a Chapter can go to, in the order of the tree. A Volume has none. */
+  otherVolumes?: Tree["volumes"] | undefined;
+  memory: TreeItemMemory;
 }) {
   const text = TREE_ITEM[kind];
   const data = (name: string, value = itemId): Record<`data-${string}`, string> => ({ [`data-${name}`]: value });
-  const [editing, setEditing] = useState(false);
+  const failure = memory.failures.get(itemId);
+  const setFailure = (next?: ItemFailure) => { memory.fail(itemId, next); };
+  const [renames, setRenames] = useState(false);
+  const editing = renames || failure?.title !== undefined;
   const field = useTitleField(editing, focusText);
   const [menu, setMenu] = useState<MenuOpening>();
   const control = useRef<HTMLButtonElement>(null);
@@ -80,24 +117,29 @@ export function TreeItemActions({
     if (event.type !== "contextmenu" && menu !== undefined) { setMenu(undefined); return; }
     setMenu(event.type === "contextmenu" ? { x: event.clientX, y: event.clientY, flip: event.clientY } : "control");
   };
+  // The row of a Chapter that goes to another Volume is a new one, and the ⋯ keeps the focus.
+  const { focused } = memory;
+  useLayoutEffect(() => {
+    const more = control.current;
+    if (focused.current === itemId && focusIsFree()) more?.focus();
+    focused.current = undefined;
+    return () => { if (document.activeElement === more) focused.current = itemId; };
+  }, [focused, itemId]);
   const [pendingRemoval, setPendingRemoval] = useState(false);
-  // A failed rename gives the typed text back to the form (ADR 0123).
-  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean; lost?: SentRequest | undefined }>();
-  // The last act of each kind. A later one that ends with no sentence makes the sentence of an earlier one false.
-  const last = useRef<{ rename?: object; move?: object }>({});
-  const closeForm = () => { setFailure(undefined); setEditing(false); setMenu(undefined); };
-  const send = (act: Extract<AuthorAct, { kind: "rename" | "move" }>, typed?: string) => {
+  const closeForm = () => { setFailure(undefined); setRenames(false); setMenu(undefined); };
+  const send = (act: Extract<AuthorAct, { kind: "rename" | "move" | "move-to-volume" }>, typed?: string) => {
     const own = {};
+    const kindOfAct = act.kind === "rename" ? "rename" : "move";
+    const slot = `${kindOfAct} ${itemId}`;
     // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
     const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
     if (changes.add(act, (end) => {
       if (end.kind === "applied") onUpdated();
-      else if ("treeRead" in end && last.current[act.kind] === own) {
-        setFailure({ sentence: failureSentence(act.kind, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
+      else if ("treeRead" in end && memory.last.get(slot) === own) {
+        setFailure({ sentence: failureSentence(kindOfAct, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
           ...typed === undefined ? {} : { title: typed } });
-        if (typed !== undefined) setEditing(true);
       }
-    }, lost)) last.current[act.kind] = own;
+    }, lost)) memory.last.set(slot, own);
   };
   const submitTitle = (typed: string, byKey = false) => {
     const after = typed.trim();
@@ -110,6 +152,11 @@ export function TreeItemActions({
     if (changes.refuses()) return;
     closeForm();
     send({ kind: "move", item: kind, target: itemId, side, of });
+  };
+  const moveToVolume = (volumeId: string) => {
+    if (changes.refuses()) return;
+    closeForm();
+    send({ kind: "move-to-volume", target: itemId, volumeId });
   };
   const content = <>
     {editing ? (
@@ -127,7 +174,7 @@ export function TreeItemActions({
             onBlur={(event) => { if (leftField(event.currentTarget)) submitTitle(event.currentTarget.value); }}
             onKeyDown={(event) => {
               if (givesKeyToComposition(event)) return;
-              if (event.key === "Escape") { field.closesByKey(); setEditing(false); setFailure(undefined); }
+              if (event.key === "Escape") { field.closesByKey(); setRenames(false); setFailure(undefined); }
             }} />
         </label>
       </form>
@@ -147,11 +194,16 @@ export function TreeItemActions({
         { rows: creationRows },
         { rows: [
           { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
-            onChoose: () => { setFailure(undefined); setEditing(true); } },
+            onChoose: () => { setFailure(undefined); setRenames(true); } },
           { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: above === undefined, data: data(`${kind}-move`, "up"),
             onChoose: () => move("before", above!) },
           { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: below === undefined,
             data: data(`${kind}-move`, "down"), onChoose: () => move("after", below!) },
+          ...otherVolumes === undefined ? [] : [{ key: "volume", label: "移到其他卷", symbol: <MoveToVolumeSymbol />,
+            disabled: otherVolumes.length === 0, data: data("chapter-move", "volume"), onChoose: () => {},
+            card: { heading: "移到", rows: otherVolumes.map((volume) => ({ key: volume.volume_id, label: volume.title,
+              count: volume.chapters.length === 0 ? "还没有章" : `${volume.chapters.length} 章`,
+              data: { "data-move-to-volume": volume.volume_id }, onChoose: () => moveToVolume(volume.volume_id) })) } }],
         ] },
       ]}
       deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,

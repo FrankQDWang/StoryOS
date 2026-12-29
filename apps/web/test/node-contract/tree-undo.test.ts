@@ -24,6 +24,9 @@ const ACTS: Record<string, AuthorAct> = {
   "a move up": { ...chapter, kind: "move", target: "c", side: "before", of: "b" },
   "a move to the start": { ...chapter, kind: "move", target: "c", side: "before", of: "a" },
   "a move of a Volume": { ...volume, kind: "move", target: "W", side: "before", of: "V" },
+  "a move of the first Chapter to another Volume": { kind: "move-to-volume", target: "a", volumeId: "W" },
+  "a move of a middle Chapter to another Volume": { kind: "move-to-volume", target: "b", volumeId: "U" },
+  "a move of the last Chapter to another Volume": { kind: "move-to-volume", target: "c", volumeId: "W" },
   "the delete of the first Chapter": { ...chapter, kind: "delete", target: "a" },
   "the delete of a middle Chapter": { ...chapter, kind: "delete", target: "b" },
   "the delete of the last Chapter": { ...chapter, kind: "delete", target: "c" },
@@ -49,7 +52,14 @@ describe("the undo of a command of the tree", () => {
     expect(rows(kindOf(act).undone(from, act)!(tree("V:")))).toEqual(["V:a"]);
   });
 
+  it("gives the only Chapter of a Volume back to it from another Volume", () => {
+    const act: AuthorAct = { kind: "move-to-volume", target: "a", volumeId: "W" };
+    expect(rows(kindOf(act).undone(tree("V:a", "W:w"), act)!(tree("V:", "W:w a")))).toEqual(["V:a", "W:w"]);
+  });
+
   it.each<[string, string, string[]]>([
+    ["the prior Volume of a move", "a move of a middle Chapter to another Volume", ["U:b", "W:"]],
+    ["the neighbour of a move to another Volume", "a move of a middle Chapter to another Volume", ["U:b", "V:a", "W:"]],
     ["the place of a move", "a move down", ["U:", "V:a c", "W:"]],
     ["the neighbour of a deleted Chapter", "the delete of a middle Chapter", ["U:", "V:a", "W:"]],
     ["the neighbour of a deleted last Chapter", "the delete of the last Chapter", ["U:", "V:a", "W:"]],

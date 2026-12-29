@@ -407,6 +407,7 @@ async fn failed_reorder(
             )
             .await;
             let input = UpdateChapterInput {
+                volume_id: None,
                 chapter_id: moved,
                 title: "Moved".to_owned(),
                 order: 1,

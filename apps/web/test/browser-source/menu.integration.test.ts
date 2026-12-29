@@ -1,6 +1,6 @@
 import { act, createElement, createRef, useState, type RefObject } from "react";
 import { afterEach, beforeAll, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { Menu, type MenuGroup, type MenuPlace } from "../../src/menu.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 
@@ -16,6 +16,7 @@ beforeAll(async () => {
 let close = async () => {};
 afterEach(async () => {
   await close();
+  await page.viewport(414, 896);
   document.body.replaceChildren();
 });
 
@@ -357,4 +358,125 @@ it("shows the full label of a row at hover", async () => {
   const { row } = await openMixedMenu();
 
   expect(row("first").querySelector(".menu-label")?.getAttribute("title")).toBe("first");
+});
+
+/** A menu at `place` whose row 1 of 3 opens a card with `count` rows. */
+async function openCardMenu(placeOf = (): MenuPlace => BELOW, count = 3) {
+  await page.viewport(1000, 700);
+  const place = placeOf();
+  const panel = openPanelHost();
+  close = () => panel.close();
+  const control = createRef<HTMLButtonElement>();
+  const events: string[] = [];
+  const row = (key: string) => ({ key, label: key, onChoose: () => events.push(key) });
+  const card = { heading: "Card", rows: Array.from({ length: count }, (_, index) => ({ ...row(`card ${index}`), count: `${index} 章` })) };
+  function Owner() {
+    const [open, setOpen] = useState(true);
+    return [
+      createElement("button", { key: "control", ref: control }, "control"),
+      open ? createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control, place: () => place,
+        onClose: () => { events.push("close"); setOpen(false); },
+        groups: [{ rows: [row("first"), { ...row("more"), card }, row("last"), row("end")] }] }) : null,
+    ];
+  }
+  await act(async () => panel.root.render(createElement(Owner)));
+  const one = (selector: string) => document.querySelector<HTMLElement>(selector);
+  const focus = () => document.activeElement === control.current ? "control"
+    : document.activeElement?.querySelector(".menu-label")?.textContent;
+  return { events, focus, card: () => one("[data-menu-card]"), row: (key: string) => one(`[data-menu-row="${key}"]`)!,
+    /** The open boxes, the state of the row, and the focus. */
+    state: () => [one("[data-test-menu]") !== null, one("[data-menu-card]") !== null, focus()] };
+}
+const ways: [string, (opened: Awaited<ReturnType<typeof openCardMenu>>) => Promise<unknown>][] = [
+  ["hover", ({ row }) => userEvent.hover(row("more"))],
+  ["a click", ({ row }) => userEvent.click(row("more"))],
+  ["Enter", () => userEvent.keyboard("{ArrowDown}{Enter}")],
+  ["the right arrow key", () => userEvent.keyboard("{ArrowDown}{ArrowRight}")],
+];
+
+it.each(ways)("opens the card beside its row at %s, and closes only the card at the left arrow key and at Esc", async (_name, open) => {
+  const opened = await openCardMenu();
+  await open(opened);
+  const [card, row, first] = [opened.card()!, opened.row("more"), opened.row("card 0")].map((item) => item.getBoundingClientRect());
+  const place = [card!.left - row!.right > 0, card!.left - row!.right < 12, Math.abs(first!.top - row!.top) <= 1];
+  const states = [opened.state()];
+  await userEvent.keyboard("{ArrowLeft}");
+  states.push(opened.state());
+  await userEvent.keyboard("{ArrowRight}");
+  states.push(opened.state());
+  await userEvent.keyboard("{Escape}");
+  states.push(opened.state());
+  const events = [...opened.events];
+  await userEvent.keyboard("{Escape}");
+
+  expect({ place, states, events, end: [opened.state(), opened.events] }).toEqual({ place: [true, true, true],
+    states: [[true, true, "card 0"], [true, false, "more"], [true, true, "card 0"], [true, false, "more"]],
+    events: [], end: [[false, false, "control"], ["close"]] });
+});
+
+it.each([["a click", ({ row }) => userEvent.click(row("card 1"))], ["Enter", () => userEvent.keyboard("{ArrowDown}{Enter}")]] as typeof ways)(
+  "closes the menu and its card at a choice in the card with %s", async (_name, choose) => {
+    const opened = await openCardMenu();
+    await userEvent.click(opened.row("more"));
+    await choose(opened);
+
+    expect([opened.events, opened.state()]).toEqual([["card 1", "close"], [false, false, "control"]]);
+  });
+
+it("keeps the card while the pointer goes over other rows to it, and closes it when the pointer goes to another row", async () => {
+  const opened = await openCardMenu();
+  const move = (key: string, x: number) => {
+    const row = opened.row(key);
+    const box = row.getBoundingClientRect();
+    return act(async () => { row.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + x, clientY: box.top + box.height / 2 })); });
+  };
+  await move("more", 100);
+  // To a low row of the card, over the row below.
+  await move("last", 150);
+  const over = opened.state();
+  await move("card 2", 20);
+  const inside = [opened.state(), opened.row("card 2").hasAttribute("data-active")];
+  await move("last", 20);
+
+  expect({ over, inside, after: opened.state() }).toEqual({ over: [true, true, "card 0"],
+    inside: [[true, true, "card 2"], true], after: [true, false, "last"] });
+});
+
+it.each(["card 2", "card 3"])("keeps the card on a slow way of 1 px steps from its row to %s, over the rows below", async (goal) => {
+  const opened = await openCardMenu(undefined, 4);
+  await userEvent.click(opened.row("more"));
+  const [row, card] = [opened.row("more"), opened.row(goal)].map((item) => item.getBoundingClientRect());
+  let [x, y] = [Math.round(row!.right) - 30, Math.round(row!.bottom) - 2];
+  const [toX, toY] = [Math.round(card!.left) + 20, Math.round(card!.top + card!.height / 2)];
+  const [wide, high] = [toX - x, toY - y];
+  const over = new Set<string | undefined>();
+  // Each step goes 1 px down or 1 px to the side, so the way has steps straight down.
+  while (x < toX || y < toY) {
+    if (y < toY && (x >= toX || (y - (toY - high)) * wide <= (x - (toX - wide)) * high)) y += 1;
+    else x += 1;
+    const at = document.elementFromPoint(x, y)!;
+    over.add(at.closest<HTMLElement>("[data-menu-row]")?.dataset.menuRow);
+    await act(async () => { at.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y })); });
+    if (opened.card() === null) break;
+  }
+
+  expect({ overLast: over.has("last"), end: [x, y], state: opened.state() })
+    .toEqual({ overLast: true, end: [toX, toY], state: [true, true, goal] });
+});
+
+it.each([
+  ["at the right edge", () => ({ ...BELOW, x: innerWidth - 220 }), "left"],
+  ["at the bottom", () => ({ ...BELOW, y: innerHeight - 150 }), "right"],
+] as const)("keeps a long card of a menu %s in the window, with a scroll to its last row", async (_name, place, side) => {
+  const opened = await openCardMenu(place, 40);
+  await userEvent.click(opened.row("more"));
+  const [card, menu] = [opened.card()!, document.querySelector("[data-test-menu]")!];
+  const [box, beside] = [card.getBoundingClientRect(), menu.getBoundingClientRect()];
+  await userEvent.keyboard("{ArrowUp}");
+  const last = opened.row("card 39").getBoundingClientRect();
+
+  expect({ inside: box.top >= 8 && box.bottom <= innerHeight - 8 && box.left >= 8 && box.right <= innerWidth - 8,
+    beside: side === "left" ? box.right <= beside.left : box.left >= beside.right,
+    scrolls: card.scrollHeight > card.clientHeight, focus: opened.focus(), last: last.bottom <= box.bottom && last.top >= box.top })
+    .toEqual({ inside: true, beside: true, scrolls: true, focus: "card 39", last: true });
 });

@@ -206,15 +206,23 @@ export function groupLabel(group: WorkGroup): string {
   return parts.length > 0 ? parts.join(" · ") : `做了 ${group.steps.length} 步`;
 }
 
+/** The time from `start` to `end`, for example `1 分 12 秒`. None below `from` seconds. */
+function timeBetween(start: string, end: number, from = 0): string | undefined {
+  const seconds = Math.round((end - Date.parse(start)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < from) return undefined;
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${seconds} 秒` : `${minutes} 分 ${seconds % 60} 秒`;
+}
+
 /**
  * The time of the work: from the stored start of the Run to its stored end, for example `用时 1 分 12 秒`. A Run with
  * no stored end has none.
  */
 export function workTime(run: ShownRun): string | undefined {
   if (run.started_at === undefined || run.ended_at === undefined) return undefined;
-  const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
-  const seconds = Math.round(milliseconds / 1000);
-  const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `用时 ${seconds} 秒` : `用时 ${minutes} 分 ${seconds % 60} 秒`;
+  const time = timeBetween(run.started_at, Date.parse(run.ended_at));
+  return time === undefined ? undefined : `用时 ${time}`;
 }
+
+/** The time of the live line at `now`, from 15 seconds after the start of the Run. */
+export const liveTime = (startedAt: string, now: number): string | undefined => timeBetween(startedAt, now, 15);

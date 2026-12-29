@@ -132,6 +132,7 @@ async fn each_commit_that_changes_the_text_of_a_chapter_writes_the_due_time_of_i
     accept_proposal(&store, &call).await.unwrap();
     step("acceptProposal", &mut rows).await;
     let rename = storyos_application::UpdateChapterInput {
+        volume_id: None,
         chapter_id: storyos_application::ChapterId::new(chapter_b.as_str()),
         title: "Renamed".to_owned(),
         order: 2,

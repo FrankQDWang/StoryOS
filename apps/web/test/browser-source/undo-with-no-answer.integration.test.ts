@@ -115,7 +115,8 @@ it("ends the Undo of a rename with the sentence when the Server never answers, a
   server.routes.delete(UNDO);
   await undo();
   await shows(workspace, {});
-  expect([count(workspace, UNDO), keys(workspace)]).toEqual([4, 1]);
+  // The page shows the change at the press, before its request goes.
+  await expect.poll(() => [count(workspace, UNDO), keys(workspace)]).toEqual([4, 1]);
 });
 
 it("shows the result of the Undo of a rename that applied when no answer comes, with no sentence", async () => {

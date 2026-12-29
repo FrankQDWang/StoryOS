@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
@@ -348,6 +348,32 @@ it("keeps the caret when the delete of the open Chapter opens the new one", asyn
   await userEvent.keyboard("b");
   await opens(workspace, "abc");
   expect(workspace.server.switches).toEqual([]);
+});
+
+it("keeps the caret of an arrow key when the editor of the new Chapter changes before the browser tells the page", async () => {
+  const workspace = await open();
+  await creates(workspace);
+  await userEvent.keyboard("ac");
+  const late = (event: Event) => { event.stopImmediatePropagation(); };
+  window.addEventListener("selectionchange", late, true);
+  onTestFinished(() => { window.removeEventListener("selectionchange", late, true); });
+  await userEvent.keyboard("{ArrowLeft}");
+  await caretMoved();
+  workspace.server.release(CREATE);
+  await opens(workspace, "ac");
+  window.removeEventListener("selectionchange", late, true);
+  await userEvent.keyboard("b");
+  await opens(workspace, "abc");
+});
+
+it("shows the card of a selection that the author made in the new Chapter before its open", async () => {
+  const workspace = await open((server) => { server.assistance = true; });
+  await creates(workspace);
+  await userEvent.keyboard("abc{Home}{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
+  await expect.poll(() => String(getSelection())).toBe("ab");
+  workspace.server.release(CREATE);
+  await opens(workspace, "abc");
+  await expect.poll(() => [String(getSelection()), element("[data-add-selection-reference]") !== null]).toEqual(["ab", true]);
 });
 
 const message = () => element<HTMLTextAreaElement>('[name="assistant-message"]')!;

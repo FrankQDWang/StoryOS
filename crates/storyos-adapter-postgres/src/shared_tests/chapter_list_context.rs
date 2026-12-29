@@ -41,6 +41,7 @@ pub(crate) async fn rename(
     title: &str,
 ) -> CommandCall<UpdateChapterInput> {
     let input = UpdateChapterInput {
+        volume_id: None,
         chapter_id: ChapterId::new(chapter_id),
         title: title.to_owned(),
         order: 1,

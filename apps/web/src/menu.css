@@ -6,6 +6,8 @@
    opened has no fill. The fill is also the mark of the keyboard focus. */
 .menu-row:focus-visible { outline: 0; }
 .menu-row[data-active]:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--fill); }
+/* A row stays marked while its second card is open. */
+.menu-row[aria-expanded="true"] { background: var(--fill); }
 .menu-row[aria-checked="true"] { color: var(--ink); }
 .menu-row > svg { flex: none; color: var(--muted); }
 /* One width for the symbol of each row, so that the labels of a menu start on one line. */
@@ -19,4 +21,6 @@
 a.menu-row { box-sizing: border-box; text-decoration: none; }
 /* The keys of the same action are at the right of the row. */
 .menu-keys { margin-left: auto; padding-left: 16px; color: var(--faint); font: inherit; font-size: var(--text-12); }
+/* The count keeps its width, and the label is cut before it. */
+.menu-count { flex: none; margin-left: auto; padding-left: 7px; color: var(--muted); font-size: var(--text-12); }
 .menu-status { margin: 0; padding: 6px 10px; color: var(--muted); line-height: 18px; }

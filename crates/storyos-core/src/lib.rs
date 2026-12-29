@@ -523,8 +523,8 @@ pub use unknown_create_successor::{
     scripted_successor_conditions, unknown_create_script,
 };
 pub use update_chapter::{
-    ChapterJoin, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
-    UpdateChapterRefusal, UpdateChapterResult, update_chapter,
+    ChapterJoin, ChapterVolume, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict,
+    UpdateChapterNoEffect, UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
 pub use update_memory_entry::{
     UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,

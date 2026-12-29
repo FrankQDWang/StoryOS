@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
+import listConversationsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
@@ -14,7 +15,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
-import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -179,6 +180,8 @@ export function arrivalServer() {
     compensates: true,
     /** The Volumes after Volume A. */
     laterVolumes: [] as { id: string; title: string }[],
+    /** The later Volume of each Chapter that is not in the first one. */
+    volumeOf: {} as Record<string, string>,
     /**
      * The text of the candidate of `operationId` before and after `primitives`, with the Revision of its Proposal now.
      * `revise` puts the text there, and gives the new Revision and its undo.
@@ -205,6 +208,8 @@ export function arrivalServer() {
     firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
+    /** The Conversations of the Project, the newest first. */
+    conversations: [] as ProjectConversationEntry[],
     acceptRuns: false, admitRuns: false, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
@@ -384,6 +389,8 @@ export function arrivalServer() {
     for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
     Object.assign(texts, Object.fromEntries(entries));
   };
+  const chaptersOf = (volumeId: string | undefined) => Object.keys(texts).filter((id) => server.volumeOf[id] === volumeId)
+    .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) }));
   /** With `undoEdits`, a command of the tree is an Author Action, and its Undo gives the Chapters from before it. */
   const treeAction = (back?: () => void) => {
     if (!server.undoEdits) return null;
@@ -496,10 +503,9 @@ export function arrivalServer() {
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
         ...open().kind === "empty" && server.undoEdits && actions.length > 0
           ? { author_undo_frontier_sequence: actions.at(-1)!.sequence } : {},
-        volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: Object.keys(texts)
-          .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) },
+        volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: chaptersOf(undefined) },
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
-          chapters: [] }))] });
+          chapters: chaptersOf(id) }))] });
     }
     if (name === AUTHOR_EDITS) {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
@@ -793,7 +799,8 @@ export function arrivalServer() {
       const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
       const conversation = agentRunFixture.conversation_id;
       const runId = server.runIds.shift() ?? RUN;
-      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" } };
+      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" },
+        started_at: new Date().toISOString() };
       return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
         project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
         operation_ref: { kind: "agent_run", run_id: runId },
@@ -928,23 +935,28 @@ export function arrivalServer() {
       return jsonResponse(reply);
     }
     if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
-      const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
+      const input = (JSON.parse(String(init?.body)) as {
+        update_chapter_input: { title: string; order: string; volume_id?: string } })
         .update_chapter_input;
       const { title } = texts[CHAPTER_B]!;
       const entries = Object.entries(texts);
       const from = entries.findIndex(([id]) => id === CHAPTER_B);
-      if (server.undoEdits && title === input.title && input.order === String(from + 1)) {
+      if (server.undoEdits && title === input.title && input.order === String(from + 1) && input.volume_id === undefined) {
         return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { kind: "no_effect", reason: "unchanged" } });
       }
       const author_action_sequence = treeAction(() => {
         const now = Object.entries(texts);
         now.splice(from, 0, ...now.splice(now.findIndex(([id]) => id === CHAPTER_B), 1));
         order(now);
+        if (input.volume_id !== undefined) Reflect.deleteProperty(server.volumeOf, CHAPTER_B);
         texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title };
       });
       if (server.undoEdits) {
-        entries.splice(Number(input.order) - 1, 0, ...entries.splice(from, 1));
+        // The page sends the last place of another Volume.
+        const place = input.volume_id === undefined ? Number(input.order) - 1 : entries.length - 1;
+        entries.splice(place, 0, ...entries.splice(from, 1));
         order(entries);
+        if (input.volume_id !== undefined) server.volumeOf[CHAPTER_B] = input.volume_id;
       }
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
       treeRevision += 1;
@@ -954,6 +966,9 @@ export function arrivalServer() {
     }
     const route = server.routes.get(name);
     if (route !== undefined) return route(init);
+    if (name === `GET ${P}/conversations`) {
+      return jsonResponse({ ...listConversationsFixture, project_scope: scope, conversations: server.conversations, completeness: "complete" });
+    }
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -1279,6 +1294,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
       .toEqual([]);
+    // An empty assistant panel reads the list of Conversations after the reads above.
+    const list = `GET ${P}/conversations`;
+    await expect.poll(() => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) !== null
+      || server.answered.includes(list) || [...openReads, list].some((name) => server.isHeld(name))).toBe(true);
   }
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;

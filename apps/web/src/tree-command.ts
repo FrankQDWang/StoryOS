@@ -14,7 +14,7 @@ import { type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
 export type TreeRequest = { projectId: string; expectedTreeRevision: string } & (
   | { kind: "create-chapter"; chapterId: string; firstBlockId: string; volumeId: string; title: string; placement?: CreateChapterPlacement | undefined }
   | { kind: "create-volume"; volumeId: string; title: string }
-  | { kind: "update-chapter"; chapterId: string; title: string; order: string }
+  | { kind: "update-chapter"; chapterId: string; title: string; order: string; volumeId?: string | undefined }
   | { kind: "update-volume"; volumeId: string; title: string; order: string }
   | { kind: "delete-chapter"; chapterId: string }
   | { kind: "delete-volume"; volumeId: string });
@@ -51,10 +51,10 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
         send: createVolume });
     }
     case "update-chapter": {
-      const { title, order, chapterId } = request;
+      const { title, order, chapterId, volumeId } = request;
       return send<UpdateChapterRequest, UpdateChapterResponse>({
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.updateChapter.requestSchema,
-          update_chapter_input: { title, order, ...revision, ...envelope } }),
+          update_chapter_input: { title, order, ...volumeId === undefined ? {} : { volume_id: volumeId }, ...revision, ...envelope } }),
         send: (command) => updateChapter({ ...command, chapterId }) });
     }
     case "update-volume": {

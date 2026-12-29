@@ -211,7 +211,7 @@ export type CreateChapterEffect = { "kind": "authoritative_applied", volume_id: 
 
 export type CreateChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: CreateChapterEffect, };
 
-export type UpdateChapterInput = { title: string, order: string, expected_tree_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type UpdateChapterInput = { title: string, order: string, volume_id?: string, expected_tree_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UpdateChapterRequest = { command_schema: string, update_chapter_input: UpdateChapterInput, };
 
@@ -219,7 +219,7 @@ export type UpdateChapterNoEffectReason = "unchanged";
 
 export type UpdateChapterConflictReason = "stale_tree_revision";
 
-export type UpdateChapterRefusalReason = "invalid_title" | "invalid_order" | "invalid_chapter_join";
+export type UpdateChapterRefusalReason = "invalid_title" | "invalid_order" | "invalid_chapter_join" | "invalid_volume_join";
 
 export type UpdateChapterEffect = { "kind": "authoritative_applied", chapter_id: string, title: string, tree_revision: string, order: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateChapterNoEffectReason, } | { "kind": "conflicted", reason: UpdateChapterConflictReason, } | { "kind": "refused", reason: UpdateChapterRefusalReason, };
 

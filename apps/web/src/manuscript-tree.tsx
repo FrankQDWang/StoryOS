@@ -10,7 +10,7 @@ import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement
 import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf } from "./tree-acts.ts";
 import type { ArrivingChapter } from "./arriving-chapter.tsx";
-import { TreeItemActions } from "./tree-item-actions.tsx";
+import { TreeItemActions, useTreeItemMemory } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
@@ -34,6 +34,8 @@ const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure):
   unconfirmed: "创建未确认，标题已保留。请按 Enter 重试。",
   historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
 })[failure];
+
+type Volume = GetManuscriptTreeResponse["volumes"][number];
 
 export function ManuscriptTree({
   plusSlot,
@@ -82,16 +84,30 @@ export function ManuscriptTree({
   // Chapter and the workspace at the end of a command: that view has another tree, so the form would go away.
   const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
     || (empty && changes.creates().some(({ kind }) => kind === "create-chapter"));
-  const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
+  // Each closed Volume with the ids of its Chapters.
+  const [closed, setClosed] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
+  const expand = (volumeId: string) => { setClosed((now) => new Map([...now].filter(([id]) => id !== volumeId))); };
+  const collapse = ({ volume_id: id, chapters }: Volume) => {
+    setClosed((now) => new Map(now).set(id, new Set(chapters.map((chapter) => chapter.chapter_id))));
+  };
+  // A Chapter that comes into a closed Volume opens it. One that left it opens it when it comes back.
+  for (const volume of tree.volumes) {
+    const had = closed.get(volume.volume_id);
+    if (had === undefined) continue;
+    if (volume.chapters.some((chapter) => !had.has(chapter.chapter_id))) expand(volume.volume_id);
+    else if (volume.chapters.length < had.size) collapse(volume);
+  }
+  const memory = useTreeItemMemory();
+  const items = new Set(tree.volumes.flatMap(({ volume_id: id, chapters }) => [id, ...chapters.map((chapter) => chapter.chapter_id)]));
+  // An item that comes back with an undo has no sentence from before its delete.
+  for (const id of memory.failures.keys()) if (!items.has(id)) memory.fail(id, undefined);
   const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
   /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
   const open = (place: CreateForm["place"]) => {
     if (blocked()) return;
     setPlusOpen(false);
     setForms((now) => [...now.filter(({ failure }) => failure !== undefined), { key: uuidV7(), place }]);
-    if (place.kind === "create-chapter") {
-      setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== place.volumeId)));
-    }
+    if (place.kind === "create-chapter") expand(place.volumeId);
   };
   const begin = (volumeId: string, placement?: CreateChapterPlacement) =>
     open({ kind: "create-chapter", volumeId, ...(placement === undefined ? {} : { placement }) });
@@ -161,7 +177,7 @@ export function ManuscriptTree({
     <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
       <ul className="tree-list soft-edge">
         {tree.volumes.map((volume, volumeIndex) => {
-          const expanded = !collapsedVolumes.has(volume.volume_id);
+          const expanded = !closed.has(volume.volume_id);
           return (
             <li
               key={volume.volume_id}
@@ -176,12 +192,8 @@ export function ManuscriptTree({
                 aria-expanded={expanded}
                 aria-label={expanded ? "折叠卷" : "展开卷"}
                 onClick={() => {
-                  setCollapsedVolumes((current) => {
-                    const next = new Set(current);
-                    if (next.has(volume.volume_id)) next.delete(volume.volume_id);
-                    else next.add(volume.volume_id);
-                    return next;
-                  });
+                  if (expanded) collapse(volume);
+                  else expand(volume.volume_id);
                 }}
               >
                 <FoldSymbol />
@@ -193,7 +205,7 @@ export function ManuscriptTree({
                   order={volume.order}
                   above={tree.volumes[volumeIndex - 1]?.volume_id}
                   below={tree.volumes[volumeIndex + 1]?.volume_id}
-                  changes={changes}
+                  changes={changes} memory={memory}
                   onUpdated={onVolumeUpdated} focusText={focusText}
                   creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
                     data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
@@ -214,8 +226,9 @@ export function ManuscriptTree({
                     onSelectChapter={onSelectChapter}
                     onChapterPointer={onChapterPointer}
                     onRemove={onRemoveChapter}
-                    changes={changes}
+                    changes={changes} memory={memory}
                     onUpdated={onVolumeUpdated} focusText={focusText}
+                    otherVolumes={tree.volumes.filter((each) => each !== volume)}
                     creationRows={[
                       { key: "before", label: "在上方创建章", symbol: <CreateAboveSymbol />, opensField: true,
                         data: { "data-chapter-placement": "before" },

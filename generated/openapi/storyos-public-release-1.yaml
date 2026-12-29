@@ -999,7 +999,7 @@ paths:
   /api/v1/projects/{project_id}/chapters/{chapter_id}:
     patch:
       operationId: updateChapter
-      summary: Rename or reorder one named Chapter
+      summary: Rename, reorder, or move one named Chapter
       parameters:
         - name: project_id
           in: path
@@ -1033,7 +1033,7 @@ paths:
               $ref: '../json-schema/storyos-public-release-1/update-chapter-request.schema.json'
       responses:
         '200':
-          description: Chapter renamed or reordered
+          description: Chapter renamed, reordered, or moved
           content:
             application/json:
               schema:

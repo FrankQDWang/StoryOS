@@ -23,12 +23,13 @@ export interface KeptCard {
 }
 /**
  * The selection of an editor part for the next one: `blocks` has the Blocks of its text, and `focused` gives the focus.
- * `card` is its open card.
+ * `card` is its open card. `authored`: the author made the selection in an Arriving Chapter, which shows no card.
  */
 export interface KeptCaret {
   readonly selected: Selected;
   readonly blocks: readonly Block[];
   readonly focused: boolean;
+  readonly authored?: boolean;
   readonly card?: KeptCard | undefined;
 }
 

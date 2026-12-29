@@ -6,6 +6,7 @@ import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/author-edit-limit.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
+import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, SECOND, THIRD, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
@@ -96,6 +97,26 @@ it.each(Object.keys(STOPS).flatMap((stop) => ["no load", "a load"].flatMap((load
     expect(server.editRequests.filter((request) => request.chapter_id === CHAPTER).length).toBe(act === "another Chapter" ? 1 : 2);
     expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
   });
+
+// The text that the Server did not take is not saved, so the answer of ⌘S does not come (#2637).
+it.each(Object.keys(STOPS))("shows no 已保存 after ⌘S when its save puts %s into the list", async (stop) => {
+  const workspace = await open();
+  const { server } = workspace;
+  const [work, answer, rows] = STOPS[stop]!;
+  Object.assign(server, answer);
+  server.holdAnswer(AUTHOR_EDITS);
+  const footers = recordPages(() => document.querySelector("[data-save-state]")?.textContent);
+  await work(workspace);
+  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+  await isHeld(workspace, AUTHOR_EDITS);
+  await expect.poll(workspace.footer).toBe("保存中");
+  Object.assign(server, { editConflict: undefined, editRefusal: undefined });
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => [kept(), workspace.saveState(), workspace.shown().editable]).toEqual([rows, "saved", true]);
+  await frames(3);
+
+  expect(footers.stop()).not.toContain("已保存");
+});
 
 it("makes no row when the author took the letter of the refused save back", async () => {
   const workspace = await open();

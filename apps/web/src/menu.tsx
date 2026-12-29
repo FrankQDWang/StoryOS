@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { CheckSymbol } from "./ui-symbols.tsx";
 import "./menu.css";
 import { useReadOnlyTab } from "./read-only-line.tsx";
@@ -37,6 +37,10 @@ export interface MenuRow {
   note?: ReactNode;
   /** The keys of the same action, at the right of the row. */
   keys?: string;
+  /** A grey count at the right of the row. A long label is cut before it. */
+  count?: string;
+  /** The row opens this second card beside it, and does nothing else. */
+  card?: { heading: string; rows: readonly MenuRow[] };
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
@@ -63,6 +67,12 @@ export interface MenuGroup { heading?: string; rows: readonly MenuRow[]; status?
 interface MenuField { id: string; active: string; onActive: (key: string) => void }
 
 const WINDOW_EDGE = 8;
+/** The marker of the second card of a menu, its free space to the menu, and a height that cuts a row. */
+const CARD = "data-menu-card";
+const CARD_GAP = 4;
+/** The padding and the heading of a card, above its first row. */
+const CARD_HEAD = 31;
+const CARD_MAX_HEIGHT = 350;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 
 /** The id of a row of a menu that a text field drives. */
@@ -98,6 +108,31 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
   menu.style.top = `${clamp(top, WINDOW_EDGE, innerHeight - WINDOW_EDGE - height)}px`;
 }
 
+interface Point { x: number; y: number }
+/** The pointer moves in whole pixels, so a slow way to a low row can start straight down. */
+const WAY_SLACK = 6;
+/** True when `to` is on the way of the pointer from `left`, where it left the row of `card`, to the near edge of the card. */
+function goesTo(card: DOMRect, left: Point, to: Point): boolean {
+  const right = card.left > left.x;
+  const x = right ? card.left : card.right;
+  const from = { x: left.x + (right ? -WAY_SLACK : WAY_SLACK), y: left.y };
+  const corners = [from, { x, y: card.top }, { x, y: card.bottom }] as const;
+  const sides = corners.map((one, at) => {
+    const other = corners[(at + 1) % 3]!;
+    return (other.x - one.x) * (to.y - one.y) - (other.y - one.y) * (to.x - one.x);
+  });
+  return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
+}
+
+/** The place of the second card: beside the menu, with its first row at the height of `row`, or over it with no room below. With no room for its width, it is on the side with more room. */
+function cardPlace(row: HTMLElement, width: number): MenuPlace {
+  const menu = row.closest(".menu")!.getBoundingClientRect();
+  const room = innerWidth - WINDOW_EDGE - menu.right - CARD_GAP;
+  const right = room >= width || room >= menu.left - CARD_GAP - WINDOW_EDGE;
+  return { x: right ? menu.right + CARD_GAP : menu.left - CARD_GAP, y: row.getBoundingClientRect().top - CARD_HEAD, width,
+    edge: right ? "left" : "right", side: "below", maxHeight: CARD_MAX_HEIGHT, minHeight: Infinity };
+}
+
 /**
  * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. Each row stays, and
  * a row with no effect now is `disabled`. One row that is not disabled is highlighted: the pointer and the keys move it,
@@ -111,12 +146,14 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
  * - A menu of a text field (`field`): the field owns the highlighted row and keeps the focus. At a scroll and a resize,
  *   the menu moves with its field, and a hide of the field closes it.
  * - The paragraph menu: its control is the handle, which moves with its paragraph, so the menu moves with it.
+ * A row with a `card` opens it at the pointer, a click, Enter, and Right. The card is a menu whose control is the row
+ * (`inCard`): Left and Esc close only the card, and a choice in it closes the menu.
  * After a choice or Esc, the focus goes back to `control`, or to `focusBack` (the editor, for the handle that takes no
  * focus), but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the menu
  * until its page load.
  */
 export function Menu({ label, groups: given, deletes, place, atPointer = false, control, onClose, marker, field,
-  focusBack }: {
+  focusBack, inCard = false }: {
   label: string;
   groups: readonly MenuGroup[];
   deletes?: MenuRow | undefined;
@@ -129,6 +166,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   marker: `data-${string}`;
   field?: MenuField;
   focusBack?: () => void;
+  inCard?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const placeRef = useRef(place);
@@ -150,8 +188,20 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   // The row that the pointer highlighted. The menu does not scroll for it.
   const pointed = useRef<string>(undefined);
 
+  const [cardKey, setCardKey] = useState<string>();
+  const cardRow = useRef<HTMLButtonElement>(null);
+  // The card needs its row: the row can be disabled under an open card.
+  const opened = enabled.find((row) => row.key === cardKey && row.key === active && row.card !== undefined);
+  // The last place of the pointer in the row of the card.
+  const pointer = useRef<Point>(undefined);
+  const goesToCard = (to: Point) => {
+    const card = opened && document.querySelector(`[${CARD}]`);
+    return card != null && pointer.current !== undefined && goesTo(card.getBoundingClientRect(), pointer.current, to);
+  };
+
   const highlight = (key: string, byPointer: boolean) => {
     pointed.current = byPointer ? key : undefined;
+    setCardKey(undefined);
     if (field === undefined) setOwn(key);
     else field.onActive(key);
   };
@@ -185,7 +235,8 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
       if (field === undefined) menu.focus({ preventScroll: true });
       return;
     }
-    if (field === undefined) row.focus({ preventScroll: true });
+    // The first row of an open card has the focus.
+    if (field === undefined && opened === undefined) row.focus({ preventScroll: true });
     if (pointed.current === active) return;
     const pad = parseFloat(getComputedStyle(menu).paddingTop);
     if (row.offsetTop - pad < menu.scrollTop) menu.scrollTop = row.offsetTop - pad;
@@ -197,7 +248,8 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   useLayoutEffect(() => {
     const outside = (event: Event) => {
       const target = event.target instanceof Node ? event.target : null;
-      if (!box.current?.contains(target) && !control.current?.contains(target)) closeRef.current();
+      const inItsCard = !inCard && target instanceof Element && target.closest(`[${CARD}]`) !== null;
+      if (!box.current?.contains(target) && !control.current?.contains(target) && !inItsCard) closeRef.current();
     };
     // A scroll of the rows of the menu or of another part does not move the control.
     const scrolled = (event: Event) => {
@@ -231,13 +283,16 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (field !== undefined) return;
-    if (event.key === "Escape") {
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    if (event.key === "Escape" || inCard && plain && event.key === "ArrowLeft") {
       // Esc closes only the menu, and not a card or a drawer around it.
       event.preventDefault();
       event.stopPropagation();
       back();
-    } else if (active !== undefined && (event.key === "ArrowDown" || event.key === "ArrowUp") && !event.metaKey
-      && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    } else if (plain && event.key === "ArrowRight" && enabled.some((row) => row.key === active && row.card !== undefined)) {
+      event.preventDefault();
+      setCardKey(active);
+    } else if (active !== undefined && (event.key === "ArrowDown" || event.key === "ArrowUp") && plain) {
       // An arrow key with a modifier is the key of a row, as ⌘↑ of 上移, and not a move of the highlight.
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : keys.length - 1;
@@ -245,7 +300,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
     }
   };
 
-  return <div ref={box} className="menu soft-edge" role={field === undefined ? "menu" : "listbox"} aria-label={label}
+  return <><div ref={box} className="menu soft-edge" role={field === undefined ? "menu" : "listbox"} aria-label={label}
     id={field?.id} {...{ [marker]: "" }} tabIndex={-1} onKeyDown={onKeyDown}
     // A press in the menu keeps the focus where it is: on the highlighted row, or in the text field.
     onMouseDown={(event) => event.preventDefault()}>
@@ -262,11 +317,21 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           "aria-checked": field === undefined ? row.checked : undefined,
           "aria-selected": field === undefined ? undefined : row.key === active,
           tabIndex: field === undefined && row.key === active ? 0 : -1,
-          onPointerMove: () => {
-            if (row.key !== active && !off(row)) highlight(row.key, true);
+          ...row.card === undefined ? {} : { "aria-haspopup": "menu" as const, "aria-expanded": row === opened },
+          onPointerMove: ({ clientX: x, clientY: y }: PointerEvent) => {
+            if (off(row) || row !== opened && goesToCard({ x, y })) return;
+            pointer.current = { x, y };
+            if (row === opened) return;
+            if (row.key !== active) highlight(row.key, true);
+            if (row.card !== undefined) setCardKey(row.key);
           },
           onClick: () => {
             if (off(row)) return;
+            if (row.card !== undefined) {
+              highlight(row.key, true);
+              setCardKey(row.key);
+              return;
+            }
             row.onChoose();
             // A link keeps the menu until the page load, so that the link stays on the page for its load.
             if (field !== undefined || row.href !== undefined) return;
@@ -278,14 +343,20 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           {row.symbol}
           <span className="menu-label" title={row.label}>{row.label}</span>
           {row.note === undefined ? null : <small>{row.note}</small>}
+          {row.count === undefined ? null : <span className="menu-count">{row.count}</span>}
           {row.keys === undefined ? null : <kbd className="menu-keys">{row.keys}</kbd>}
           {row.checked === true ? <CheckSymbol /> : null}
         </>;
         return row.href === undefined
-          ? <button key={row.key} type="button" disabled={off(row)} {...props}>{content}</button>
+          ? <button key={row.key} ref={row === opened ? cardRow : undefined} type="button" disabled={off(row)} {...props}>{content}</button>
           : <a key={row.key} href={row.href} {...props}>{content}</a>;
       })}
       {group.status === undefined ? null : <p className="menu-status" role="status">{group.status}</p>}
     </div>)}
-  </div>;
+  </div>
+  {opened?.card === undefined ? null : <Menu label={opened.card.heading} marker={CARD} inCard control={cardRow}
+    onClose={() => { setCardKey(undefined); }} place={() => cardPlace(cardRow.current!, place().width)}
+    groups={[{ heading: opened.card.heading, rows: opened.card.rows.map((row) => ({ ...row, opensField: true,
+      onChoose: () => { row.onChoose(); back(); } })) }]} />}
+  </>;
 }

@@ -156,6 +156,7 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         (0x5d46, &missing_chapter, 4),
     ] {
         let input = UpdateChapterInput {
+            volume_id: None,
             chapter_id: chapter_id.clone(),
             title: "Renamed".to_owned(),
             order: 1,
