@@ -340,11 +340,9 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const chapters = await reads.chapters(readImpl).catch(() => undefined);
     if (chapters === undefined) return "no_answer";
     const canWait = chapters.has(text.chapter_id) && inChapter(text) && own().every((item) => inChapter(item) && !isSent(item) && item.sequence <= loaded);
-    const now = canWait ? await reads.blocks(text.chapter_id, readImpl).catch(() => undefined) : [];
-    if (now === undefined) return "no_answer";
     // The author can be back in the Chapter.
     if (!isAway(text.chapter_id) || open() !== undefined) return "next";
-    if (canWait && paragraphsEqual(text.before as readonly ManuscriptParagraph[], now)) {
+    if (canWait) {
       forOpen.add(text.chapter_id);
       publish();
     } else void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
@@ -444,9 +442,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
       if (made?.chapterId === chapterId) made = undefined;
-      const first = chapterId !== null && forOpen.delete(chapterId) ? ofChapter()[0] : undefined;
-      // The Chapter changed after these letters, so the author decides.
-      if (first !== undefined && inChapter(first) && !paragraphsEqual(first.before, server.blocks)) void change(toList(ofChapter(), place));
+      if (chapterId !== null) forOpen.delete(chapterId);
       placeTexts();
       through = texts.last;
       publish();

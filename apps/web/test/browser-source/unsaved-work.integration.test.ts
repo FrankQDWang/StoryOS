@@ -539,7 +539,8 @@ const STEPS: Record<string, (server: Workspace["server"]) => void> = {
 const SESSIONS = {
   "with a letter of a deleted Chapter": { steps: ["the read of the Editor Session", "the read of the tree",
     "the write of the rows", "the read of the Chapter"], body: "Beta", card: undefined, rows: [[REMOVED, `${BASE}b`]] },
-  "of a Chapter that is not current": { steps: Object.keys(STEPS), body: "Beta", card: undefined, rows: [[TEXT, `${BASE}b`]] },
+  // The letter waits for the open of its Chapter, so the page writes no row (ADR 0168).
+  "of a Chapter that is not current": { steps: Object.keys(STEPS).filter((step) => step !== "the write of the rows"), body: "Beta", card: undefined, rows: [] },
 } as const;
 it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =>
   SESSIONS[session].steps.map((step) => [session, step] as const)))(
@@ -574,4 +575,8 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
     await workspace.reload(true);
     await goesOn(workspace, body, card, [...rows]);
     expect(server.texts[CHAPTER]?.body).toBe(deleted ? undefined : `${BASE}~`);
+    if (deleted) return;
+    workspace.button(CHAPTER).click();
+    await expect.poll(() => [workspace.shown().body, workspace.saveState(), server.texts[CHAPTER]!.body, kept()], { timeout: 5000 })
+      .toEqual([`${BASE}~b`, "saved", `${BASE}~b`, []]);
   });

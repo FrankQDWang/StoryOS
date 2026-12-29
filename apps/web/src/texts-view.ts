@@ -14,8 +14,6 @@ export interface TextReads {
   candidate(target: AuthorEditProposalTarget, fetchImpl: typeof fetch): Promise<{ revision: string; text: string } | undefined>;
   /** The Chapters of the tree. */
   chapters(fetchImpl: typeof fetch): Promise<ReadonlySet<string>>;
-  /** The text of a Chapter. */
-  blocks(chapterId: string, fetchImpl: typeof fetch): Promise<readonly ManuscriptParagraph[]>;
 }
 
 export interface UnsavedTextsOptions extends PageTimers {

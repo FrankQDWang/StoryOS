@@ -223,8 +223,8 @@ Its letters go into the Journal from the first one, with the Chapter and the tex
 before them, and the open of the Chapter sends them on the text of the Server.
 When the switch fails, the Chapter stays with its letters, and the open goes
 again. After a load before the open, the letters wait in the Journal for the open
-of their Chapter. They go into the recovery list when its text changed since then,
-or when the Server does not have the Chapter.
+of their Chapter, and that open puts them on its text by the rule of section 3.
+They go into the recovery list when the Server does not have the Chapter.
 
 ## 5. Activity convergence, Snapshot, and resync
 

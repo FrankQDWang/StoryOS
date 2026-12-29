@@ -189,10 +189,10 @@ it("the title and the text at each frame after a click, and a letter at once", a
 
 const list = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim());
 it.each([
-  { text: "stays", stored: "Beta!", atLoad: [], rows: [] },
-  { text: "changes before the load", change: "load", stored: "Beta two", atLoad: ["Beta!"], rows: ["Beta!"] },
-  { text: "changes after the load", change: "open", stored: "Beta two", atLoad: [], rows: ["Beta!"] },
-])("a load before the open of B with a letter, and the text of B $text", async ({ change, stored, atLoad, rows }) => {
+  { text: "stays", stored: "Beta!" },
+  { text: "changes before the load", change: "load", stored: "Beta two!" },
+  { text: "changes after the load", change: "open", stored: "Beta two!" },
+])("a load before the open of B with a letter, and the text of B $text", async ({ change, stored }) => {
   const page = await start();
   await page.copy(CHAPTER_B);
   page.server.hold(READ_B);
@@ -205,12 +205,10 @@ it.each([
   await page.reload(true);
   page.server.release(READ_B);
   await ends(page, "Chapter A", "Base");
-  await expect.poll(list).toEqual(atLoad);
   await frames(20);
-  expect(list()).toEqual(atLoad);
+  expect([list(), page.server.texts[CHAPTER_B]!.body]).toEqual([[], change === "load" ? "Beta two" : "Beta"]);
   if (change === "open") changes();
   page.button(CHAPTER_B).click();
   await ends(page, "Chapter B", stored);
-  await expect.poll(list).toEqual(rows);
-  expect(page.server.texts[CHAPTER_B]!.body).toBe(stored);
+  expect([list(), page.server.texts[CHAPTER_B]!.body]).toEqual([[], stored]);
 });

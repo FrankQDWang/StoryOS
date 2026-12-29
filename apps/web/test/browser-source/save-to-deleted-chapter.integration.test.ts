@@ -347,7 +347,7 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
       : shows.endsWith("one of three") ? ["Chapter A", saves ? "Base!" : "Base"] : next ? ["Chapter B", "Beta"]
       : ["Chapter C", saves ? "Gamma!" : "Gamma"];
-    // The text of Chapter A is still the one from before the letter, so the letter waits for the open of Chapter A.
+    // The letter waits for the open of Chapter A.
     const waits = work === WORKS[0] && shows.endsWith("as current");
     await goesOn(workspace, title!, body!, saves || waits ? [] : [kept]);
     if (!waits) return;
