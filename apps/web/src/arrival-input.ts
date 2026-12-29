@@ -2,6 +2,7 @@ import type { ChapterText } from "./chapter-copies.ts";
 import type { InputMark } from "./chapter-edit-history.ts";
 import type { CapturedEdit, EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { InputOrigin } from "./editor-types.ts";
+import type { KeptCaret } from "./kept-caret.ts";
 import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
@@ -18,7 +19,7 @@ export interface ArrivalSink extends Pick<EditorSessionWritingController,
   /** True when the Arriving Chapter accepts an input of the transaction origin `origin`. */
   accepts(origin: unknown): boolean;
   /** The editor gives each selection, so the editor of the hand-over can keep the caret. */
-  select(selection: EditorSelection): void;
+  select(caret: KeptCaret): void;
   /** The editor gives each change of its focus, so that the editor of a newer text can keep the focus. */
   focus(focused: boolean): void;
 }
@@ -27,8 +28,6 @@ export interface ArrivalSink extends Pick<EditorSessionWritingController,
 export interface EditorSelection {
   readonly anchor: number;
   readonly head: number;
-  /** The author chose the start of the Chapter, so the view goes there too. */
-  readonly atStart?: true;
 }
 
 /** One captured edit of Arrival Input, with its origin and the blocks after it. */
@@ -57,12 +56,14 @@ export interface ArrivalInput extends ArrivalSink {
   stopped(): boolean;
   /** True while an IME composition is open. The hand-over waits for its end (ADR 0105). */
   composing(): boolean;
-  /** The last selection in the Arriving Chapter. */
-  selection(): EditorSelection | undefined;
+  /** The last selection in the Arriving Chapter. The next editor finds it by its paragraph, also in a newer text. */
+  caret(): KeptCaret | undefined;
   /** True while the editor of the Arriving Chapter has the focus. */
   focused(): boolean;
-  /** The selection that the editor takes, with the focus, when it starts: the caret of an earlier input. */
-  focusAt(): EditorSelection | undefined;
+  /** The caret that its editor takes, with the focus, when it starts: the one of an earlier input. */
+  readonly startsAt: { current: KeptCaret | undefined };
+  /** The caret for the editor of the hand-over: the last one at the first call. */
+  handsOver(): { current: KeptCaret | undefined };
   stop(): void;
   /** Ends the work of the input: the writing controller took it (`saved`), or the notice shows it (`not_saved`). */
   end(end: Exclude<WorkEnd, "gone">): void;
@@ -72,10 +73,10 @@ export interface ArrivalInput extends ArrivalSink {
 }
 
 /**
- * `focusAt` is the caret of an earlier input of the same Arriving Chapter whose editor had the focus. `work` gets the
+ * `caret` is the caret of an earlier input of the same Arriving Chapter whose editor had the focus. `work` gets the
  * input as work of the page from its first letter (#2342).
  */
-export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt?: EditorSelection,
+export function createArrivalInput(chapterId: string, copy: ChapterText, caret?: KeptCaret,
   work?: Pick<ShownWork, "start">): ArrivalInput {
   const held: HeldEdit[] = [];
   let shown = copy.blocks;
@@ -83,7 +84,8 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
   let composed: readonly ManuscriptParagraph[] | undefined;
   let halted = false;
   let composition = false;
-  let selected: EditorSelection | undefined;
+  let selected: KeptCaret | undefined;
+  let handedOver: { current: KeptCaret | undefined } | undefined;
   let hasFocus = false;
   let version = 0;
   const listeners = new Set<() => void>();
@@ -134,9 +136,10 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     blocks: () => composed ?? shown,
     stopped: () => halted,
     composing: () => composition,
-    selection: () => selected,
+    caret: () => selected,
     focused: () => hasFocus,
-    focusAt: () => focusAt,
+    startsAt: { current: caret },
+    handsOver: () => handedOver ??= { current: selected },
     end(end) { ended?.(end); },
     stop() {
       if (halted) return;

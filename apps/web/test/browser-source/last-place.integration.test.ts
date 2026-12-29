@@ -1,8 +1,9 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, suggest } from "./decision-page.ts";
+import { CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, RETURN_C, RUN, SWITCH, VOLUME, openProposals, openWorkspace, searchMatch, seedRun,
+  useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
@@ -71,11 +72,15 @@ const opens = async (page: Page, chapterId: string, title: string) => {
   await frames(3);
 };
 
-it.each(["a reload", "a click on its row", "Enter on its row"])("opens a Chapter at the last place after %s", async (way) => {
+it.each(["a reload", "a click on its row", "Enter on its row", "a link of the address"])("opens a Chapter at the last place after %s", async (way) => {
   const page = await start();
   const left = await writesAt(page);
   if (way === "a reload") await page.reload();
-  else {
+  else if (way === "a link of the address") {
+    await opens(page, CHAPTER_B, "Chapter B");
+    history.replaceState(null, "", `?chapter=${CHAPTER}`);
+    await page.reload();
+  } else {
     await opens(page, CHAPTER_B, "Chapter B");
     expect([view(page)[0], panel().scrollTop, caret(), inText(page)]).toEqual(["B0", 0, ["B0", 0], true]);
     if (way === "a click on its row") await userEvent.click(row(page, CHAPTER));
@@ -216,9 +221,169 @@ it("opens at the start with no error when the browser refuses its storage", asyn
   Storage.prototype.getItem = function (key) { refuses(key); return getItem.call(this, key); };
   Storage.prototype.setItem = function (key, value) { refuses(key); setItem.call(this, key, value); };
   onTestFinished(() => { Object.assign(Storage.prototype, { getItem, setItem }); });
+  await page.reload();
+  await page.opened("Chapter A");
+  await frames(5);
+  expect([view(page)[0], panel().scrollTop, caret(), inText(page)]).toEqual(["A0", 0, ["A0", 0], true]);
+  // The page itself has the place until its end.
+  const left = await writesAt(page);
   await opens(page, CHAPTER_B, "Chapter B");
   await opens(page, CHAPTER, "Chapter A");
-  expect([view(page)[0], panel().scrollTop, caret(), inText(page)]).toEqual(["A0", 0, ["A0", 0], true]);
+  expect(seen(page)).toEqual(left);
+});
+
+it.each(["null", "[]", "7", "{", JSON.stringify({ [CHAPTER]: { caret: { owner: 1 }, view: { blockId: BLOCK, top: "1" } } }), JSON.stringify({ [CHAPTER]: 3 })])(
+  "opens at the start when the stored value is %s", async (value) => {
+    const page = await start();
+    await page.reload(false, { between: async () => { localStorage.setItem(KEY, value); } });
+    await page.opened("Chapter A");
+    await frames(5);
+    expect([view(page)[0], panel().scrollTop, caret(), inText(page)]).toEqual(["A0", 0, ["A0", 0], true]);
+  });
+
+it("keeps the view and the stored caret when a tab that only read takes the edit", async () => {
+  const page = await start();
+  const left = await writesAt(page);
+  let closes = () => {};
+  await page.reload(false, { between: async () => { closes = await editInOtherTab(PROJECT); } });
+  await expect.poll(() => document.querySelector("[data-edit-here]:not(:disabled)")).not.toBeNull();
+  await userEvent.click(paragraphs(page).at(-3)!);
+  panel().scrollTop = 900;
+  await frames(3);
+  const reads = view(page);
+  // The button is above the title, so the pointer would move the view first.
+  document.querySelector<HTMLElement>("[data-edit-here]")!.focus({ preventScroll: true });
+  await userEvent.keyboard("{Enter}");
+  closes();
+  await expect.poll(() => document.querySelector("[data-read-only-line]")).toBeNull();
+  await page.opened("Chapter A");
+  await frames(5);
+  const now = seen(page);
+  await userEvent.keyboard("新");
+  await expect.poll(() => page.server.texts[CHAPTER]!.blocks![12]!.text.slice(0, 8)).toBe("A12 江新上的");
+  expect(now).toEqual({ view: reads, caret: left.caret, inText: true });
+});
+
+const targetShows = (page: Page) => {
+  const [target, box] = [paragraphs(page)[20]!.getBoundingClientRect(), panel().getBoundingClientRect()];
+  return target.bottom > box.top && target.top < box.bottom;
+};
+it("goes to a search match in another Chapter, and not to the last place", async () => {
+  const page = await start((server) => { server.search = [searchMatch(CHAPTER, blockId(20), 4, 6)]; });
+  await writesAt(page);
+  await opens(page, CHAPTER_B, "Chapter B");
+  await click("[data-search-toggle]");
+  await userEvent.keyboard("江上");
+  await click("[data-search-match]");
+  await page.opened("Chapter A");
+  await frames(5);
+  expect([caret(), getSelection()!.toString().length, inText(page), targetShows(page)]).toEqual([["A20", 4], 2, true, true]);
+});
+
+// The Chapter opens, and the reads of its open suggestions wait, so its candidate does not show.
+it.each(["no key", "a key"])("goes to no last place before the candidate of a pressed row in another Chapter, with %s during the wait", async (key) => {
+  const [READ, LIST] = [`GET ${P}/proposals/${PROPOSAL}`, openProposals(CHAPTER)];
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: blockId(20) }],
+      source: { kind: "agent_run_decision", run_id: RUN, decision_id: "018f0000-0000-7001-8000-000000000473" } });
+    seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, manuscript_block_id: blockId(20),
+      outcome: { ...RETURN_C.outcome, operation_id: FIRST_PART.operation_id } }]);
+  });
+  await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
+  await writesAt(page);
+  await opens(page, CHAPTER_B, "Chapter B");
+  // The page reads the Proposal before it shows the Chapter, and the editor of the Chapter reads it again.
+  page.server.hold(SWITCH);
+  await click("[data-proposal-location]");
+  for (const [held, next] of [[SWITCH, READ], [READ, READ]] as const) {
+    await expect.poll(() => page.server.isHeld(held)).toBe(true);
+    page.server.hold(next);
+    if (held === READ) page.server.hold(LIST);
+    page.server.release(held);
+  }
+  await expect.poll(() => [page.shown().title, page.shown().editable, page.server.isHeld(READ)]).toEqual(["Chapter A", true, true]);
+  await frames(5);
+  const early = [document.querySelector(".block-proposal-text") !== null, inText(page), targetShows(page)];
+  if (key === "a key") await userEvent.keyboard("x");
+  for (const held of [READ, LIST]) page.server.release(held);
+  await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
+  await frames(10);
+  expect({ early, inText: inText(page), shows: targetShows(page), sent: page.server.editRequests.length })
+    .toEqual({ early: [false, false, false], inText: key === "no key", shows: key === "no key", sent: 0 });
+});
+
+it("leaves the view of a new Chapter at its open when the author typed more than one screen", async () => {
+  const page = await start((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
+  const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
+  page.server.hold(CREATE);
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await expect.poll(() => document.querySelector("form[data-create-chapter] input")).not.toBeNull();
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(() => page.shown().title).toBe("New");
+  await userEvent.keyboard("行{Enter}".repeat(40));
+  await frames(3);
+  const before = panel().scrollTop;
+  page.server.release(CREATE);
+  await page.opened("New");
+  await expect.poll(page.saveState, { timeout: 5_000 }).toBe("saved");
+  await frames(5);
+  expect([before > 300, panel().scrollTop, inText(page)]).toEqual([true, before, true]);
+});
+
+it("keeps the paragraph of the caret when the Chapter opens with one more paragraph before it", async () => {
+  // The Editor Session of Chapter B gets the later text as its base.
+  const page = await start((server) => { server.sessionBases = false; });
+  await opens(page, CHAPTER_B, "Chapter B");
+  const left = await writesAt(page, -100);
+  await opens(page, CHAPTER, "Chapter A");
+  page.server.hold(READ_B);
+  await userEvent.click(row(page, CHAPTER_B));
+  await expect.poll(() => [page.shown().title, inText(page)]).toEqual(["Chapter B", true]);
+  await expect.poll(() => page.server.isHeld(READ_B)).toBe(true);
+  page.server.editElsewhere(CHAPTER_B);
+  const text = page.server.texts[CHAPTER_B]!;
+  const blocks = [{ manuscript_block_id: blockId(80), text: "New first." }, ...text.blocks! as { manuscript_block_id: string; text: string }[]];
+  page.server.texts[CHAPTER_B] = { ...text, blocks, body: blocks.map((block) => block.text).join("\n") };
+  page.server.release(READ_B);
+  await expect.poll(() => paragraphs(page).length).toBe(COUNT + 1);
+  await page.opened("Chapter B");
+  await frames(3);
+  const { view: [first, top], ...back } = seen(page);
+  await userEvent.keyboard("新");
+  await expect.poll(() => page.server.texts[CHAPTER_B]!.blocks![13]!.text.slice(0, 8)).toBe("B12 江新上的");
+  // The place of the view is a whole number of pixels.
+  expect({ first, near: Math.abs(Number(top) - Number(left.view[1])) <= 1, ...back })
+    .toEqual({ first: left.view[0], near: true, caret: left.caret, inText: true });
+});
+
+it("keeps the last paragraph as the view when only a long candidate after it is in view", async () => {
+  const page = await start((server) => {
+    const blocks = long("A").blocks.slice(0, 2);
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map((block) => block.text).join("\n") };
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: blockId(1), candidate_text: "雾散了。".repeat(900) }] });
+  });
+  await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
+  panel().scrollTop = 1500;
+  await frames(2);
+  const above = paragraphs(page).every((item) => item.getBoundingClientRect().bottom < panel().getBoundingClientRect().top);
+  window.dispatchEvent(new Event("pagehide"));
+  const stored = JSON.parse(localStorage.getItem(KEY)!) as Record<string, { view?: { blockId: string } }>;
+  expect([above, stored[CHAPTER]?.view?.blockId]).toEqual([true, blockId(1)]);
+});
+
+it.each(["Enter", "Space"])("gives the text the focus after 拒绝 with %s of a change whose paragraph is gone", async (key) => {
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: blockId(70) }] });
+  });
+  const button = () => document.querySelector<HTMLButtonElement>(".block-proposal-unavailable [data-proposal-reject]");
+  await expect.poll(button).not.toBeNull();
+  const left = await writesAt(page);
+  button()!.focus({ preventScroll: true });
+  await userEvent.keyboard(key === "Enter" ? "{Enter>6/}" : " ");
+  await expect.poll(button).toBeNull();
+  await frames(3);
+  expect({ ...seen(page), count: paragraphs(page).length }).toEqual({ ...left, count: COUNT });
 });
 
 it("takes the scroll place only in a tab that does not edit, and keeps no place of that tab", async () => {
@@ -278,3 +443,27 @@ it.each((Object.keys(FIELDS) as (keyof typeof FIELDS)[]).flatMap((item) =>
     expect(end === "a click elsewhere" ? { view: view(page), inText: inText(page) } : seen(page))
       .toEqual(end === "a click elsewhere" ? { view: left.view, inText: false } : left);
   });
+
+it.each(["the Project", "a Chapter"] as const)("keeps the title field of %s with its focus and its selection when Enter does not close it", async (item) => {
+  const page = await start((server) => {
+    server.undoEdits = true;
+    server.routes.set(`PATCH ${P}`, () => jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
+      receipt: { ...updateProjectFixture.receipt, project_scope: SCOPE } }));
+  });
+  await writesAt(page);
+  await userEvent.click(document.querySelector(item === "the Project" ? ".project-heading [data-project-menu]" : `li[data-chapter-id="${CHAPTER_B}"] [data-chapter-menu]`)!, { force: true });
+  await userEvent.click(document.querySelector(FIELDS[item][0])!);
+  const field = () => document.querySelector<HTMLInputElement>(FIELDS[item][1]);
+  await expect.poll(() => document.activeElement === field()).toBe(true);
+  await userEvent.keyboard("   {Enter}");
+  await frames(3);
+  const open = document.activeElement === field();
+  // The author leaves the field, comes back into it, and leaves it with the pointer after a real title.
+  await userEvent.keyboard("新的题目");
+  field()!.setSelectionRange(2, 2);
+  field()!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  const selection = [field()!.selectionStart, field()!.selectionEnd];
+  await userEvent.click(document.querySelector(".tree-footer")!, { position: { x: 1, y: 1 } });
+  await frames(3);
+  expect({ open, selection, inText: inText(page) }).toEqual({ open: true, selection: [2, 2], inText: false });
+});

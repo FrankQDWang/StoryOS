@@ -98,7 +98,7 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
 import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
-import { chooseJump, jumpAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
+import { chooseChapter, chooseJump, jumpAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
@@ -430,7 +430,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   });
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId,
     open: (chapterId) => {
-      caretStore.current = { chapterId, selection: CHAPTER_START };
+      chooseChapter(null);
       return selectChapter(chapterId);
     },
     opensChapters,
@@ -470,7 +470,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               selectedChapterId={seenChapterId}
               onSelectChapter={(chapterId, toField) => {
                 // The text of the Chapter takes the focus from its row.
-                if (toField !== true) chooseJump({});
+                if (toField !== true) chooseChapter(document.activeElement);
                 void selectChapter(chapterId, true, toField);
               }}
               focusText={focusText}
@@ -1354,8 +1354,8 @@ function ProjectEditorView({
                 handOverStore.current = typed;
               } else if (!typed.hasInput() && typed.focused() && next.chapter.chapter.chapter_id === typed.chapterId) {
                 // The editor of the Chapter keeps the focus and the caret of a click in the Arriving Chapter (#1934).
-                const selection = typed.selection();
-                caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
+                const kept = typed.caret();
+                caretStore.current = kept && { chapterId: typed.chapterId, kept };
               }
             }
             const clicked = placeRef.current;
@@ -1635,7 +1635,7 @@ function ProjectEditorView({
   if (arrival !== undefined && arriving !== undefined && (input?.chapterId !== arrival
     || (input.revisionId !== arriving.revisionId && !input.hasInput()))) {
     // A newer Revision replaces the text of the Arriving Chapter. A focused editor keeps the focus and the caret.
-    input = createArrivalInput(arrival, arriving, input?.chapterId === arrival && input.focused() ? input.selection()
+    input = createArrivalInput(arrival, arriving, input?.chapterId === arrival && input.focused() ? input.caret()
       : undefined, shownWork);
   }
   inputRef.current = input;
@@ -1694,8 +1694,7 @@ function ProjectEditorView({
   }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, selectedChapter.chapter.chapter_id,
     authoritativeRevision, onStatus]);
   const lastPlaceIn = (chapterId: string) => ({
-    // A source link opens its Chapter at the start.
-    read: () => caretStore.current?.chapterId === chapterId ? undefined : lastPlaceOf(state.project.project_scope, chapterId),
+    read: () => lastPlaceOf(state.project.project_scope, chapterId),
     keep: (left: LastPlace) => { keepLastPlace(state.project.project_scope, chapterId, left, shownTree); } });
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = writing?.snapshot().session.base_snapshot.materialized_revision ?? selectedChapter.chapter.current_revision;
@@ -1717,7 +1716,7 @@ function ProjectEditorView({
             : arrival === undefined ? undefined
             : input === undefined ? { key: "earlier", blocks: editorBlocks }
             : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
-              initialSelection: input.focusAt(),
+              keptCaret: input.startsAt,
               lastPlace: lastPlaceIn(arrival),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
               place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
@@ -1810,8 +1809,8 @@ function ProjectEditorView({
             && (stopShows() || staysRef.current)}
           blocks={editorBlocks}
           arrival={handOver}
-          initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
-          keptCaret={handOver === undefined ? caret?.kept : undefined}
+          initialSelection={handOver === undefined ? caret?.selection : undefined}
+          keptCaret={handOver === undefined ? caret?.kept : handOver.handsOver()}
           lastPlace={lastPlaceIn(selectedChapterId)}
           onSuggestionList={handOver === undefined ? undefined : decideHandOver}
           // A Selection Reference needs saved text, so none is available while the hand-over waits.
@@ -2087,7 +2086,7 @@ function EmptyProjectReadyView({
 }
 
 /** The start of the first paragraph of a Chapter, as a ProseMirror position. */
-const CHAPTER_START: EditorSelection = { anchor: 1, head: 1, atStart: true };
+const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
 
 async function createNewProject(
   title: string,

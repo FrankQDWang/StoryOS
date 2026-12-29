@@ -4,7 +4,14 @@
  * focus of the page for its jump. A later act of the author (a key, a text input, a composition, or a press), or a later
  * choice, ends the latest jump: its Chapter opens, and the focus and the selection stay where the author is.
  */
-interface Choice { at: Element | null; ended: boolean }
+interface Choice {
+  at: Element | null;
+  ended: boolean;
+  /** The Chapter itself and no place in it, so it opens at the last place of the author. */
+  chapter: boolean;
+  /** Its Chapter opened, so the choice tells nothing about a later open. */
+  opened?: true;
+}
 
 const choices = new WeakMap<object, Choice>();
 /** The latest choice of this page. A load has none. */
@@ -47,9 +54,26 @@ export function onAuthorAct(act: () => void): () => void {
 export function chooseJump(jump: object): void {
   listen();
   endLatest();
-  pageChoice.latest = { at: document.activeElement, ended: false };
+  pageChoice.latest = { at: document.activeElement, ended: false, chapter: false };
   choices.set(jump, pageChoice.latest);
 }
+
+/** Records the choice of a Chapter: its row, which has the focus, or a link of the address, with no element. */
+export function chooseChapter(at: Element | null): void {
+  listen();
+  endLatest();
+  pageChoice.latest = { at, ended: false, chapter: true };
+}
+
+/** The Chapter of the latest choice opened, or its jump showed. */
+export function jumpOpens(): void {
+  if (pageChoice.latest !== undefined) pageChoice.latest.opened = true;
+}
+
+const opening = () => pageChoice.latest?.opened === true ? undefined : pageChoice.latest;
+
+/** True when a Chapter that opens now opens for a jump, also for one that a later act ended. */
+export const opensForJump = (): boolean => opening()?.chapter === false;
 
 /** True when a later act of the author ended the jump. */
 export const jumpEnded = (jump: object | undefined): boolean => jump !== undefined && choices.get(jump)?.ended === true;
@@ -71,7 +95,7 @@ function focusCanMove(at: Element | null | undefined): boolean {
 export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCanMove(jump && choices.get(jump)?.at);
 
 /** The same decision for a Chapter that opens at the last place of the author, after a load or the latest choice. */
-export const showsLastPlace = (): boolean => pageChoice.latest?.ended !== true && focusCanMove(pageChoice.latest?.at);
+export const showsLastPlace = (): boolean => opening()?.ended !== true && focusCanMove(opening()?.at);
 
 /**
  * The jump to `place` in a Chapter that opens after the wait of an Author Undo, or `undefined` when the author moved the
@@ -80,7 +104,7 @@ export const showsLastPlace = (): boolean => pageChoice.latest?.ended !== true &
  */
 export function jumpAfterWait<Place extends object>(place: Place, pressed: Element | null): Place | undefined {
   if (!focusCanMove(pressed)) {
-    pageChoice.latest = { at: null, ended: true };
+    pageChoice.latest = { at: null, ended: true, chapter: false };
     return undefined;
   }
   const jump = { ...place };
@@ -88,15 +112,16 @@ export function jumpAfterWait<Place extends object>(place: Place, pressed: Eleme
   return jump;
 }
 
+const dropRepeat = (event: KeyboardEvent) => {
+  if (event.type === "keydown" && event.repeat) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  for (const kind of ["keydown", "keyup"] as const) document.removeEventListener(kind, dropRepeat, true);
+};
+
 /** The key that gives the focus to the text can still be down. Its repeats do not go into the text. */
 export function dropHeldKey(): void {
-  const drop = (event: KeyboardEvent) => {
-    if (event.type === "keydown" && event.repeat) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    for (const kind of ["keydown", "keyup"] as const) document.removeEventListener(kind, drop, true);
-  };
-  for (const kind of ["keydown", "keyup"] as const) document.addEventListener(kind, drop, true);
+  for (const kind of ["keydown", "keyup"] as const) document.addEventListener(kind, dropRepeat, true);
 }
