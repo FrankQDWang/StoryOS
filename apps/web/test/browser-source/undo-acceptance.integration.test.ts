@@ -10,7 +10,7 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
-  heldUndo, listOther, opens, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
+  heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
@@ -70,6 +70,7 @@ it.each<[string, () => Promise<unknown>]>([
 it("takes input in the frame of the answer, before the reads of the candidates end", async () => {
   const workspace = await start();
   await accepted(workspace);
+  const trees = count(workspace, `GET ${P}/manuscript/tree`);
   workspace.server.hold(UNDO);
   await undo();
   await heldUndo(workspace);
@@ -87,7 +88,8 @@ it("takes input in the frame of the answer, before the reads of the candidates e
   workspace.server.release(list);
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, READY, "saved"]);
-  expect(count(workspace, UNDO)).toBe(1);
+  // Only the Undo of a command of the tree reads the tree.
+  expect([count(workspace, UNDO), count(workspace, `GET ${P}/manuscript/tree`)]).toEqual([1, trees]);
 });
 
 it("shows the accepted text again with a sentence when the undo changes nothing", async () => {
@@ -313,6 +315,10 @@ it("keeps the earlier text while the undo has no answer, and finds the result wi
   expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
 });
 
+/** An Undo with no effect. */
+const unchanged = (effect: object) => ({ ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
+  authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect });
+
 it("opens the later Revision of another tab", async () => {
   // The page opens again with a new Editor Session.
   const workspace = await start(ONE, (server) => { server.sessionBases = true; });
@@ -325,12 +331,53 @@ it("opens the later Revision of another tab", async () => {
     server.editElsewhere(CHAPTER);
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Later.\nSecond\nThird",
       blocks: blocks!.map((block, at) => at === 0 ? { ...block, text: "Later." } : block) };
-    return { ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
-      authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect: { kind: "conflicted", reason: "wrong_target_head" } };
+    return unchanged({ kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: server.act("tree", () => {}) });
   };
   await undo();
   await expect.poll(() => [body(workspace), workspace.saveState(), workspace.shown().editable])
     .toEqual(["Later.\nSecond\nThird", "saved", true]);
+});
+
+// Another tab changed the text and took that back, so the Acceptance is the latest open act again, on a later Revision.
+it("takes the Acceptance back at the press after a conflict of only the base", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  await accepted(workspace);
+  server.undo = true;
+  server.undoAnswer = () => {
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, revision: "018f0000-0000-7001-8000-000000263201" };
+    return unchanged({ kind: "conflicted", reason: "wrong_target_head" });
+  };
+  await undo();
+  await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.saveState()]).toEqual([NEW, UNCHANGED, "saved"]);
+  server.undo = false;
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.shown().alert, buttons(), workspace.saveState()])
+    .toEqual([OLD, OLD, undefined, READY, "saved"]);
+  expect(count(workspace, UNDO)).toBe(2);
+});
+
+// The reversal is a later act of the Server, and nothing goes back past it.
+it("goes on to the letter before the Acceptance at the press after a reversal", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  await end(2);
+  await userEvent.keyboard("p");
+  await expect.poll(workspace.saveState).toBe("saved");
+  await accepted(workspace, `${NEW}p`);
+  server.undo = true;
+  server.undoAnswer = () => {
+    const author_action_sequence = server.act("barrier");
+    return { ...undoFixture, receipt: { ...undoFixture.receipt, result: "proposal_revised", author_action_sequence, authoritative_commit_ids: [],
+      authoritative_revision_ids: [], proposal_revision_ids: ["018f0000-0000-7001-8000-000000263202"] },
+    effect: { kind: "reversal_required", proposal_id: "018f0000-0000-7001-8000-000000263203",
+      proposal_revision_id: "018f0000-0000-7001-8000-000000263202", author_action_sequence, source_sequence: "2" } };
+  };
+  await undo();
+  await expect.poll(() => [body(workspace), workspace.footer(), workspace.saveState()]).toEqual([`${NEW}p`, "", "saved"]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.shown().alert, workspace.saveState()]).toEqual([NEW, NEW, undefined, "saved"]);
+  expect(count(workspace, UNDO)).toBe(1);
 });
 
 it("shows the other Chapter at a click during the wait, and the switch waits for the undo", async () => {
@@ -406,20 +453,6 @@ it("takes the move of a Chapter after ⌘Z ⌘Z back only with a later press", a
   await undo();
   await expect.poll(titles).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
   expect([body(workspace), cards(), count(workspace, UNDO)]).toEqual([OLD, PART, 2]);
-});
-
-it("has no record after a reload, and waits as before", async () => {
-  const workspace = await start();
-  await accepted(workspace);
-  await workspace.reload();
-  await expect.poll(() => workspace.shown().editable).toBe(true);
-  await end(0);
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
-  expect([body(workspace), cards(), workspace.footer()]).toEqual([NEW, [], "正在撤销…"]);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), buttons(), workspace.footer()]).toEqual([OLD, READY, ""]);
 });
 
 const REMOVAL = { ...FIRST_PART, operation_kind: "removal", candidate_text: "", explanation: "Not needed." };

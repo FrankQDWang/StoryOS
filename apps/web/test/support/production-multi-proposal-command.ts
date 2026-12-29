@@ -225,7 +225,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await page.unroute(editRoute, undefined);
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     phase = "undo-secondary-edit";
-    // Root Undo of a secondary candidate edit restores that Operation (#971).
+    // ⌘Z of a secondary candidate edit restores that Operation (#971). This pause ends the step of the text before it (ADR 0151).
+    await page.waitForTimeout(600);
     const saved = (await getProposal({ ...options, proposalId })).proposal;
     const savedHistory = await retainedHistory(saved.revision_id);
     await page.keyboard.insertText(' Undo me.');
@@ -234,11 +235,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       .toBe(`${manualText} Undo me.`);
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     const undone = (await getProposal({ ...options, proposalId })).proposal;
-    // After a reload the page has no step of its own, so the key is Author Undo (#2577).
-    await page.reload();
-    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
-    await expect(candidate()).toHaveAttribute('data-proposal-eligibility', 'eligible');
-    const undoResponse = page.waitForResponse(response => response.url().endsWith('/author-actions/undo')
+    const undoResponse = page.waitForResponse(response => editRoute(new URL(response.url()))
       && response.request().method() === 'POST');
     await page.keyboard.press('ControlOrMeta+Z');
     assert.equal((await undoResponse).status(), 200);

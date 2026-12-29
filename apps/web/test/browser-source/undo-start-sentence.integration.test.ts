@@ -8,7 +8,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
-import { rename, undo } from "./undo-decision-page.ts";
+import { createsD, rename, undo } from "./undo-decision-page.ts";
 
 // The sentence `正在撤销…` of an Author Undo shows in the save state line from the key to the end of the Undo
 // (ADR 0123, #2303). Each end shows the page of `main`.
@@ -35,6 +35,14 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 const line = (workspace: Workspace) => ({ line: workspace.footer(), failure: workspace.failure(),
   alert: workspace.shown().alert });
 
+/** The new Chapter D. The Undo of it gets `answer`, and no text of its result shows before that. */
+async function withNewChapter(answer: unknown) {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, deleteChapter: true }); });
+  await createsD(workspace);
+  Object.assign(workspace.server, { undoEdits: false, undo: true, undoAnswer: answer });
+  return workspace;
+}
+
 /** Presses the Undo key in the editor while the request `name` of the Undo waits. */
 async function undoWithHeld(workspace: Workspace, name = UNDO) {
   workspace.server.hold(name);
@@ -55,7 +63,7 @@ it.each([
   { name: "with no known effect", answer: { ...conflicted, effect: { kind: "later" } },
     end: { line: "需要处理", failure: "Author Undo did not compensate" } },
 ])("shows 正在撤销… from the key until the end $name, and then the page of that end", async ({ answer, end }) => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = answer; });
+  const workspace = await withNewChapter(answer);
   const before = line(workspace);
   const pages = recordPages(() => line(workspace));
   await undoWithHeld(workspace);
@@ -67,20 +75,22 @@ it.each([
 });
 
 it("sends the Undo of a second key after the end of the first, and keeps 正在撤销… until then", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
+  const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, deleteChapter: true }); });
+  await rename();
+  await createsD(workspace);
   await undoWithHeld(workspace);
   // The editor is read-only during the first Undo, so the focus is on the page.
   await undo();
   expect(workspace.footer()).toBe(UNDOING);
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([UNDO]);
   workspace.server.release(UNDO);
-  await expect.poll(() => [new Set(workspace.server.undoKeys).size, workspace.footer(), workspace.saveState()])
-    .toEqual([2, "", "saved"]);
+  await expect.poll(() => [new Set(workspace.server.undoKeys).size, workspace.footer(), workspace.saveState(),
+    workspace.button(CHAPTER_B).textContent]).toEqual([2, "", "saved", "Chapter B"]);
 });
 
-// A switch during an Undo waits for its end, so Chapter A keeps `正在撤销…`, and Chapter B shows no Undo sentence.
-it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and shows Chapter B with no Undo sentence", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
+// A switch during an Undo waits for its end, so Chapter D keeps `正在撤销…`, and Chapter B shows no Undo sentence.
+it("keeps 正在撤销… on Chapter D while a switch waits for the Undo, and shows Chapter B with no Undo sentence", async () => {
+  const workspace = await withNewChapter(compensated);
   workspace.server.hold(READ_B);
   await undoWithHeld(workspace);
   const pages = recordPages(() => ({ title: workspace.shown().title, line: workspace.footer() }));
@@ -89,17 +99,20 @@ it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and sh
   // The switch sends nothing while the Undo waits.
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); });
   expect({ sent: workspace.server.requests.slice(clicked), title: workspace.shown().title, line: workspace.footer() })
-    .toEqual({ sent: [], title: "Chapter A", line: UNDOING });
+    .toEqual({ sent: [], title: "Chapter D", line: UNDOING });
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-  expect(pages.stop()).toEqual([{ title: "Chapter A", line: UNDOING },
-    { title: "Chapter A", line: "" }, { title: "Chapter A", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
+  expect(pages.stop()).toEqual([{ title: "Chapter D", line: UNDOING },
+    { title: "Chapter D", line: "" }, { title: "Chapter D", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
 });
 
-it("shows 正在撤销… for the key in an Arriving Chapter, and sends one Undo after the arrival", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
+it.each([["a rename", true], ["no act", false]])("does the key in an Arriving Chapter after the arrival with %s of this page", async (_name, acts) => {
+  const workspace = await openWorkspace((server) => { server.undoEdits = true; });
+  if (acts) await rename();
+  // An act of another tab.
+  else workspace.server.act("tree", () => {});
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
@@ -110,6 +123,6 @@ it("shows 正在撤销… for the key in an Arriving Chapter, and sends one Undo
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   workspace.server.release(READ_B);
   await expect.poll(() => (workspace.ready() as { arriving?: string }).arriving).toBeUndefined();
-  await expect.poll(() => [workspace.footer(), workspace.server.answered.filter((name) => name === UNDO)]).toEqual(["", [UNDO]]);
-  expect(pages.stop()).toEqual(["", UNDOING, ""]);
+  await expect.poll(() => [workspace.footer(), workspace.server.answered.filter((name) => name === UNDO)]).toEqual(["", acts ? [UNDO] : []]);
+  expect(pages.stop()).toEqual(acts ? ["", UNDOING, ""] : [""]);
 });

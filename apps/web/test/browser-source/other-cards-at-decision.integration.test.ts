@@ -277,18 +277,18 @@ it("shows no sentence of a candidate that is not available beside a kept card", 
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
-/** The other card from the press of ⌘Z to the end of the reads. It `waits` for an Undo whose text the page does not know. */
-async function atUndo(workspace: Workspace, waits: boolean, held_: () => Promise<unknown>) {
+/** The other card from the press of ⌘Z to the end of the reads. */
+async function atUndo(workspace: Workspace, held_: () => Promise<unknown>) {
   const before = card();
   const shown = eachFrame(card);
   workspace.server.hold(UNDO);
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await held(workspace, UNDO);
   await frames(3);
-  expect(card().waits).toEqual([waits]);
+  expect(card().waits).toEqual([false]);
   await held_();
   const { waits: _waits, ...same } = before;
-  return () => { expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: waits ? ["[false]", "[true]"] : ["[false]"] }); };
+  return () => { expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]"] }); };
 }
 
 it("keeps the other card at the Author Undo of an Acceptance until the end of the reads", async () => {
@@ -297,7 +297,7 @@ it("keeps the other card at the Author Undo of an Acceptance until the end of th
   await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
   await frames(5);
   const read = `GET ${P}/proposals/018f0000-0000-7001-8000-000000257801`;
-  const same = await atUndo(workspace, false, async () => {
+  const same = await atUndo(workspace, async () => {
     // The list has the two Proposals, and the read of the one that came back is open.
     workspace.server.hold(PROPOSAL_READ);
     workspace.server.hold(read);
@@ -309,32 +309,6 @@ it("keeps the other card at the Author Undo of an Acceptance until the end of th
     workspace.server.release(PROPOSAL_READ);
   });
   await expect.poll(() => buttons("[data-proposal-operation-id]")).toEqual([...READY, ...READY]);
-  await frames(3);
-  same();
-});
-
-it.each(["an Acceptance from before the load", "a save from before the load"])("keeps the other card at the Author Undo of %s", async (act) => {
-  const workspace = await start("another Proposal");
-  if (act.startsWith("an Acceptance")) {
-    await click("[data-proposal-accept]");
-    await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
-  } else {
-    await applyTrustedInput({ operation: "click_block_end", block: 1 });
-    await userEvent.keyboard("x");
-    await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Base\nSecondx\nThird", "saved"]);
-  }
-  await workspace.reload();
-  await expect.poll(() => buttons()).toEqual(READY);
-  await frames(5);
-  const same = await atUndo(workspace, true, async () => {
-    workspace.server.hold(LIST);
-    workspace.server.release(UNDO);
-    await held(workspace, LIST);
-    await frames(5);
-    expect(card().waits).toEqual([false]);
-    workspace.server.release(LIST);
-  });
-  await expect.poll(() => [workspace.shown().body, card().waits]).toEqual(["Base\nSecond\nThird", [false]]);
   await frames(3);
   same();
 });

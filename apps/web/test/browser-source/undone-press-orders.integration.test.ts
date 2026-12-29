@@ -15,7 +15,6 @@ import { NEW, OLD, P2, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UN
 // waits for the presses goes on after the last one.
 useDecisionPage();
 
-const UNDOING = "正在撤销…";
 const EXPORT = `POST ${P}/manuscript/exports`;
 const REVERSAL = { ...undoFixture, receipt: { ...undoFixture.receipt, result: "proposal_revised", author_action_sequence: "9",
   authoritative_commit_ids: [], authoritative_revision_ids: [], proposal_revision_ids: ["018f0000-0000-7001-8000-000000000472"] },
@@ -62,14 +61,13 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
 });
 
 it("ends a press whose change is not the one that showed, and takes no later rename back", async () => {
-  // The page has no record of the act from before its load.
-  const workspace = await decided(["reject", "reject"], "", (server) => { server.act("plain"); });
+  const workspace = await decided(["reject", "reject"], "", undefined, 2, (page) => letter(page, "x"));
   await pressed(workspace, 2);
   await rename();
   noCardOnce(workspace.server);
   workspace.server.release(UNDO);
   await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, RENAME_B]);
-  await expect.poll(() => page(workspace)).toEqual([...RESTS(OLD, PART).slice(0, -1), UNCHANGED]);
+  await expect.poll(() => page(workspace)).toEqual([...RESTS(`${OLD}x`, PART).slice(0, -1), UNCHANGED]);
   await frames(10);
   expect([workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), workspace.shown().alert]).toEqual(["Chapter B!", 2, UNCHANGED]);
 });
@@ -92,7 +90,7 @@ it.each(["nothing is there before it", "a candidate has a letter and its deletio
   noCardOnce(workspace.server);
   workspace.server.release(UNDO);
   await expect.poll(() => [before, ...page(workspace), answers(workspace, [UNDO, RENAME_B])])
-    .toEqual([before, ...RESTS(OLD, SECOND_CARD).slice(0, -1), UNCHANGED, [UNDO, RENAME_B]]);
+    .toEqual([before, ...RESTS(OLD, SECOND_CARD), [UNDO, RENAME_B]]);
 });
 
 it("shows the change before a card that cannot come back in the frame of the answer", async () => {
@@ -219,14 +217,13 @@ it("ends the later press when the full disk does not take the text of a press, a
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("does a press for an act from before the load, and then a rename", async () => {
-  // The page does not know the act from before its load, so the third press does not show.
+it("does nothing at a third press for two decisions, and then a rename", async () => {
   const workspace = await decided(["reject", "reject"], "", (server) => { server.act("plain"); });
   await pressed(workspace, 3);
-  expect(workspace.footer()).toBe(UNDOING);
+  expect(workspace.footer()).toBe("");
   await rename();
   workspace.server.release(UNDO);
-  await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, UNDO, RENAME_B]);
+  await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, RENAME_B]);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
 });
 

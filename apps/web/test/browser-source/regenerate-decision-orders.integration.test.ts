@@ -65,7 +65,7 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
       coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 3 } })));
   const answers: string[] = [];
   const view = { refreshKey: 0 };
-  const histories = createChapterHistories();
+  const histories = createChapterHistories(() => ({ confirmed: undefined, entries: [] }));
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: run,
       decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { requestRecord: record.source, histories,

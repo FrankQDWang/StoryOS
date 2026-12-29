@@ -200,7 +200,7 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
 }
 
 /**
- * A letter in the Chapter, a letter in a candidate and its undo, a reload, and a letter in the candidate, a pause, and
+ * A letter in the Chapter, a letter in a candidate and its undo, and a letter in the candidate, a pause, and
  * its deletion, with the real Server (ADR 0150). ⌘Z gives the letter back, the next one takes it away, and the third one
  * takes the letter of the Chapter back.
  */
@@ -226,8 +226,6 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
   await saved(2, `${text}y`);
   await page.keyboard.press("ControlOrMeta+z");
   await saved(3, text);
-  await page.reload();
-  await expect(candidate).toHaveText(text);
   await candidate.click();
   await page.keyboard.press("End");
   await page.keyboard.type("z");
@@ -242,7 +240,7 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
   await saved(7, text);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(chapterBlocks).toEqual(TEXTS);
-  await saved(7, text);
+  await saved(8, text);
   expect(await blocks.allTextContents()).toEqual(TEXTS);
   const sent = (edits as { request: { compensated_source_sequence?: string }; body: ApplyAuthorEditResponse | null }[])
     .map(({ request, body }) => ({ names: request.compensated_source_sequence, kind: body?.effect.kind,
@@ -250,7 +248,8 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
         ? body.effect.author_action_sequence : undefined }));
   expect(sent.map(({ names, kind }) => [names, kind])).toEqual([[undefined, "authoritative_applied"],
     [undefined, "proposal_revised"], [sent[1]!.action, "proposal_revised"], [undefined, "proposal_revised"],
-    [undefined, "proposal_revised"], [sent[4]!.action, "proposal_revised"], [sent[3]!.action, "proposal_revised"]]);
+    [undefined, "proposal_revised"], [sent[4]!.action, "proposal_revised"], [sent[3]!.action, "proposal_revised"],
+    [sent[0]!.action, "authoritative_applied"]]);
   await page.close();
 }
 

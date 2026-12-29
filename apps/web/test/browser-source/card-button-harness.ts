@@ -71,7 +71,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
   const ends: string[] = [];
   const list: { heads: readonly string[] | undefined } = { heads: undefined };
   let writing: Writing;
-  const histories = createChapterHistories();
+  const histories = createChapterHistories(() => ({ confirmed: undefined, entries: [] }));
   const history = histories.of(test.workspace.session.base_snapshot.chapter_id).edits;
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,

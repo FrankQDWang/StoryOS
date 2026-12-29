@@ -89,19 +89,15 @@ it.each([["the only Chapter", "comes", EMPTY], ["one of three", "comes", NEXT], 
     expect(after.filter((name) => name.includes(chapter))).toEqual([]);
   });
 
-it("gives the deleted only Chapter back with one ⌘Z after a late save, and keeps the text in the list", async () => {
+it("takes the delete of another tab not back at ⌘Z after a late save, and keeps the text in the list", async () => {
   const workspace = await lateSave("the only Chapter");
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => page(workspace)).toEqual({ title: "Chapter C", editable: true, attention: false,
-    kept: ["Gamma!"], reason: true });
-  expect([workspace.shown().body, workspace.server.requests.filter((name) => name === UNDO).length]).toEqual(["Gamma", 1]);
-  // The open puts the caret at the start of the Chapter.
-  await expect.poll(() => document.activeElement === workspace.editor()).toBe(true);
-  await workspace.typeAtEnd("z");
-  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Gammaz", "saved"]);
+  await new Promise(requestAnimationFrame);
+  expect([page(workspace), workspace.server.requests.filter((name) => name === UNDO).length])
+    .toEqual([{ ...EMPTY, kept: ["Gamma!"], reason: true }, 0]);
 });
 
 it("goes on when the read of the tree has the Chapter", async () => {
@@ -138,7 +134,9 @@ it("keeps the text that never went to the Server in the list when the Chapter co
   await workspace.reload();
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
-  await userEvent.keyboard("{Meta>}z{/Meta}");
+  // The other tab takes its delete back.
+  workspace.server.undoElsewhere();
+  await workspace.reload();
   await expect.poll(() => page(workspace)).toMatchObject({ title: "Chapter C", editable: true, attention: false, kept: ["Gamma!"] });
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER_C]!.body])
     .toEqual(["Gamma", "saved", "Gamma"]);

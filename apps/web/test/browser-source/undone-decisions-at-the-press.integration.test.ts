@@ -9,8 +9,7 @@ import { ONE, ROUTES, THIRD, THIRD_PART, TWO, click, suggestOther, useDecisionPa
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES } from "../../src/undo-sentences.ts";
-import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end,
-  frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
+import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0151).
@@ -311,6 +310,8 @@ it("shows a decision again after a reload when its Undo did not go out", async (
   await workspace.reload();
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, SECOND_CARD));
   expect(count(workspace, UNDO)).toBe(1);
+  // The decision is from before the load now.
   await undo();
-  await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
+  await frames(5);
+  expect([page(workspace), count(workspace, UNDO)]).toEqual([RESTS(OLD, SECOND_CARD), 1]);
 });
