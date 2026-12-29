@@ -8,6 +8,7 @@ import { recordPages } from "./at-click-support.ts";
 import { baseColour } from "./base-colour.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { jsonResponse } from "./scenario.ts";
+import { shortLimits } from "./undo-decision-page.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
 
@@ -220,6 +221,22 @@ it("shows the title buttons and the create button as disabled while a Project op
       create: { disabled: true, background: INK, colour: FAINT, cursor: "default" } },
     unexpected: [],
   });
+});
+
+// Issue 2576: a request with no answer ends the wait, as a failed one does.
+it.each([
+  ["an open", `GET /api/v1/projects/${PROJECTS[0][0]}`, [`GET /api/v1/projects/${PROJECTS[0][0]}`]],
+  ["a create", "POST /api/v1/projects", ["POST /api/v1/projects", "POST /api/v1/projects"]],
+])("ends %s that gets no answer", async (name, request, requests) => {
+  shortLimits();
+  const { root, sent } = await openHome(false, { request, gate: new Promise<void>(() => {}) });
+  if (name === "an open") root.querySelector<HTMLButtonElement>(".project-row > button[data-project-id]")!.click();
+  else {
+    root.querySelector<HTMLInputElement>(".project-create input[name=title]")!.value = "New Novel";
+    root.querySelector<HTMLButtonElement>(".project-create button")!.click();
+  }
+  await expect.poll(() => root.querySelector("h1")?.textContent).toBe("StoryOS 无法打开项目");
+  expect(sent.filter((item) => item === request)).toEqual(requests);
 });
 
 // ADR 0123: one sentence below the create form from the click until the open or the create ends. A refused

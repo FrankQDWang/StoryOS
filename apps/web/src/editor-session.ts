@@ -12,6 +12,7 @@ import type {
   Release1ProtocolProfile,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorState, EditorWorkspace, JournalPartition, ProjectReadyState } from "./editor-types.ts";
+import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { moveEarlierTexts } from "./earlier-text.ts";
 import { sessionWithState } from "./text-save.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -327,11 +328,13 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto,
   } = options;
   const scope = project.project_scope;
+  // The owner of the texts has its own limits, so it gets the `fetch` of the page.
+  const limited = limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {});
   const started = (async () => {
     const texts = await openProjectTexts(options);
     if (texts.snapshot().session === undefined) await texts.sentEnds(LOAD_SAVE_WAIT_MS);
     const name = storedName(scope);
-    const read = !name ? undefined : await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: name, fetchImpl })
+    const read = !name ? undefined : await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: name, fetchImpl: limited })
       // A failed request changes nothing of the stored Session, and the next load tries again.
       .catch((error: unknown) => { if (!endRepeats(error)) throw error; });
     return { texts, read: read ?? undefined,
@@ -345,7 +348,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       try {
         const start = await started;
         database = start.database;
-        const opened = await finishEditorWorkspace(start, { baseUrl, project: now, chapter, profile, fetchImpl, cryptoImpl });
+        const opened = await finishEditorWorkspace(start, { baseUrl, project: now, chapter, profile, fetchImpl: limited, cryptoImpl });
         if (opened.editor.kind !== "editor-in-other-tab") return opened;
         // Another tab took the edit during the open (ADR 0166). That tab has the texts and makes the Session.
         await closeUnsavedTexts();

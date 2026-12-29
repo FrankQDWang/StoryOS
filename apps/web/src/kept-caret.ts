@@ -1,13 +1,32 @@
 import type { Node } from "@tiptap/pm/model";
 
+import type { DraftReference } from "./selection-reference-draft.ts";
+
 type Block = { manuscript_block_id: string; text: string };
 
 /** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
 export type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
-/** The selection of an editor part for the next one: `blocks` has the Blocks of its text, and `focused` gives the focus. */
-export interface KeptCaret { readonly selected: Selected; readonly blocks: readonly string[]; readonly focused: boolean }
+/** The open card of a selection: its typed text, the selected text, and the selection in its field when that has the focus. */
+export interface KeptCard {
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+  readonly selectedText: string;
+  readonly entries: readonly Omit<DraftReference, "key">[];
+  readonly field: readonly [number | null, number | null] | undefined;
+}
+/**
+ * The selection of an editor part for the next one: `blocks` has the Blocks of its text, and `focused` gives the focus.
+ * `card` is its open card.
+ */
+export interface KeptCaret {
+  readonly selected: Selected;
+  readonly blocks: readonly string[];
+  readonly focused: boolean;
+  readonly card?: KeptCard | undefined;
+}
 
 const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
 export const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);

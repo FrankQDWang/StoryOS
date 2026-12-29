@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { CHAPTER } from "./scenario.ts";
 import { losesFirst } from "./undo-decision-page.ts";
 
@@ -38,7 +39,7 @@ const menu = async (undo: boolean, redo = false) => {
   await click("[data-manuscript-more]");
   const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] [data-menu-row]")]
     .map((row) => [row.textContent, !row.disabled]);
-  await expect.poll(rows).toEqual([["撤销⌘Z", undo], ["重做⇧⌘Z", redo]]);
+  await expect.poll(rows).toEqual([[MAC ? "撤销⌘Z" : "撤销Ctrl+Z", undo], [MAC ? "重做⇧⌘Z" : "重做Ctrl+Shift+Z", redo]]);
 };
 
 /** A Project with the one Chapter C, and `prepare` on its Server. */

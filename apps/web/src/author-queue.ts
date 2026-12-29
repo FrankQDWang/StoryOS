@@ -1,3 +1,5 @@
+import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
 import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
@@ -112,12 +114,13 @@ export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, r
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
 /**
- * `action` is the Author Action, or null when the page does not know it or when nothing changed. `treeRead` is false
+ * `action` is the Author Action, or null when the page does not know it or when nothing changed. `open` is the Current
+ * Chapter after a delete, when its answer gave it. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
  * answer. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
  * failed, and the author deleted its item already.
  */
-export type ActEnd = { kind: "applied"; action: string | null } | { kind: "dropped" | "deleted" }
+export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState } | { kind: "dropped" | "deleted" }
   | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined };
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
@@ -319,7 +322,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       const effect = answer!.effect.kind === "authoritative_applied" ? answer!.effect : undefined;
       const action = effect === undefined ? null : answer!.receipt.author_action_sequence;
       // The tree can have the act already, from the read or from later acts when the answer is a stored one.
-      return end(head, { kind: "applied", action }, effect === undefined ? kind.apply(now, act)
+      return end(head, { kind: "applied", action, ...act.kind === "delete" ? { open: answer!.project.open } : {} }, effect === undefined ? kind.apply(now, act)
         : BigInt(effect.tree_revision) > BigInt(now.tree_revision)
           ? { ...kind.apply(now, act), tree_revision: effect.tree_revision } : now);
     }

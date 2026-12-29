@@ -1228,8 +1228,9 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   /** The number of stay timers that a stay of the pointer on a Chapter starts. A Chapter with a copy starts none. */
   const stayTimers = (chapterId: string) => {
+    const early = new Set(stays);
     pointer(chapterId, true);
-    const started = stays.filter((timer) => !timer.cleared && !timer.fired).length;
+    const started = stays.filter((timer) => !early.has(timer) && !timer.cleared && !timer.fired).length;
     pointer(chapterId, false);
     return started;
   };

@@ -1,6 +1,7 @@
 import type {
   GetManuscriptTreeResponse, ProseChangeLocationInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { useDecidedChanges } from "./decided-changes.ts";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
@@ -25,6 +26,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
   onNavigate?: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const readOnly = useReadOnlyTab();
+  const decided = useDecidedChanges();
   return <div className="proposal-locations">
     {locations.map((location, index) => {
       const outcome = location.outcome;
@@ -39,7 +41,8 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
         .filter(item => item.chapter_id === location.chapter_id && item.outcome.kind !== "refused").length;
       const title = `${chapter} · 第${place}处修改`;
       // A closed change has no candidate in the manuscript, so its row starts no jump.
-      if (location.current !== null && location.current.closure !== "open") {
+      if (location.current !== null && location.current.closure !== "open"
+        || decided.has(`${outcome.proposal_id}:${outcome.operation_id}`)) {
         return <p key={outcome.operation_id} data-proposal-location-closed={outcome.operation_id}>
           <span className="location-title">{title}</span>
           <span className="location-reason">{location.explanation}</span></p>;

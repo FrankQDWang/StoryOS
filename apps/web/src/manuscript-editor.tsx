@@ -47,7 +47,7 @@ import { jumpEnded, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
-import { SelectionCard } from "./selection-card.tsx";
+import { SelectionCard, type SelectionCardControls } from "./selection-card.tsx";
 import type { HistoryControls } from "./manuscript-more.tsx";
 import { HISTORY_MOVE, candidateText, changedEnd, applyStep, hasCard, isAway, undoClock,
   type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark } from "./chapter-edit-history.ts";
@@ -464,6 +464,8 @@ export function ManuscriptEditor({
     isAway: (move, step) => isAway(editor.state, move, step),
     refuses: (blockIds) => { refuseInputRef.current([...blockIds]); },
   }, [editor]);
+  const cardRef = useRef<SelectionCardControls>(null);
+  const [keptCard] = useState(() => keptCaret?.current?.card);
   useImperativeHandle(historyControls, () => ({
     can: (move) => {
       if (editor === null || editorStoppedRef.current?.() === true) return false;
@@ -472,8 +474,19 @@ export function ManuscriptEditor({
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
-    caret: () => editor === null ? undefined : { selected: selectedPlaces(editor.state.doc, editor.state.selection),
-      blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), focused: editor.view.hasFocus() },
+    caret: () => {
+      if (editor === null) return undefined;
+      // A card with no text closes when the editor takes no input. A card with text stays, and `takeCard` gives it later.
+      const card = cardRef.current?.card();
+      return { selected: selectedPlaces(editor.state.doc, editor.state.selection), focused: editor.view.hasFocus(),
+        blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)), card: card?.text === "" ? card : undefined };
+    },
+    takeCard: () => {
+      const card = cardRef.current?.take();
+      return editor === null || card === undefined ? undefined : { card, focused: editor.view.hasFocus(),
+        selected: selectedPlaces(editor.state.doc, { anchor: card.from, head: card.to }),
+        blocks: blockIdsOf(readManuscriptParagraphs(editor.state.doc)) };
+    },
     showCaret,
   }));
   /**
@@ -1006,7 +1019,7 @@ export function ManuscriptEditor({
     </p>
     {referenceSource === undefined || readOnlyTab ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
-        onShown={setCardShown} />}
+        onShown={setCardShown} controls={cardRef} kept={keptCard} />}
     <ParagraphHandle editor={editor} editable={editable && arrival === undefined} cardShown={cardShown}
       source={referenceSource} tracked={trackedReferencesRef.current} />
   </>;

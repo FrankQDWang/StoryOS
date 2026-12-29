@@ -16,6 +16,7 @@ import { editorParagraphs } from "./chapter-copies.ts";
 import type { ChapterHistories } from "./chapter-edit-history.ts";
 import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
+import { changesDecided, changesShow } from "./decided-changes.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { closesEditor, type DecisionEntry, type DecisionQueue, isBlind, isDecision, type UndoEntry, undosOf } from "./author-queue.ts";
@@ -769,6 +770,8 @@ export function BlockProposalDisplay({
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
+  // ⌘Z of an Acceptance gives the change to a new Proposal, so only the card of a read ends the decision of a change.
+  useEffect(() => { changesShow(readCards.filter((card) => shown.cards.some(samePart(card))).map((card) => `${card.proposalId}:${card.operationId}`)); });
   // The Undo of an Acceptance puts the caret at the change. The one of a Rejection changes no text.
   const givenBack = undos.at(-1) === textUndo ? undefined : undos.at(-1)?.change?.cards.at(-1)?.operationId;
   useEffect(() => {
@@ -905,11 +908,16 @@ export function BlockProposalDisplay({
     holdCandidateReferences(scope, proposalId, operationIds);
     onDecisionPress?.();
     const work = shownWork?.start();
+    const changes = (operationIds === "*" ? proposal.operations.map((item) => item.operation_id) : operationIds)
+      .map((id) => `${proposalId}:${id}`);
     decisions.decide({ kind, chapterId, target, operationIds, proposal, cards: projections.filter(ofDecision({ proposalId, operationIds })) },
       editorProps.persistWorkspace.texts.press(), (applied) => {
         work?.(applied ? "saved" : "not_saved");
-        if (!applied) releaseCandidateReferences(scope, proposalId, false, operationIds);
+        if (applied) return;
+        releaseCandidateReferences(scope, proposalId, false, operationIds);
+        changesShow(changes);
       });
+    changesDecided(changes);
   };
 
   /** Shows an answer. `checks`: the Server did not take the decision, and it can have a later text. */
