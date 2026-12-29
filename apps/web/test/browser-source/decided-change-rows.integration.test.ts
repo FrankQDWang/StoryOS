@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
@@ -80,13 +80,18 @@ it("keeps the row of a rejected change with no jump in another Chapter", async (
 });
 
 it("gives the jump of a change back when the Server refuses its 拒绝", async () => {
-  await openRows((server) => {
+  const { server } = await openRows((server) => {
     reroute(server, ROUTES.reject, async (_before, init) => jsonResponse(await rejectionAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL,
       { kind: "refused", reason: "stale_proposal_revision" })));
   });
   await expect.poll(jumps).toEqual([true, true]);
+  const check = `GET ${P}/chapters/${CHAPTER}`;
+  server.hold(check);
   await click(button("reject"));
-  await expect.poll(jumps).toEqual([true, true]);
+  // The arrow comes back with the card, and not after the check of the text.
+  await expect.poll(() => server.isHeld(check)).toBe(true);
+  expect(jumps()).toEqual([true, true]);
+  server.release(check);
   await expect.poll(() => document.querySelector(button("reject"))).not.toBeNull();
 });
 
