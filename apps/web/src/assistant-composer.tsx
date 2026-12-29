@@ -159,8 +159,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const taken = useRef<TakenSend>(undefined);
   // True from the take of a message until the request record has it.
   const waits = useRef(false);
-  // The text of the field since a message came back whose request record stays, and the message of the field without it.
-  const cameBack = useRef<{ shown: string; own: DraftMessage }>(undefined);
+  // The field after a message came back whose request record stays, and its message without that one. It ends at the first
+  // change of the text or of the Skills, and at the next send.
+  const cameBack = useRef<{ shown: DraftMessage; own: DraftMessage }>(undefined);
   const composerBox = useRef<HTMLFormElement>(null);
   const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value), composer: composerBox });
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
@@ -223,7 +224,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
         saveRunControl({ ...intent, resend: true });
       } else clearRunControl(intent);
-      // A retained card message is in the Conversation, also when the author opened another one or the composer ended.
+      // A retained card message is in the Conversation, also when the author opened another one.
       const card = intent.kind === "guidance" && intent.card === true;
       if (response.effect.kind === "retained" && card) clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
       setPending(undefined);
@@ -302,7 +303,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (context === undefined) return;
     const back = taken.current;
     const field = { text: latestMessage.current, skills: picker.newest() };
-    writeMessageDraft(context.scope, { field: cameBack.current?.shown === field.text ? cameBack.current.own : field,
+    const shown = cameBack.current?.shown;
+    if (shown?.text !== field.text || shown.skills !== field.skills) cameBack.current = undefined;
+    writeMessageDraft(context.scope, { field: cameBack.current?.own ?? field,
       ...(back === undefined || "regenerate" in back || !waits.current ? {}
         : { waiting: { text: back.draft, skills: back.skills } }) });
   };
@@ -341,6 +344,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const take = (draftText: string, references: SentReferences, sent: SentSkills | undefined, card = false) => {
     taken.current = { draft: draftText, skills: sent?.references ?? [] };
     waits.current = true;
+    cameBack.current = undefined;
     if (!card) setMessage(() => "");
     setHiddenKeys(references.keys);
     if (sent !== undefined) picker.take(sent.references);
@@ -363,9 +367,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (context !== undefined) cardToField(context.scope);
     const own = { text: latestMessage.current, skills: picker.newest() };
     setMessage((now) => now.length === 0 ? back.draft : `${back.draft}\n${now}`);
-    cameBack.current = recorded ? { shown: latestMessage.current, own } : undefined;
     setHiddenKeys([]);
     if (back.skills.length > 0) picker.restore(back.skills);
+    cameBack.current = recorded ? { shown: { text: latestMessage.current, skills: picker.newest() }, own } : undefined;
   };
   // The Server refused the Skills, so they do not go back.
   const skillsRefused = () => {

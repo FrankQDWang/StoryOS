@@ -18,7 +18,7 @@ const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 
 /** Where `MESSAGE` is: in the field, in a wait for the save, in the wait for its tree read, or on its way to the Server. */
-type Place = "field" | "save" | "tree read" | "command";
+type Place = "field" | "save" | "tree read" | "command" | "lost command";
 
 /** Puts `MESSAGE` with a Skill at `place`. No answer of the Server comes for the step of that place. */
 async function messageAt(place: Place) {
@@ -35,6 +35,7 @@ async function messageAt(place: Place) {
     }
     if (request === `POST ${PREFIX}/agent-runs`) {
       routes.push("agent-runs");
+      if (place === "lost command") throw new TypeError("Failed to fetch");
       return new Promise<Response>(() => {});
     }
     if (request === `GET ${PREFIX}/activity`) {
@@ -87,6 +88,15 @@ async function messageAt(place: Place) {
       skills: host.querySelectorAll("[data-skill-chip]").length,
       message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
     }),
+    settle,
+    /** The author types `text` as the text of the field. */
+    async types(text: string) {
+      const field = host.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    },
     async close() {
       await panel.close();
       expect(unexpected).toEqual([]);
@@ -157,6 +167,28 @@ it.each((["field", "save", "tree read", "command"] as const).flatMap((place) =>
       await message.close();
     }
   });
+
+// The turn has the message, so the field of the next view has it only after an edit of the author.
+it.each([
+  ["no edit", async () => {}, { composer: "", skills: 0 }],
+  ["the removal of a Skill", async () => { await act(async () => { document.querySelector<HTMLElement>("[data-remove-skill]")!.click(); }); },
+    { composer: MESSAGE, skills: 0 }],
+  ["the same text typed again", async (message: Awaited<ReturnType<typeof messageAt>>) => {
+    await message.types("");
+    await message.types(MESSAGE);
+  }, { composer: MESSAGE, skills: 1 }],
+])("keeps the field after a command with no answer and %s", async (_, edits, field) => {
+  const message = await messageAt("lost command");
+  try {
+    await expect.poll(async () => { await message.settle(); return message.view(); }).toEqual({ ...BACK, message: MESSAGE });
+    await edits(message);
+    await message.nextView();
+    const { composer, skills } = message.view();
+    expect({ composer, skills }).toEqual(field);
+  } finally {
+    await message.close();
+  }
+});
 
 it("keeps the message for the next view of the page when the browser refuses its storage", async () => {
   const set = Storage.prototype.setItem;
