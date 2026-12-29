@@ -295,7 +295,7 @@ it("shows the row of the open Chapter that a move back keeps in its place in the
     element("[aria-current=true]")?.textContent]).toEqual([true, 0, "Chapter B", "Chapter B"]);
 });
 
-it("removes the row of the open new Chapter at the press, and shows 正在撤销… until the answer", async () => {
+it("removes the row of the open new Chapter at the press, and shows the Chapter from before it", async () => {
   const workspace = await page();
   await menu(CHAPTER, "after");
   await userEvent.keyboard("New{Enter}");
@@ -305,14 +305,14 @@ it("removes the row of the open new Chapter at the press, and shows 正在撤销
   workspace.server.hold(UNDO);
   await undo();
   await held(workspace);
-  expect([...seen(), workspace.shown().title, workspace.shown().editable]).toEqual([NAMES, true, "New", false]);
+  expect([...seen(), workspace.shown().title, workspace.shown().editable]).toEqual([NAMES, false, "Chapter A", true]);
   workspace.server.release(UNDO);
   await workspace.opened("Chapter A");
   await quiet();
   expect(seen()).toEqual([NAMES, false]);
 });
 
-it("shows the row of the deleted open Chapter at the press, reads no copy of it, and opens it at the answer", async () => {
+it("shows the row of the deleted open Chapter at the press, and the Chapter, and reads no copy of it", async () => {
   const workspace = await page();
   await deletes(CHAPTER);
   await workspace.opened("Chapter B");
@@ -320,7 +320,7 @@ it("shows the row of the deleted open Chapter at the press, reads no copy of it,
   workspace.server.hold(UNDO);
   await undo();
   await held(workspace);
-  expect([...seen(), workspace.shown().title]).toEqual([NAMES, true, "Chapter B"]);
+  expect([...seen(), workspace.shown().title]).toEqual([NAMES, false, "Chapter A"]);
   const reads = count(workspace, `GET ${P}/chapters/${CHAPTER}`);
   workspace.pointer(CHAPTER, true);
   workspace.stay();

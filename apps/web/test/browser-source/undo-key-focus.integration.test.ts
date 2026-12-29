@@ -226,7 +226,7 @@ it.each([
   await expect.poll(() => [workspace.shown().alert, seen(workspace)]).toEqual([BARRIER, { ...UNCHANGED, undos: 1 }]);
 });
 
-// The Undo of a new Chapter opens the one from before it. The editor of the new one stays until then.
+// The Undo of a new Chapter shows the one from before it at the press, and opens it after the answer.
 it.each([
   ["the page body", pageBody],
   ["the manuscript", () => applyTrustedInput({ operation: "click_block_end", block: 0 })],
@@ -242,7 +242,7 @@ it.each([
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(PROJECT_READ)).toBe(true);
   await place(workspace);
-  expect(workspace.shown()).toMatchObject({ title: "Chapter D", editable: false });
+  expect(workspace.shown().title).toBe("Chapter A");
   expect((await undo()).cancelled).toBe(true);
   expect(seen(workspace).undos).toBe(1);
   workspace.server.release(PROJECT_READ);

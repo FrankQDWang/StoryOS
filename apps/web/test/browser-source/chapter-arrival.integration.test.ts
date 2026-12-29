@@ -1045,7 +1045,7 @@ it("accepts input at once in a Chapter that the tab showed read-only, before the
       .toEqual({ typed: { ...READY, body: "Beta?", fact: "true" }, stored: "Beta?", edits: 1 });
   });
 
-// ADR 0105: the tab reads the open suggestions of a Chapter with no copy together with the Chapter read of
+// ADR 0168: the tab reads the open suggestions of a Chapter with no copy together with the Chapter read of
 // the switch, not after it (#1934).
 it.each([
   ["the Chapter read", READ_B, openProposals(CHAPTER_B)],
@@ -1183,7 +1183,7 @@ async function savedKey(workspace: Awaited<ReturnType<typeof openWorkspace>>) {
 
 // #1960: the switch finds no letter and changes the editor. A key that the author types in the Arriving Chapter
 // in the same task, before or after the switch decided, goes into the Author Edit. An IME composition with no text
-// holds the decision until its end (ADR 0105), so the key comes in a known order.
+// holds the decision until its end (ADR 0168), so the key comes in a known order.
 for (const order of ["before", "after"] as const) {
   it(`saves a key typed in an Arriving Chapter with no letter ${order} the switch decided its end`, async () => {
     const workspace = await openWorkspace();
@@ -1234,7 +1234,7 @@ it("saves a key typed in an Arriving Chapter while the Chapter read of the reope
   expect(typed).toEqual({ ...READY, body: "Beta?", arriving: "true" });
 });
 
-// ADR 0105: with no letter, a newer Revision of the Chapter read of the switch replaces the shown
+// ADR 0168: with no letter, a newer Revision of the Chapter read of the switch replaces the shown
 // text. The editor of the newer text keeps the focus and the caret of the click (#1934).
 it("keeps the focus and the caret of a click when a newer Revision replaces the text of an Arriving Chapter", async () => {
   const workspace = await openWorkspace((server) => {
@@ -1818,7 +1818,7 @@ it("saves the letters of an Arriving Chapter also when the Activity read of its 
     save: "needs_attention", failure: "活动流无法同步", message: "活动流无法同步" });
 });
 
-// #1925: a Set Current Chapter command with no answer of the Server has an unknown result (ADR 0105).
+// #1925: a Set Current Chapter command with no answer of the Server has an unknown result (ADR 0168).
 
 it("reads the Project and ends with the ready editor of the selected Chapter when the responses of a command and of its repeat are lost",
   async () => {

@@ -300,7 +300,7 @@ function plainText(current: Editor, type: "paste" | "drop", text: string) {
     dataTransfer: data, clientX: box.right - 1, clientY: box.top + box.height / 2 }));
 }
 
-// ADR 0136: the editor asks the Arriving Chapter (ADR 0105) before the limit of one Author Edit, so an input that the
+// ADR 0136: the editor asks the Arriving Chapter (ADR 0168) before the limit of one Author Edit, so an input that the
 // Chapter refuses tells no limit.
 it.each([{ accepts: false, told: [] }, { accepts: true, told: ["edit"] }])("tells the limit of one Author Edit for a "
   + "paste of 2,001 primitives only when the Chapter takes the input: $accepts", ({ accepts, told }) => {

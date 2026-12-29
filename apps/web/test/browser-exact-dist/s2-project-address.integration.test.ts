@@ -118,10 +118,10 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   expect(await afterLoad(frame, () => { row.click(); }, "project-ready")).toEqual(project);
 });
 
-it("stays on the Project at its address when the back button comes during unsaved Arrival Input", {
+it("has the letter of a Chapter that did not open yet after the back button and the way forward", {
   timeout: 90_000,
 }, async () => {
-  const frame = await openApplicationFrame("Back during Arrival Input");
+  const frame = await openApplicationFrame("Back before the open");
   const projectId = await openProjectWithChapters(frame, "Stay Novel", ["Chapter A", "Chapter B"]);
   // The list opens the Project, so the Project and the list are entries of the same page.
   await afterLoad(frame, () => { frame.src = "/"; }, "protected-ready");
@@ -132,7 +132,7 @@ it("stays on the Project at its address when the back button comes during unsave
   const win = applicationWindow(frame);
   const chapterB = chapterButton(root, "Chapter B")?.getAttribute("data-chapter-id") ?? "";
 
-  // The Set Current Chapter command waits, so the input in the Arriving Chapter is not saved (ADR 0105).
+  // The Set Current Chapter command waits, so the letter in the Arriving Chapter is only in the store of the browser (ADR 0168).
   await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
   await selectTreeChapter(root, chapterB, { arrival: "in-progress" });
   await expect.poll(() => win.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
@@ -143,19 +143,13 @@ it("stays on the Project at its address when the back button comes during unsave
   await applyTrustedInput({ operation: "insert_text", text: "?" });
   await expect.poll(() => manuscriptBody(manuscriptEditor(root, win))).toBe("?");
 
-  const moves: string[] = [];
-  win.addEventListener("popstate", () => { moves.push(win.location.pathname); });
-  win.history.back();
-  await expect.poll(() => moves).toEqual(["/", `/projects/${projectId}`]);
-  // The same page stays: the Arrival Input is on the screen, at the address of the Project.
-  expect({ path: page(frame).path, same: appRoot(frame) === root, body: manuscriptBody(manuscriptEditor(root, win)) })
-    .toEqual({ path: `/projects/${projectId}`, same: true, body: "?" });
-
-  // After the switch, the input is saved, and the back button goes to the list.
-  await updateAuthorEditSubmissionHold({ action: "release" });
-  await waitSaved(root);
+  // The page has the letter in the store, so it does not stay for it.
   expect(await afterLoad(frame, () => { win.history.back(); }, "protected-ready"))
     .toEqual({ state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined });
+  await updateAuthorEditSubmissionHold({ action: "release" });
+  await afterLoad(frame, () => { applicationWindow(frame).history.forward(); }, "project-ready");
+  await expect.poll(() => [...appRoot(frame).querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim()),
+    { timeout: 15_000 }).toEqual(["?"]);
 });
 
 it("shows the shown Chapter and the Project in the tab title, also after a switch and each rename", {

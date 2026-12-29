@@ -86,6 +86,8 @@ export interface UndoView {
   /** The page does not know the result of an Author Undo, and it asks for it at the next good read (`asks`). */
   onUnknown: (action: string) => void;
   onPress: () => void;
+  /** The press takes back the command that left the Chapter `chapterId`, so the page shows that one now. */
+  onShows: (chapterId: string) => void;
   onTree: () => Promise<void>;
   /** The Undo left the Project in the Chapter `chapterId`, or with none. Resolves when the page shows it. */
   onOpens: (chapterId: string | null, pressed: Element | null) => Promise<void>;
@@ -256,6 +258,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
         closes: change === undefined && !staysIn(act, chapterId) }, besides);
+      if (act.opens !== undefined && act.leaves === chapterId) latest.current.onShows(act.opens);
       if (!goesOn || keeps) return;
     }
   };
@@ -329,6 +332,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         if (end.opens !== undefined) {
           const opens = latest.current.onOpens(end.opens, pressed);
           queue.dropUndo(key, "saved");
+          await end.tree;
           return opens;
         }
         await writing.whenComposed();

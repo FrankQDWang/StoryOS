@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -125,7 +125,7 @@ export function BlockProposalDisplay({
   pageLeft?: (() => boolean) | undefined;
   /** Reads the Chapter, and opens the Project again when the Server has a later text. */
   checkText?: (() => Promise<void>) | undefined;
-  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
+  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0168). */
   onDecisionEnd?: (() => void) | undefined;
   sentenceStore?: DecisionSentenceStore | undefined;
   /** Gets each decision as work of the page from its click to its result (#2342). */
@@ -135,13 +135,14 @@ export function BlockProposalDisplay({
   /** Runs at the press of each decision. */
   onDecisionPress?: (() => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
+  onUndoShows?: UndoView["onShows"] | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
   onUndoOpens?: UndoView["onOpens"] | undefined;
   onUndoMoved?: UndoView["onMoved"] | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
   startSuggestionRead?: (() => (proposalIds: readonly string[] | undefined) => void) | undefined;
   /**
-   * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0105). Its input goes to `input`
+   * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0168). Its input goes to `input`
    * while `editable` is true. The editor and the Proposal states of this Chapter end. The reads and the state of this
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
@@ -1037,7 +1038,7 @@ export function BlockProposalDisplay({
       setUnknownText({ list: listReadStarts.current, undo: action });
       setSettlementRefresh((value) => value + 1);
     },
-    onPress: () => { onUndoPress?.(); }, onTree: async () => { await onUndoTree?.(); },
+    onPress: () => { onUndoPress?.(); }, onShows: (id) => { onUndoShows?.(id); }, onTree: async () => { await onUndoTree?.(); },
     onOpens: async (id, pressed) => { await onUndoOpens?.(id, pressed); }, onMoved: async (late) => { await onUndoMoved?.(late); },
     onFailure: editorProps.onFailure });
   useLayoutEffect(() => decisions.deciding({ run: (entry) => run(entry.act.kind, entry), dropped }));

@@ -628,7 +628,7 @@ async function settledRequests<T>(server: ReturnType<typeof fakeServer>, request
   await expect.poll(server.inFlight).toEqual([]);
 }
 
-/** The fact of an arrival. It is empty only after the switch ends: an Arriving Chapter shows its title before (ADR 0105). */
+/** The fact of an arrival. It is empty only after the switch ends: an Arriving Chapter shows its title before (ADR 0168). */
 const arrivalFact = (root: HTMLElement) => root.querySelector("[data-arrival-no-open-suggestion]")
   ?.getAttribute("data-arrival-no-open-suggestion");
 
@@ -882,7 +882,7 @@ it.each([
     const journal = await journalRows(server);
     const before = server.log.started.length;
     // The observer records the title, the text, and the Revision of the editor at each change of the page. The
-    // selection shows the Arriving Chapter B read-only from the Chapter read of the switch (ADR 0105). An editor of the
+    // selection shows the Arriving Chapter B read-only from the Chapter read of the switch (ADR 0168). An editor of the
     // discarded read has the Revision of Chapter B. A render that a later render in the same task replaces is gone
     // before the observer reads the page. Thus for each mutation record, the observer also examines the target, the
     // old value, and each added and each removed node: the Revision of Chapter B anywhere.
@@ -2004,7 +2004,7 @@ it.each([
   { event: "a new Proposal of a Run", fact: "false" },
   // A refused decision does not change the list of Chapter A, but another tab can have changed a Proposal.
   { event: "a refused decision", fact: "false" },
-])("keeps the fact of no open suggestion in the copy of Chapter B only with $event (ADR 0105)", async ({ event, fact }) => {
+])("keeps the fact of no open suggestion in the copy of Chapter B only with $event (ADR 0168)", async ({ event, fact }) => {
   const decision = event === "a refused decision";
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, CONVERSATION_READ, RUN_READ,
     chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B)],

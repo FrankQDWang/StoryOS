@@ -14,7 +14,7 @@ import {
   reloadProject,
 } from "../support/exact-dist-frame.ts";
 
-// #1960, with the real Server: the switch finds no Arrival Input and changes the editor. A key in the Arriving Chapter
+// #1960, with the real Server: the switch finds no letter and changes the editor. A key in the Arriving Chapter
 // in the same task, after that check, goes into the stored text of the Chapter.
 
 afterEach(async () => {
@@ -42,7 +42,7 @@ async function journalTransactionsEnded(realm: Window & typeof globalThis, name:
   }
 }
 
-it("stores a key typed in an Arriving Chapter after the switch found no Arrival Input, also after a new load", {
+it("stores a key typed in an Arriving Chapter after the switch found no letter, also after a new load", {
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("Chapter arrival key");
@@ -65,7 +65,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   await expect.poll(shown, { timeout: 15_000 }).toEqual({ title: "Chapter B", editable: true, arriving: "true" });
   const arriving = manuscriptEditor(root(), win);
   focusManuscriptEnd(arriving, win);
-  // An IME composition with no text holds the end of the switch (ADR 0105).
+  // An IME composition with no text holds the end of the switch (ADR 0168).
   arriving.dispatchEvent(new win.CompositionEvent("compositionstart", { bubbles: true }));
   await updateAuthorEditSubmissionHold({ action: "release" });
   // The open of the Chapter reads the Editor Session, and then it only reads the Journal.

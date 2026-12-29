@@ -121,7 +121,7 @@ export interface ManuscriptEditorProps {
   /** The source of the references that the author adds from a selection. */
   referenceSource?: EditorReferenceSource | undefined;
   /**
-   * The input of an Arriving Chapter goes here (ADR 0105), also when `writing` exists and the hand-over waits. The sink
+   * The input of an Arriving Chapter goes here (ADR 0168), also when `writing` exists. The sink
    * stays through each change of `editable`, so a composition that ends while the editor is read-only ends in the sink.
    */
   arrival?: ArrivalSink | undefined;
@@ -529,7 +529,7 @@ export function ManuscriptEditor({
       return;
     }
     const step = move === "undo" ? history?.latest() : history?.next(move);
-    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0105). A press that counts goes before them.
+    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0168). A press that counts goes before them.
     if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (presses?.count ?? 0) === 0
       && applyStep(editor, move, step, pressed) === "moved") history!.took(move, step);
     // A held key counts for no later editor, and a read-only tab has none.

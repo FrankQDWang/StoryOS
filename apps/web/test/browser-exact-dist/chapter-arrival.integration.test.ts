@@ -23,7 +23,7 @@ import {
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
-// The Arriving Chapter of a selection in the contents, with the real Server (ADR 0105). ICS-03 and ICS-04 add their
+// The Arriving Chapter of a selection in the contents, with the real Server (ADR 0168). ICS-03 and ICS-04 add their
 // steps to this journey.
 
 afterEach(async () => {
@@ -62,7 +62,7 @@ function caretAtStart(editor: HTMLElement, index: number, realm: Window & typeof
   editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }
 
-it("stores the input of the earlier Chapter at the selection, stores the keys in the Arriving Chapter one time after the hand-over, and runs a second selection after it",
+it("stores the input of the earlier Chapter at the selection, stores the keys in the Arriving Chapter one time after its open, and runs a second selection after it",
   async () => {
     const frame = await openApplicationFrame("Chapter arrival");
     await openProjectWithChapters(frame, "Chapter arrival", ["Chapter A", "Chapter B", "Chapter C"]);
@@ -109,7 +109,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await switched("Chapter B", "");
 
     // Chapter A has the copy of its settled base: it is on the screen at once, and the editor of Chapter B ends. The
-    // copy has the fact "no open suggestion", so the Arriving Chapter is editable (ADR 0105).
+    // copy has the fact "no open suggestion", so the Arriving Chapter is editable (ADR 0168).
     const editorB = manuscriptEditor(root(), win);
     await updateAuthorEditSubmissionHold({ action: "hold" });
     focusManuscriptEnd(editorB, win);
@@ -138,7 +138,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await applyTrustedInput({ operation: "paste" });
     await expect.poll(() => manuscriptBody(arrivingA)).toBe("Alpha one twoGammaDelta\nEpsilon");
     await updateAuthorEditSubmissionHold({ action: "release" });
-    // The hand-over gives the Arrival Input to the editor of Chapter A, and input after it is normal input.
+    // The open of Chapter A sends the text.
     await switched("Chapter A", "Alpha one twoGammaDelta\nEpsilon");
     await typeIntoCurrent(frame, " Zeta", "Alpha one twoGammaDelta\nEpsilon Zeta");
 
@@ -146,7 +146,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     const loaded = applicationWindow(frame);
     const afterLoad = manuscriptBody(manuscriptEditor(reloaded, loaded));
 
-    // Three fast selections with no Arrival Input: Chapter B, Chapter A, and Chapter C. The command of Chapter B is in
+    // Three fast selections with no letter: Chapter B, Chapter A, and Chapter C. The command of Chapter B is in
     // flight at the second and the third selection, so the command of Chapter C expects Chapter B. A command that
     // expects another Chapter gets the conflict `stale_current_chapter` and opens no Chapter C.
     await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
@@ -160,8 +160,8 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await updateAuthorEditSubmissionHold({ action: "release" });
     await switched("Chapter C", "", loaded);
 
-    // A second selection with Arrival Input waits until the hand-over ended. Then its quiet step waits for the save of
-    // the input in Chapter A, and the tab goes on to Chapter B (ADR 0105). The command to Chapter A expects
+    // A second selection waits until the open of an Arriving Chapter with a letter ended. Then its quiet step waits for the
+    // save in Chapter A, and the tab goes on to Chapter B (ADR 0168). The command to Chapter A expects
     // the Revision of Chapter A before that save.
     const headA = await revisionOf(loaded, projectId, a);
     await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });

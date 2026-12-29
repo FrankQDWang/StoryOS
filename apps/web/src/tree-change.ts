@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type AuthorQueue, isCommand, type QueueEntry, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
@@ -42,10 +43,10 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
 /**
  * What the page does with each act. `shown` gets each act as work of the page (#2342). A failure whose tree read failed
  * leaves the tree unknown, so a tree read that starts after it is work too: `read` starts it. `begins` runs at the press
- * of each act. `applied` runs at its answer with the Author Action. The view that shows at the end of an act does this for
- * it, also for an act of a press in an earlier view.
+ * of each act. `applied` runs at its answer with the Author Action, and with the Current Chapter after a delete. The view that
+ * shows at the end of an act does this for it, also for an act of a press in an earlier view.
  */
-type TreeWork = { steps: QueueView["steps"]; applied: (entry: QueueEntry, action: string | null) => void } & (
+type TreeWork = { steps: QueueView["steps"]; applied: (entry: QueueEntry, action: string | null, open?: ProjectOpenState) => void } & (
   | { shown?: undefined }
   | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void });
 
@@ -77,7 +78,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   };
   const ended: QueueView["ended"] = (entry, end) => {
     const { key } = entry;
-    if (end.kind === "applied") work.applied(entry, end.action);
+    if (end.kind === "applied") work.applied(entry, end.action, end.open);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
     // The failed act did the rest for a dropped one.

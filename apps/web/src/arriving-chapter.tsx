@@ -31,6 +31,8 @@ export interface ArrivalPress {
   readonly start?: EditorSelection | undefined;
   /** The copies of the page, for a Chapter that the Server has. */
   readonly copies?: ChapterCopies;
+  /** The press is ⌘Z, whose result opens it. */
+  readonly ofUndo?: boolean;
 }
 export function pressNewChapter(act: CreateChapterAct, toField: boolean): ArrivalPress {
   const start: EditorSelection | undefined = toField ? undefined : { anchor: 1, head: 1 };
@@ -50,6 +52,7 @@ export interface ArrivingChapter extends ArrivalSink {
   readonly start: EditorSelection | undefined;
   /** True for a Chapter that the author selected, and false for a new one. */
   readonly selected: boolean;
+  readonly ofUndo: boolean;
   /** What its editor gives, and the caret for its next editor. */
   readonly controls: { current: HistoryControls | null };
   readonly keptCaret: { current: KeptCaret | undefined };
@@ -68,7 +71,7 @@ export interface ArrivingChapter extends ArrivalSink {
   version(): number;
 }
 
-function createArrivingChapter({ chapterId, title, start, blocks, copies }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
+function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
   const history = histories.of(chapterId);
   let base = blocks;
   let baseCount = 0;
@@ -105,7 +108,7 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies }: Arri
   };
   follows();
   return {
-    chapterId, title, history: history.edits, start, selected: copies !== undefined, controls, keptCaret,
+    chapterId, title, history: history.edits, start, selected: copies !== undefined, ofUndo, controls, keptCaret,
     accepts: () => takes && failure === undefined,
     canAcceptInput: () => false,
     capture(edit, _origin, mark) {
@@ -198,7 +201,7 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
     const { confirmed: tree, entries: open } = queue.snapshot();
     const wasThere = applied.current === chapter.chapterId || hasChapter(tree, chapter.chapterId);
     if (tree !== undefined && hasChapter(shownWith(tree, open), chapter.chapterId)) return "left";
-    return wasThere || createOf(open, chapter.chapterId) ? "deleted" : "refused";
+    return wasThere || chapter.selected || createOf(open, chapter.chapterId) ? "deleted" : "refused";
   };
   useLayoutEffect(() => {
     if (shown === undefined) return undefined;

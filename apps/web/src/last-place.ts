@@ -11,7 +11,6 @@ import { ownerOf, type Place, positionOf } from "./kept-caret.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 import { useReadOnlyTab } from "./read-only-line.tsx";
-import type { Tree } from "./tree-acts.ts";
 
 /** The place of the author in a Chapter: the caret, and the first paragraph in view with its distance from the top of the view. */
 export interface LastPlace {
@@ -37,16 +36,15 @@ export function lastPlaceOf(scope: ProjectScope, chapterId: string): LastPlace |
 }
 
 /**
- * Keeps the place when this tab edits the Project, and drops the ones of the Chapters that `tree` does not have. A part
- * that `place` does not have stays as it was.
+ * Keeps the place when this tab edits the Project, and drops the ones of the Chapters that are not in `known`. A part that
+ * `place` does not have stays as it was.
  */
-export function keepLastPlace(scope: ProjectScope, chapterId: string, place: LastPlace, tree: Tree | undefined): void {
+export function keepLastPlace(scope: ProjectScope, chapterId: string, place: LastPlace, known: ReadonlyMap<string, unknown>): void {
   if (!editsProject(scope.project_id) || isProjectDeleted(scope.project_id)) return;
-  const inTree = tree && new Set(tree.volumes.flatMap((volume) => volume.chapters.map((chapter) => chapter.chapter_id)));
   const earlier = lastPlaceOf(scope, chapterId);
   const next = { caret: place.caret ?? earlier?.caret, view: place.view ?? earlier?.view };
   writeRecord("localStorage", lastPlacesKey(scope), Object.fromEntries(Object.entries({ ...lastPlaces(scope), [chapterId]: next })
-    .filter(([id]) => inTree?.has(id) !== false)));
+    .filter(([id]) => known.size === 0 || known.has(id))));
 }
 
 const panelOf = (view: EditorView) => view.dom.closest<HTMLElement>(".editor-panel");

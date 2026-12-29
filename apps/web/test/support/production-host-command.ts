@@ -380,7 +380,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       held === "clock" ? "" : " Unsent on page one."}`;
     await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
     // The Arriving Chapter shows the same text before its switch ends, and the end of the switch can move the caret. So the
-    // input waits for the end of the switch (ADR 0105).
+    // input waits for the end of the switch (ADR 0168).
     await writer.waitForFunction((expected) => {
       const status = document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]');
       const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]

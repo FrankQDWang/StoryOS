@@ -213,12 +213,12 @@ go. A switch that fails gives the input back.
 A tab shows the selected chapter at once as an Arriving
 Chapter, from a copy in the memory of the tab, while the switch above runs with
 no change
-([ADR 0105](../adr/0105-let-the-author-type-in-a-selected-chapter-before-the-chapter-switch-settles-and-hold-that-input-in-the-tab.md)).
-Arrival Input is outside the Journal and outside the Pending Edit Projection.
-It becomes normal input only at the hand-over to the Editor Session writing
-controller, after the switch settled and the base Revision is the Revision of
-the copy. In each other case no part of it goes to the controller, and the tab
-shows it to the author as text that is not saved.
+([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
+Its letters go into the Journal from the first one, with the Chapter and the text
+before them, and the open of the Chapter sends them on the text of the Server.
+When the switch fails, the Chapter stays with its letters, and the open goes
+again. When the Server does not have the Chapter, the letters go into the
+recovery list.
 
 ## 5. Activity convergence, Snapshot, and resync
 

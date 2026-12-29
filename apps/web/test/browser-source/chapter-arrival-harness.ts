@@ -1,4 +1,4 @@
-// The fake Server and the workspace of the Chapter switch tests (ADR 0105). A test file that uses `openWorkspace`
+// The fake Server and the workspace of the Chapter switch tests (ADR 0168). A test file that uses `openWorkspace`
 // calls `useArrivalWorkspace` one time at its top.
 import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -37,7 +37,7 @@ import {
   requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
 
-// The Arriving Chapter of a selection in the contents (ADR 0105).
+// The Arriving Chapter of a selection in the contents (ADR 0168).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
