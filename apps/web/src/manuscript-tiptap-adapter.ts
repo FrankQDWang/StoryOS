@@ -252,17 +252,19 @@ function keepsKeyMoves(view: EditorView) {
   const input = "input" in view && isRecord(view.input) ? view.input : undefined;
   let keyed = false;
   const take = () => { if (keyed && !view.isDestroyed && !view.composing) adoptPageSelection(view); };
+  // The button of a card is in the editor too, and its keys move no caret.
+  const inText = (act: () => void) => ({ target }: Event) => { if (target === view.dom) act(); };
   const listeners = [
-    ["keydown", () => {
+    ["keydown", inText(() => {
       keyed = true;
       if (input !== undefined) input.lastFocus = 0;
-    }],
-    ["focus", () => {
+    })],
+    ["focus", inText(() => {
       keyed = false;
       // This listener comes before the one of ProseMirror, and so does its timer.
       setTimeout(take, 20);
-    }],
-    ["blur", take],
+    })],
+    ["blur", inText(take)],
   ] as const;
   for (const [name, listener] of listeners) view.dom.addEventListener(name, listener, true);
   return { destroy: () => { for (const [name, listener] of listeners) view.dom.removeEventListener(name, listener, true); } };
