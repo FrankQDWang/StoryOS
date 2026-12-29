@@ -14,7 +14,7 @@ import {
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
-// A paste of 1,000 lines is one Author Edit and one Author Undo step with the real Server (ADR 0136, #2385).
+// A paste of 1,000 lines is one Author Edit and one undo step with the real Server (ADR 0136, #2385).
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -32,7 +32,7 @@ async function readRevision(frame: HTMLIFrameElement, projectId: string, chapter
 
 const LINES = Array.from({ length: 1000 }, (_, index) => `第${index + 1}行，雨夜。`);
 
-it("saves a paste of 1,000 lines as one Author Edit, shows it after a reload, and undoes it in one step", async () => {
+it("saves a paste of 1,000 lines as one Author Edit, undoes it in one step, and shows it after a reload", async () => {
   const { frame, projectId, chapterId } = await openChapterEditor("StoryOS exact-dist long paste", "Long Paste Novel");
   const root = appRoot(frame);
   const childWindow = applicationWindow(frame);
@@ -57,6 +57,16 @@ it("saves a paste of 1,000 lines as one Author Edit, shows it after a reload, an
     .toEqual({ texts: ["开头", ...LINES], first: before.blocks[0]?.manuscript_block_id, kinds: new Set(["paragraph"]),
       requests: 2 });
 
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => editor.querySelectorAll(":scope > p").length, { timeout: 30_000 }).toBe(1);
+  const undone = await waitSaved(root, pasted.revision_id, { timeout: 30_000 });
+  expect({ blocks: (await readRevision(frame, projectId, chapterId)).blocks, editable: editor.getAttribute("contenteditable") })
+    .toEqual({ blocks: before.blocks, editable: "true" });
+  focusManuscriptEnd(editor, childWindow);
+  await applyTrustedInput({ operation: "paste" });
+  await expect.poll(() => editor.querySelectorAll(":scope > p").length, { timeout: 10_000 }).toBe(1001);
+  await waitSaved(root, undone, { timeout: 30_000 });
+
   await destroyApplicationFrame(frame);
   const reopened = await openApplicationFrame("StoryOS exact-dist long paste reload", `/projects/${projectId}`);
   await expect.poll(() => {
@@ -64,19 +74,9 @@ it("saves a paste of 1,000 lines as one Author Edit, shows it after a reload, an
     return nextRoot?.getAttribute("data-boot-state") === "project-ready"
       && nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR) !== null;
   }, { timeout: 10_000 }).toBe(true);
-  const reopenedRoot = appRoot(reopened);
-  const reopenedWindow = applicationWindow(reopened);
-  const reopenedEditor = manuscriptEditor(reopenedRoot, reopenedWindow);
+  const reopenedEditor = manuscriptEditor(appRoot(reopened), applicationWindow(reopened));
   await expect.poll(() => [...reopenedEditor.querySelectorAll(":scope > p")].map((block) => block.textContent))
     .toEqual(["开头", ...LINES]);
-
-  reopenedEditor.focus();
-  focusManuscriptEnd(reopenedEditor, reopenedWindow);
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => reopenedEditor.querySelectorAll(":scope > p").length, { timeout: 30_000 }).toBe(1);
-  await waitSaved(reopenedRoot, pasted.revision_id, { timeout: 30_000 });
-  expect({ blocks: (await readRevision(reopened, projectId, chapterId)).blocks,
-    editable: reopenedEditor.getAttribute("contenteditable") }).toEqual({ blocks: before.blocks, editable: "true" });
 });
 
 // #2389: the store holds a Chapter of 1 MiB or less. A second paste of 1,000 long lines makes the Chapter larger: the

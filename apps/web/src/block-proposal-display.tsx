@@ -18,7 +18,7 @@ import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
-import { closesEditor, type DecisionEntry, type DecisionQueue, isBlind, isDecision, type UndoEntry, undosOf } from "./author-queue.ts";
+import { type DecisionEntry, type DecisionQueue, isDecision, type UndoEntry, undosOf } from "./author-queue.ts";
 import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
@@ -175,7 +175,7 @@ export function BlockProposalDisplay({
   // The page shows each decision that ⌘Z takes back as not made, and its Author Undo goes after it.
   const undos = undosOf(entries).filter((entry) => entry.chapterId === chapterId || entry.chapterId === undefined);
   const undoneBy = (entry: UndoEntry) => changeOf(entry, histories?.of(chapterId).decisions);
-  const unknownUndoWaits = undos.some(closesEditor);
+  const unknownUndoWaits = undos.some(({ closes }) => closes);
   const undone = undos.flatMap((entry) => undoneBy(entry) ?? []);
   const undoneCards = undone.flatMap(({ cards, hidden }) => hidden === true ? [] : cards);
   const hiddenCards = undone.flatMap(({ cards, hidden }) => hidden === true ? cards : []);
@@ -302,7 +302,7 @@ export function BlockProposalDisplay({
     return held === undefined ? [block] : "removal" in held ? [] : [{ ...block, text: held.text }];
   });
   // An Undo of a Rejection changes no text, and the caret stays.
-  const textUndo = undos.filter((entry) => isBlind(entry) || undoneBy(entry)?.text !== undefined
+  const textUndo = undos.filter((entry) => entry.closes || undoneBy(entry)?.text !== undefined
     || decided.some(({ key, act }) => key === entry.of && act.kind === "accept")).at(-1);
   /** The text of an Acceptance shows. The sentence of another part of the Proposal that did not apply goes before it. */
   const isHeld = (proposalId: string, proposal: BlockProposalInspect | undefined) => refusedClicks[proposalId] === undefined
@@ -341,7 +341,7 @@ export function BlockProposalDisplay({
    * then no decision starts.
    */
   const busy = () => !editsProject(scope.project_id) || notShown.length > 0
-    || undosOf(decisions.snapshot().entries).some(closesEditor);
+    || undosOf(decisions.snapshot().entries).some(({ closes }) => closes);
   const historyOfProposal = (proposalId: string) => {
     if (histories === undefined) return editorProps.history;
     const own = histories.proposalChapters.get(proposalId);
@@ -761,7 +761,7 @@ export function BlockProposalDisplay({
   // or its Author Undo changes them. So a candidate takes no letter from the press to the answer, or to the read of a card
   // that ⌘Z gave back. The Undo of a command of the tree changes none.
   const candidatesChange = decided.some(({ phase }) => phase !== "back") || returned.length > 0
-    || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || isBlind(entry));
+    || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
   projections = !candidatesChange ? shown.cards : shown.cards.map((card) => ({ ...card, candidateEditable: false }));
   // A Reversal Proposal stands against its Chapter (ADR 0158).
   openCandidates.push(...[...shown.added, ...hiddenCards].flatMap(({ blockId, proposalId, operationId, reversal }) => (reversal === true
@@ -1102,7 +1102,7 @@ export function BlockProposalDisplay({
       <ManuscriptEditor key="editor" {...editorProps}
         editable={editable && !unknownUndoWaits}
         undo={undo} undoEditor={undoEditor} presses={histories?.presses} undidCards={undidCards}
-        shownText={shownText} undone={textUndo && { key: textUndo.key, known: !isBlind(textUndo) }}
+        shownText={shownText} undone={textUndo && { key: textUndo.key, known: !textUndo.closes }}
         proposals={projections}
         heldBlocks={heldBlocks}
         openCandidates={openCandidates}

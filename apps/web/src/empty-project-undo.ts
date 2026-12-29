@@ -75,11 +75,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, acts, open, pr
       }
       const effect = "failure" in end ? undefined : end.result;
       answered = effect !== undefined;
-      // The latest action can be no command of the tree, for example a late save of another tab (#2606). Each later
-      // press has the same answer, so the sentence is the one of an action with no way back.
-      if (effect?.kind === "conflicted" && effect.reason === "wrong_target_head") {
-        told = AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier;
-      } else if (effect?.kind !== "compensated") {
+      if (effect?.kind !== "compensated") {
+        if (effect !== undefined) acts.noWayPast(BigInt(source));
         told = effect?.kind === "unavailable" ? AUTHOR_UNDO_UNAVAILABLE_MESSAGES[effect.reason]
           : AUTHOR_UNDO_UNCHANGED_MESSAGE;
       }
@@ -101,17 +98,19 @@ export function useEmptyProjectUndo({ projectId, opened, changes, acts, open, pr
     if (read) await open.show(next, pressed);
     return answered || !read || ends || frontier.current === source ? told : undefined;
   };
-  const run = async ({ key, of, chapterId, action, pressed }: UndoEntry) => {
+  const run = async ({ key, action, at, place, pressed }: UndoEntry) => {
     const { current: source } = frontier;
-    if (source == null) {
+    // A press after an Undo that `closes` finds its act now.
+    const act = at === 0 ? acts.latest("", new Set(), place) : acts.of(action);
+    if (source == null || act === undefined) {
       authorQueue.dropUndo(key, "gone");
       return;
     }
-    // The Server takes only its latest action back, so no request goes for another one. A press of this view with no command
-    // that waited is for that action, also when the page showed another one.
-    const named = of !== undefined || chapterId !== undefined;
-    authorQueue.changeUndo(key, { out: true, ...named ? {} : { action: BigInt(source), back: acts.of(BigInt(source))?.back } });
-    const told = named && action !== undefined && source !== String(action) ? AUTHOR_UNDO_UNCHANGED_MESSAGE : await undoOne(key, source, pressed);
+    authorQueue.changeUndo(key, { out: true, action: act.action, back: act.back });
+    // The Server takes only its latest action back, so no request goes below an act of another tab.
+    const isLatest = source === String(act.action);
+    if (!isLatest) acts.noWayPast(act.action);
+    const told = isLatest ? await undoOne(key, source, pressed) : AUTHOR_UNDO_UNCHANGED_MESSAGE;
     if (told !== undefined) {
       setSentence(told);
       authorQueue.dropUndos();
@@ -127,25 +126,23 @@ export function useEmptyProjectUndo({ projectId, opened, changes, acts, open, pr
     const { entries } = authorQueue.snapshot();
     const last = undosOf(entries).at(-1);
     if (move === "redo") return last !== undefined && last === entries.at(-1) && last.out !== true ? { takesAway: last } : undefined;
-    if (entries.length === 0 && opened.author_undo_frontier_sequence == null) return undefined;
-    // The entry of a command that waits, so the press ends when that one fails.
     const undos = undosOf(entries);
+    // After an Undo that opens a Chapter, the act before it can be a letter in that one.
+    if (undos.some(({ closes, at }) => closes || at === 0)) return {};
+    // The entry of a command that waits, so the press ends when that one fails.
     const entry = entries.filter(isCommand).filter(({ key }) => !undos.some((undo) => undo.of === key)).at(-1);
-    // The latest action can be one that the page does not know. After an Undo that opens a Chapter, the act before it can be
-    // a letter in that one.
-    const { latestOpen } = acts;
-    const knows = latestOpen !== undefined && latestOpen.action >= BigInt(opened.author_undo_frontier_sequence ?? 0)
-      && undos.every(({ back, closes }) => back !== undefined && !closes);
-    return { entry, act: entry === undefined && knows ? acts.latest("", new Set(undos.map(({ action }) => action)), Infinity) : undefined };
+    const act = entry === undefined ? acts.latest("", new Set(undos.map(({ action }) => action)), Infinity) : undefined;
+    return entry === undefined && act === undefined ? undefined : { entry, act };
   };
   const press = (move: "undo" | "redo", pressed: Element | null) => {
-    const found = editsProject(projectId) ? finds(move) : undefined;
+    if (!editsProject(projectId)) return;
+    setSentence(undefined);
+    const found = finds(move);
     if (found === undefined) return;
     const { takesAway, entry, act } = found;
     if (takesAway !== undefined) return authorQueue.dropUndo(takesAway.key, "gone");
-    setSentence(undefined);
     authorQueue.undo({ move, at: entry?.place ?? act?.place ?? 0, of: entry?.key, action: act?.action, back: (entry ?? act)?.back,
-      chapterId: undefined, since: 0, closes: (entry === undefined ? act?.leaves : leavesEmptyProject(entry.act)) !== undefined, pressed,
+      chapterId: undefined, since: acts.last, closes: (entry === undefined ? act?.leaves : leavesEmptyProject(entry.act)) !== undefined, pressed,
       ended: presses.shownWork?.start() ?? (() => {}) });
   };
   useEffect(() => {

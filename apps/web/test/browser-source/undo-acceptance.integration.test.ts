@@ -10,7 +10,7 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
-  heldUndo, listOther, opens, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
+  heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
@@ -70,6 +70,7 @@ it.each<[string, () => Promise<unknown>]>([
 it("takes input in the frame of the answer, before the reads of the candidates end", async () => {
   const workspace = await start();
   await accepted(workspace);
+  const trees = count(workspace, `GET ${P}/manuscript/tree`);
   workspace.server.hold(UNDO);
   await undo();
   await heldUndo(workspace);
@@ -87,7 +88,8 @@ it("takes input in the frame of the answer, before the reads of the candidates e
   workspace.server.release(list);
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, READY, "saved"]);
-  expect(count(workspace, UNDO)).toBe(1);
+  // Only the Undo of a command of the tree reads the tree.
+  expect([count(workspace, UNDO), count(workspace, `GET ${P}/manuscript/tree`)]).toEqual([1, trees]);
 });
 
 it("shows the accepted text again with a sentence when the undo changes nothing", async () => {
@@ -406,20 +408,6 @@ it("takes the move of a Chapter after ⌘Z ⌘Z back only with a later press", a
   await undo();
   await expect.poll(titles).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
   expect([body(workspace), cards(), count(workspace, UNDO)]).toEqual([OLD, PART, 2]);
-});
-
-it("has no record after a reload, and waits as before", async () => {
-  const workspace = await start();
-  await accepted(workspace);
-  await workspace.reload();
-  await expect.poll(() => workspace.shown().editable).toBe(true);
-  await end(0);
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
-  expect([body(workspace), cards(), workspace.footer()]).toEqual([NEW, [], "正在撤销…"]);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), buttons(), workspace.footer()]).toEqual([OLD, READY, ""]);
 });
 
 const REMOVAL = { ...FIRST_PART, operation_kind: "removal", candidate_text: "", explanation: "Not needed." };

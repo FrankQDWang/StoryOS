@@ -9,6 +9,7 @@ import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
 } from "./scenario.ts";
+import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
@@ -264,7 +265,10 @@ it("keeps the earlier editor during an IME composition, and the quiet step refus
 });
 
 it("keeps the earlier editor during an Author Undo, and the switch goes on after the Undo", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; });
+  const workspace = await openWorkspace((server) => { server.undoEdits = true; });
+  await renames(workspace);
+  // The Server refuses the Undo with a 404.
+  Object.assign(workspace.server, { undoEdits: false, undo: true });
   await workspace.copy(CHAPTER_B);
   const editor = workspace.editor();
   workspace.server.refuse.add(READ_B);
@@ -278,8 +282,7 @@ it("keeps the earlier editor during an Author Undo, and the switch goes on after
 
   // Time for a request that must not go out yet.
   await new Promise((resolve) => { setTimeout(resolve, 200); });
-  // The editor takes no input until the Undo of an old change ends.
-  expect(workspace.shown()).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
+  expect(workspace.shown()).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined });
   const connected = editor.isConnected;
   const during = workspace.server.requests.slice(selected);
   workspace.server.release(UNDO);

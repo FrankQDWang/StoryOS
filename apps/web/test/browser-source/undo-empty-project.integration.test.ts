@@ -69,10 +69,8 @@ const createVolume = async (title: string) => {
   await userEvent.keyboard(`${title}{Enter}`);
 };
 
-it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted only Chapter back with its text: %s", async (way) => {
+it.each(["the key", "the ⋯"])("gives the deleted only Chapter back with its text: %s", async (way) => {
   const workspace = await emptied();
-  if (way === "the key after a reload") await workspace.reload();
-  await rests();
   const before = workspace.server.requests.length;
   if (way === "the ⋯") {
     await menu(true);
@@ -425,9 +423,10 @@ it("starts no delete of a Volume while the Undo runs, as during each other comma
   await shows({});
 });
 
-it("has no row and no effect with no action to take back", async () => {
-  const workspace = await open((server) => { server.undoEdits = false; });
-  await deleteOnly();
+it("has no row and no effect for a delete from before the load", async () => {
+  const workspace = await emptied();
+  await workspace.reload();
+  await shows({});
   await menu(false);
   await userEvent.keyboard("{Escape}");
   await key();
@@ -455,7 +454,9 @@ it("reads the Project again after a change of another tab, and takes nothing bac
   await shows({ volumes: ["Volume A", "Other tab"], sentence: UNCHANGED });
   await rests();
   await key();
-  await shows({});
+  await shows({ volumes: ["Volume A", "Other tab"] });
+  await menu(false);
+  expect(undos(workspace)).toBe(1);
 });
 
 it("opens the Chapter of another tab at the press, and takes nothing back", async () => {
@@ -466,18 +467,16 @@ it("opens the Chapter of another tab at the press, and takes nothing back", asyn
   expect([undos(workspace), workspace.server.texts[CHAPTER_C]?.body]).toEqual([1, "Gamma"]);
 });
 
-it.each([["a Barrier", "barrier"], ["a late save or a rejection of another tab", "plain"]] as const)(
-  "tells that an earlier action has no way back after %s", async (_name, act) => {
+it("keeps the sentence of an Undo until the next command of the tree", async () => {
   const workspace = await emptied();
-  workspace.server.act(act);
-  await workspace.reload();
+  workspace.server.act("plain");
   await key();
-  await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });
+  await shows({ sentence: UNCHANGED });
   // A rename to the same name is no command. The next command of the tree ends the sentence.
   await click(`[data-create-chapter-menu="${VOLUME}"]`);
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard("{Enter}");
-  await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });
+  await shows({ sentence: UNCHANGED });
   await rests();
   workspace.server.hold(VOLUMES);
   await createVolume("Later");

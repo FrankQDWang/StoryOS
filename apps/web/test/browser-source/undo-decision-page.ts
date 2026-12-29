@@ -72,6 +72,19 @@ export const rename = async (keys = "{End}!") => {
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${keys}{Enter}`);
 };
+/** Renames Chapter B, and waits for the answer. Only an Author Undo takes this act back. */
+export async function renames({ server }: Workspace) {
+  await rename();
+  await expect.poll(() => [server.answered.includes(RENAME_B), document.querySelector("[aria-busy]")]).toEqual([true, null]);
+}
+/** Makes Chapter D, and waits until its editor shows. */
+export async function createsD(workspace: Workspace) {
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("Chapter D{Enter}");
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable, workspace.footer(),
+    document.querySelector("[aria-busy]")]).toEqual(["Chapter D", false, true, "", null]);
+}
 /** Clicks the Chapter `title`, and waits until its own editor shows. */
 export async function opens(workspace: Workspace, title: "Chapter A" | "Chapter B", editable = true) {
   await userEvent.click(workspace.button(title === "Chapter A" ? CHAPTER : CHAPTER_B));

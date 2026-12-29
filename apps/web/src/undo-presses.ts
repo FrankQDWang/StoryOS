@@ -9,12 +9,17 @@ export class UndoPresses {
   #count = 0;
   #end: ((end: WorkEnd) => void) | undefined;
   readonly #listeners = new Set<() => void>();
+  /** True when this page has an act to take back, in each Chapter. */
+  readonly hasAct: () => boolean;
   /** Gets each ⌘Z as work of the page (#2342). The view that shows the page gives it. */
   shownWork: Pick<ShownWork, "start"> | undefined;
 
+  constructor(hasAct: () => boolean = () => true) { this.hasAct = hasAct; }
+
   /** Below zero, it is the count of the presses of ⇧⌘Z. */
   get count(): number { return this.#count; }
-  add(move: HistoryMove): void { this.#set(this.#count + (move === "undo" ? 1 : -1), "gone"); }
+  /** With no act of this page to take back, no press counts. */
+  add(move: HistoryMove): void { if (move === "redo" || this.hasAct()) this.#set(this.#count + (move === "undo" ? 1 : -1), "gone"); }
   /** The editor does the next press now. */
   take(): HistoryMove | undefined {
     if (this.#count === 0) return undefined;

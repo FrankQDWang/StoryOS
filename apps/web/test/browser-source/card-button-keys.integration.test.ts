@@ -2,7 +2,6 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
@@ -12,7 +11,7 @@ import { accepted, rejected, server, withdrawn, type FakeOptions } from "./decis
 import { frames } from "./frames.ts";
 import { THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
-import { CHAPTER } from "./scenario.ts";
+import { renames } from "./undo-decision-page.ts";
 
 // Issue 2553: the buttons of a candidate card are in the editor. While one of them has the focus, no input changes the
 // text, wherever the caret of the editor is.
@@ -205,11 +204,10 @@ describe("in the full workspace", () => {
 
   it("starts one Author Undo for ⌘Z on a button of a card", async () => {
     const workspace = await openWorkspace((fake) => {
-      fake.undo = true;
-      fake.undoAnswer = { ...undoFixture, project: { ...undoFixture.project,
-        open: { kind: "current_chapter", current_chapter_id: CHAPTER } } };
+      fake.undoEdits = true;
       suggestBlockEdit(fake);
     });
+    await renames(workspace);
     const button = () => document.querySelector<HTMLButtonElement>("button[data-proposal-accept]");
     await expect.poll(() => button()?.checkVisibility()).toBe(true);
     const sent = workspace.server.requests.length;

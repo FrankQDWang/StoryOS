@@ -155,9 +155,9 @@ it("follows the state in an open menu", async () => {
   workspace.server.hold(UNDO);
   await choose("undo");
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  // The Author Undo runs, so a press waits.
+  // The Author Undo runs, and the page has no other act.
   await click(MORE);
-  await follows(true, false);
+  await follows(false, false);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
   await userEvent.keyboard("{Escape}");
@@ -173,13 +173,14 @@ it("follows the state in an open menu", async () => {
   await follows(true, false);
 });
 
-it("has 撤销 in an arriving Chapter with no change, because the press waits there", async () => {
+it.each([["with an act of the page", true], ["with no act", false]])("has 撤销 in an arriving Chapter %s", async (_name, acts) => {
   const workspace = await start();
+  if (acts) await typeAtEnd("a");
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
-  await shows(true, false);
+  await shows(acts, false);
   workspace.server.release(READ_B);
   await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
 });
@@ -200,7 +201,7 @@ it("keeps the selected words after a choice, and gives the focus to the manuscri
 });
 
 it.each([["the key", () => userEvent.keyboard("{Meta>}z{/Meta}")], ["the menu", () => choose("undo")]] as const)(
-  "puts the next letter at the end of the paragraph that an undo through the Server changed, by %s", async (_name, press) => {
+  "puts the next letter at the end of the paragraph that an undo changed, by %s", async (_name, press) => {
   const workspace = await start((server) => {
     const blocks = [[BLOCK, "One two"], [SECOND, "Second"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "One two\nSecond" };
@@ -208,7 +209,6 @@ it.each([["the key", () => userEvent.keyboard("{Meta>}z{/Meta}")], ["the menu", 
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
   await userEvent.keyboard("a");
   await saved(workspace, "One two\nSeconda");
-  await workspace.reload();
   await applyTrustedInput({ operation: "click_block_start", block: 0 });
   await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
   await press();
@@ -230,26 +230,27 @@ it("takes a rename back through the Server, and the caret stays", async () => {
   await saved(workspace, "Bxase");
 });
 
-it("has 撤销 for a save from before the load, and not for an undo of the page", async () => {
+it("has no 撤销 for a save from before the load, and none for an undo of the page", async () => {
   const workspace = await start((server) => { server.compensates = false; });
   await typeAtEnd("a");
   await saved(workspace, "Basea");
   await choose("undo");
   await saved(workspace, "Base");
   await shows(false, true);
+  await typeAtEnd("b");
+  await saved(workspace, "Baseb");
   await workspace.reload();
-  await shows(true, false);
+  await shows(false, false);
 });
 
-it("has no 撤销 in another Chapter after an undo of the page that has no way back", async () => {
-  // The fake Server makes no save a Compensation, so the page has no way back past the undo.
+it("has no 撤销 in another Chapter after an undo of the page", async () => {
+  // The fake Server makes no save a Compensation, so the undo is its latest open act.
   const workspace = await start((server) => { server.compensates = false; });
   await typeAtEnd("a");
   await saved(workspace, "Basea");
   await choose("undo");
   await saved(workspace, "Base");
   await shows(false, true);
-  // The action has no way back in each Chapter, so the row of another Chapter is disabled too.
   await userEvent.keyboard("{Escape}");
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])

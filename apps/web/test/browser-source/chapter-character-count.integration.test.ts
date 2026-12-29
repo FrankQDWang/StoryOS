@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
-import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
@@ -14,17 +13,14 @@ import {
   OWNER,
   PROJECT,
   SESSION,
-  chapterRevision,
   closeTrackedDatabases,
   createBrowserScenario,
   deleteJournal,
   emptyActivityStream,
   jsonResponse,
-  trackDatabase,
-} from "./scenario.ts";
+  trackDatabase } from "./scenario.ts";
 
 const VOLUME = "018f0000-0000-7001-8000-0000001988a1";
-const UNDONE_REVISION = "018f0000-0000-7001-8000-0000001988a2";
 const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
 const P = `/api/v1/projects/${PROJECT}`;
 
@@ -37,10 +33,9 @@ const STATISTICS_READS: Record<string, (hold: (answer: (response: Response) => v
 };
 
 it.each(Object.keys(STATISTICS_READS))(
-  "shows the count of the shown Chapter at once after an Author Undo and after typing (statistics read: %s)",
+  "shows the count of the shown Chapter at once after ⌘Z and after typing (statistics read: %s)",
   async (read) => {
   const scenario = createBrowserScenario();
-  let undone = false;
   let statisticsReads = 0;
   let answerStatistics: ((response: Response) => void) | undefined;
   const unexpected: string[] = [];
@@ -72,10 +67,7 @@ it.each(Object.keys(STATISTICS_READS))(
     }
     if (route === `POST ${P}/editor-sessions`) return jsonResponse(scenario.session);
     if (route === `GET ${P}/editor-sessions/${SESSION}`) {
-      const base = undone ? { ...scenario.session.base_snapshot, authoritative_head_revision_id: UNDONE_REVISION,
-        materialized_revision: chapterRevision(UNDONE_REVISION, "Ba") } : scenario.session.base_snapshot;
-      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
-        base_snapshot: base, author_undo_frontier_sequence: undone ? "0" : "1" });
+      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (route === `GET ${P}/activity`) return emptyActivityStream();
     const scope = scenario.project.project_scope;
@@ -88,11 +80,6 @@ it.each(Object.keys(STATISTICS_READS))(
     }
     // The Author Edit of the typing waits, so the count cannot come from a save.
     if (route === `POST ${P}/manuscript/author-edits`) return new Promise<Response>(() => {});
-    if (route === `POST ${P}/author-actions/undo`) {
-      undone = true;
-      return jsonResponse({ ...structuredClone(undoFixture),
-        project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: CHAPTER } } });
-    }
     unexpected.push(route);
     throw new Error(`unexpected request: ${route}`);
   };
@@ -109,7 +96,6 @@ it.each(Object.keys(STATISTICS_READS))(
     view = mountStage1View(loaded.root, loaded);
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
-      loaded.state.editor.session = { ...loaded.state.editor.session, author_undo_frontier_sequence: "1" };
     }
     const count = () => loaded.root.querySelector("[data-manuscript-statistics] > span")?.textContent;
     const surface = () => loaded.root.querySelector<HTMLElement>("[contenteditable='true']");
@@ -123,24 +109,26 @@ it.each(Object.keys(STATISTICS_READS))(
       projection_not_ready: ["projection_not_ready", null], unavailable: ["unavailable", null] }[read];
     await expect.poll(() => [outcome(), server()]).toEqual(answered);
 
-    surface()!.focus();
+    focusManuscriptEnd(surface()!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "雨雨雨" });
+    await expect.poll(count).toBe("本章 7 字");
     const mac = navigator.platform.includes("Mac");
     surface()!.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: mac, ctrlKey: !mac,
       bubbles: true, cancelable: true }));
-    await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba");
-    expect(count()).toBe("本章 2 字");
+    await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Base");
+    expect(count()).toBe("本章 4 字");
     if (answerStatistics !== undefined) {
       // The statistics of the open answer after the undo with the earlier count 5. The panel takes them and keeps the
       // count of the shown Chapter.
       answerStatistics(jsonResponse(statisticsFixture));
       await expect.poll(() => [outcome(), server()]).toEqual(["ready", "5"]);
-      expect(count()).toBe("本章 2 字");
+      expect(count()).toBe("本章 4 字");
     }
 
     focusManuscriptEnd(surface()!, window);
-    await applyTrustedInput({ operation: "insert_text", text: "雨" });
-    await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba雨");
-    expect({ count: count(), unexpected }).toEqual({ count: "本章 3 字", unexpected: [] });
+    await applyTrustedInput({ operation: "insert_text", text: "雨雨" });
+    await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Base雨雨");
+    expect({ count: count(), unexpected }).toEqual({ count: "本章 6 字", unexpected: [] });
   } finally {
     // The unmount closes the Editor Session controller and its save timer before the databases close.
     view?.unmount();

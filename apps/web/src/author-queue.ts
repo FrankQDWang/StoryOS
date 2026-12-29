@@ -57,7 +57,7 @@ export interface UndoEntry {
   key: string;
   place: number;
   move: HistoryMove;
-  /** The place of the act that it takes back or does again. Zero: the page did not know the act at the press, and the entry finds it at its turn. */
+  /** The place of the act that it takes back or does again. Zero: an earlier entry `closes`, and this one finds its act at its turn. */
   at: number;
   /** The Chapter of the press. A Project with no Chapter has none. */
   chapterId: string | undefined;
@@ -73,7 +73,7 @@ export interface UndoEntry {
   since: number;
   /** It moves this step of the text at its turn, with no Author Undo. */
   step?: HistoryStep | undefined;
-  /** The page cannot show the text of its result, so the editor takes no input before its end. */
+  /** The page cannot show the text of its result, so before its end the editor takes no input, and each later press waits. */
   closes: boolean;
   /** Its request went out, and the page does not have the result. */
   out?: boolean | undefined;
@@ -97,10 +97,6 @@ export const isUndo = (entry: Entry): entry is UndoEntry => "closes" in entry;
 export const isWork = (entry: Entry): boolean => isCommand(entry) || isDecision(entry);
 /** The presses of ⌘Z and ⇧⌘Z that wait or run. */
 export const undosOf = (entries: readonly Entry[]): readonly UndoEntry[] => entries.filter(isUndo);
-/** The page does not know the text of the result, so each later press waits for the end of the entry. */
-export const isBlind = ({ closes, at }: UndoEntry): boolean => closes || at === 0;
-/** The editor takes no input. An entry whose press named no act can have nothing to take back, so it closes the editor from its request on. */
-export const closesEditor = ({ closes, at, out }: UndoEntry): boolean => closes || at === 0 && out === true;
 
 /** Resolves when `rests` holds for the entries of `queue`. */
 export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, rests: (entries: readonly Entry[]) => boolean): Promise<void> =>

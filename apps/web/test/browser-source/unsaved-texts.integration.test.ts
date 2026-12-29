@@ -818,5 +818,5 @@ it("tells the Server which save a step of ⌘Z takes back", async () => {
   type("Baseb", {});
   await saved();
   expect(server.requests.map(({ request }) => request.compensated_source_sequence)).toEqual([undefined, "1", undefined]);
-  expect([history.noWayBack.get("2"), history.saves.actions, server.text()]).toEqual(["barrier", ["3"], "Baseb"]);
+  expect([history.saves.actions, server.text()]).toEqual([["3"], "Baseb"]);
 });

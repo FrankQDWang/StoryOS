@@ -1,4 +1,4 @@
-import { isBlind, type UndoEntry } from "./author-queue.ts";
+import type { UndoEntry } from "./author-queue.ts";
 import { givesNoCard, leavesChapter, sendAuthorUndo } from "./author-undo.ts";
 import { candidateText, type ChapterHistory } from "./chapter-edit-history.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
@@ -18,7 +18,7 @@ export class AuthorUndoUnavailableError extends Error {
   }
 }
 
-/** The latest open action is in another Chapter, so Author Undo takes nothing back here (ADR 0152). */
+/** The latest act of this page is in another Chapter, so ⌘Z takes nothing back here (ADR 0152). */
 export class AuthorUndoLaterChapterError extends Error {
   readonly chapterId: string;
   constructor(chapterId: string) {
@@ -70,37 +70,10 @@ export type UndoEnd =
   | { readonly kind: "moved"; readonly later: boolean }
   | { readonly kind: "failed"; readonly error?: unknown; readonly unknown?: string };
 
-/** The latest open action that the page knows, and its Chapter. A command of the tree and a Barrier have none. */
-export function latestOpen(history: ChapterHistory, session: GetEditorSessionResponse):
-  { readonly frontier: string; readonly chapterId: string | undefined } | undefined {
-  const { author_undo_frontier_sequence: frontier, author_undo_frontier_chapter_id: chapterId } = session;
-  const act = history.acts.latestOpen;
+/** The latest open action that the page knows. */
+function latestOpen({ acts: { latestOpen: act } }: ChapterHistory, { author_undo_frontier_sequence: frontier }: GetEditorSessionResponse): string | undefined {
   // An act after the last state of the Session: no answer of a Rejection, a Withdrawal, or a command of the tree has one.
-  if (act !== undefined && (frontier == null || act.action > BigInt(frontier))) {
-    return { frontier: String(act.action), chapterId: act.chapterId };
-  }
-  return frontier == null ? undefined : { frontier, chapterId: chapterId ?? undefined };
-}
-
-/**
- * What stops an Author Undo of `frontier`: the reason that the action has no way back, which holds in each Chapter, or
- * else the other Chapter that has the action (ADR 0152). A redo of the page has its way back in its own Chapter. The
- * Server does not examine the Chapter of a Rejection or a Withdrawal, so the page never sends the action of another one.
- */
-export function undoStop(history: ChapterHistory, session: GetEditorSessionResponse, { frontier, chapterId }:
-  NonNullable<ReturnType<typeof latestOpen>>): { reason?: UndoLatestAuthorActionUnavailableReason; later?: string } {
-  const later = chapterId === session.base_snapshot.chapter_id ? undefined : chapterId;
-  const reason = later !== undefined && history.redone.has(frontier) ? undefined : history.noWayBack.get(frontier);
-  return reason !== undefined ? { reason } : later !== undefined ? { later } : {};
-}
-
-/** True when the Server has an act that the page can ask it to take back, below the saves that change nothing together. */
-export function hasOpenAct(history: ChapterHistory, session: GetEditorSessionResponse): boolean {
-  const open = latestOpen(history, session);
-  const { blocks } = session.base_snapshot.materialized_revision;
-  const saves = history.saves.at(blocks, open?.frontier);
-  const frontier = saves.cancels(blocks, undefined) === undefined ? open?.frontier : saves.frontier(blocks);
-  return frontier != null && undoStop(history, session, { frontier, chapterId: open?.chapterId }).reason === undefined;
+  return act !== undefined && (frontier == null || act.action > BigInt(frontier)) ? String(act.action) : frontier ?? undefined;
 }
 
 /** The Server has `frontier` as its latest open action, so each later act of the page is closed. */
@@ -142,15 +115,13 @@ async function cancelEqualSaves(page: UndoPage, entry: UndoEntry): Promise<boole
 }
 
 /**
- * Takes the act of `entry` back at the Server, or with no name in the entry the latest open one. The Server takes only its
- * latest open action back, so no request goes when that is another one than the entry names. The page then shows the
- * result (`use-author-undo.ts`).
+ * Takes the act of `entry` back at the Server. The Server takes only its latest open action back, so no request goes when
+ * that is another one, for example of another tab. The page then shows the result (`use-author-undo.ts`).
  */
 export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd> {
   const { workspace, history, writing, baseUrl, fetchImpl, cryptoImpl, isGone } = page;
   const { project_scope: { project_id: projectId }, editor_session_id: editorSessionId } = workspace.partition;
   const failed = (error?: unknown): UndoEnd => ({ kind: "failed", error });
-  const { action: act } = entry;
   const unchanged = (earlierBase?: boolean) => failed(new AuthorUndoUnchangedError(earlierBase));
   const saved = await writing.flush(entry.text) && await cancelEqualSaves(page, entry);
   if (isGone()) return failed();
@@ -158,27 +129,19 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
   if (writing.snapshot().projection.save_state === "needs_attention") return failed();
   if (!saved) return unchanged();
   const { session } = writing.snapshot();
-  const open = latestOpen(history, session);
-  if (open === undefined) return act === undefined ? failed() : unchanged(true);
-  const { frontier } = open;
-  const { reason, later } = undoStop(history, session, open);
-  /** The Server takes nothing back past its latest action, so the next press is for a later step of the page. */
-  const stops = (why: UndoLatestAuthorActionUnavailableReason): UndoEnd => {
-    history.acts.noWayPast(BigInt(frontier));
-    return failed(new AuthorUndoUnavailableError(why));
-  };
-  if (reason !== undefined) return stops(reason);
-  if (later !== undefined) return failed(new AuthorUndoLaterChapterError(later));
-  /** Another tab has a later act. Nothing on the page shows the letter of a card that is away, so the next press is for the act before it. */
+  const frontier = String(entry.action);
+  /** The Server has a later act, for example of another tab, and it takes nothing back past that. So the next press is for a later step of the page. */
   const isLater = () => {
-    if (history.acts.of(act)?.letter === true) history.acts.dropLetters();
+    history.acts.noWayPast(BigInt(frontier));
     return unchanged(true);
   };
-  if (act !== undefined && frontier !== String(act)) return isLater();
+  if (latestOpen(history, session) !== frontier) return isLater();
   // With no network, an Undo that waits for its answer takes the input of the author away.
-  if (isBlind(entry) && navigator.onLine === false) return unchanged();
+  if (entry.closes && navigator.onLine === false) return unchanged();
   const { base_snapshot: base } = session;
   const readSession = (limited: typeof fetch) => getEditorSession({ baseUrl, projectId, editorSessionId, fetchImpl: limited });
+  // Another tab can set another Chapter current, so only an Undo that `closes` opens one.
+  const leaves = (answer: Parameters<typeof leavesChapter>[0]) => entry.closes && leavesChapter(answer, base.chapter_id);
   let treeRead: Promise<void> | undefined;
   try {
     const end = await sendAuthorUndo({ projectId, frontier, baseUrl, fetchImpl, cryptoImpl, isGone, onSend: page.onSend,
@@ -190,7 +153,7 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
         if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
           && effect.authoritative_revision === undefined) treeRead ??= page.onTree();
         // The reopen at another Chapter installs its own base. The stored answer of a repeat has no state.
-        const stays = effect.kind === "reversal_required" || effect.kind === "compensated" && !leavesChapter(answer, base.chapter_id);
+        const stays = effect.kind === "reversal_required" || effect.kind === "compensated" && !leaves(answer);
         return { answer, next: now != null ? sessionWithState(session, now) : stays ? await readSession(limited) : undefined };
       } });
     if ("failure" in end) {
@@ -215,16 +178,17 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
         if (givesBack === true) history.decisions.delete(effect.source_sequence);
         // A command of the tree waits for this read, because it goes with the tree revision that it gives.
         await treeRead?.catch(() => {});
-        const leaves = "project" in answer && leavesChapter(answer, base.chapter_id);
-        return { kind: "applied", session: leaves ? undefined : next, noCard: givesNoCard(answer),
-          ...leaves ? { opens: answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id } : {} };
+        const opens = "project" in answer && leaves(answer);
+        return { kind: "applied", session: opens ? undefined : next, noCard: givesNoCard(answer),
+          ...opens ? { opens: answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id } : {} };
       }
       case "conflicted":
         if (next !== undefined) workspace.texts.installs(next);
         return isLater();
       case "unavailable":
-        history.noWayBack.set(frontier, effect.reason);
-        return stops(effect.reason);
+        // The Server takes nothing back past its latest action, so the next press is for a later step of the page.
+        history.acts.noWayPast(BigInt(frontier));
+        return failed(new AuthorUndoUnavailableError(effect.reason));
       default:
         return failed(new Error("Author Undo did not compensate"));
     }

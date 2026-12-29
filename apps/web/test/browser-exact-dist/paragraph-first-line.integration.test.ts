@@ -72,23 +72,13 @@ it("keeps the first line of a paragraph after 撤销, a reload, and a change of 
   await press(frame, 1, "tab");
   const typed = shown(frame);
 
-  // 撤销 of a first-line change: 正在撤销… at the key, and the earlier first line after the answer (ADR 0123).
   await press(frame, 2, "backspace");
   const flushed = shown(frame).paragraphs[2];
-  // After a reload the page has no step of its own, so the key is Author Undo (#2577).
-  await reloadProject(frame, projectId);
-  focusManuscriptEnd(manuscriptEditor(appRoot(frame), applicationWindow(frame)), applicationWindow(frame));
+  await waitSaved(appRoot(frame));
   const before = savedRevision(frame);
-  await updateAuthorEditSubmissionHold({ action: "hold_undo" });
   await applyTrustedInput({ operation: "undo_latest_author_action" });
-  const line = () => appRoot(frame).querySelector("[data-save-state]")?.textContent;
-  await expect.poll(line).toBe("正在撤销…");
-  const undoing = shown(frame).paragraphs[2];
-  await updateAuthorEditSubmissionHold({ action: "release" });
   await waitSaved(appRoot(frame), before);
-  // The sentence of the undo goes after the saved text.
-  await expect.poll(line).toBe("");
-  const undone = { line: line(), paragraph: shown(frame).paragraphs[2] };
+  const undone = shown(frame).paragraphs[2];
 
   await reloadProject(frame, projectId);
   const reloaded = shown(frame);
@@ -106,8 +96,7 @@ it("keeps the first line of a paragraph after 撤销, a reload, and a change of 
     .toBe("flush");
 
   await reloadProject(frame, projectId);
-  expect({ flushed, undoing, undone }).toEqual({ flushed: ["flush", "flush"], undoing: ["flush", "flush"],
-    undone: { line: "", paragraph: [null, "indented"] } });
+  expect({ flushed, undone }).toEqual({ flushed: ["flush", "flush"], undone: [null, "indented"] });
   expect({ typed, reloaded, clicked, again: shown(frame), stored: await stored(frame, projectId, chapterId) }).toEqual({
     typed: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },
     reloaded: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },

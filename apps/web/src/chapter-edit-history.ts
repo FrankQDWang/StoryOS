@@ -5,13 +5,13 @@ import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { openCandidatesKey } from "./candidate-input-rule.ts";
 import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
-import type { BlockProposalInspect, UndoLatestAuthorActionUnavailableReason }
+import type { BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts";
 import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
-import type { QueueEntry } from "./author-queue.ts";
+import { type Entry, isWork, type QueueEntry, undosOf } from "./author-queue.ts";
 import type { TreeChange } from "./tree-acts.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
@@ -66,8 +66,6 @@ export interface ServerAct {
   readonly chapterId?: string | undefined;
   /** What ⌘Z of a command of the tree shows. */
   readonly back?: TreeChange | undefined;
-  /** The save of a letter in a candidate that has no card. */
-  readonly letter?: true | undefined;
   /** The undo of the command can open another Chapter (`leavesOf`). */
   readonly leaves?: string | true | undefined;
 }
@@ -75,17 +73,18 @@ export interface ServerAct {
 export const staysIn = ({ chapterId: of, leaves }: Pick<ServerAct, "chapterId" | "leaves">, chapterId: string): boolean =>
   of === undefined && leaves !== true && leaves !== chapterId;
 
+/** The place of an act, and its Chapter. */
+export interface ActPlace { readonly place: number; readonly chapterId: string }
+
 /** The open Server acts of the page, in one list. An act has its place in it until the Author Undo Frontier is below it. */
 export class ServerActs {
   #acts: readonly ServerAct[] = [];
-  readonly #own = new Set<bigint>();
   /** The place of the latest press of such an act. */
   begun = 0;
   /** The place of the latest act of the author, also an input. */
   last = 0;
 
   add(act: ServerAct): void {
-    this.see(act.action);
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
@@ -94,14 +93,12 @@ export class ServerActs {
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
 
-  see(action: bigint): void { this.#own.add(action); }
-  /** True for an action of this page. */
-  isOwn(action: bigint): boolean { return this.#own.has(action); }
-
-  /** True when another Chapter than `chapterId` has an act after `place`. */
-  laterElsewhere(place: number, chapterId: string): boolean {
-    return this.#acts.some((act) => act.place > place && act.chapterId !== undefined && act.chapterId !== chapterId);
+  /** The acts of the other Chapters than `chapterId`. */
+  elsewhere(chapterId: string): ActPlace[] {
+    return this.#acts.flatMap(({ place, chapterId: of }) => of === undefined || of === chapterId ? [] : [{ place, chapterId: of }]);
   }
+  /** True when the page has an act that no Author Undo of `taken` takes back. */
+  has(taken: ReadonlySet<bigint | undefined>): boolean { return this.#acts.some(({ action }) => !taken.has(action)); }
 
   /** The act with the latest action. */
   get latestOpen(): ServerAct | undefined {
@@ -113,15 +110,6 @@ export class ServerActs {
     return this.#acts.filter((act) => !taken.has(act.action) && act.place < before && (act.chapterId === undefined || act.chapterId === chapterId))
       .sort((left, right) => left.place - right.place || (left.action < right.action ? -1 : 1)).at(-1);
   }
-
-  /** Only the commands of the tree, for the Project after its last Chapter went. */
-  ofTree(): ServerActs {
-    const tree = new ServerActs();
-    for (const act of this.#acts) if (act.chapterId === undefined) tree.add(act);
-    return tree;
-  }
-
-  dropLetters(): void { this.#acts = this.#acts.filter(({ letter }) => letter !== true); }
 
   /** The Server takes nothing back past `action`, so it and each act before it leave. */
   noWayPast(action: bigint): void { this.#acts = this.#acts.filter((act) => act.action > action); }
@@ -194,10 +182,10 @@ export class ChapterEditHistory {
     this.#savesIn = savesIn;
   }
 
-  /** Only the Server takes the letters of a candidate with no card back, as after a reload (ADR 0157). */
+  /** Only the Server takes the letters of a candidate with no card back (ADR 0157). */
   toServer(step: HistoryStep): void {
     for (const action of this.#savesIn(step.after[0]!.manuscript_block_id).takeAfter(step.before)) {
-      this.#acts.add({ action: BigInt(action), place: step.place, chapterId: this.#chapterId, letter: true });
+      this.#acts.add({ action: BigInt(action), place: step.place, chapterId: this.#chapterId });
     }
     this.drop(step);
   }
@@ -267,14 +255,14 @@ export class ChapterEditHistory {
  * a text that another command gave.
  */
 export class OpenSaves {
-  #saves: { readonly action?: string; readonly frontier?: string | null | undefined; readonly blocks: Blocks }[] = [];
+  #saves: { readonly action?: string; readonly blocks: Blocks }[] = [];
 
   #states = (text: Blocks) => this.#saves.map(({ blocks }) => paragraphsEqual(blocks, text));
 
-  /** Puts the text of the Server on top, with the Author Undo Frontier of a text that no save of the page made. When the list has it, an Author Undo took the later saves back. */
-  at(base: Blocks, frontier?: string | null): this {
+  /** Puts the text of the Server on top. When the list has it, an Author Undo took the later saves back. */
+  at(base: Blocks): this {
     const known = this.#states(base).lastIndexOf(true);
-    if (known === -1) this.#saves.push({ blocks: base, frontier });
+    if (known === -1) this.#saves.push({ blocks: base });
     else this.#saves.length = known + 1;
     return this;
   }
@@ -288,34 +276,13 @@ export class OpenSaves {
     return at === -1 ? undefined : this.#saves[at + 1]!.action;
   }
 
-  /** The place of the state before the saves of `cancels`, or -1. */
-  #cancelsFrom(blocks: Blocks, above: bigint | undefined): number {
-    return this.#states(blocks).slice(0, -1).findIndex((same, index) => same && this.#saves.slice(index + 1)
-      .every(({ action }) => action !== undefined && (above === undefined || BigInt(action) > above)));
-  }
-
-  /**
-   * The Author Undo Frontier from before each save of the page that the present text `blocks` takes back, null with none, or
-   * undefined when the page does not know it.
-   */
-  frontierBelow(blocks: Blocks): string | null | undefined {
-    const at = this.#states(blocks).findIndex((same, index) => same && this.#saves.slice(index + 1).every(({ action }) => action !== undefined));
-    const save = this.#saves[at];
-    return save && (save.action ?? save.frontier ?? null);
-  }
-
-  /** The Author Undo Frontier after the save that takes back what `cancels` names, or undefined with nothing to take back. */
-  frontier(blocks: Blocks): string | null | undefined {
-    const save = this.#saves[this.#cancelsFrom(blocks, undefined)];
-    return save?.action ?? save?.frontier;
-  }
-
   /**
    * The first of the saves after the act `above` that together change nothing: letters and their deletions. The text
    * from before it is `blocks`, and it is the earliest such save.
    */
   cancels(blocks: Blocks, above: bigint | undefined): string | undefined {
-    const at = this.#cancelsFrom(blocks, above);
+    const at = this.#states(blocks).slice(0, -1).findIndex((same, index) => same && this.#saves.slice(index + 1)
+      .every(({ action }) => action !== undefined && (above === undefined || BigInt(action) > above)));
     return at === -1 ? undefined : this.#saves[at + 1]!.action;
   }
 
@@ -341,24 +308,16 @@ export interface ChapterHistory {
   /** The open saves of the candidate `owner` (`proposalId:operationId`). */
   readonly savesIn: (owner: string) => OpenSaves;
   readonly acts: ServerActs;
-  /** True when another Chapter has an open act after `place`. */
-  readonly laterOutside: (place: number) => boolean;
-  /**
-   * The Author Actions of each Chapter that no Author Undo takes back, with the reason: each undo and redo of the page,
-   * and each action that the Server refused to take back.
-   */
-  readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
-  /** The ones of `noWayBack` that a redo of the page made. In their Chapter, the page has the step to take them back. */
-  readonly redone: Set<string>;
+  /** The next act that ⌘Z takes back in each other Chapter, and each act of the Server there. */
+  readonly elsewhere: () => ActPlace[];
   /** The Acceptances and the Rejections of this page, by their Author Action. */
   readonly decisions: Map<string, DecidedChange>;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
-export function createChapterHistories(presses = new UndoPresses(), acts = new ServerActs()) {
+export function createChapterHistories(presses = new UndoPresses()) {
   const histories = new Map<string, ChapterHistory>();
-  const noWayBack: ChapterHistory["noWayBack"] = new Map();
-  const redone: ChapterHistory["redone"] = new Set();
+  const acts = new ServerActs();
   return {
     presses,
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
@@ -376,10 +335,12 @@ export function createChapterHistories(presses = new UndoPresses(), acts = new S
           candidates.set(owner, saves);
           return saves;
         };
-        const laterOutside = (place: number) => acts.laterElsewhere(place, chapterId)
-          || [...histories].some(([id, { edits }]) => id !== chapterId && (edits.next("undo")?.place ?? 0) > place);
-        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn), saves: new OpenSaves(), savesIn, acts, laterOutside,
-          noWayBack, redone, decisions: new Map() };
+        const elsewhere = () => [...acts.elsewhere(chapterId), ...[...histories].flatMap(([id, { edits }]) => {
+          const step = id === chapterId ? undefined : edits.next("undo");
+          return step === undefined ? [] : [{ place: step.place, chapterId: id }];
+        })];
+        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn), saves: new OpenSaves(), savesIn, acts, elsewhere,
+          decisions: new Map() };
         histories.set(chapterId, history);
       }
       return history;
@@ -410,6 +371,12 @@ export function createChapterHistories(presses = new UndoPresses(), acts = new S
       if (act !== undefined) acts.begun = acts.last = nextPlace();
     },
     acts,
+    /** True when ⌘Z has an act of this page to take back, in each Chapter. */
+    hasAct(entries: readonly Entry[]): boolean {
+      const undos = undosOf(entries);
+      return entries.some((entry) => isWork(entry) && !undos.some(({ of }) => of === entry.key))
+        || acts.has(new Set(undos.map(({ action }) => action))) || [...histories.values()].some(({ edits }) => edits.next("undo") !== undefined);
+    },
   };
 }
 export type ChapterHistories = ReturnType<typeof createChapterHistories>;

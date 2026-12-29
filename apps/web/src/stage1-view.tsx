@@ -2304,14 +2304,10 @@ function Stage1View({
     // A page that shows no Project lets another tab edit it.
     if (!("project" in next) && openScope !== undefined) void leaveProject(openScope.project_id);
     fields.take(next);
-    if (next.kind === "empty-project-ready") {
-      // The steps of the Chapters went with them. A new Chapter that shows keeps its own ones.
-      if (newChapters.now() === undefined) setHistories(({ acts }) => createChapterHistories(presses, acts.ofTree()));
-      if (waitingStore.current?.press === undefined) waitingStore.current = undefined;
-    }
+    if (next.kind === "empty-project-ready" && waitingStore.current?.press === undefined) waitingStore.current = undefined;
     setCurrent(next);
   };
-  const [presses] = useState(() => new UndoPresses());
+  const [presses] = useState((): UndoPresses => new UndoPresses((): boolean => histories.hasAct(authorQueue.snapshot().entries)));
   const { edits, view: projectEdit } = useProjectEdit({ current, endUndos: () => { presses.end(); authorQueue.dropUndos(); },
     show: (next) => { void shows(next, { anew: true }); }, rests: () => newChapterRests(),
     open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
@@ -2356,7 +2352,7 @@ function Stage1View({
     send: (request, key, limitMs) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, limitMs),
     newKey: () => uuidV7(cryptoImpl),
   }));
-  const [histories, setHistories] = useState(() => createChapterHistories(presses));
+  const [histories] = useState((): ChapterHistories => createChapterHistories(presses));
   const caretStore = useRef<ChapterCaret>(undefined);
   const waitingStore = useRef<WaitingSelection>(undefined);
   const [openPauses] = useState(() => createRetryPauses(writingTimers));

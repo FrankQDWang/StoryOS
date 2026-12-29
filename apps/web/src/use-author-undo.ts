@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
-import { type DecisionEntry, type DecisionQueue, isBlind, isCommand, isDecision, isUndo, type QueueEntry, type UndoEntry, undosOf,
+import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isUndo, type QueueEntry, type UndoEntry, undosOf,
   type UndoTarget } from "./author-queue.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { type ChapterHistory, type HistoryMove, type HistoryStep, type ServerAct, staysIn, type StepEnd } from "./chapter-edit-history.ts";
@@ -13,12 +13,14 @@ import { editsProject } from "./project-edit-lock.ts";
 import { readAgainAfterFailure } from "./read-again.ts";
 import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
-import { AuthorUndoUnchangedError, closedAfter, type FreePlaces, hasOpenAct, latestOpen, runUndo, type UndoEnd } from "./undo-run.ts";
+import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, closedAfter, type FreePlaces, runUndo, type UndoEnd } from "./undo-run.ts";
 import { leavesOf } from "./tree-acts.ts";
 import { beforeChange, changeOf, type DecidedChange } from "./undone-decision.ts";
 import { undoneCard, unrejectedCard } from "./waiting-cards.ts";
 import { getEditorSession } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+/** A later press finds its act only after the end of this one. */
+const waitsForAct = ({ closes, at }: UndoEntry): boolean => closes || at === 0;
 const noChanges = () => () => {};
 /** True while 正在撤销… shows: a press waits, and the page does not show its result. */
 export function useUndoing(presses: UndoPresses | undefined, undos: readonly UndoEntry[]): boolean {
@@ -54,8 +56,10 @@ interface Found {
   /** An act with no answer yet. */
   readonly entry?: QueueEntry | DecisionEntry;
   readonly act?: ServerAct;
-  /** The page finds the act at the turn of the press. False when it knows that the Server takes that act not back. */
-  readonly later?: boolean;
+  /** The page finds the act at the turn of the press. */
+  readonly later?: true;
+  /** The other Chapter that has the latest act of this page (ADR 0152). */
+  readonly elsewhere?: string;
 }
 
 /** The page around the Author Undos of the Chapter that shows. */
@@ -92,7 +96,7 @@ export interface UndoView {
   onFailure: (error: unknown) => void;
 }
 
-/** ⌘Z decides at the press what it takes back: the latest act that the page shows (ADR 0151). */
+/** ⌘Z decides at the press what it takes back: the latest act of the author on this page since its load (ADR 0151). */
 export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: string) => Promise<void> } {
   const latest = useRef(view);
   latest.current = view;
@@ -112,7 +116,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
    * What a press of `move` is for: the act with the latest place that no other press took, and for ⇧⌘Z the one that went back
    * last. The menu asks it too. `besides` is the entry that goes on: it is for no act from after its press.
    */
-  const finds = (move: HistoryMove, { history, writing, chapterId }: Page, besides?: UndoEntry): Found | undefined => {
+  const finds = (move: HistoryMove, { history, chapterId }: Page, besides?: UndoEntry): Found | undefined => {
     const { queue, editor: { current: editor }, candidatesRest } = latest.current;
     const before = besides?.place ?? Infinity;
     const entries = queue.snapshot().entries.filter(({ place }) => place < before);
@@ -131,7 +135,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const own = waits.find((undo) => undo.step === step);
         if (own !== undefined) return { takesAway: own };
         if (!isLost(step)) return { step, lost };
-        // Only the Server takes the letters of a candidate with no card back, as after a reload (ADR 0157).
+        // Only the Server takes the letters of a candidate with no card back (ADR 0157).
         if (move === "undo" && step.candidate && editor?.hasCard(step) === false) return { toServer: step, lost };
         lost.push(step);
       }
@@ -142,31 +146,24 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       return lastUndo !== undefined && (step?.step === undefined || lastUndo.at <= step.step.place) ? { takesAway: lastUndo } : step;
     }
     // The page does not know the text of an earlier result, so this press finds its act after that.
-    if (undosOf(entries).some(isBlind)) return { later: true };
-    const entry = entries.filter((each) => isCommand(each) || isDecision(each)).filter((each) =>
-      (isCommand(each) || each.act.chapterId === chapterId && (each.phase === "waits" || each.phase === "released"))
-      && !waits.some(({ of }) => of === each.key)).at(-1);
+    if (undosOf(entries).some(waitsForAct)) return { later: true };
+    const works = entries.filter((each) => isCommand(each) || isDecision(each)).filter((each) =>
+      (isCommand(each) || each.phase === "waits" || each.phase === "released") && !waits.some(({ of }) => of === each.key));
+    const isHere = (each: QueueEntry | DecisionEntry) => isCommand(each) || each.act.chapterId === chapterId;
+    const entry = works.filter(isHere).at(-1);
     const act = history.acts.latest(chapterId, new Set(waits.map(({ action }) => action)), before);
     const place = Math.max(entry?.place ?? 0, act?.place ?? 0);
     const step = nextStep(place);
     if (step !== undefined) return step;
-    const { session, chapterSaved, projection } = writing.snapshot();
-    const latestAct = !rests || entry !== undefined ? "unknown" : chapterSaved ? latestOpen(history, session)
-      : act === undefined && history.saves.frontierBelow(editorParagraphs(projection.blocks)) === null ? undefined : "unknown";
-    // The latest open act is of another tab, or from before the load.
-    if (latestAct !== undefined && latestAct !== "unknown" && !history.acts.isOwn(BigInt(latestAct.frontier))) return { later: hasOpenAct(history, session) };
-    if (entry !== undefined && entry.place === place) return { entry };
-    if (act !== undefined) return { act };
-    // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).
-    return latestAct === undefined ? undefined : { later: latestAct === "unknown" || hasOpenAct(history, session) };
+    const outside = [...history.elsewhere(), ...works.flatMap((each) => isDecision(each) && !isHere(each)
+      ? [{ place: each.place, chapterId: each.act.chapterId }] : [])].filter((each) => each.place > place && each.place < before);
+    if (outside.length > 0) return { elsewhere: outside.reduce((last, each) => each.place > last.place ? each : last).chapterId };
+    return entry !== undefined && entry.place === place ? { entry } : act && { act };
   };
-  /** What ⌘Z of a command of the tree shows. Nothing, when the page knows that the Server does not take the command back. */
-  const treeBack = ({ back, place, action }: Pick<ServerAct, "back" | "place"> & { action?: bigint }, { history }: Page) =>
-    history.laterOutside(place) || history.noWayBack.has(String(action)) ? undefined : back;
   /** The change of the decision `act`, when the page can show the text from before it. */
-  const known = ({ action, place }: ServerAct, { history, writing }: Page): DecidedChange | undefined => {
+  const known = ({ action }: ServerAct, { history, writing }: Page): DecidedChange | undefined => {
     const change = history.decisions.get(String(action));
-    if (change === undefined || history.laterOutside(place) || history.noWayBack.has(String(action))) return undefined;
+    if (change === undefined) return undefined;
     const text = undos().reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
       const earlier = changeOf(undo, history.decisions);
       // The Undo of a command of the tree and the step of a candidate change no text of the Chapter.
@@ -176,10 +173,10 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
   };
 
   /**
-   * A press that goes on is for the earliest act of the presses, so it goes after them. A press that did not know its act is for
+   * A press that goes on is for the earliest act of the presses, so it goes after them. A press that waits for its act is for
    * a still earlier one: then it keeps its place, before the texts of that press.
    */
-  const keepsTurn = (besides: UndoEntry | undefined): besides is UndoEntry => besides !== undefined && undos().some(isBlind);
+  const keepsTurn = (besides: UndoEntry | undefined): besides is UndoEntry => besides !== undefined && undos().some(waitsForAct);
   const goes = ({ workspace, chapterId, history }: Page, move: HistoryMove, pressed: Element | null, target: Omit<UndoTarget, "chapterId">, besides: UndoEntry | undefined) => {
     const { queue, openCandidates, shownWork } = latest.current;
     if (target.step !== undefined) history.edits.took(move, target.step);
@@ -224,7 +221,8 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       }
       if (found?.step !== undefined) return takesStep(page, move, found.step, pressed, repeat, besides);
       if (found === undefined || repeat) return;
-      const { takesAway, entry, act } = found;
+      const { takesAway, entry, act, elsewhere } = found;
+      if (elsewhere !== undefined) return latest.current.onFailure(new AuthorUndoLaterChapterError(elsewhere));
       if (takesAway !== undefined) {
         if (takesAway.out === true) return;
         if (takesAway.step !== undefined) history.edits.took(move, takesAway.step);
@@ -234,7 +232,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const decided = isDecision(entry) ? entry.act : undefined;
         const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
           ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
-        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? treeBack(entry, page) : undefined,
+        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
           closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, chapterId) }, chapterId) }, besides);
       }
       if (act === undefined) return goes(page, move, pressed, { at: 0, closes: false }, besides);
@@ -245,7 +243,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of such a Rejection shows nothing, so the same press goes on to the act before it (ADR 0157).
       const goesOn = noCard && change?.text === undefined;
       const keeps = keepsTurn(besides);
-      goes(page, move, pressed, { at: act.place, action: act.action, back: treeBack(act, page),
+      goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
         closes: change === undefined && !staysIn(act, chapterId) }, besides);
       if (!goesOn || keeps) return;
@@ -282,7 +280,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       const before = now();
       flushSync(() => {
         if (last) pressOnce(move, pressed, false, entry);
-        else onFailure(new AuthorUndoUnchangedError());
+        else if (finds(move, page!, entry) !== undefined) onFailure(new AuthorUndoUnchangedError());
         if (now() === before) queue.dropUndo(key, end);
       });
       const next = now();
@@ -293,10 +291,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       return;
     }
     const { history, writing, workspace: { texts } } = page;
-    if (at === 0) {
-      const found = finds(move, page, entry);
-      if ((found?.step ?? found?.toServer ?? found?.entry ?? found?.act) !== undefined) return goesOn("gone");
-    }
+    if (at === 0) return goesOn("gone");
     if (step !== undefined) {
       const saved = await writing.flush(entry.text);
       const shows = saved && (!step.candidate || await latest.current.candidatesShow());
@@ -380,7 +375,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     can(move) {
       const page = open();
       const found = page && finds(move, page);
-      return found !== undefined && found.later !== false && found.takesAway?.out !== true;
+      return found !== undefined && found.takesAway?.out !== true;
     },
     // A later Undo of the same action has the same key, so its answer tells the result.
     asks: (action) => undos().some((undo) => undo.action === BigInt(action)) ? Promise.resolve()
