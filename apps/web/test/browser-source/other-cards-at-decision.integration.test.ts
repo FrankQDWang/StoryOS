@@ -190,13 +190,14 @@ it("keeps the focus at a press on a button that waits for ⌘Z", async () => {
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["First new.\nSecondx\nThird", true]);
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => buttons()).toEqual(WAITING);
+  const back = `[data-proposal-id="${PROPOSAL}"]`;
+  await expect.poll(() => [buttons(back), buttons()]).toEqual([WAITING, READY]);
   const focus = document.activeElement;
   for (const control of ["accept", "reject"]) {
-    await applyTrustedInput({ operation: "pointer_down", selector: `button[data-proposal-${control}]` });
+    await applyTrustedInput({ operation: "pointer_down", selector: `${back} button[data-proposal-${control}]` });
     await applyTrustedInput({ operation: "pointer_up" });
   }
-  expect([document.activeElement === focus, focus?.tagName === "BUTTON", buttons()]).toEqual([true, false, WAITING]);
+  expect([document.activeElement === focus, focus?.tagName === "BUTTON", buttons(back)]).toEqual([true, false, WAITING]);
 });
 
 it("shows the accepted card again beside the other one at ⌘Z before the reads", async () => {
@@ -276,18 +277,18 @@ it("shows no sentence of a candidate that is not available beside a kept card", 
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
-/** The other card from the press of ⌘Z to the end of the reads: `answered` gives the state after the answer. */
-async function atUndo(workspace: Workspace, held_: () => Promise<unknown>) {
+/** The other card from the press of ⌘Z to the end of the reads. It `waits` for an Undo whose text the page does not know. */
+async function atUndo(workspace: Workspace, waits: boolean, held_: () => Promise<unknown>) {
   const before = card();
   const shown = eachFrame(card);
   workspace.server.hold(UNDO);
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await held(workspace, UNDO);
   await frames(3);
-  expect(card().waits).toEqual([true]);
+  expect(card().waits).toEqual([waits]);
   await held_();
   const { waits: _waits, ...same } = before;
-  return () => { expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]", "[true]"] }); };
+  return () => { expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: waits ? ["[false]", "[true]"] : ["[false]"] }); };
 }
 
 it("keeps the other card at the Author Undo of an Acceptance until the end of the reads", async () => {
@@ -296,14 +297,14 @@ it("keeps the other card at the Author Undo of an Acceptance until the end of th
   await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
   await frames(5);
   const read = `GET ${P}/proposals/018f0000-0000-7001-8000-000000257801`;
-  const same = await atUndo(workspace, async () => {
+  const same = await atUndo(workspace, false, async () => {
     // The list has the two Proposals, and the read of the one that came back is open.
     workspace.server.hold(PROPOSAL_READ);
     workspace.server.hold(read);
     workspace.server.release(UNDO);
     await expect.poll(() => workspace.server.isHeld(read) || workspace.server.isHeld(PROPOSAL_READ)).toBe(true);
     await frames(5);
-    expect([workspace.shown().body, buttons()]).toEqual(["Base\nSecond\nThird", WAITING]);
+    expect([workspace.shown().body, buttons()]).toEqual(["Base\nSecond\nThird", READY]);
     workspace.server.release(read);
     workspace.server.release(PROPOSAL_READ);
   });
@@ -325,12 +326,12 @@ it.each(["an Acceptance from before the load", "a save from before the load"])("
   await workspace.reload();
   await expect.poll(() => buttons()).toEqual(READY);
   await frames(5);
-  const same = await atUndo(workspace, async () => {
+  const same = await atUndo(workspace, true, async () => {
     workspace.server.hold(LIST);
     workspace.server.release(UNDO);
     await held(workspace, LIST);
     await frames(5);
-    expect(card().waits).toEqual([true]);
+    expect(card().waits).toEqual([false]);
     workspace.server.release(LIST);
   });
   await expect.poll(() => [workspace.shown().body, card().waits]).toEqual(["Base\nSecond\nThird", [false]]);

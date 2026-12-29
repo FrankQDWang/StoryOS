@@ -20,6 +20,12 @@ export type AuthorAct =
 
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
+/**
+ * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create leaves the
+ * new Chapter, and the one of the delete of the open Chapter opens that one.
+ */
+export const leavesOf = (act: AuthorAct, openChapterId: string | undefined): string | true | undefined =>
+  act.kind === "create-chapter" ? act.target : act.kind === "delete" && act.target === openChapterId ? true : undefined;
 /** True when `act` names the item that `create` makes. */
 export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
   || act.kind === "move" && act.of === target

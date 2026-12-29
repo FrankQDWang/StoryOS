@@ -1,8 +1,7 @@
-import { chapterEditLimit } from "./author-edit-limit.ts";
+import type { HeldBlock } from "./accepted-at-click.ts";
+import type { UndoEntry } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
-import type { OpenCandidate } from "./candidate-input-rule.ts";
-import { changedBlocks, indexIn, replaced, type ChapterHistory, type HistoryStep } from "./chapter-edit-history.ts";
-import { captureManuscriptChange, namedBlockIds, type CapturedManuscriptEdit, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 
@@ -14,65 +13,50 @@ export interface DecidedChange {
   /** The cards of the decided Operations at the click. */
   readonly cards: readonly BlockProposalProjection[];
   /** The Blocks that an Acceptance changed. A Rejection changes none. */
-  readonly text?: { readonly before: Blocks; readonly after: Blocks };
+  readonly text?: { readonly before: Blocks; readonly after: Blocks } | undefined;
+  /** The cards of a Withdrawal do not show before the answer: the page does not know which ones come back. */
+  readonly hidden?: true | undefined;
 }
 
-/** The text from before `change`, or `undefined` when `blocks` does not have the text that the Acceptance gave. */
-export function beforeChange(blocks: Blocks, { text }: DecidedChange): ManuscriptParagraph[] | undefined {
-  if (text === undefined) return [...blocks];
-  const { anchor, before, after } = changedBlocks(text.after, text.before);
-  return replaced(blocks, indexIn(blocks, anchor, before), before, after);
-}
-
-/** An open candidate, or a card that opens again. */
-export type OpenCard = Pick<OpenCandidate, "blockId" | "operationId"> & { readonly reversal?: boolean | undefined };
-/** True when `card` stops input in the Block. The card of a Reversal Proposal stops it in each Block (ADR 0158). */
-export const holdsBlock = (card: OpenCard, blockId: string): boolean => card.reversal === true || card.blockId === blockId;
-
-/** What one press of ⌘Z takes back, and the text after it. An `act` goes through the Server, and a `step` is a save. */
-export type BackAtPress = { readonly blocks: ManuscriptParagraph[] } & (
-  | { readonly kind: "act"; readonly act: bigint; readonly change: DecidedChange }
-  | { readonly kind: "step"; readonly step: HistoryStep; readonly edit: CapturedManuscriptEdit });
+/** What the Undo `entry` takes back, with the text of its decision when that has its answer. */
+export const changeOf = ({ action, change }: Pick<UndoEntry, "action" | "change">, decisions: ReadonlyMap<string, DecidedChange> | undefined):
+  DecidedChange | undefined => change && { ...change, text: change.text ?? decisions?.get(String(action))?.text };
 
 /**
- * What the next `count` presses take back from the text `blocks`, each one on the text after the one before it. It ends
- * at the first press whose result the page does not know (ADR 0153). `open` has the open candidates of the text, and
- * `heads` is the count of the open Proposals that a save names.
+ * `blocks` with the Blocks from before an Acceptance in the place of the ones that it changed. The other Blocks stay, also
+ * with later letters. `undefined` when a changed Block does not have the text that the Acceptance gave.
  */
-export function backsAtPresses(history: ChapterHistory, count: number, blocks: Blocks,
-  open: readonly OpenCard[], heads: number): BackAtPress[] {
-  const backs: BackAtPress[] = [];
-  const cards = [...open];
-  let { saves } = history;
-  const taken = new Set<bigint>();
-  let steps = 0;
-  for (let shown = blocks; backs.length < count; shown = backs.at(-1)!.blocks) {
-    const step = history.edits.steps("undo").at(-1 - steps);
-    const act = history.edits.actBefore(step, taken);
-    saves = saves.upTo(shown);
-    if (act !== undefined) {
-      const change = history.decisions.get(String(act));
-      if (change === undefined || history.noWayBack.has(String(act)) || history.laterOutside(act)
-        || saves.opensAfter(act) && saves.cancels(shown, act) === undefined
-        // The Server gives no card back while another open candidate has its Block.
-        || change.cards.some((card) => cards.some((other) => holdsBlock(other, card.blockId)
-          && other.operationId !== card.operationId))) return backs;
-      const next = beforeChange(shown, change);
-      if (next === undefined) return backs;
-      backs.push({ kind: "act", act, change, blocks: next });
-      taken.add(act);
-      saves = saves.before(act);
-      cards.push(...change.cards);
-      continue;
-    }
-    // The text does not have the letters of a candidate. They need the Revision that the Undo before them makes.
-    if (step === undefined) return backs;
-    const next = replaced(shown, indexIn(shown, step.anchor, step.after), step.after, step.before);
-    const edit = next === undefined ? undefined : captureManuscriptChange(shown, next);
-    if (next === undefined || edit === undefined || chapterEditLimit(heads, shown, edit) !== undefined
-      || namedBlockIds(edit).some((id) => cards.some((card) => holdsBlock(card, id)))) return backs;
-    backs.push({ kind: "step", step, edit, blocks: next });
-    steps += 1;
+export function beforeChange(blocks: Blocks, { text }: DecidedChange): ManuscriptParagraph[] | undefined {
+  if (text === undefined) return [...blocks];
+  const { before, after } = text;
+  const of = (list: Blocks, id: string) => list.find((block) => block.manuscript_block_id === id);
+  const back: ManuscriptParagraph[] = [];
+  for (const block of blocks) {
+    const [had, got] = [of(before, block.manuscript_block_id), of(after, block.manuscript_block_id)];
+    const same = had !== undefined && got !== undefined && paragraphsEqual([had], [got]);
+    if (got !== undefined && !same && !paragraphsEqual([got], [block])) return undefined;
+    if (got === undefined || same) back.push(block);
+    else if (had !== undefined) back.push(had);
   }
-  return backs;
+  for (const [at, block] of before.entries()) {
+    if (of(after, block.manuscript_block_id) !== undefined || of(back, block.manuscript_block_id) !== undefined) continue;
+    const previous = before[at - 1]?.manuscript_block_id;
+    back.splice(back.findIndex((item) => item.manuscript_block_id === previous) + 1, 0, block);
+  }
+  return back;
+}
+
+/** How the page shows the text `shown` on the document `blocks`: each Block that is another one there. */
+export function heldAs(blocks: Blocks, shown: Blocks): HeldBlock[] {
+  const now = new Map(shown.map((block) => [block.manuscript_block_id, block]));
+  const held = blocks.flatMap((block): HeldBlock[] => {
+    const other = now.get(block.manuscript_block_id);
+    return other === undefined ? [{ blockId: block.manuscript_block_id, removal: true }]
+      : other.text === block.text ? [] : [{ blockId: block.manuscript_block_id, text: other.text }];
+  });
+  const own = new Set(blocks.map((block) => block.manuscript_block_id));
+  shown.forEach(({ manuscript_block_id: blockId, text, block_kind: kind }, at) => {
+    if (!own.has(blockId)) held.push({ blockId, text, heading: kind === "heading", after: shown[at - 1]?.manuscript_block_id });
+  });
+  return held;
 }

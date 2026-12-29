@@ -367,7 +367,7 @@ it.each(["accept", "reject"] as const)("names the candidate text for a click on 
   expect(commands).toEqual([]);
 });
 
-it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and one after its end", async (control, path) => {
+it.each(DECISIONS)("sends a %s that the author pressed while an Author Undo waits for the save after that Undo", async (control, path) => {
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control), (server) => { answers(server, commands); server.undoEdits = true; });
   const { server } = workspace;
@@ -383,18 +383,13 @@ it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and on
   await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => document.body.textContent).toContain("正在撤销…");
-  // The buttons of a card wait during an Author Undo that goes through the Server, as during a decision (#2604).
-  await expect.poll(() => button(control)?.disabled).toBe(true);
-  server.release(AUTHOR_EDITS);
-  await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState(), sent(workspace, UNDO)])
-    .toEqual(["Third", "saved", 1]);
-  await expect.poll(() => document.body.textContent).not.toContain("正在撤销…");
-  await expect.poll(() => button(control)?.disabled).toBe(false);
-  expect(commands).toEqual([]);
-  // The answer of an Acceptance moves the Chapter Head.
-  const head = server.texts[CHAPTER]!.revision;
   await userEvent.click(button(control)!);
-  await expect.poll(() => commands).toMatchObject([{ path, head }]);
+  expect(commands).toEqual([]);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => commands).toMatchObject([{ path }]);
+  const last = server.requests.filter((name) => name === UNDO || name.endsWith(path)).map((name) => name === UNDO);
+  expect(last).toEqual([true, false]);
+  await expect.poll(() => document.body.textContent).not.toContain("正在撤销…");
 });
 
 /** The text of the manuscript before the caret, for the place of a composition. */

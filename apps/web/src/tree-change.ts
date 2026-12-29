@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type ActEnd, type AuthorQueue, isCommand, type QueueView, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, type QueueEntry, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
-import { type AuthorAct, type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
+import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
 
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
@@ -42,14 +42,13 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
 /**
  * What the page does with each act. `shown` gets each act as work of the page (#2342). A failure whose tree read failed
  * leaves the tree unknown, so a tree read that starts after it is work too: `read` starts it. `begins` runs at the press
- * of each act, and `failed` at its failure, with "told" when the page tells the author already. `applied` runs at its
- * answer with the Author Action. The view that shows at the end of an act does this for it, also for an act of a press in
- * an earlier view.
+ * of each act. `applied` runs at its answer with the Author Action. The view that shows at the end of an act does this for
+ * it, also for an act of a press in an earlier view.
  */
-type TreeWork = { steps: QueueView["steps"]; failed: (told?: "told") => void } & (
+type TreeWork = { steps: QueueView["steps"] } & (
   | { shown?: undefined }
   | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
-    applied: (act: AuthorAct, end: Extract<ActEnd, { kind: "applied" }>) => void });
+    applied: (entry: QueueEntry, action: string | null) => void });
 
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
@@ -77,14 +76,13 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     unknown.current = undefined;
     return true;
   };
-  const ended: QueueView["ended"] = ({ act, key }, end) => {
-    if (end.kind === "applied" && work.shown !== undefined) work.applied(act, end);
+  const ended: QueueView["ended"] = (entry, end) => {
+    const { key } = entry;
+    if (end.kind === "applied" && work.shown !== undefined) work.applied(entry, end.action);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
     // The failed act did the rest for a dropped one.
     if (!("treeRead" in end)) return;
-    // The Server refused the command, so a press that waited for it has nothing to take back.
-    work.failed(act.kind === "delete" ? "told" : undefined);
     if (!end.treeRead) readAgain();
   };
   useLayoutEffect(() => queue.around({ steps: work.steps, ended }));

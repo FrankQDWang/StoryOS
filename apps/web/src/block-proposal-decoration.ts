@@ -2,7 +2,7 @@ import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
-import { heldBlocksPlugin } from "./accepted-at-click.ts";
+import { heldBlocksPlugin, keptPlacePlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
 import { focusIsFree } from "./tree-change.ts";
@@ -72,25 +72,22 @@ export function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
   return nodes;
 }
 
-function candidateAnchorsValid(doc: ProseMirrorNode): boolean {
-  let blockId = "";
-  let valid = true;
-  doc.descendants((node) => {
-    if (node.type.name === "paragraph" || node.type.name === "heading") {
-      blockId = node.attrs.id as string;
-    } else if (node.type.name === "blockProposal"
-      && (blockId === "" || node.attrs.blockId !== blockId)) {
-      valid = false;
-    }
+/** The cards that do not stand after their Block. An Author Undo gives back a card whose Block the document does not have. */
+function strayCards(doc: ProseMirrorNode): ReadonlySet<string> {
+  const stray = new Set<string>();
+  let blockId: unknown;
+  doc.forEach((node) => {
+    if (node.type.name !== "blockProposal") blockId = node.attrs.id;
+    else if (node.attrs.blockId !== blockId) stray.add(nodeKey(node));
   });
-  return valid;
+  return stray;
 }
 
 export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirrorNode) {
   const before = candidateNodes(previous);
   const after = candidateNodes(next);
-  if (before.length !== after.length || !candidateAnchorsValid(previous)
-    || !candidateAnchorsValid(next)) return { valid: false as const };
+  const stray = strayCards(previous);
+  if (before.length !== after.length || [...strayCards(next)].some((key) => !stray.has(key))) return { valid: false as const };
   const currentById = new Map(after.map((node) => [`${node.attrs.proposalId}:${node.attrs.operationId}`, node]));
   if (currentById.size !== after.length) return { valid: false as const };
   let changed: { proposal: BlockProposalProjection; priorText: string;
@@ -115,6 +112,7 @@ export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirr
         sourceDecisionId: node.attrs.sourceDecisionId as string,
         text: current.textContent,
         eligible: node.attrs.eligible as boolean,
+        candidateEditable: (node.attrs.candidateEditable ?? node.attrs.eligible) as boolean,
         rejectEligible: node.attrs.rejectEligible as boolean,
         earlierBase: node.attrs.earlierBase as boolean,
         withdrawEligible: node.attrs.withdrawEligible as boolean,
@@ -127,33 +125,37 @@ export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirr
       priorText: node.textContent,
       ...replacement,
     };
-    if (!(node.attrs.candidateEditable ?? node.attrs.eligible)) return { valid: false as const };
   }
   return { valid: true as const, edit: changed };
 }
 
 /**
  * Gives the editor the cards `proposals`. With `showsChange`, the caret goes to the end of the text that changed in a
- * card, and it comes into view, as after an undo of the text of the Chapter.
+ * card, and it comes into view, as after an undo of the text of the Chapter. `returned` has the Blocks that an Author Undo
+ * gives back and that the document does not have, each with the Block before it: their cards show there.
  */
-export function projectBlockProposals(editor: Editor, proposals: readonly BlockProposalProjection[], showsChange = false): void {
+export function projectBlockProposals(editor: Editor, proposals: readonly BlockProposalProjection[], showsChange = false,
+  returned: ReadonlyMap<string, string | undefined> = new Map()): void {
   const schema = editor.state.schema;
   const candidateType = schema.nodes.blockProposal;
   if (candidateType === undefined) return;
   const existing = new Map(candidateNodes(editor.state.doc).map((node) =>
     [`${node.attrs.proposalId}:${node.attrs.operationId}`, node]));
-  const byBlock = new Map<string, BlockProposalProjection[]>();
+  const byBlock = new Map<string | undefined, BlockProposalProjection[]>();
   for (const proposal of proposals) {
-    const items = byBlock.get(proposal.blockId) ?? [];
+    let place: string | undefined = proposal.blockId;
+    while (place !== undefined && returned.has(place)) place = returned.get(place);
+    const items = byBlock.get(place) ?? [];
     items.push(proposal);
-    byBlock.set(proposal.blockId, items);
+    byBlock.set(place, items);
   }
+  // The cards at one Block of the document go in the order of the text: its own ones, and then those of the Blocks after it.
+  const order = [...returned.keys()];
+  for (const items of byBlock.values()) items.sort((left, right) => order.indexOf(left.blockId) - order.indexOf(right.blockId));
   const next: ProseMirrorNode[] = [];
   let changed: { key: string; offset: number } | undefined;
-  editor.state.doc.forEach((node) => {
-    if (node.type.name === "blockProposal") return;
-    next.push(node);
-    for (const proposal of byBlock.get(node.attrs.id as string) ?? []) {
+  const show = (node: ProseMirrorNode | undefined) => {
+    for (const proposal of byBlock.get(node?.attrs.id as string | undefined) ?? []) {
       const current = existing.get(`${proposal.proposalId}:${proposal.operationId}`);
       const text = !proposal.localPending && current?.attrs.revisionId === proposal.revisionId
         ? current.textContent : proposal.text;
@@ -183,7 +185,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         inputRefused: proposal.inputRefused ?? "",
         // The first line of the target Block, which an Acceptance keeps (ADR 0126): none for a small heading, and null
         // for a paragraph that follows the default of the Project.
-        firstLine: node.type.name === "heading" ? "none" : node.attrs.firstLine ?? null,
+        firstLine: node?.type.name === "heading" ? "none" : node?.attrs.firstLine ?? null,
       };
       const card = candidateType.create(attrs, text.length ? schema.text(text) : undefined);
       next.push(card);
@@ -191,6 +193,12 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         : contiguousUtf16Replace(current.textContent, text);
       if (showsChange && change !== undefined) changed = { key: nodeKey(card), offset: change.from + change.text.length };
     }
+  };
+  show(undefined);
+  editor.state.doc.forEach((node) => {
+    if (node.type.name === "blockProposal") return;
+    next.push(node);
+    show(node);
   });
   const doc = editor.state.doc;
   const wanted = doc.copy(Fragment.fromArray(next));
@@ -312,7 +320,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
+    return [keptCards, proposalChangeMarks(), heldBlocksPlugin(), keptPlacePlugin()];
   },
   renderHTML({ node }) {
     const waits = node.attrs.waits as CardAtClick | null;

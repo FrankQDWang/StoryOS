@@ -22,8 +22,10 @@ import type { TextsPart, TextsView, UnsavedTextsOptions } from "./texts-view.ts"
  */
 type Stop = "refused" | "closed" | "stale" | "held" | ReadonlySet<string>;
 
-/** The text of the page around one decision. */
+/** The text of the page around one act of the author. */
 export interface TextHold {
+  /** The sequences of the kept places: a text that comes in one of them goes before each letter of after the press. */
+  readonly places: readonly number[];
   flush(): Promise<boolean>;
   end(): void;
 }
@@ -80,8 +82,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let unreadable = false;
   // The Revision of the base when the Server had another text than the one of a save.
   let otherAt: string | undefined;
-  // Each hold in its order: the last text that can go before its end, and its one Chapter when it is for a decision.
-  const holds = new Map<symbol, { readonly last: number; readonly chapter?: string | null | undefined }>();
+  // Each hold in its order: the last text that can go before its end, its one Chapter, and true for the press of an act.
+  const holds = new Map<symbol, { readonly last: number; readonly chapter?: string | null | undefined; readonly pressed: boolean }>();
   // No input joins a text up to this one.
   let cut = 0;
   let closing: Promise<boolean> | undefined;
@@ -95,11 +97,12 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   const holdsHere = () => [...holds.values()].flatMap(({ last, chapter }) => chapter === undefined || chapter === chapterId ? [last] : []);
   /** The last text that no hold stops. */
   const free = () => Math.min(texts.last, ...holdsHere());
-  const hold = (last: number, chapter?: string | null) => {
+  const hold = (last: number, pressed = false, chapter?: string | null) => {
     const own = Symbol();
-    holds.set(own, { last, chapter });
+    holds.set(own, { last, chapter, pressed });
     return {
-      to(next: number): void { holds.set(own, { last: next, chapter }); },
+      /** After the end it does nothing: ⇧⌘Z can take a ⌘Z away during its `flush`. */
+      to(next: number): void { if (holds.has(own)) holds.set(own, { last: next, chapter, pressed }); },
       end(): void {
         holds.delete(own);
         saves.wake();
@@ -138,7 +141,6 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         void change({ remove: [text], put: afterRevision(texts.all, text.candidate!.revision_id, end.revision) });
         return "next";
       case "no_effect":
-        marksEnd(text, own);
         break;
       case "conflicted": case "refused": case "closed":
         stops.set(text.key, end.kind !== "conflicted" ? end.kind : end.reason === "stale_authoritative_head" ? "stale"
@@ -261,7 +263,6 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     if (inChapter(text) && !paragraphsEqual(text.before, session.base_snapshot.materialized_revision.blocks)) return opensAgain();
     const own = inputsOf(text);
     if (changesNothing(text) && own.freeBlock === undefined) {
-      marksEnd(text, own);
       void change({ remove: [text] });
       return "next";
     }
@@ -374,8 +375,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   };
 
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
-  const chapterInput = (edit: CapturedManuscriptEdit, into: string) => {
-    const last = textsOf(into).filter(inChapter).at(-1);
+  const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
+    const last = textsOf(into).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
     const before = last?.after ?? (into === chapterId ? server.blocks : made!.blocks);
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
@@ -456,7 +457,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     join(edit: CapturedManuscriptEdit | CandidateSelectionEdit, { mark, atOnce = false, into = chapterId }: { mark?: InputMark | undefined; atOnce?: boolean; into?: string | null | undefined } = {})
       : string | undefined {
       if (over || typeof into !== "string" || into !== chapterId && into !== made?.chapterId) return undefined;
-      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit, into);
+      const { last, text: fresh, given, block } = edit.kind === "candidate_selection" ? candidateInput(edit) : chapterInput(edit, into, mark?.at);
       if (!given || writes.lost) {
         void change(toList([fresh], place));
         return undefined;
@@ -464,19 +465,19 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const cancels = mark?.move === "cancel";
       const alone = cancels || edit.kind === "move_block";
       // A step of ⌘Z and another input have two texts, so that the save of the step can name what it takes back.
-      const joins = last !== undefined && last === textsOf(into).at(-1) && !isSent(last) && !alone && last.sequence > cut
+      const joins = mark?.at === undefined && last !== undefined && last === textsOf(into).at(-1) && !isSent(last) && !alone && last.sequence > cut
         && inputsOf(last).alone !== true
         && inputsOf(last).marks.some(({ move }) => move !== undefined) === (mark?.move !== undefined);
-      const joined = joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
+      const joined = mark?.at !== undefined ? { ...fresh, sequence: mark.at }
+        : joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
       const heads = joined.candidate !== undefined ? joined.heads : into === chapterId ? server.session?.base_snapshot.proposal_head_revision_ids : [];
       const text = joins && !changesNothing(joined) && unitsOf(joined, heads?.length ?? 0) === undefined ? fresh : joined;
       texts.setInputs(text.key, { marks: [...inputsOf(text).marks, ...mark === undefined ? [] : [mark]], history: into === chapterId ? part?.history : made!.history, alone,
         freeBlock: cancels ? block : undefined });
       // The text before a new one goes now.
-      if (text === fresh) through = texts.last;
+      if (text === fresh || mark?.at !== undefined) through = texts.last;
       if (changesNothing(text) && !cancels) {
         // A letter and its deletion: the Server has this text.
-        marksEnd(text, inputsOf(text));
         void change({ remove: [text] });
       } else void change({ put: [text] });
       saves.wake();
@@ -491,12 +492,19 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       cut = texts.last;
       return sendsTo(cut);
     },
-    /** The press of a decision: at its turn, `flush` sends the texts from before the press. Each later one waits for `end`. */
-    press(): TextHold {
+    /**
+     * The press of an act that needs the Server: at its turn, `flush` sends the texts from before the press, and the ones in
+     * the `kept` places after them. Each later one waits for `end`. A command of the tree (`ofTree`) is an act of each Chapter.
+     */
+    press(kept = 0, ofTree = false): TextHold {
+      const first = texts.keepPlaces(kept);
+      const places = Array.from({ length: kept }, (_, at) => first + at);
       cut = texts.last;
-      const [last, own] = [cut, hold(cut, chapterId)];
+      const [last, own] = [cut, hold(cut, true, ofTree ? undefined : chapterId)];
       return {
+        places,
         async flush() {
+          own.to(last);
           const saved = await sendsTo(last);
           own.to(0);
           return saved;
@@ -504,9 +512,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         end: own.end,
       };
     },
-    /** True when the Chapter has texts with no end, and each one is from after the press of a decision that waits or runs. */
-    get waitsForDecision(): boolean {
-      const pressed = [...holds.values()].flatMap(({ last, chapter }) => chapter === chapterId ? [last] : []);
+    /** True when the Chapter has texts with no end, and each one is from after the press of an act that waits or runs. */
+    get waitsForAct(): boolean {
+      const pressed = [...holds.values()].flatMap(({ last, chapter, pressed: ofAct }) =>
+        ofAct && (chapter === undefined || chapter === chapterId) ? [last] : []);
       return !server.isBehind && ofChapter().length > 0 && ofChapter().every(({ sequence }) => sequence > Math.min(texts.last, ...pressed));
     },
     /** True when the last state is in the store, or in the list when another page has the edit. */

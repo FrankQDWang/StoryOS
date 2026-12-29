@@ -195,10 +195,9 @@ it.each([
   await undo();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   await workspace.typeAtEnd("q");
-  await expect.poll(workspace.saveState).toBe("saved");
   workspace.server.release(UNDO);
   await shows(workspace, { body: "Baseq", renamed: true, ...end });
-  expect(workspace.saveState()).toBe(save);
+  await expect.poll(workspace.saveState).toBe(save);
 });
 
 // A cancelled composition has no text, so no save shows the state after the wait of the Undo.
@@ -228,10 +227,10 @@ it("reads the tree and shows no sentence when the lost answer after new input wa
   const workspace = await renamed();
   const goesOn = await losesFirst(workspace, true);
   await workspace.typeAtEnd("q");
-  await shows(workspace, { body: "Baseq", renamed: true });
-  await expect.poll(workspace.saveState).toBe("saved");
+  await shows(workspace, { body: "Baseq", renamed: true, footer: "正在撤销…" });
   await goesOn();
   await shows(workspace, { body: "Baseq" });
+  await expect.poll(workspace.saveState).toBe("saved");
   expect(keys(workspace)).toBe(1);
 });
 

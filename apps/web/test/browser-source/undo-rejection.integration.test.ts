@@ -345,14 +345,13 @@ it("keeps the new card of the paragraph, and goes on to the act before", async (
   expect(shown()).toEqual([[P2]]);
 });
 
-it("does ⌘Z ⌘Z during 拒绝 after its result", async () => {
+it("does ⌘Z ⌘Z during 拒绝 at the press", async () => {
   const workspace = await start();
   await typed(workspace, 2, "p", `${OLD}p`);
   await heldReject(workspace);
   await undo();
   await undo();
-  await frames(3);
-  expect([body(workspace), cards(), count(workspace, UNDO)]).toEqual([`${OLD}p`, [], 0]);
+  expect([body(workspace), cards(), count(workspace, UNDO)]).toEqual([OLD, PART, 0]);
   workspace.server.release(ROUTES.reject);
   await expect.poll(() => [cards(), buttons(), ...rests(workspace)]).toEqual([PART, READY, ...RESTS(OLD)]);
   expect(count(workspace, UNDO)).toBe(1);

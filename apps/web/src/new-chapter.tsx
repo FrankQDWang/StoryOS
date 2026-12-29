@@ -61,7 +61,7 @@ function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, 
   const text = () => texts.snapshot().made.at(-1)?.after as readonly ManuscriptParagraph[] | undefined ?? blocks;
   const hasLetters = () => !paragraphsEqual(text(), blocks);
   const changed = () => {
-    if (hasLetters()) work ??= histories.waiting.shownWork?.start();
+    if (hasLetters()) work ??= histories.presses.shownWork?.start();
     else {
       work?.("gone");
       work = undefined;
@@ -73,7 +73,6 @@ function createNewChapter({ act, start }: NewChapterPress, texts: UnsavedTexts, 
     chapterId, title, history: history.edits, start, controls: { current: null }, keptCaret: { current: undefined },
     accepts: () => failure === undefined,
     canAcceptInput: () => false,
-    abandonUndo: () => false,
     select() {},
     focus() {},
     capture(edit, _origin, mark) {
@@ -178,7 +177,6 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
     leave(end = "left") {
       const { current: chapter } = now;
       if (chapter === undefined) return;
-      histories.waiting.goTo(chapter.chapterId, openChapterId);
       left.current = { chapter, end };
       if (chapter.composing()) return;
       now.current = undefined;
@@ -190,10 +188,7 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
 export const saveStateWith = <State extends string>(chapter: NewChapter | undefined, state: State): State | "needs_attention" =>
   chapter?.failure() === undefined ? state : "needs_attention";
 
-/** The editor of a new Chapter. ⌘Z takes a letter back at once, but not while an act after the create waits. */
-export const newChapterView = (chapter: NewChapter, queue: AuthorQueue): ArrivingView => ({
+/** The editor of a new Chapter. */
+export const newChapterView = (chapter: NewChapter): ArrivingView => ({
   key: `new:${chapter.chapterId}`, blocks: chapter.blocks(), editable: chapter.failure() === undefined, input: chapter,
-  initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history, commandRuns: () => {
-    const last = queue.snapshot().entries.at(-1);
-    return last !== undefined && !(isCommand(last) && isCreate(last.act) && last.act.target === chapter.chapterId);
-  } });
+  initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history });

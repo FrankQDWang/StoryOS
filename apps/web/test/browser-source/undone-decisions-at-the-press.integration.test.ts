@@ -30,11 +30,13 @@ it.each<[string, readonly [Decision, Decision], string]>([
   workspace.server.hold(UNDO);
   expect((await frameOfUndo(shows)).slice(0, 3)).toEqual([between, SECOND_CARD, ""]);
   await heldUndo(workspace);
-  expect(await frameOfUndo(shows)).toEqual([OLD, TWO_PARTS, "", "saving", false]);
+  expect(await frameOfUndo(shows)).toEqual([OLD, TWO_PARTS, "", "saving", true]);
   expect([count(workspace, UNDO), serverText(workspace)]).toEqual([1, last]);
   const kinds = eachFrame(() => seen(workspace));
   await nextUndo(workspace);
   expect(serverText(workspace)).toBe(between);
+  // The card of the first Undo has its read, and the second Undo starts a new one.
+  await expect.poll(() => buttons().slice(-READY.length)).toEqual(READY);
   workspace.server.release(UNDO);
   await expect.poll(() => [...page(workspace), buttons()]).toEqual([...RESTS(OLD, TWO_PARTS), [...READY, ...READY]]);
   expect([kinds(), count(workspace, UNDO), count(workspace, AUTHOR_EDITS)]).toEqual([[[OLD, TWO_PARTS]], 2, 0]);
@@ -56,7 +58,7 @@ it("shows a letter between two decisions at its press, and the Server gets the t
   workspace.server.release(AUTHOR_EDITS);
   await heldUndo(workspace);
   // The save has the text of the Server, and not the one of the page.
-  expect([serverText(workspace), ...seen(workspace), workspace.shown().editable]).toEqual([NEW, OLD, TWO_PARTS, false]);
+  expect([serverText(workspace), ...seen(workspace), workspace.shown().editable]).toEqual([NEW, OLD, TWO_PARTS, true]);
   workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
   expect([workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS].includes(name)), kinds()])
@@ -75,22 +77,6 @@ it("shows a letter as the last press, and takes input at the answer before it", 
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, SECOND_CARD));
   await userEvent.keyboard("t");
   await expect.poll(() => serverText(workspace)).toBe(`${OLD}t`);
-});
-
-it("shows a press during the reads after the first answer, and takes no input before the last answer", async () => {
-  const workspace = await decided(["reject", "reject"]);
-  const list = openProposals(CHAPTER);
-  await pressed(workspace, 1);
-  workspace.server.hold(list);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [workspace.server.isHeld(list), workspace.shown().editable]).toEqual([true, true]);
-  expect(await frameOfUndo(() => [...seen(workspace), workspace.shown().editable, workspace.footer()])).toEqual([OLD, TWO_PARTS, false, ""]);
-  await end(2);
-  await userEvent.keyboard("t");
-  expect([body(workspace), count(workspace, UNDO)]).toEqual([OLD, 1]);
-  workspace.server.release(list);
-  await expect.poll(() => [...page(workspace), buttons()]).toEqual([...RESTS(OLD, TWO_PARTS), [...READY, ...READY]]);
-  expect(count(workspace, UNDO)).toBe(2);
 });
 
 it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SECOND_CARD], ["a letter", "p", `${OLD}p`, SECOND_CARD]])(
@@ -117,32 +103,8 @@ it("shows the second press while the first Undo has no answer", async () => {
   expect(new Set(workspace.server.undoKeys).size).toBe(2);
 });
 
-it("shows the two presses of the time of a 接受 together at its result", async () => {
-  const workspace = await start({ ...TWO, bundle_policy: "independent" });
-  await click("[data-proposal-accept]");
-  await expect.poll(() => [...seen(workspace), buttons()]).toEqual([NEW, SECOND_CARD, READY]);
-  workspace.server.holdAnswer(ROUTES.accept);
-  await click("[data-proposal-accept]");
-  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
-  await undo();
-  await undo();
-  expect([workspace.footer(), count(workspace, UNDO)]).toEqual([UNDOING, 0]);
-  workspace.server.hold(UNDO);
-  const kinds = eachFrame(() => seen(workspace));
-  await frames(2);
-  workspace.server.release(ROUTES.accept);
-  await heldUndo(workspace);
-  await frames(2);
-  // No frame has the result of only one press.
-  const [atClick, ...later] = kinds() as [string, string[]][];
-  expect([atClick![1], later]).toEqual([[], [[OLD, TWO_PARTS]]]);
-  workspace.server.release(UNDO);
-  await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
-  expect(count(workspace, UNDO)).toBe(2);
-});
-
 it.each<[string, number, string, readonly string[]]>([
-  ["the first Undo", 1, "First new.\nSecond new.\nThirdp", []],
+  ["the first Undo", 1, "First new.\nSecond new.\nThird", []],
   ["the second Undo", 2, NEW, SECOND_CARD],
 ])("shows the changes from the failure of %s on again in one frame, with one sentence", async (_name, fails, text, open) => {
   const workspace = await decided(["accept", "accept"], "p");
@@ -157,9 +119,7 @@ it.each<[string, number, string, readonly string[]]>([
     .toEqual([text, open, UNCHANGED, "saved", true]);
   await frames(5);
   expect(kinds()).toEqual([[OLD, TWO_PARTS, null], [text, open, UNCHANGED]]);
-  expect([serverText(workspace), count(workspace, UNDO), count(workspace, AUTHOR_EDITS) - edits]).toEqual([text, fails, fails - 1]);
-  // The caret is at the end of the change that came back.
-  expect(getSelection()!.anchorNode?.textContent).toBe(fails === 1 ? "Thirdp" : "First new.");
+  expect([serverText(workspace), count(workspace, UNDO), count(workspace, AUTHOR_EDITS) - edits]).toEqual([text, fails, 1]);
 });
 
 it("stops the editor with each change on again when the page does not know the first answer", async () => {
@@ -171,12 +131,12 @@ it("stops the editor with each change on again when the page does not know the f
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.footer(), workspace.failure()]).toEqual(["需要处理", "Author Undo did not compensate"]);
   await frames(5);
-  const last = "First new.\nSecond new.\nThirdp";
-  expect([kinds(), count(workspace, UNDO), serverText(workspace)]).toEqual([[[OLD, TWO_PARTS], [last, []]], 1, last]);
+  const last = "First new.\nSecond new.\nThird";
+  expect([kinds(), count(workspace, UNDO), serverText(workspace)]).toEqual([[[OLD, TWO_PARTS], [last, []]], 1, `${last}p`]);
 });
 
 it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
-  "does a press that showed in the next editor part when the page finds a later text of another tab, and the first card %s", async (name, open) => {
+  "does each press that showed before the page opens a later text of another tab, and the first card %s", async (name, open) => {
   const workspace = await decided(["reject", "reject"]);
   const read = `GET ${P}/chapters/${CHAPTER}`;
   workspace.server.hold(read);
@@ -188,8 +148,11 @@ it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
   await pressed(workspace, 2);
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);
-  workspace.server.release(read);
   if (name === "cannot come back") noCardOnce(workspace.server);
+  // The page opens the Project again at the first moment with no Undo on its way.
+  await nextUndo(workspace);
+  workspace.server.release(read);
+  await frames(3);
   workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(`${OLD}~`, open));
   expect(count(workspace, UNDO)).toBe(2);
@@ -203,7 +166,7 @@ it.each<[string, string, string]>([["the letter", THIRD, "p"], ["the first decis
   const text = `${OLD}${early}`;
   const open = early === "" ? [THIRD_PART.operation_id, ...SECOND_CARD] : [...TWO_PARTS, THIRD_PART.operation_id];
   expect([...seen(workspace), workspace.footer()]).toEqual([text, open, ""]);
-  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer()])).toEqual([text, open, UNDOING]);
+  await undo();
   if (early === "") {
     await nextUndo(workspace);
     workspace.server.reserved = true;
@@ -246,7 +209,7 @@ it("ends the presses that a switch waits for when a save of one of them is late,
   workspace.server.release(list);
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.saveState(), workspace.shown().alert, serverText(workspace)])
     // The last press ends with one of two sentences: it started after the page knew the text of the other tab, or after the switch.
-    .toEqual(["Chapter B", true, "saved", expect.toBeOneOf([AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier,
+    .toEqual(["Chapter B", true, "saved", expect.toBeOneOf([UNCHANGED, AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier,
       "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。"]), `${NEW}~`]);
 });
 

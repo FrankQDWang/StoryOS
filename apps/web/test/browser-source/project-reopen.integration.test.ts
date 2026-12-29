@@ -2024,6 +2024,10 @@ it.each([
   const workspace = await openWorkspace(server, decision ? "" : `?conversation=${CONVERSATION}`, timers);
   const chapterB = () => workspace.root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${CHAPTER_B}"]`)!;
   const pointer = (type: "pointerover" | "pointerout") => chapterB().dispatchEvent(new PointerEvent(type, { bubbles: true }));
+  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
+    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
+  // The first list of Chapter A has a Proposal, and it drops an earlier read of Chapter B. The card shows after that list.
+  if (decision) await expect.poll(() => accept()?.disabled).toBe(false);
   // The contents read Chapter B at the pointer only in a tab with a ready editor. A new stay stops the stay before it.
   const waiting = () => stays.filter((timer) => !timer.cleared && timer.fired !== true);
   await expect.poll(() => {
@@ -2042,9 +2046,6 @@ it.each([
   }).toBe(0);
 
   if (decision) {
-    const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-    await expect.poll(() => accept()?.disabled).toBe(false);
     accept()!.click();
     await expect.poll(() => server.count(ACCEPTANCE) === 1 && accept()?.disabled === false
       && server.inFlight().length === 0).toBe(true);

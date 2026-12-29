@@ -244,8 +244,10 @@ it.each([
     .toEqual(["Chapter B", true, false]);
   await expect.poll(workspace.saveState).toBe("saved");
   await pageBody(workspace);
-  workspace.server.hold(PROJECT_READ);
-  await undoesOnce(workspace);
+  for (const name of [PROJECT_READ, UNDO]) workspace.server.hold(name);
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(PROJECT_READ)).toBe(true);
   await place(workspace);
   expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: false });
@@ -439,18 +441,6 @@ it.each(OPEN_STEPS)("does a press one time at the end when $step", async ({ name
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.shown().alert, undoing()])
     .toEqual([title, true, BARRIER, false]);
   await expect.poll(workspace.saveState).toBe("saved");
-  expect(seen(workspace).undos).toBe(1);
-});
-
-it("starts no Author Undo while 接受 runs, and one after it", async () => {
-  const workspace = await typed((server) => { suggestion(server); server.undoAnswer = barrier; });
-  await decides("accept", ACCEPT)(workspace);
-  await undo();
-  expect(seen(workspace).undos).toBe(0);
-  workspace.server.act("acceptance");
-  workspace.server.release(ACCEPT);
-  await expect.poll(() => seen(workspace).undos).toBe(1);
-  await expect.poll(() => [workspace.shown().editable, undoing()]).toEqual([true, false]);
   expect(seen(workspace).undos).toBe(1);
 });
 

@@ -78,57 +78,6 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
     .toEqual([2, "", "saved"]);
 });
 
-/** The latest act of the page is a rename, so new input ends its Undo while the command of the Undo is not out yet. */
-async function renameFirst() {
-  const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, acceptEdits: true }); });
-  await rename();
-  await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
-    .toEqual(["Chapter B!", null]);
-  return workspace;
-}
-
-/** An Undo of the rename that waits for the save of a letter and its deletion. The page has no step for them. */
-async function undoWaitsForSave(workspace: Workspace) {
-  workspace.server.hold(AUTHOR_EDITS);
-  focusManuscriptEnd(workspace.editor(), window);
-  await userEvent.keyboard("x");
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  await userEvent.keyboard("{Backspace}");
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => workspace.footer()).toBe(UNDOING);
-}
-
-// Undo A waits, new input abandons it, and Undo B starts. The late end of A does not end the sentence of B.
-it("keeps 正在撤销… of a later Undo at the late end of an abandoned one", async () => {
-  const workspace = await renameFirst();
-  await undoWaitsForSave(workspace);
-  await applyTrustedInput({ operation: "insert_text", text: "!" });
-  await expect.poll(() => workspace.footer()).toBe("");
-  // The page takes the letter back itself, so the next key gives Undo B.
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => workspace.shown().body).toBe("Base");
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => workspace.footer()).toBe(UNDOING);
-  workspace.server.hold(UNDO);
-  workspace.server.release(AUTHOR_EDITS);
-  // Undo A ends with the saves, and only Undo B sends its request.
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  expect(workspace.footer()).toBe(UNDOING);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
-  expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([UNDO]);
-});
-
-it("ends 正在撤销… at new input, which abandons the Undo of a command of the tree, and says so", async () => {
-  const workspace = await renameFirst();
-  await undoWaitsForSave(workspace);
-  await applyTrustedInput({ operation: "insert_text", text: "!" });
-  await expect.poll(() => [workspace.footer(), workspace.shown().alert]).toEqual(["", "这次没有撤销，请稍后再试。"]);
-  workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => [workspace.shown().body, workspace.footer(), workspace.saveState()]).toEqual(["Base!", "", "saved"]);
-  expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([]);
-});
-
 // A switch during an Undo waits for its end, so Chapter A keeps `正在撤销…`, and Chapter B shows no Undo sentence.
 it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and shows Chapter B with no Undo sentence", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
@@ -146,7 +95,7 @@ it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and sh
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.shown().title).toBe("Chapter B");
   expect(pages.stop()).toEqual([{ title: "Chapter A", line: UNDOING },
-    { title: "Chapter A", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
+    { title: "Chapter A", line: "" }, { title: "Chapter A", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
 });
 
 it("shows 正在撤销… for the key in an Arriving Chapter, and sends one Undo after the arrival", async () => {

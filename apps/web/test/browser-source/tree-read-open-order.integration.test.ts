@@ -93,7 +93,7 @@ it("numbers the tree read of an open when it starts, not when the view takes it"
   expect(early.takeTree()!.sequence).toBeLessThan(later.sequence);
 });
 
-it("saves a letter while a rename waits for its answer", async () => {
+it("saves a letter after the answer of the rename before it", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   const RENAME = `PATCH ${P}/chapters/${CHAPTER_B}`;
   workspace.server.holdAnswer(RENAME);
@@ -106,9 +106,9 @@ it("saves a letter while a rename waits for its answer", async () => {
   input()!.form!.requestSubmit();
   await expect.poll(() => workspace.server.isHeld(RENAME)).toBe(true);
   await workspace.typeAtEnd("!");
-  await expect.poll(() => count(workspace, AUTHOR_EDITS)).toBe(1);
-  await expect.poll(workspace.saveState).toBe("saved");
-  expect(workspace.server.isHeld(RENAME)).toBe(true);
+  await frames();
+  expect([count(workspace, AUTHOR_EDITS), workspace.shown().body]).toEqual([0, "Base!"]);
   workspace.server.release(RENAME);
+  await expect.poll(() => [count(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
   await expect.poll(() => titleB(workspace)).toBe("Renamed");
 });
