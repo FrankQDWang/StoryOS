@@ -109,9 +109,13 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
 }
 
 interface Point { x: number; y: number }
-/** True when the pointer goes from `from` to `to` in the direction of `card`: `to` is between `from` and its near edge. */
-function goesTo(card: DOMRect, from: Point, to: Point): boolean {
-  const x = card.left > from.x ? card.left : card.right;
+/** The pointer moves in whole pixels, so a slow way to a low row can start straight down. */
+const WAY_SLACK = 6;
+/** True when `to` is on the way of the pointer from `left`, where it left the row of `card`, to the near edge of the card. */
+function goesTo(card: DOMRect, left: Point, to: Point): boolean {
+  const right = card.left > left.x;
+  const x = right ? card.left : card.right;
+  const from = { x: left.x + (right ? -WAY_SLACK : WAY_SLACK), y: left.y };
   const corners = [from, { x, y: card.top }, { x, y: card.bottom }] as const;
   const sides = corners.map((one, at) => {
     const other = corners[(at + 1) % 3]!;
@@ -188,7 +192,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   const cardRow = useRef<HTMLButtonElement>(null);
   // The card needs its row: the row can be disabled under an open card.
   const opened = enabled.find((row) => row.key === cardKey && row.key === active && row.card !== undefined);
-  // The last place of the pointer in the menu.
+  // The last place of the pointer in the row of the card.
   const pointer = useRef<Point>(undefined);
   const goesToCard = (to: Point) => {
     const card = opened && document.querySelector(`[${CARD}]`);
@@ -299,8 +303,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   return <><div ref={box} className="menu soft-edge" role={field === undefined ? "menu" : "listbox"} aria-label={label}
     id={field?.id} {...{ [marker]: "" }} tabIndex={-1} onKeyDown={onKeyDown}
     // A press in the menu keeps the focus where it is: on the highlighted row, or in the text field.
-    onMouseDown={(event) => event.preventDefault()}
-    onPointerMove={({ clientX: x, clientY: y }) => { pointer.current = { x, y }; }}>
+    onMouseDown={(event) => event.preventDefault()}>
     {groups.map((group, index) => <div key={group.heading ?? index} className="menu-group" role="group"
       aria-label={group.heading}>
       {group.heading === undefined ? null : <div className="menu-heading" aria-hidden="true">{group.heading}</div>}
@@ -316,7 +319,9 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           tabIndex: field === undefined && row.key === active ? 0 : -1,
           ...row.card === undefined ? {} : { "aria-haspopup": "menu" as const, "aria-expanded": row === opened },
           onPointerMove: ({ clientX: x, clientY: y }: PointerEvent) => {
-            if (off(row) || row === opened || goesToCard({ x, y })) return;
+            if (off(row) || row !== opened && goesToCard({ x, y })) return;
+            pointer.current = { x, y };
+            if (row === opened) return;
             if (row.key !== active) highlight(row.key, true);
             if (row.card !== undefined) setCardKey(row.key);
           },

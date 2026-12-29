@@ -442,6 +442,28 @@ it("keeps the card while the pointer goes over other rows to it, and closes it w
     inside: [[true, true, "card 2"], true], after: [true, false, "last"] });
 });
 
+it.each(["card 2", "card 3"])("keeps the card on a slow way of 1 px steps from its row to %s, over the rows below", async (goal) => {
+  const opened = await openCardMenu(undefined, 4);
+  await userEvent.click(opened.row("more"));
+  const [row, card] = [opened.row("more"), opened.row(goal)].map((item) => item.getBoundingClientRect());
+  let [x, y] = [Math.round(row!.right) - 30, Math.round(row!.bottom) - 2];
+  const [toX, toY] = [Math.round(card!.left) + 20, Math.round(card!.top + card!.height / 2)];
+  const [wide, high] = [toX - x, toY - y];
+  const over = new Set<string | undefined>();
+  // Each step goes 1 px down or 1 px to the side, so the way has steps straight down.
+  while (x < toX || y < toY) {
+    if (y < toY && (x >= toX || (y - (toY - high)) * wide <= (x - (toX - wide)) * high)) y += 1;
+    else x += 1;
+    const at = document.elementFromPoint(x, y)!;
+    over.add(at.closest<HTMLElement>("[data-menu-row]")?.dataset.menuRow);
+    await act(async () => { at.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y })); });
+    if (opened.card() === null) break;
+  }
+
+  expect({ overLast: over.has("last"), end: [x, y], state: opened.state() })
+    .toEqual({ overLast: true, end: [toX, toY], state: [true, true, goal] });
+});
+
 it.each([
   ["at the right edge", () => ({ ...BELOW, x: innerWidth - 220 }), "left"],
   ["at the bottom", () => ({ ...BELOW, y: innerHeight - 150 }), "right"],
