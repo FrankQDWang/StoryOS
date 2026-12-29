@@ -1,4 +1,4 @@
-// The fake Server and the workspace of the Chapter switch tests (ADR 0105). A test file that uses `openWorkspace`
+// The fake Server and the workspace of the Chapter switch tests (ADR 0168). A test file that uses `openWorkspace`
 // calls `useArrivalWorkspace` one time at its top.
 import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -37,7 +37,7 @@ import {
   requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
 
-// The Arriving Chapter of a selection in the contents (ADR 0105).
+// The Arriving Chapter of a selection in the contents (ADR 0168).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
@@ -262,6 +262,8 @@ export function arrivalServer() {
         : { blocks: blocks.map((block, index) => ({ ...block, text: after[index]! })) } };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
+    /** The page will not know the Revision after `head`, so an edit of `head` gets a conflict and is no unexpected request. */
+    leavesHead(head: string) { earlierHeads.add(head); },
     /** Another tab puts `text` before the text of a candidate. An edit of the Revision from before it then conflicts. */
     async editCandidateElsewhere(operationId: string, text: string) {
       const { head, revise } = await server.candidateEdit!(operationId, [{ kind: "replace_selection", from: 0, to: 0, text } as Primitive]);
@@ -585,7 +587,7 @@ export function arrivalServer() {
         const tree = action.act === "tree";
         if (tree) treeRevision += 1;
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
-          ...tree || back === "no_card" ? {} : { proposal_revision_id: "018f0000-0000-7001-8000-000000256301" },
+          ...tree || back === "no_card" ? {} : { proposal_revision_id: typeof back === "string" ? back : "018f0000-0000-7001-8000-000000256301" },
           receipt: { ...undoFixture.receipt, authoritative_revision_ids: [], ...tree ? {} : { authoritative_commit_ids: [] } },
           effect: { ...effect, ...tree ? { authoritative_commit_id: commit } : {}, author_undo_frontier_sequence, source_sequence: action.sequence } });
       }
@@ -594,8 +596,10 @@ export function arrivalServer() {
       texts[current] = { ...action.prior, revision };
       const position = String(nextAction());
       snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
+      server.moveBase(String((request.undo_latest_author_action_input as { editor_session_id?: string }).editor_session_id));
       return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
-        ...action.act === "acceptance" ? { proposal_id: typeof back === "string" ? back : PROPOSAL } : {},
+        ...action.act === "acceptance" ? { proposal_id: typeof back === "string" ? back : PROPOSAL,
+          proposal_revision_id: server.derived.find(([id]) => id === back)?.[1] ?? server.lists[current] } : {},
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
         receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
           .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],
@@ -1137,6 +1141,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     }
     return live.length > 0;
   };
+  /** The number of the idle timers that wait. */
+  const idleCount = () => idles.filter((idle) => !idle.cleared).length;
   const writingTimers: Parameters<typeof mountStage1View>[1]["writingTimers"] = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
@@ -1274,21 +1280,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
       .toEqual([]);
   }
-  /** The notice of Arrival Input that is not saved, and whether it is directly under the Chapter title. */
-  const notice = () => {
-    const element = root.querySelector("[data-arrival-notice]");
-    return element === null ? undefined : { role: element.getAttribute("role"),
-      chapter: element.getAttribute("data-arrival-notice"), heading: element.querySelector("h3")?.textContent,
-      sentence: element.querySelector("h3 + p")?.textContent,
-      text: element.querySelector("[data-arrival-notice-text]")?.textContent,
-      underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
-  };
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;
   /** The text of the save state in the footer of the editor. */
   const footer = () => root.querySelector("[data-save-state]")?.textContent;
-  /** The text of each notice, in order. */
-  const noticeTexts = () => [...root.querySelectorAll("[data-arrival-notice-text]")].map((text) => text.textContent);
   /**
    * Types `text` with trusted input: at the end of the shown editor when it is editable. A read-only editor cannot have
    * the focus, so then the key goes to the Chapter button in the contents, which has the focus after a click.
@@ -1306,10 +1301,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     for (const timer of waiting) { timer.fired = true; timer.callback(); }
     return waiting.length;
   };
-  return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+  return { server, fetchImpl, root, button, editor, shown, ready, opened, fact, pointer, stay, stays, stayTimers, copy,
     holdPauses, pause,
     saveState, failure, activity, footer,
-    typeAtEnd, stopIdle, runIdle, reload, page: () => root,
+    typeAtEnd, stopIdle, runIdle, idles: idleCount, reload, page: () => root,
     /** The workspace of the Editor Session of the last load of the page. */
     workspace: () => {
       if (lastLoad.state.kind !== "project-ready" || lastLoad.state.editor.kind !== "editor-ready") {

@@ -1,4 +1,3 @@
-import { act } from "react";
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -6,14 +5,15 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
-import { createsD, rename, undo } from "./undo-decision-page.ts";
+import { cards, click, ONE, RECOVERY, useDecisionPage } from "./decision-page.ts";
+import { createsD, rename, start, undo } from "./undo-decision-page.ts";
 
 // The sentence `正在撤销…` of an Author Undo shows in the save state line from the key to the end of the Undo
 // (ADR 0123, #2303). Each end shows the page of `main`.
 
-useArrivalWorkspace();
+useDecisionPage();
 
 const UNDOING = "正在撤销…";
 const compensated = { ...undoFixture, project: { ...undoFixture.project,
@@ -35,10 +35,11 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 const line = (workspace: Workspace) => ({ line: workspace.footer(), failure: workspace.failure(),
   alert: workspace.shown().alert });
 
-/** The new Chapter D. The Undo of it gets `answer`, and no text of its result shows before that. */
-async function withNewChapter(answer: unknown) {
-  const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, deleteChapter: true }); });
-  await createsD(workspace);
+/** The page after a 撤回. The Undo of it gets `answer`, and the card does not show before that. */
+async function withWithdrawal(answer: unknown) {
+  const workspace = await start({ ...ONE, ...RECOVERY });
+  await click("[data-proposal-withdraw]");
+  await expect.poll(() => [cards(), workspace.shown().editable, workspace.saveState()]).toEqual([[], true, "saved"]);
   Object.assign(workspace.server, { undoEdits: false, undo: true, undoAnswer: answer });
   return workspace;
 }
@@ -63,7 +64,7 @@ it.each([
   { name: "with no known effect", answer: { ...conflicted, effect: { kind: "later" } },
     end: { line: "需要处理", failure: "Author Undo did not compensate" } },
 ])("shows 正在撤销… from the key until the end $name, and then the page of that end", async ({ answer, end }) => {
-  const workspace = await withNewChapter(answer);
+  const workspace = await withWithdrawal(answer);
   const before = line(workspace);
   const pages = recordPages(() => line(workspace));
   await undoWithHeld(workspace);
@@ -86,26 +87,6 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
   workspace.server.release(UNDO);
   await expect.poll(() => [new Set(workspace.server.undoKeys).size, workspace.footer(), workspace.saveState(),
     workspace.button(CHAPTER_B).textContent]).toEqual([2, "", "saved", "Chapter B"]);
-});
-
-// A switch during an Undo waits for its end, so Chapter D keeps `正在撤销…`, and Chapter B shows no Undo sentence.
-it("keeps 正在撤销… on Chapter D while a switch waits for the Undo, and shows Chapter B with no Undo sentence", async () => {
-  const workspace = await withNewChapter(compensated);
-  workspace.server.hold(READ_B);
-  await undoWithHeld(workspace);
-  const pages = recordPages(() => ({ title: workspace.shown().title, line: workspace.footer() }));
-  const clicked = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  // The switch sends nothing while the Undo waits.
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); });
-  expect({ sent: workspace.server.requests.slice(clicked), title: workspace.shown().title, line: workspace.footer() })
-    .toEqual({ sent: [], title: "Chapter D", line: UNDOING });
-  workspace.server.release(UNDO);
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-  expect(pages.stop()).toEqual([{ title: "Chapter D", line: UNDOING },
-    { title: "Chapter D", line: "" }, { title: "Chapter D", line: "正在打开本章…" }, { title: "Chapter B", line: "" }]);
 });
 
 it.each([["a rename", true], ["no act", false]])("does the key in an Arriving Chapter after the arrival with %s of this page", async (_name, acts) => {

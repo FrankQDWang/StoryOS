@@ -79,7 +79,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
       writing = made;
       return { history, histories, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
-        onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; } };
+        startSuggestionRead: () => (heads: readonly string[] | undefined) => { list.heads = heads; } };
     });
     try {
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {

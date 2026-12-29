@@ -347,7 +347,13 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
       : shows.endsWith("one of three") ? ["Chapter A", saves ? "Base!" : "Base"] : next ? ["Chapter B", "Beta"]
       : ["Chapter C", saves ? "Gamma!" : "Gamma"];
-    await goesOn(workspace, title!, body!, saves ? [] : [kept]);
+    // The letter waits for the open of Chapter A.
+    const waits = work === WORKS[0] && shows.endsWith("as current");
+    await goesOn(workspace, title!, body!, saves || waits ? [] : [kept]);
+    if (!waits) return;
+    workspace.button(CHAPTER).click();
+    await expect.poll(() => [workspace.shown().title, workspace.shown().body, workspace.saveState(), server.texts[CHAPTER]!.body])
+      .toEqual(["Chapter A", "Base!", "saved", "Base!"]);
   });
 
 it("opens the next Chapter when another tab deletes the Chapter between two reads of the open", async () => {

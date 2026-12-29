@@ -7,7 +7,7 @@ it("opens, edits, and reloads through the real production host, and a second pag
     .resolves.toEqual({ kind: "production_host_verified" });
 });
 
-it("shows unsent text in the recovery list at a new load after a second browser selected another Chapter", async () => {
+it("keeps unsent text over a new load for the open of its Chapter, after a second browser changed the Chapter and selected another one", async () => {
   await expect(verifyProductionHost({ scenario: "chapter_switch_load" }))
     .resolves.toEqual({ kind: "production_host_verified" });
 });

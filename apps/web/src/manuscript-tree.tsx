@@ -9,7 +9,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf } from "./tree-acts.ts";
-import type { NewChapter } from "./new-chapter.tsx";
+import type { ArrivingChapter } from "./arriving-chapter.tsx";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
@@ -49,7 +49,7 @@ export function ManuscriptTree({
   focusText,
   onRemoveChapter,
   onRemoveVolume,
-  newChapter,
+  arriving,
 }: {
   /** The place of the plus symbol in the top row (`TreeTop`). */
   plusSlot?: HTMLElement | null;
@@ -70,11 +70,11 @@ export function ManuscriptTree({
   focusText?: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
-  /** The new Chapter that shows. */
-  newChapter?: Pick<NewChapter, "chapterId" | "hasInput" | "controls"> | undefined;
+  /** The Arriving Chapter that shows. */
+  arriving?: Pick<ArrivingChapter, "chapterId" | "hasInput" | "controls"> | undefined;
 }) {
-  const newChapterRef = useRef(newChapter);
-  newChapterRef.current = newChapter;
+  const arrivingRef = useRef(arriving);
+  arrivingRef.current = arriving;
   const [forms, setForms] = useState<readonly CreateForm[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
@@ -106,7 +106,7 @@ export function ManuscriptTree({
       if (end.kind === "applied") onVolumeUpdated();
       else if ("treeRead" in end) {
         // The editor of the new Chapter goes away. With no letter in it, the author goes on in the form.
-        const shown = newChapterRef.current;
+        const shown = arrivingRef.current;
         const focus = focusIsFree() || shown?.chapterId === act.target && shown.controls.current?.caret?.()?.focused === true && !shown.hasInput();
         const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus,
           again: end.lost && { act, lost: end.lost } };

@@ -68,6 +68,8 @@ export interface ServerAct {
   readonly back?: TreeChange | undefined;
   /** The undo of the command can open another Chapter (`leavesOf`). */
   readonly leaves?: string | true | undefined;
+  /** The Chapter that the undo then opens. */
+  readonly opens?: string | undefined;
 }
 /** True for a command of the tree whose undo keeps the text of `chapterId` on the page. */
 export const staysIn = ({ chapterId: of, leaves }: Pick<ServerAct, "chapterId" | "leaves">, chapterId: string): boolean =>
@@ -88,8 +90,8 @@ export class ServerActs {
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
-  addCommand({ place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"]): void {
-    if (action !== null) this.add({ action: BigInt(action), place, back, leaves });
+  addCommand({ place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
 
@@ -465,7 +467,7 @@ export function applyStep(editor: Editor, move: HistoryMove, step: HistoryStep,
     transaction.insertText(change.text, start + change.from, start + change.to);
   } else {
     transaction.replaceWith(0, state.doc.content.size, manuscriptContentWithCandidates(state.doc, next));
-    // An Arriving Chapter takes a change of the first line, and no cut (ADR 0105).
+    // An Arriving Chapter takes a change of the first line, and no cut (ADR 0168).
     const firstLineOnly = one && had!.text === has!.text && (had!.block_kind ?? "paragraph") === (has!.block_kind ?? "paragraph");
     transaction.setMeta("storyos.origin", firstLineOnly ? "set_first_line" : "cut");
   }

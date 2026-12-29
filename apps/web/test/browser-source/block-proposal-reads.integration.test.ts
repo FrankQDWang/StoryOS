@@ -123,7 +123,7 @@ afterEach(async () => {
 
 /**
  * Opens a workspace and mounts the display of its Chapter with the locators that `prepare` gives. `report(proposal)` is
- * a report of the assistant panel, and `refresh()` is a new `refreshKey` that names no Proposal, as a hand-over does.
+ * a report of the assistant panel, and `refresh()` is a new `refreshKey` that names no Proposal.
  */
 async function openDisplay(prepare: (workspace: EditorReadyState, server: Server) =>
   Promise<ProposalLocator[] | void> | ProposalLocator[] | void) {

@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { CHAPTER } from "./scenario.ts";
 import { losesFirst } from "./undo-decision-page.ts";
@@ -350,6 +350,30 @@ it("takes a new first Chapter back in its editor, and then the command before it
   await shows({});
   expect(workspace.server.undoInputs.map((input) => "editor_session_id" in input)).toEqual([true, false]);
 });
+
+it.each(["the read of the Project", "the read of the Editor Session"])(
+  "keeps the letters in the first Chapter, and opens it later, when %s fails", async (step) => {
+    const workspace = await emptied();
+    const { server } = workspace;
+    const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+    server.hold(create);
+    await click(`[data-create-chapter-menu="${VOLUME}"]`);
+    await click('[data-chapter-placement="append"]');
+    await userEvent.keyboard("First{Enter}");
+    await expect.poll(() => workspace.shown().editable).toBe(true);
+    await userEvent.keyboard("new");
+    server.refuse.add(step === "the read of the Project" ? `GET ${P}` : SESSION_READ);
+    workspace.stopIdle();
+    server.release(create);
+    await expect.poll(workspace.idles).toBe(1);
+    const during = workspace.shown().body;
+    server.refuse.clear();
+    workspace.stopIdle(false);
+    workspace.runIdle();
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }), { timeout: 8_000 })
+      .toEqual({ title: "First", body: "new", editable: true, alert: undefined, save: "saved" });
+    expect(during).toBe("new");
+  });
 
 it("shows the first Chapter in each frame of the switch to its editor, also before the tree read of the workspace", async () => {
   const workspace = await emptied();

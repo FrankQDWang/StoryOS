@@ -11,7 +11,8 @@ import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidat
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
 
-import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
+import type { ArrivalSink } from "./arriving-chapter.tsx";
+import type { EditorSelection } from "./editor-types.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { UndoPresses } from "./undo-presses.ts";
@@ -120,7 +121,7 @@ export interface ManuscriptEditorProps {
   /** The source of the references that the author adds from a selection. */
   referenceSource?: EditorReferenceSource | undefined;
   /**
-   * The input of an Arriving Chapter goes here (ADR 0105), also when `writing` exists and the hand-over waits. The sink
+   * The input of an Arriving Chapter goes here (ADR 0168), also when `writing` exists. The sink
    * stays through each change of `editable`, so a composition that ends while the editor is read-only ends in the sink.
    */
   arrival?: ArrivalSink | undefined;
@@ -280,7 +281,7 @@ export function ManuscriptEditor({
   writingRef.current = writing;
   const arrivalRef = useRef(arrival);
   arrivalRef.current = arrival;
-  // The receiver of the input: the Arrival Input of an Arriving Chapter until its hand-over, or the writing controller.
+  // The receiver of the input: the Arriving Chapter, or the writing controller.
   const inputRef = useRef<ArrivalSink | EditorSessionWritingController | undefined>(arrival ?? writing);
   inputRef.current = arrival ?? writing;
   const editorStoppedRef = useRef(editorStopped);
@@ -340,7 +341,7 @@ export function ManuscriptEditor({
         },
         () => composingRef.current
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
-        (origin) => arrivalRef.current?.accepts(origin) !== false,
+        () => arrivalRef.current?.accepts() !== false,
         (blockIds) => refuseInputRef.current(blockIds),
         (limit) => onEditLimitRef.current?.(limit),
         () => writingRef.current?.proposalHeads(),
@@ -354,8 +355,6 @@ export function ManuscriptEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: storyosEditorProps(firstBlockId, (blockIds) => refuseInputRef.current(blockIds)),
-    onFocus() { arrivalRef.current?.focus(true); },
-    onBlur() { arrivalRef.current?.focus(false); },
     onCreate({ editor: created }) {
       const rendered = readManuscriptParagraphs(created.state.doc);
       if (rendered === undefined || !paragraphsEqual(rendered, blocks)) {
@@ -387,7 +386,6 @@ export function ManuscriptEditor({
       syncManuscriptSurface(current.view.dom, nextBlocks);
       const selectedBefore = selectedRef.current;
       const selectedAfter = selectedPlaces(current.state.doc, current.state.selection);
-      arrivalRef.current?.select({ selected: selectedAfter, blocks: nextBlocks, focused: true });
       if (!composingRef.current) {
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
@@ -529,7 +527,7 @@ export function ManuscriptEditor({
       return;
     }
     const step = move === "undo" ? history?.latest() : history?.next(move);
-    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0105). A press that counts goes before them.
+    // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0168). A press that counts goes before them.
     if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (presses?.count ?? 0) === 0
       && applyStep(editor, move, step, pressed) === "moved") history!.took(move, step);
     // A held key counts for no later editor, and a read-only tab has none.
@@ -588,9 +586,9 @@ export function ManuscriptEditor({
   }, [editable, editor, arrival]);
 
   useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
-    goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined && writing === undefined });
+    goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined });
 
-  // A new Chapter, a source link, or ⌘Z opens its Chapter at the start.
+  // A new Chapter and a source link open their Chapter at the start.
   useEffect(() => {
     if (editor === null || initialSelection === undefined || !showsJump(initialSelection)) return;
     const size = editor.state.doc.content.size;

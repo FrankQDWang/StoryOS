@@ -98,18 +98,14 @@ export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCa
 export const showsLastPlace = (): boolean => opening()?.ended !== true && focusCanMove(opening()?.at);
 
 /**
- * The jump to `place` in a Chapter that opens after the wait of an Author Undo, or `undefined` when the author moved the
- * focus after the press at `pressed`. It runs before the view changes: a field that goes away with its view leaves the
- * focus free, and the next letters must not go into the Chapter.
+ * Records the choice of a Chapter that opens after the wait of an Author Undo. It is over when the author moved the focus
+ * after the press at `pressed`. It runs before the view changes: a field that goes away with its view leaves the focus
+ * free, and the next letters must not go into the Chapter.
  */
-export function jumpAfterWait<Place extends object>(place: Place, pressed: Element | null): Place | undefined {
-  if (!focusCanMove(pressed)) {
-    pageChoice.latest = { at: null, ended: true, chapter: false };
-    return undefined;
-  }
-  const jump = { ...place };
-  chooseJump(jump);
-  return jump;
+export function chapterAfterWait(pressed: Element | null): void {
+  const moved = !focusCanMove(pressed);
+  chooseChapter(pressed);
+  if (moved) endLatest();
 }
 
 const dropRepeat = (event: KeyboardEvent) => {

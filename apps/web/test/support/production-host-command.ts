@@ -370,17 +370,17 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     // The load opens the Chapter that page 2 set current.
     await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     assert.equal(await manuscriptBody(writer), "");
-    assert.deepEqual(await writer.locator("[data-local-recovery-text]").allTextContents(),
-      held === "clock" ? ["The first block.\nThe second block. Unsent on page one."] : []);
+    // The unsent text waits for the open of its Chapter (ADR 0168).
+    assert.deepEqual(await writer.locator("[data-local-recovery-text]").allTextContents(), []);
     // No page sets a Chapter current at a load. A save with no response goes again first, and then the Current Chapter
     // gets its new Editor Session.
     assert.deepEqual(commands, [...held === "clock" ? [] : [`POST /api/v1/projects/${projectId}/manuscript/author-edits`],
       `POST /api/v1/projects/${projectId}/editor-sessions`]);
-    const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block.${
-      held === "clock" ? "" : " Unsent on page one."}`;
+    // The open of Chapter A keeps the text of page 2 and the unsent text (ADR 0107).
+    const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block. Unsent on page one.`;
     await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
     // The Arriving Chapter shows the same text before its switch ends, and the end of the switch can move the caret. So the
-    // input waits for the end of the switch (ADR 0105).
+    // input waits for the end of the switch (ADR 0168).
     await writer.waitForFunction((expected) => {
       const status = document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]');
       const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]

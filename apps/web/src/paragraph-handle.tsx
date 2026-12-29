@@ -138,8 +138,7 @@ function menuOf(editor: Editor, block: Block, chat: Chat) {
 /**
  * The handle of a paragraph and its menu (docs/design/ui-standards.md, "Manuscript"). The handle shows at the left of
  * the Block under the pointer, and it takes no focus: ⌘/ (Ctrl+/) opens the menu of the Block of the page selection.
- * The handle does not show on a candidate, while the editor takes no input (also during the hand-over of an Arriving
- * Chapter), during a press, a composition, or typing, or while the card of selected text shows. Each close gives the
+ * The handle does not show on a candidate, while the editor takes no input (also before the open of a Chapter), during a press, a composition, or typing, or while the card of selected text shows. Each close gives the
  * focus back to the editor.
  */
 export function ParagraphHandle({ editor, editable, cardShown, source, tracked }: {

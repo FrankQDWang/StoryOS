@@ -223,7 +223,7 @@ it("the author creates Chapters from the top menu and the Volume row of a ready 
 });
 
 // A Chapter that the author creates during a switch in the contents is the newest selection of that switch, as a later
-// click is (ADR 0105). It takes letters before its Editor Session (#2676), and the save puts them on the first paragraph
+// click is (ADR 0168). It takes letters before its Editor Session (#2676), and the save puts them on the first paragraph
 // that the Server gave the Chapter. The other order, a creation after the end of a switch, is in the tests above.
 it("a Chapter created during a Chapter switch takes letters at once, and opens at the end of that switch", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");

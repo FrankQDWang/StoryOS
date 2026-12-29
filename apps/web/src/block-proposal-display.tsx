@@ -5,7 +5,7 @@ import { getProposal } from "../../../generated/typescript/storyos-public-releas
 import type {
   AcceptProposalResponse, BlockProposalInspect, ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ArrivalSink } from "./arrival-input.ts";
+import type { ArrivalSink } from "./arriving-chapter.tsx";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -125,7 +125,7 @@ export function BlockProposalDisplay({
   pageLeft?: (() => boolean) | undefined;
   /** Reads the Chapter, and opens the Project again when the Server has a later text. */
   checkText?: (() => Promise<void>) | undefined;
-  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
+  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0168). */
   onDecisionEnd?: (() => void) | undefined;
   sentenceStore?: DecisionSentenceStore | undefined;
   /** Gets each decision as work of the page from its click to its result (#2342). */
@@ -135,23 +135,18 @@ export function BlockProposalDisplay({
   /** Runs at the press of each decision. */
   onDecisionPress?: (() => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
+  onUndoShows?: UndoView["onShows"] | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
   onUndoOpens?: UndoView["onOpens"] | undefined;
   onUndoMoved?: UndoView["onMoved"] | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
   startSuggestionRead?: (() => (proposalIds: readonly string[] | undefined) => void) | undefined;
   /**
-   * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0105). Its input goes to `input`
+   * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0168). Its input goes to `input`
    * while `editable` is true. The editor and the Proposal states of this Chapter end. The reads and the state of this
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: ArrivingView | undefined;
-  /**
-   * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
-   * `undefined` for an incomplete list or a failed read. The hand-over of Arrival Input waits
-   * for it (ADR 0105). `refreshKey` is the key of the read that gave the answer.
-   */
-  onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
   /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
   onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
@@ -476,12 +471,9 @@ export function BlockProposalDisplay({
 
   const startSuggestionReadRef = useRef(startSuggestionRead);
   startSuggestionReadRef.current = startSuggestionRead;
-  const onSuggestionListRef = useRef(onSuggestionList);
-  onSuggestionListRef.current = onSuggestionList;
   const onSuggestionReadsRef = useRef(onSuggestionReads);
   onSuggestionReadsRef.current = onSuggestionReads;
-  const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number;
-    start: number; failure?: { again: boolean } | undefined }>();
+  const [suggestionList, setSuggestionList] = useState<{ start: number; failure?: { again: boolean } | undefined }>();
   // A failed list tells nothing new, so the last list and the last reads stay. After no answer the page reads again by
   // itself, with the waits of the Proposal reads (ADR 0112).
   const listFailed = suggestionList?.failure !== undefined;
@@ -509,8 +501,7 @@ export function BlockProposalDisplay({
       setOpenList((current) => next.kind === "failed" && current.kind === "listed" || canonical(current) === canonical(next)
         ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
-      setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey,
-        start: listStart, failure: next.kind === "failed" ? next : undefined });
+      setSuggestionList({ start: listStart, failure: next.kind === "failed" ? next : undefined });
       if (next.kind === "listed" && next.complete) {
         setShownListStart(listStart);
         setListChapter(listChapterId);
@@ -521,10 +512,6 @@ export function BlockProposalDisplay({
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
     locators.map((locator) => locator.proposalId).join("|"),
     editorProps.baseUrl, editorProps.fetchImpl]);
-  useEffect(() => {
-    if (suggestionList === undefined) return;
-    onSuggestionListRef.current?.(suggestionList.heads, suggestionList.refreshKey);
-  }, [suggestionList]);
 
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);
@@ -748,18 +735,21 @@ export function BlockProposalDisplay({
   const givenCards = [...undoneCards, ...returned];
   const ended = (card: BlockProposalProjection) => unknownText === undefined && endedInRead(card,
     reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
-  const shown = withKeptCards({ cards: projections, kept: keptCards, undone: givenCards, openCandidates, stops: unknownUndoWaits,
+  /** A kept card shows the letters of after its read. */
+  const withLetters = (card: BlockProposalProjection): BlockProposalProjection => {
+    const own = writing?.candidates.get(`${card.proposalId}:${card.operationId}`);
+    return own?.revisions.includes(card.revisionId) === true ? { ...card, text: own.text, localPending: true } : card;
+  };
+  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: unknownUndoWaits,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: decided.length === 0 && undos.length === 0 && !editable && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && !givenCards.some(samePart(card)) });
-  // A decision closes the other candidates of its Proposal to letters from the press to the answer. A letter in a candidate of
-  // another Proposal goes after the answer. An Author Undo of a decision or of the text can give a card back with another
-  // Revision, so no candidate takes a letter before the read of the cards. The Undo of a command of the tree gives none back.
-  const undoCloses = returned.length > 0 || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
-  const inDecision = new Set(decided.filter(({ phase }) => phase !== "back").map(({ act }) => act.target.proposalId));
-  projections = shown.cards.map((card) => undoCloses || inDecision.has(card.proposalId) ? { ...card, candidateEditable: false } : card);
+  // A decision, and an Author Undo of one, close only the candidates of their own Operations. A letter in each other candidate
+  // goes after the answer. The page does not show the result of a waiting step of the text, so no candidate takes a letter then.
+  const undoCloses = undos.some((entry) => entry.step !== undefined || entry.closes);
+  projections = undoCloses ? shown.cards.map((card) => ({ ...card, candidateEditable: false })) : shown.cards;
   // A Reversal Proposal stands against its Chapter (ADR 0158).
   openCandidates.push(...[...shown.added, ...hiddenCards].flatMap(({ blockId, proposalId, operationId, reversal }) => (reversal === true
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
@@ -1046,7 +1036,7 @@ export function BlockProposalDisplay({
       setUnknownText({ list: listReadStarts.current, undo: action });
       setSettlementRefresh((value) => value + 1);
     },
-    onPress: () => { onUndoPress?.(); }, onTree: async () => { await onUndoTree?.(); },
+    onPress: () => { onUndoPress?.(); }, onShows: (id) => { onUndoShows?.(id); }, onTree: async () => { await onUndoTree?.(); },
     onOpens: async (id, pressed) => { await onUndoOpens?.(id, pressed); }, onMoved: async (late) => { await onUndoMoved?.(late); },
     onFailure: editorProps.onFailure });
   useLayoutEffect(() => decisions.deciding({ run: (entry) => run(entry.act.kind, entry), dropped }));

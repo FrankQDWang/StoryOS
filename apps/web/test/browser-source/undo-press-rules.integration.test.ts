@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CANDIDATE_INPUT_REFUSED, CANDIDATE_WAITS_FOR_CHAPTER } from "../../src/block-proposal-decoration.ts";
+import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, SWITCH, UNDO } from "./chapter-arrival-harness.ts";
@@ -144,17 +144,17 @@ it("shows the cards of two paragraphs that come back in the order of the text", 
   expect(seen(workspace)).toEqual([START, parts]);
 });
 
-it("tells that a candidate takes no letter while another decision runs", async () => {
+it("takes a letter in a candidate while a decision on another change of its Proposal runs", async () => {
   const workspace = await openPairs();
   await click(`[data-proposal-operation-id="${operation(0)}"] .block-proposal-text`);
   await userEvent.keyboard("{End}");
   workspace.server.holdAnswer(ROUTES.accept);
   await press(1, "accept");
   await userEvent.keyboard("y");
-  await expect.poll(refusals).toEqual([CANDIDATE_WAITS_FOR_CHAPTER]);
+  expect([element(`[data-proposal-operation-id="${operation(0)}"] .block-proposal-text`)!.textContent, refusals()]).toEqual(["Base new.y", []]);
   workspace.server.release(ROUTES.accept);
   await settles(workspace);
-  expect(element(`[data-proposal-operation-id="${operation(0)}"] .block-proposal-text`)!.textContent).toBe("Base new.");
+  expect(element(`[data-proposal-operation-id="${operation(0)}"] .block-proposal-text`)!.textContent).toBe("Base new.y");
 });
 
 it("takes a letter in a candidate during the Undo of a rename", async () => {

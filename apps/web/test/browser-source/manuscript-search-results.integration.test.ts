@@ -214,7 +214,7 @@ it("opens the Chapter of a later result of another Chapter during the open, and 
   expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
 });
 
-it("selects the match of a result that waits for a switch with Arrival Input", async () => {
+it("selects the match of a result that waits for a switch with a letter", async () => {
   const workspace = await openWorkspace((server) => {
     server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
     server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
@@ -238,7 +238,7 @@ it("selects the match of a result that waits for a switch with Arrival Input", a
 
 // #2354: the focus of a choice is the focus at the click. A waiting selection that runs later records no new focus, so
 // a move of the focus by the page during the wait keeps the focus where it is.
-it("selects no match of a result that waits for a switch with Arrival Input when the page moves the focus to the "
+it("selects no match of a result that waits for a switch with a letter when the page moves the focus to the "
   + "composer during the wait", async () => {
   const workspace = await openWorkspace((server) => {
     server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
@@ -266,8 +266,8 @@ it("selects no match of a result that waits for a switch with Arrival Input when
 });
 
 it.each([
-  { input: "no Arrival Input", typed: false, switches: [[CHAPTER, CHAPTER_C]] },
-  { input: "Arrival Input", typed: true, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
+  { input: "no letter", typed: false, switches: [[CHAPTER, CHAPTER_C]] },
+  { input: "a letter", typed: true, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
 ])("opens the Chapter of a result clicked during a switch in the contents with $input, and selects its match",
   async ({ typed, switches }) => {
     const workspace = await openWorkspace((server) => {
@@ -449,7 +449,7 @@ it.each([
     switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
   { start: "a click in the contents", typed: true, result: "Chapter B", switches: [[CHAPTER, CHAPTER_B]] },
   { start: "a click on a result", typed: false, result: "Chapter A", switches: [] },
-] as const)("selects the match in $result of a result clicked during a switch that $start started, Arrival Input $typed",
+] as const)("selects the match in $result of a result clicked during a switch that $start started, with a letter: $typed",
   async ({ start, typed, result, switches }) => {
     const workspace = await openWorkspace(withMatches);
     await workspace.copy(CHAPTER_B);
@@ -464,33 +464,9 @@ it.each([
     workspace.server.release(READ_B);
 
     expect(await shownMatch(workspace, result)).toEqual(switches);
-    // The key is saved before the switch to Chapter A, or by the editor of Chapter B after the hand-over.
+    // The open of Chapter B sends the key.
     if (typed) await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?");
   });
-
-// The hand-over of Arrival Input to the editor of Chapter B waits for the list of its open suggestions.
-it.each([
-  { result: "Chapter B", switches: [[CHAPTER, CHAPTER_B]] },
-  { result: "Chapter C", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
-] as const)("selects the match in $result of a result clicked while a hand-over waits", async ({ result, switches }) => {
-  const workspace = await openWorkspace(withMatches);
-  await workspace.copy(CHAPTER_B);
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-
-  (await resultIn(workspace, CHAPTER_OF[result])).click();
-  workspace.server.acceptEdits = true;
-  workspace.server.release(openProposals(CHAPTER_B));
-
-  expect(await shownMatch(workspace, result)).toEqual(switches);
-  await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?");
-});
 
 it("keeps the caret of a key typed in the shown Chapter after a click on its result during a switch in the contents",
   async () => {
@@ -575,7 +551,7 @@ it.each([
   workspace.stopIdle();
   const name = result === 0 ? SWITCH : READ_B;
   workspace.server.hold(name);
-  // A switch from a result has no Arrival Input. A switch from the contents has Arrival Input, so a result waits.
+  // The switch from the contents has a letter, so a result waits.
   (result === 0 ? await resultIn(workspace, CHAPTER_B) : workspace.button(CHAPTER_B)).click();
   await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
   if (result === 2) await workspace.typeAtEnd("?");
@@ -617,10 +593,12 @@ it("selects the match of a result in the Arriving Chapter when the Chapter read 
   await workspace.typeAtEnd("?");
 
   (await resultIn(workspace, CHAPTER_B)).click();
+  workspace.server.acceptEdits = true;
   workspace.server.release(READ_B);
 
-  // The read stops the input of the earlier Revision. That is not an action of the author.
   expect(await shownMatch(workspace, "Chapter B")).toEqual([[CHAPTER, CHAPTER_B]]);
+  // The letter goes on the later Revision.
+  await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?");
 });
 
 it("moves the Block of a result into view in the Arriving Chapter that accepts no input while its read waits",

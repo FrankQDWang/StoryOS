@@ -30,10 +30,11 @@ export interface TextHold {
   end(): void;
 }
 
-/** A Chapter that the author made, and that the page did not open yet. `blocks` is its text at the Server. */
+/** A Chapter that the page shows before its Session. */
 export interface MadeChapter {
   readonly chapterId: string;
-  readonly blocks: readonly ManuscriptParagraph[];
+  /** Its text with no letter of the page. `undefined`: the page does not have it yet. */
+  blocks(): readonly ManuscriptParagraph[] | undefined;
   readonly history: ChapterHistory;
 }
 
@@ -73,6 +74,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let through = texts.last;
   // The texts up to this one are from before the load. A text keeps its sequence when it goes on a new base.
   const loaded = texts.last;
+  // The Chapters with letters from before the load that went into no request: the letters wait for the open of their Chapter.
+  const forOpen = new Set<string>();
   let idle: ReturnType<typeof setTimeoutImpl> | undefined;
   // The keys with a request on its way, or with the write before it.
   const flights = new Set<string>();
@@ -311,11 +314,14 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     return steps.includes("no_answer") ? "no_answer" : "next";
   }, timers);
 
-  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0159). */
+  /**
+   * The texts of the Chapters that no editor shows go into the list, or they wait for its open (`forOpen`). The key of a
+   * request closes first (ADR 0159).
+   */
   const others = createSaveLane(async () => {
     // A Chapter with a request on its way comes after the end of that request.
     const busy = new Set(texts.all.filter(({ key }) => flights.has(key)).map(({ chapter_id: chapter }) => chapter));
-    const text = texts.all.find(({ chapter_id: chapter }) => isAway(chapter) && !busy.has(chapter));
+    const text = texts.all.find(({ chapter_id: chapter }) => isAway(chapter) && !busy.has(chapter) && !forOpen.has(chapter));
     if (text === undefined || texts.isOver) return "rest";
     const own = () => textsOf(text.chapter_id);
     const open = () => own().filter(isSent).find((item) => !stops.has(item.key));
@@ -331,8 +337,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     }
     const chapters = await reads.chapters(readImpl).catch(() => undefined);
     if (chapters === undefined) return "no_answer";
+    const canWait = chapters.has(text.chapter_id) && inChapter(text) && own().every((item) => inChapter(item) && !isSent(item) && item.sequence <= loaded);
     // The author can be back in the Chapter.
-    if (isAway(text.chapter_id) && open() === undefined) void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
+    if (!isAway(text.chapter_id) || open() !== undefined) return "next";
+    if (canWait) {
+      forOpen.add(text.chapter_id);
+      publish();
+    } else void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
     return "next";
   }, timers);
   const lanes = [saves, candidates, others];
@@ -375,10 +386,14 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     });
   };
 
+  /** The text of the open Chapter, or of the one of `makes`, before the text with the sequence `at`. */
+  const textBefore = (id: string, at = Infinity) => {
+    const last = textsOf(id).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
+    return { last, blocks: last?.after ?? (id === chapterId ? server.blocks : made!.blocks()!) };
+  };
   /** The text of an input, and the last text with the same target. `given` is false when the editor has another text than the page. */
   const chapterInput = (edit: CapturedManuscriptEdit, into: string, at = Infinity) => {
-    const last = textsOf(into).filter(inChapter).filter(({ sequence }) => sequence < at).at(-1);
-    const before = last?.after ?? (into === chapterId ? server.blocks : made!.blocks);
+    const { last, blocks: before } = textBefore(into, at);
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
   };
@@ -401,8 +416,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const own = ofChapter();
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
         chapterSaved: own.length === 0 && !server.isBehind,
-        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
-        texts: own, made: made === undefined ? [] : textsOf(made.chapterId), session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
+        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.some(({ chapter_id: chapter }) => !forOpen.has(chapter)) || server.isBehind || writes.waits ? "saving" : "saved",
+        texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
     /**
@@ -425,6 +440,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
       if (made?.chapterId === chapterId) made = undefined;
+      if (chapterId !== null) forOpen.delete(chapterId);
       placeTexts();
       through = texts.last;
       publish();
@@ -433,7 +449,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     },
 
     /**
-     * The page shows a Chapter that the author made, and `join` takes its text until its Session. The returned function ends
+     * The page shows a Chapter before its Session, and `join` takes its text until its Session. The returned function ends
      * this: the text goes into 本地恢复内容 with the reason of `end`. It gives false when the Chapter opened.
      */
     makes(next: MadeChapter): (end: MadeEnd) => boolean {
@@ -448,6 +464,18 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         return true;
       };
     },
+
+    /** The Chapters that the tree has now. The letters that wait for another one go into the list. */
+    treeHas(has: (id: string) => boolean): void {
+      for (const id of forOpen) {
+        if (has(id)) continue;
+        forOpen.delete(id);
+        void change(toList(textsOf(id), place, { chapterRemoved: true }));
+      }
+    },
+
+    /** The text of the Chapter `id` of `makes`, with its letters. */
+    textOf: (id: string) => made?.chapterId === id ? textBefore(id).blocks : undefined,
 
     /**
      * Takes one input of the open Chapter, or of the Chapter `into` of `makes`. Gives the key of its text, or `undefined` when the page takes no more input: then the text of the
@@ -535,6 +563,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       placeTexts();
       publish();
       saves.wake();
+    },
+    /** An Author Undo of a decision gave the Proposal of the Revision `of` its next one `to`: the letters in its other candidates go on that. */
+    follows(of: string, to: string): void {
+      const from = server.latest(of);
+      if (from === to) return;
+      server.follows(from, to);
+      void change({ put: afterRevision(texts.all, from, to) });
     },
     tryNow,
     /** True from the call of `close`, until no place takes the last letters. */

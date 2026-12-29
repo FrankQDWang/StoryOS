@@ -7,7 +7,7 @@ import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
-/** The time that the pointer stays on a Chapter of the contents before the tab reads that Chapter (ADR 0105). */
+/** The time that the pointer stays on a Chapter of the contents before the tab reads that Chapter (ADR 0168). */
 export const POINTER_STAY_MS = 150;
 
 /** The text of a Chapter as one read or one settled base gave it. */
@@ -17,7 +17,7 @@ export interface ChapterText {
   readonly blocks: readonly ManuscriptParagraph[];
 }
 
-/** A copy of a Chapter in the tab. It is not authority: only the display of an Arriving Chapter uses it (ADR 0105). */
+/** A copy of a Chapter in the tab. It is not authority: only the display of an Arriving Chapter uses it (ADR 0168). */
 export interface ChapterCopy extends ChapterText {
   /** The tab knows that the Chapter has no open suggestion. */
   readonly noOpenSuggestion: boolean;
@@ -30,7 +30,7 @@ export interface ChapterCopies {
   write(chapterId: string, text: ChapterText): void;
   /**
    * Starts a Chapter read. The returned function writes the copy from the read response, only when no other write of
-   * that copy started after the read started (ADR 0105).
+   * that copy started after the read started (ADR 0168).
    */
   chapterRead(chapterId: string): (text: ChapterText) => void;
   /**
@@ -166,7 +166,7 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
         stays.delete(chapterId);
         if (closed || known() || reading.has(chapterId)) return;
         reading.add(chapterId);
-        // At most two reads and no command (ADR 0105). Each read writes its result when it answers. A copy with text
+        // At most two reads and no command (ADR 0168). Each read writes its result when it answers. A copy with text
         // needs only the read of the open suggestions (#1934).
         const reads: Promise<void>[] = [];
         if (!texts.has(chapterId)) {

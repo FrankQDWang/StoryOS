@@ -805,25 +805,30 @@ async function withReload(server: ReturnType<typeof fakeServer>, timers: PageTim
 }
 
 // The text is on an earlier Chapter of the Project, and no command sets that Chapter current again (ADR 0166).
-it.each([
-  ["text with no save", false],
-  ["a save with an unknown result", true],
-])("puts %s into the list at a load after a second browser set another Chapter current", async (_name, unavailable) => {
+it("keeps text with no save for the open of its Chapter at a load after a second browser set another Chapter current", async () => {
   const server = fakeServer();
-  if (!unavailable) await leaveTextAndSetB(server, "无人");
-  else {
-    await closeDuringSave(server);
-    server.setCurrentInOtherTab(CHAPTER_B);
-    server.hooks.unavailable = true;
-  }
+  await leaveTextAndSetB(server, "无人");
+  // `unsaved-work.integration.test.ts` opens the Chapter after it.
+  await withReload(server, heldTimers, async (root) => {
+    await expect.poll(() => [shown(root), server.requests.includes(`GET ${PROJECT_API}/manuscript/tree`)], { timeout: 10_000 }).toEqual([IN_B_NOW, true]);
+    expect(listed(root)).toEqual([]);
+  });
+  expect({ commands: commandsAfter(server, 0), unexpected: server.unexpected }).toEqual({ commands: [CREATION], unexpected: [] });
+});
+
+it("puts a save with an unknown result into the list at a load after a second browser set another Chapter current", async () => {
+  const server = fakeServer();
+  await closeDuringSave(server);
+  server.setCurrentInOtherTab(CHAPTER_B);
+  server.hooks.unavailable = true;
   const before = server.requests.length;
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual(IN_B_NOW);
     await expect.poll(() => listed(root)).toEqual(["雨夜。\n渡口。无人"]);
   });
   // The key of the save closes before its text goes into the list.
-  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ commands: unavailable
-    ? [AUTHOR_EDIT, CREATION, `POST ${PROJECT_API}/manuscript/author-edit-outcomes/${server.keys[0]}/close`] : [CREATION], unexpected: [] });
+  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ unexpected: [],
+    commands: [AUTHOR_EDIT, CREATION, `POST ${PROJECT_API}/manuscript/author-edit-outcomes/${server.keys[0]}/close`] });
 });
 
 // #1972: after a load, a save with an unknown result goes again with its key before each command of its Editor Session, and

@@ -179,8 +179,8 @@ it.each([
       await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
       await workspace.typeAtEnd("!");
     } },
-  // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.
-  { name: "a switch with Arrival Input", held: SWITCH, input: "Beta?", opened: "Chapter B",
+  // The open of the Arriving Chapter sends its letters.
+  { name: "a switch with letters in the Arriving Chapter", held: SWITCH, input: "Beta?", opened: "Chapter B",
     prepare: (server: Server) => { server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await workspace.copy(CHAPTER_B);
@@ -324,36 +324,28 @@ it("sends no command for a click of 导出 whose wait ended with a close of the 
     .toEqual({ file: shown, made: 1, unexpected: [] });
 });
 
-it.each([
-  // The read of the open suggestions of the Arriving Chapter fails, so the Arrival Input goes to the notice.
-  { name: "the read of the open suggestions fails", refused: openProposals(CHAPTER_B),
-    held: [READ_B, openProposals(CHAPTER_B)] },
-  // The switch fails, so the arrival ends and the Arrival Input goes to the notice.
-  { name: "the switch fails", refused: SWITCH, held: [SWITCH] },
-])("gives one sentence and 重试 and sends no command when $name and the Arrival Input goes to the notice",
-  async ({ refused, held }) => {
-    let made: string[] = [];
-    const workspace = await openWorkspace((server) => {
-      server.acceptEdits = true;
-      made = exportRoutes(server);
-    });
-    files = captureDownloads(window);
-    await workspace.copy(CHAPTER_B);
-    for (const name of held) workspace.server.hold(name);
-    workspace.server.refuse.add(refused);
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(held[0]!)).toBe(true);
-    await workspace.typeAtEnd("?");
-    expect((await startExport()).card).toEqual(WAITING);
-    for (const name of held) {
-      await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
-      workspace.server.release(name);
-    }
-
-    await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
-    expect({ notice: workspace.notice()?.text, made, unexpected: workspace.server.unexpected })
-      .toEqual({ notice: "Beta?", made: [], unexpected: [] });
+it("waits for the letters of an Arriving Chapter whose first switch fails, and exports them", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.acceptEdits = true;
+    exportRoutes(server);
   });
+  files = captureDownloads(window);
+  await workspace.copy(CHAPTER_B);
+  workspace.server.hold(SWITCH);
+  workspace.server.refuse.add(SWITCH);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  await workspace.typeAtEnd("?");
+  expect((await startExport()).card).toEqual(WAITING);
+  const answered = workspace.server.answered.length;
+  workspace.server.release(SWITCH);
+  await expect.poll(() => workspace.server.answered.length).toBeGreaterThan(answered);
+  workspace.server.refuse.delete(SWITCH);
+
+  await expect.poll(() => files!.count(), { timeout: 5_000 }).toBe(1);
+  expect({ letters: (await downloaded()).includes(`\n${INDENT}Beta?\n`), unexpected: workspace.server.unexpected })
+    .toEqual({ letters: true, unexpected: [] });
+});
 
 async function undoesRename(workspace: Workspace) {
   workspace.server.undoEdits = true;

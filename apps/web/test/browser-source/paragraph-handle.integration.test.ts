@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { Editor } from "@tiptap/core";
 
-import type { ArrivalSink } from "../../src/arrival-input.ts";
+import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
 import { publishComposerPort, type ComposerPort } from "../../src/composer-port.ts";
 import type { CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
 import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
@@ -319,10 +319,10 @@ it("opens with ⌘/ the menu at the line of the caret when the first line is out
     .toEqual({ menu: true, scroll: true, middle: 0 });
 });
 
-it("shows no handle and opens no menu during the hand-over of an Arriving Chapter", async () => {
+it("shows no handle and opens no menu before the open of an Arriving Chapter", async () => {
   const { editor, render } = await showEditor(blocks("甲。", "乙。"));
   const arrival: ArrivalSink = { capture() {}, setComposing() {}, fail() {}, canAcceptInput: () => true,
-    showSaving() {}, accepts: () => true, select() {}, focus() {} };
+    showSaving() {}, accepts: () => true };
   await render({ arrival });
   await hover(blockElement(editor, 0));
   const hovered = handle();

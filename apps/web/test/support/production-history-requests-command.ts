@@ -225,7 +225,7 @@ async function openTab(context: BrowserContext, errors: string[]) {
 }
 
 /**
- * The page shows the Chapter `title` with its editor, its switch ended (ADR 0105), and its automatic save has nothing to
+ * The page shows the Chapter `title` with its editor, its switch ended (ADR 0168), and its automatic save has nothing to
  * send.
  */
 async function chapterShown(page: Page, title: string) {
@@ -235,7 +235,7 @@ async function chapterShown(page: Page, title: string) {
     + '[data-editor-failure=""]').waitFor();
 }
 
-/** Selects a Chapter of the contents, and moves the pointer off it: a pointer that stays reads the Chapter (ADR 0105). */
+/** Selects a Chapter of the contents, and moves the pointer off it: a pointer that stays reads the Chapter (ADR 0168). */
 async function selectChapter(page: Page, chapterId: string) {
   await page.locator(`button[data-chapter-id="${chapterId}"]`).click();
   await page.mouse.move(0, 0);
@@ -468,7 +468,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
 /**
  * The permitted difference of step 2 (decision of the coordinator on issue 2112, product issue 2115): after a selection
  * in the contents, the page can read the open Proposal list of the target Chapter before the Set Current Chapter
- * command of that switch (the arrival read of ADR 0105). No state of the page shows before the click if the
+ * command of that switch (the arrival read of ADR 0168). No state of the page shows before the click if the
  * read comes, so the comparison leaves out 0 or 1 of these reads for each switch, and 2 or more fail the step.
  */
 function arrivalReads(record: StepRecord): { reads: Set<Seen>; failures: string[] } {

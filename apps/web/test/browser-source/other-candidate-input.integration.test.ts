@@ -89,7 +89,7 @@ it.each(["has no answer", "fails"])("saves a letter in a candidate while the rea
   await expect.poll(accept).not.toBeNull();
 });
 
-// The Server answers the decision after the letter. The candidates of the Proposal of the decision take no letter then.
+// The Server answers the decision after the letter. `part-decision-letters` has the letters in the Proposal of the decision.
 it.each(["accept", "reject"] as const)("saves a letter in the candidate of another Proposal between the press of %s and its answer", async (way) => {
   const workspace = await open({ undoEdits: true });
   const { server } = workspace;
@@ -97,7 +97,7 @@ it.each(["accept", "reject"] as const)("saves a letter in the candidate of anoth
   await click(`[data-proposal-operation-id="${FIRST_PART.operation_id}"] [data-proposal-${way}]`);
   await expect.poll(() => server.isHeld(ROUTES[way])).toBe(true);
   const takes = () => parts().map((part) => part.isContentEditable);
-  await expect.poll(() => [texts(), takes()]).toEqual([["Second new.", "Third new."], [false, true]]);
+  await expect.poll(() => [texts(), takes()]).toEqual([["Second new.", "Third new."], [true, true]]);
   await typeIn(1, "b", 2);
   expect([texts(), server.editRequests.length]).toEqual([["Second new.", "Third new.b"], 0]);
   server.release(ROUTES[way]);

@@ -19,7 +19,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 
 // A Set Current Chapter command whose response and the response of its repeat are lost, with the real Server (#1925,
-// ADR 0105).
+// ADR 0168).
 
 afterEach(async () => {
   await updateAuthorEditSubmissionHold({ action: "release" });

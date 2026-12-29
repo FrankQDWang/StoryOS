@@ -150,9 +150,9 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
     for (const locators of [[locator], []]) {
       let listed = false;
       const tab = await renderTab(test.workspace, locators, fetchImpl, undefined,
-        { onSuggestionList: () => { listed = true; } });
+        { startSuggestionRead: () => () => { listed = true; } });
       try {
-        // `onSuggestionList` runs after the list and the checks; a dropped Proposal read can answer later (#2270).
+        // The display records the list at its answer; a dropped Proposal read can answer later (#2270).
         await expect.poll(() => ({ listed, open: started - answered }), { timeout: 5000 })
           .toEqual({ listed: true, open: 0 });
         const requests = started;

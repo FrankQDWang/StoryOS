@@ -29,6 +29,9 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
   const [open, setOpen] = useState(false);
   const control = useRef<HTMLButtonElement>(null);
   const chosen = useRef(false);
+  // A choice can show another Chapter with its own editor.
+  const shown = useRef(controls);
+  shown.current = controls;
   // An open menu follows the editor, the saves, and the commands. Not each of them tells its change, so the menu looks
   // at them in each frame.
   const [, show] = useState("");
@@ -56,7 +59,7 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
       }}
       // After a choice the author types on, so the editor gets the focus with its caret.
       focusBack={() => {
-        if (chosen.current && controls.current?.focus !== undefined) controls.current.focus();
+        if (chosen.current && shown.current.current?.focus !== undefined) shown.current.current.focus();
         else control.current?.focus();
       }}
       groups={[{ rows: [row("undo", "撤销", <UndoSymbol />), row("redo", "重做", <RedoSymbol />)] }]} />}

@@ -61,12 +61,13 @@ export interface UndoPage {
 
 /**
  * `applied`: `session` has the text of now, `noCard` is true for a Rejection whose card cannot come back, `reversal` for
- * an Undo that made a Reversal Proposal, and `opens` names the Chapter that the Undo left the Project in, or null with none.
+ * an Undo that made a Reversal Proposal, and `opens` names the Chapter that the Undo left the Project in, or null with none:
+ * the read `tree` then goes on beside the open.
  * `moved`: the Server has a later state than the page.
  */
 export type UndoEnd =
   | { readonly kind: "applied"; readonly session: GetEditorSessionResponse | undefined; readonly noCard: boolean;
-    readonly reversal?: boolean; readonly opens?: string | null | undefined }
+    readonly reversal?: boolean; readonly opens?: string | null | undefined; readonly tree?: Promise<void> | undefined }
   | { readonly kind: "moved"; readonly later: boolean }
   | { readonly kind: "failed"; readonly error?: unknown; readonly unknown?: string };
 
@@ -173,15 +174,21 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
         return { kind: "applied", session: next, noCard: false, reversal: true };
       case "compensated": {
         history.acts.frontierIs(effect.author_undo_frontier_sequence);
+        // The answer names the Proposal only for the Undo of an Acceptance. The cards of a decision are of one Proposal.
+        const decided = history.decisions.get(effect.source_sequence)?.cards[0];
+        if (decided !== undefined && answer.proposal_revision_id != null && [undefined, null, decided.proposalId].includes(answer.proposal_id)) {
+          workspace.texts.follows(decided.revisionId, answer.proposal_revision_id);
+        }
         // The Undo of an Acceptance can give the change to a new Proposal, and an Undo can give no card. Then the change stays decided.
         const givesBack = effect.authoritative_commit_id == null ? !givesNoCard(answer)
           : history.decisions.get(effect.source_sequence)?.cards.some((card) => card.proposalId === answer.proposal_id);
         if (givesBack === true) history.decisions.delete(effect.source_sequence);
         // A command of the tree waits for this read, because it goes with the tree revision that it gives.
-        await treeRead?.catch(() => {});
+        const tree = treeRead?.catch(() => {});
         const opens = "project" in answer && leaves(answer);
+        if (!opens) await tree;
         return { kind: "applied", session: opens ? undefined : next, noCard: givesNoCard(answer),
-          ...opens ? { opens: answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id } : {} };
+          ...opens ? { tree, opens: answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id } : {} };
       }
       case "conflicted":
         if (next !== undefined) workspace.texts.installs(next);

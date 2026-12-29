@@ -2,10 +2,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import type { ArrivalSink } from "../../src/arrival-input.ts";
+import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { OpenCandidate } from "../../src/candidate-input-rule.ts";
-import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
+import type { CapturedManuscriptEdit, ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import type { ProposalFocus } from "../../src/proposal-navigation.ts";
 import { ManuscriptEditor, ParagraphFirstLine } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
@@ -91,6 +91,16 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   await render();
   const editor = workspace.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   return { editor, panel: workspace.querySelector<HTMLElement>(".editor-panel")!, render };
+}
+
+/** The sink of an Arriving Chapter that keeps each edit with its origin and the Blocks after it. */
+export function keepsEdits() {
+  const held: { edit: CapturedManuscriptEdit; origin: string; blocks: ManuscriptParagraph[] }[] = [];
+  const sink: ArrivalSink = { setComposing() {}, fail() {}, showSaving() {}, canAcceptInput: () => false, accepts: () => true,
+    capture(edit, origin) {
+      if (edit.kind !== "candidate_selection") held.push({ edit, origin, blocks: edit.resultingBlocks });
+    } };
+  return { sink, held };
 }
 
 export const frames = async (count: number) => {

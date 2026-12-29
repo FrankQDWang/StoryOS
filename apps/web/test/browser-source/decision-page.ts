@@ -194,7 +194,7 @@ export function suggest(server: Server, fields: object) {
       const copied = list;
       reviseHead();
       copies.set(list, copied);
-      return undefined;
+      return list;
     });
     return { ...answer, effect: { ...answer.effect, author_action_sequence } };
   });

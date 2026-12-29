@@ -40,7 +40,7 @@ export async function beginTreeAction(root: ParentNode | null | undefined, rowSe
 /**
  * Selects a Chapter in the outline. A chapter switch loads the outline again, so the click waits for the Chapter.
  *
- * An Arriving Chapter can be editable before the switch ends (ADR 0105), so an editable editor is not the end of the
+ * An Arriving Chapter can be editable before the switch ends (ADR 0168), so an editable editor is not the end of the
  * switch. After the click, the helper waits for the end of the arrival: the outline marks the Chapter, no Arriving
  * Chapter is on the screen, and an editor is on the screen. With `{ arrival: "in-progress" }`, the helper returns
  * after the click, so that a journey can examine the arrival.

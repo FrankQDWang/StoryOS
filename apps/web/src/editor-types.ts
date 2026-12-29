@@ -15,6 +15,12 @@ import type {
   Release1ProtocolProfile,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+/** A selection in the editor document, as ProseMirror positions. */
+export interface EditorSelection {
+  readonly anchor: number;
+  readonly head: number;
+}
+
 export type InputOrigin =
   | "typing"
   | "deletion"
