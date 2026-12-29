@@ -8,7 +8,7 @@ import createChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import { type BlockProposalInspect, type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { tryCommand } from "../../src/command-tries.ts";
 import { DECISION_RETRY_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { type ActEnd, createAuthorQueue, isDecision, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
+import { type ActEnd, createAuthorQueue, isDecision, isUndo, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
 import type { Tree } from "../../src/tree-acts.ts";
 import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
 
@@ -185,7 +185,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const log: string[] = [];
     const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
       target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
-    { places: 0, flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied) => { log.push(`${name} ${applied}`); });
+    { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied) => { log.push(`${name} ${applied}`); });
     const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
       run: async ({ act, key }) => {
         log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
@@ -208,9 +208,9 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     "takes a rename back that waited at the press, or nothing: %s", async (answer, expected) => {
     const at = page({ answers: [answer] });
     const log: string[] = [];
-    at.queue.undoing(async ({ key, action }) => { log.push(`run ${action}`); at.queue.dropUndo(key, "saved"); });
+    at.queue.undoing(async (entry) => { if (isUndo(entry)) { log.push(`run ${entry.action}`); at.queue.dropUndo(entry.key, "saved"); } });
     at.rename("a", "a", "A");
-    at.queue.undo({ of: at.queue.snapshot().entries[0]!.key, chapterId: "a", closes: false, pressed: null, ended: (end) => { log.push(end); } });
+    at.queue.undo({ move: "undo", at: 1, of: at.queue.snapshot().entries[0]!.key, chapterId: "a", since: 0, closes: false, pressed: null, ended: (end) => { log.push(end); } });
     await at.rest();
     expect(log).toEqual(expected);
   });
@@ -219,9 +219,9 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const at = page();
     let ends = () => {};
     at.queue.undoing(() => new Promise((resolve) => { ends = () => { resolve(); }; }));
-    at.queue.undo({ chapterId: undefined, closes: true, pressed: null, ended: () => {} });
+    at.queue.undo({ move: "undo", at: 0, chapterId: undefined, since: 0, closes: true, pressed: null, ended: () => {} });
     at.queue.decide({ kind: "accept", chapterId: "one", operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
-      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: 0, flush: async () => true, end: () => {} }, () => {});
+      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: [], flush: async () => true, end: () => {} }, () => {});
     const runs = [at.queue.snapshot().runs];
     await Promise.resolve();
     at.queue.dropDecisions();

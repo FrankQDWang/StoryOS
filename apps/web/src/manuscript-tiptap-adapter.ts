@@ -31,7 +31,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
-import { positionOf, type Selected } from "./kept-caret.ts";
+import { ownerOf, positionOf, type Selected } from "./kept-caret.ts";
 import { candidateEditLimit, chapterEditLimit, chapterTakes, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
@@ -270,8 +270,17 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
  */
 export type BlockEditKind = "retype" | "up" | "down" | "delete" | FirstLine;
 
+/** True, after a call of `refuse` with its owner, when the caret is in a candidate that takes no letter now. The browser gives no `beforeinput` there. */
+function refusesCandidate(view: EditorView, refuse?: (owners: string[]) => void): boolean {
+  const { parent } = view.state.selection.$head;
+  if (parent.type.name !== "blockProposal" || parent.attrs.candidateEditable === true) return false;
+  refuse?.([ownerOf(parent)]);
+  return true;
+}
+
 /** True, after a call of `refuse`, when the rule refuses the input over `range` (`refusedBlocks`). */
 function refusesInput(view: EditorView, range: InputRange, refuse?: (blockIds: string[]) => void): boolean {
+  if (refusesCandidate(view, refuse)) return true;
   const refused = refusedBlocks(view.state, range);
   if (refused.length > 0) showRefusal(view, refused, refuse);
   return refused.length > 0;
@@ -604,7 +613,7 @@ function keptFromText(view: EditorView, event: Event): boolean {
   return true;
 }
 
-/** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
+/** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`), or the candidate that takes no letter. */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
     attributes: {
@@ -676,7 +685,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         if (selectAllKey(view, event)) event.preventDefault();
         return true;
       },
-      keypress: (view: EditorView) => cardButtonFocused(view.dom),
+      keypress: (view: EditorView) => cardButtonFocused(view.dom) || refusesCandidate(view, refuse),
       paste: keptFromText,
       beforeinput: (view: EditorView, event: Event) => {
         if (keptFromText(view, event)) return true;

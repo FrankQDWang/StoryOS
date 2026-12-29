@@ -24,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, queueRests, type QueueView, undosOf } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -73,7 +73,7 @@ import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
-import type { AuthorAct, TreeItem } from "./tree-acts.ts";
+import { type AuthorAct, leavesOf, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { sendTreeCommand } from "./tree-command.ts";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
@@ -179,7 +179,7 @@ interface ProjectEditorHandle {
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
   /** An act of the author ends the sentence of an Author Undo, and an Undo whose command did not go out. */
-  endUndo: () => void;
+  endUndo: (counted: boolean) => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
@@ -213,7 +213,7 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
   shownWork: ShownWork;
   /** An act of the page starts, so it ends the presses of ⌘Z that wait and do not show. */
-  actBegins: () => void;
+  actBegins: (act?: Parameters<ChapterHistories["begins"]>[0]) => void;
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree: () => Promise<void>;
@@ -329,19 +329,19 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   partChapterRef.current = status.chapterId;
   useLayoutEffect(() => { histories.presses.shownWork = shownWork; }, [histories, shownWork]);
   // A later act of the author ends the sentence of an Undo, and no step of the text has inputs from before and after it.
-  const commandBegins = useCallback(() => {
-    histories.endRuns();
-    editor.current?.endUndo();
+  const actBegins = useCallback((act?: Parameters<ChapterHistories["begins"]>[0]) => {
+    histories.begins(act);
+    // A counted press is for what was before it, and an act came after it.
+    editor.current?.endUndo(act !== undefined && histories.presses.end());
   }, [histories]);
   // A send waits for each decision and each Author Undo of the page, as for the save (#2425).
   const actsRun = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot).entries.some((entry) => !isCommand(entry));
   const steps: QueueView["steps"] = (act, go) =>
     act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go();
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
-    begins: commandBegins,
-    applied: (act, { action }) => {
-      histories.treeChanged(action, act.kind === "create-chapter" ? act.target
-        : act.kind === "delete" && act.target === currentChapterId ? true : undefined);
+    begins: () => { actBegins({}); },
+    applied: ({ act, place }, action) => {
+      if (action !== null) histories.acts.add({ action: BigInt(action), place, command: act, leaves: leavesOf(act, currentChapterId) });
     } });
   const { tree, shown: shownTree } = changes;
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
@@ -492,7 +492,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           handle={editor}
           partChapterRef={partChapterRef}
           shownWork={shownWork}
-          actBegins={commandBegins}
+          actBegins={actBegins}
           copies={copies}
           handOverStore={handOverStore}
           placeStore={placeStore}
@@ -1108,10 +1108,9 @@ function ProjectEditorView({
     }
     return switchTo({ chapterId, contents, place, editorSessionId: state.editor.session.editor_session.editor_session_id, writing });
   };
-  /** A selection waits for the decisions before it, and for the letters that wait for one of them. */
+  /** A selection waits for the decisions before it, and for the letters that wait for an act before them. */
   const decisionsHold = () => editorState.kind === "editor-ready"
-    && authorQueue.snapshot().entries.filter(isDecision).some(({ phase }) => phase === "waits"
-      || editorState.texts.waitsForDecision && editorState.texts.snapshot().texts.length > 0);
+    && authorQueue.snapshot().entries.some((entry) => isDecision(entry) && entry.phase === "waits" || isWork(entry) && editorState.texts.waitsForAct);
   const switchTo = ({ chapterId, contents, place, editorSessionId, writing }: { chapterId: string; contents: boolean;
     place?: SearchPlace | undefined; editorSessionId: string; writing: EditorSessionWritingController }): Promise<boolean> => {
     structureInFlightRef.current = true;
@@ -1404,7 +1403,7 @@ function ProjectEditorView({
     setOpenTries((count) => count + 1);
   };
   // The new Chapter opens when the Server has it and no other step runs. Each of these waits ends with a draw: the queue tells the
-  // end of a create, a delete, and a decision, `openFailed` counts, and each other step wakes the waiting presses or gives a new part.
+  // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
     if (newChapter === undefined || !newChapters.opens || openWaitsRef.current || structureRuns() || decisionsHold() || undoRuns()
       || undoOpensRef.current !== undefined || handOverRef.current !== undefined || catchUpRef.current !== undefined
@@ -1460,14 +1459,13 @@ function ProjectEditorView({
       onOpened: (next, focus, notice) => {
         keepUndoSentence(); onProposalOpened(next, focus, notice);
       },
-      // It makes a new object also for an equal sentence, and a press that waits goes on at this draw.
       onFailure: setSwitchRecovery, onLocator: openedProposal,
     });
   };
-  // A switch that gave no Arrival Input to this editor part ended, or a decision, an Author Undo, a delete, or the wait of a new
-  // Chapter, so the waiting selection runs.
+  // A switch that gave no Arrival Input to this editor part ended, or an act of the queue, or the wait of a new Chapter, so
+  // the waiting selection runs.
   useEffect(() => { if (handOverRef.current === undefined && !structureRuns()) runWaiting(); },
-    [decisions.length, decisionWaits, undosOf(entries).length > 0, newChapter === undefined, deleteWaits()]);
+    [entries.length, decisionWaits, newChapter === undefined, deleteWaits()]);
 
   // The row leaves the tree at the click (ADR 0123).
   const remove = (item: TreeItem, target: string) => {
@@ -1594,7 +1592,7 @@ function ProjectEditorView({
     removeChapter: (id) => { remove("chapter", id); }, removeVolume: (id) => { remove("volume", id); },
     deleteSteps, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
-    endUndo: endUndoSentence,
+    endUndo: (counted) => { if (counted) showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); else endUndoSentence(); },
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();
@@ -1687,14 +1685,13 @@ function ProjectEditorView({
       <ParagraphFirstLine.Provider value={paragraphFirstLine}>
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
-          arriving={newChapter !== undefined ? newChapterView(newChapter, authorQueue)
+          arriving={newChapter !== undefined ? newChapterView(newChapter)
             : arrival === undefined ? undefined
             : input === undefined ? { key: "earlier", blocks: editorBlocks }
             : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
               initialSelection: input.focusAt(),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
-              place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits,
-              commandRuns: treeChanges.waits }}
+              place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
           historyControls={historyControls}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
           histories={histories}
@@ -1726,7 +1723,7 @@ function ProjectEditorView({
           }}
           shownWork={shownWork}
           decisions={authorQueue}
-          onDecisionPress={actBegins}
+          onDecisionPress={() => { actBegins({ ofChapter: selectedChapter.chapter.chapter_id }); }}
           installs={async (accepted, removed) => {
             const session = await acceptedSession(state, accepted);
             // An open IME composition keeps its text and its place, so the new text of the Chapter waits for its end.
@@ -1778,9 +1775,8 @@ function ProjectEditorView({
               }
             }
           }}
-          onUndoPress={actBegins} onUndoTree={onUndoTree} onUndoMoved={onUndoMoved}
+          onUndoPress={() => { actBegins(); }} onUndoTree={onUndoTree} onUndoMoved={onUndoMoved}
           opens={() => pageOpens() || structureInFlightRef.current || catchUpRef.current !== undefined}
-          commandRuns={() => structureRuns() || treeChanges.waits() || navigationRuns(proposalNavigation)}
           editorStopped={() => !authorQueue.snapshot().entries.some(isDecision)
             && (stopShows() || staysRef.current)}
           blocks={editorBlocks}
@@ -2040,7 +2036,8 @@ function EmptyProjectReadyView({
         {newChapter === undefined ? <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p> : <>
           <h2>{newTitle}</h2>
           <ParagraphFirstLine.Provider value={paragraphFirstLine}>
-            <ArrivingEditor key={newChapter.chapterId} arriving={newChapterView(newChapter, authorQueue)} presses={presses}
+            <ArrivingEditor key={newChapter.chapterId} arriving={newChapterView(newChapter)} presses={presses}
+              onFailure={() => { undo.tell(AUTHOR_UNDO_UNCHANGED_MESSAGE); }}
               onEditLimit={(limit) => { undo.tell(limit === undefined ? undefined : EDIT_LIMIT_MESSAGES[limit]); }} />
           </ParagraphFirstLine.Provider>
           <div className="editor-status">
@@ -2337,7 +2334,9 @@ function Stage1View({
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
+  const textsRef = useRef<UnsavedTexts>(undefined);
   const [authorQueue] = useState(() => createAuthorQueue({
+    press: () => textsRef.current?.press(0, true),
     started: lastTreeRead,
     read: (projectId) => startTreeRead({ baseUrl, projectId,
       fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }),
@@ -2350,6 +2349,7 @@ function Stage1View({
   const [openPauses] = useState(() => createRetryPauses(writingTimers));
   const texts = current.kind === "empty-project-ready" ? current.texts
     : current.kind === "project-ready" && current.editor.kind === "editor-ready" ? current.editor.texts : undefined;
+  textsRef.current = texts;
   const newChapters = useNewChapters({ queue: authorQueue, texts, histories, edits,
     openChapterId: current.kind === "project-ready" ? openChapterOf(current) : undefined });
   const newChapterRests = async () => {

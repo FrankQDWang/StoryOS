@@ -2,7 +2,7 @@ import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
-import { heldBlocksPlugin } from "./accepted-at-click.ts";
+import { heldBlocksPlugin, keptPlacePlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
 import { focusIsFree } from "./tree-change.ts";
@@ -149,6 +149,9 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     items.push(proposal);
     byBlock.set(place, items);
   }
+  // The cards at one Block of the document go in the order of the text: its own ones, and then those of the Blocks after it.
+  const order = [...returned.keys()];
+  for (const items of byBlock.values()) items.sort((left, right) => order.indexOf(left.blockId) - order.indexOf(right.blockId));
   const next: ProseMirrorNode[] = [];
   let changed: { key: string; offset: number } | undefined;
   const show = (node: ProseMirrorNode | undefined) => {
@@ -317,7 +320,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
+    return [keptCards, proposalChangeMarks(), heldBlocksPlugin(), keptPlacePlugin()];
   },
   renderHTML({ node }) {
     const waits = node.attrs.waits as CardAtClick | null;

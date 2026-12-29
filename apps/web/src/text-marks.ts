@@ -19,7 +19,6 @@ const blocksOf = (text: UnsavedText, side: "before" | "after") => text.candidate
 /** The request of the text goes now. Gives the earliest Author Action that its steps of ⌘Z take back. */
 export function marksGo(text: UnsavedText, { marks, history }: TextMarks, session: GetEditorSessionResponse): string | undefined {
   if (history === undefined) return undefined;
-  for (const mark of marks) mark.after ??= history.acts.known;
   const saves = text.candidate !== undefined ? history.savesIn(ownerOf(text.candidate)).at(blocksOf(text, "before"))
     : history.saves.at(session.base_snapshot.materialized_revision.blocks, session.author_undo_frontier_sequence);
   const cancel = marks.find((mark) => mark.move === "cancel");
@@ -27,15 +26,10 @@ export function marksGo(text: UnsavedText, { marks, history }: TextMarks, sessio
     : marks.some((mark) => mark.move === "undo") ? saves.after(blocksOf(text, "after")) : undefined;
 }
 
-/**
- * The text has its end. With no `action`, the Server changed nothing for it, and its place is after each action that the
- * page knows. A text of the Chapter also needs `chapterMarksEnd`.
- */
-export function marksEnd(text: UnsavedText, { marks, history }: TextMarks, action?: string): void {
+/** The Server took the text as `action`. A text of the Chapter also needs `chapterMarksEnd`. */
+export function marksEnd(text: UnsavedText, { marks, history }: TextMarks, action: string): void {
   if (history === undefined) return;
-  if (action !== undefined) history.acts.see(BigInt(action));
-  for (const mark of marks) mark.action = action === undefined ? history.acts.known : BigInt(action);
-  if (action === undefined) return;
+  history.acts.see(BigInt(action));
   const takenBack = text.sent?.compensated_source_sequence;
   const moves = marks.filter((mark) => mark.move !== undefined);
   if (takenBack != null || moves.length > 0) history.noWayBack.set(action, "barrier");

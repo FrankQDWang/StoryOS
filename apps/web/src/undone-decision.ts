@@ -1,4 +1,5 @@
 import type { HeldBlock } from "./accepted-at-click.ts";
+import type { UndoEntry } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 
@@ -13,7 +14,13 @@ export interface DecidedChange {
   readonly cards: readonly BlockProposalProjection[];
   /** The Blocks that an Acceptance changed. A Rejection changes none. */
   readonly text?: { readonly before: Blocks; readonly after: Blocks } | undefined;
+  /** The cards of a Withdrawal do not show before the answer: the page does not know which ones come back. */
+  readonly hidden?: true | undefined;
 }
+
+/** What the Undo `entry` takes back, with the text of its decision when that has its answer. */
+export const changeOf = ({ action, change }: Pick<UndoEntry, "action" | "change">, decisions: ReadonlyMap<string, DecidedChange> | undefined):
+  DecidedChange | undefined => change && { ...change, text: change.text ?? decisions?.get(String(action))?.text };
 
 /**
  * `blocks` with the Blocks from before an Acceptance in the place of the ones that it changed. The other Blocks stay, also

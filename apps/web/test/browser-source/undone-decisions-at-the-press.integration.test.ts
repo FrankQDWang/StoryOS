@@ -35,6 +35,8 @@ it.each<[string, readonly [Decision, Decision], string]>([
   const kinds = eachFrame(() => seen(workspace));
   await nextUndo(workspace);
   expect(serverText(workspace)).toBe(between);
+  // The card of the first Undo has its read, and the second Undo starts a new one.
+  await expect.poll(() => buttons().slice(-READY.length)).toEqual(READY);
   workspace.server.release(UNDO);
   await expect.poll(() => [...page(workspace), buttons()]).toEqual([...RESTS(OLD, TWO_PARTS), [...READY, ...READY]]);
   expect([kinds(), count(workspace, UNDO), count(workspace, AUTHOR_EDITS)]).toEqual([[[OLD, TWO_PARTS]], 2, 0]);
@@ -134,7 +136,7 @@ it("stops the editor with each change on again when the page does not know the f
 });
 
 it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
-  "does a press that showed in the next editor part when the page finds a later text of another tab, and the first card %s", async (name, open) => {
+  "does each press that showed before the page opens a later text of another tab, and the first card %s", async (name, open) => {
   const workspace = await decided(["reject", "reject"]);
   const read = `GET ${P}/chapters/${CHAPTER}`;
   workspace.server.hold(read);
@@ -146,8 +148,11 @@ it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
   await pressed(workspace, 2);
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);
-  workspace.server.release(read);
   if (name === "cannot come back") noCardOnce(workspace.server);
+  // The page opens the Project again at the first moment with no Undo on its way.
+  await nextUndo(workspace);
+  workspace.server.release(read);
+  await frames(3);
   workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(`${OLD}~`, open));
   expect(count(workspace, UNDO)).toBe(2);

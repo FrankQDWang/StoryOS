@@ -188,10 +188,7 @@ export function useNewChapters({ queue, texts, histories, openChapterId, edits }
 export const saveStateWith = <State extends string>(chapter: NewChapter | undefined, state: State): State | "needs_attention" =>
   chapter?.failure() === undefined ? state : "needs_attention";
 
-/** The editor of a new Chapter. ⌘Z takes a letter back at once, but not while an act after the create waits. */
-export const newChapterView = (chapter: NewChapter, queue: AuthorQueue): ArrivingView => ({
+/** The editor of a new Chapter. */
+export const newChapterView = (chapter: NewChapter): ArrivingView => ({
   key: `new:${chapter.chapterId}`, blocks: chapter.blocks(), editable: chapter.failure() === undefined, input: chapter,
-  initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history, commandRuns: () => {
-    const last = queue.snapshot().entries.at(-1);
-    return last !== undefined && !(isCommand(last) && isCreate(last.act) && last.act.target === chapter.chapterId);
-  } });
+  initialSelection: chapter.start, keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history });
