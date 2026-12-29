@@ -42,7 +42,7 @@ import {
   type BlockProposalProjection, type DecisionTarget,
 } from "./block-proposal-decoration.ts";
 
-import { keptPlaces, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
+import { keptPlaces, placeIn, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
 import { dropHeldKey, jumpEnded, jumpOpens, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
 import { showStart, useLastPlace } from "./last-place.ts";
@@ -182,7 +182,6 @@ function focusText(view: EditorView) {
   if (view.editable) view.focus();
   else view.dom.focus({ preventScroll: true });
 }
-
 
 export function ManuscriptEditor({
   blocks,
@@ -492,7 +491,8 @@ export function ManuscriptEditor({
       // A card with no text closes when the editor takes no input. A card with text stays, and `takeCard` gives it later.
       const card = cardRef.current?.card();
       return { selected: kept === undefined ? selectedPlaces(editor.state.doc, editor.state.selection) : { anchor: kept, head: kept },
-        blocks: readManuscriptParagraphs(editor.state.doc) ?? [], focused: editor.view.hasFocus(), card: card?.text === "" ? card : undefined };
+        blocks: (kept === undefined ? readManuscriptParagraphs(editor.state.doc) : shownTextRef.current) ?? [],
+        focused: editor.view.hasFocus(), card: card?.text === "" ? card : undefined };
     },
     takeCard: () => {
       const card = cardRef.current?.take();
@@ -857,7 +857,8 @@ export function ManuscriptEditor({
     if (undone === undefined) undidRef.current = undefined;
     const kept = keptPlaceKey.getState(editor.state);
     if (kept !== undefined) {
-      const place = keptPlaces({ anchor: kept, head: kept }, rendered ?? [], blocks)!.head;
+      // It is a place in the text that shows, so no change of the document moves its offset.
+      const place = placeIn(kept, rendered ?? [], blocks);
       editor.view.dispatch(undone === undefined && !isHeld(editor.state, kept.owner) ? landsPlace(editor.state, place) : keepsPlace(editor.state, kept));
     }
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)

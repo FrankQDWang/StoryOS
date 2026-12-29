@@ -754,12 +754,12 @@ export function BlockProposalDisplay({
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && !givenCards.some(samePart(card)) });
-  // The Server takes a letter in a candidate only with the open Proposals of the Chapter as they are now, and a decision
-  // or its Author Undo changes them. So a candidate takes no letter from the press to the answer, or to the read of a card
-  // that ⌘Z gave back. The Undo of a command of the tree changes none.
-  const candidatesChange = decided.some(({ phase }) => phase !== "back") || returned.length > 0
-    || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
-  projections = !candidatesChange ? shown.cards : shown.cards.map((card) => ({ ...card, candidateEditable: false }));
+  // A decision closes the other candidates of its Proposal to letters from the press to the answer. A letter in a candidate of
+  // another Proposal goes after the answer. An Author Undo of a decision or of the text can give a card back with another
+  // Revision, so no candidate takes a letter before the read of the cards. The Undo of a command of the tree gives none back.
+  const undoCloses = returned.length > 0 || undos.some((entry) => entry.change !== undefined || entry.step !== undefined || entry.closes);
+  const inDecision = new Set(decided.filter(({ phase }) => phase !== "back").map(({ act }) => act.target.proposalId));
+  projections = shown.cards.map((card) => undoCloses || inDecision.has(card.proposalId) ? { ...card, candidateEditable: false } : card);
   // A Reversal Proposal stands against its Chapter (ADR 0158).
   openCandidates.push(...[...shown.added, ...hiddenCards].flatMap(({ blockId, proposalId, operationId, reversal }) => (reversal === true
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));

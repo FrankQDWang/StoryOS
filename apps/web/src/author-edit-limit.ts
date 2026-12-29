@@ -86,8 +86,9 @@ export function candidateUnit(from: number, to: number, text: string): AuthorEdi
 }
 
 /**
- * The limit that an input into candidate text passes, or `undefined`. The request has the input and the head of its Proposal, and the Local Edit Journal keeps the whole `resultingText`, which is in no Chapter of the store
- * when its UTF-8 bytes are above the limit of the Chapter: an Acceptance cannot take it.
+ * The limit that an input into candidate text passes, or `undefined`. The request has the input and the head of its
+ * Proposal, and the Local Edit Journal keeps the whole `resultingText`. A text whose UTF-8 bytes are above the limit of the
+ * Chapter is in no Chapter of the store: an Acceptance cannot take it.
  */
 export function candidateEditLimit(from: number, to: number, text: string, resultingText: string)
   : EditLimit | undefined {

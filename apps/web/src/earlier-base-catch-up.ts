@@ -25,14 +25,18 @@ const paragraph = (manuscriptBlockId: string, text: string, firstLine?: Manuscri
   ...firstLine === undefined ? {} : { first_line: firstLine } });
 /**
  * The text of a Block with the change of the tab and the one of the current Chapter, or `undefined` when the two rewrote
- * the same words. Two additions at one place stay one after the other, the saved one first. A text that has the whole
+ * the same words. Two additions at one place stay one after the other, the saved one first. A change that has the whole
  * other one stays alone, so no text comes two times. A removal gives way to new words at its place.
  */
 function mergedText(before: string, mine: string, there: string): string | undefined {
+  if (mine === before) return there;
+  if (there === before) return mine;
   const [own, other] = [contiguousUtf16Replace(before, mine), contiguousUtf16Replace(before, there)];
-  if (own === undefined) return there;
-  if (other === undefined || (other.text !== "" && mine.includes(there))) return mine;
-  if (own.text !== "" && there.includes(mine)) return there;
+  if (own === undefined || other === undefined) return undefined;
+  const samePlace = own.from === other.from && own.to === other.to;
+  if (samePlace ? own.text.includes(other.text) : other.text !== "" && mine.includes(there)) return mine;
+  // An addition of the tab keeps each word of the base, so a text with all of it has each word of the tab.
+  if (samePlace ? other.text.includes(own.text) : own.from === own.to && there.includes(mine)) return there;
   const [first, last] = other.to <= own.from ? [other, own] : [own, other];
   if (first.to > last.from) return other.text === "" ? mine : own.text === "" ? there : undefined;
   return before.slice(0, first.from) + first.text + before.slice(first.to, last.from) + last.text + before.slice(last.to);

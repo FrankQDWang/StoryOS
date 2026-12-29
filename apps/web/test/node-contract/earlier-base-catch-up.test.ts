@@ -36,6 +36,12 @@ const BOTH_CHANGED: Record<string, [string, string, string, ...string[]]> = {
   "the same words rewritten": ["雨夜。", "雪夜。", "风夜。", "雪夜。", "风夜。"],
   "a removal of words of the other tab": ["雨夜，灯灭了。", "雨夜。", "雨夜，灯亮了。", "雨夜，灯亮了。"],
   "words that the other tab removed": ["雨夜，灯灭了。", "雨夜，灯亮了。", "雨夜。", "雨夜，灯亮了。"],
+  "no change of the tab, and the two ends that the other tab removed": ["“你来了。”", "“你来了。”", "你来了。", "你来了。"],
+  "the two ends that the tab removed, and no change of the other tab": ["“你来了。”", "你来了。", "“你来了。”", "你来了。"],
+  "an addition with the one of the other tab in it": ["他走了。", "他慢慢走了。", "他慢走了。", "他慢慢走了。"],
+  "an addition that the one of the other tab has in it": ["他走了。", "他很走了。", "他很快走了。", "他很快走了。"],
+  "an addition that the other tab saved with a letter before it": ["雨夜。", "雨夜。船", "大雨夜。船", "大雨夜。船"],
+  "a rewrite of all words, and an addition with the new word in it": ["他走了。", "雨", "他走了。外面下雨。", "雨外面下雨。"],
   "a removal, and a removal of the other tab at another place": ["大雨夜，灯灭了。", "雨夜，灯灭了。", "大雨夜。", "雨夜。"],
 };
 test.each(Object.entries(BOTH_CHANGED))("a block that the two tabs changed has the two changes: %s", (_, [before, mine, there, ...after]) => {
@@ -48,6 +54,7 @@ test("a block whose kind the tab changed keeps the text of the other tab, and th
   const [plain, heading] = [block(A, "雨夜。"), block(A, "雨夜。", "heading")];
   assert.deepEqual(blocksOnCurrent({ base: [plain], shown: [heading] }, [block(A, "雨夜，灯灭了。")], mint),
     [block(A, "雨夜，灯灭了。", "heading")]);
+  assert.deepEqual(blocksOnCurrent({ base: [block(A, "“雨夜。”")], shown: [block(A, "“雨夜。”", "heading")] }, [plain], mint), [heading]);
   assert.deepEqual(blocksOnCurrent({ base: [plain], shown: [block(A, "雨夜，灯灭了。")] }, [heading], mint),
     [block(A, "雨夜，灯灭了。", "heading")]);
 });

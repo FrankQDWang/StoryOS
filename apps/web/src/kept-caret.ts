@@ -76,14 +76,20 @@ function movedIn(at: Place, before: string, after: string): Place {
     : { ...at, offset: at.offset + change.text.length - (change.to - change.from) };
 }
 
+/** The place `at` with its offset, or as after a removal when its Block left the text `before`. */
+export function placeIn(at: Place, before: readonly Block[], after: readonly Block[]): Place {
+  const isIn = (blocks: readonly Block[]) => blocks.some((block) => block.manuscript_block_id === at.owner);
+  const ids = before.map((block) => block.manuscript_block_id);
+  if (!isIn(before)) return at;
+  if (!isIn(after)) return placeAfterRemoval(ids, after, at.owner) ?? at;
+  return at.offset === Infinity ? endOf(ids, after, at.owner) : at;
+}
+
 /** `selected` of the text `before` in the text `after`: each end stays at its letter in its Block or candidate, or goes as after a removal. */
 export function keptPlaces(selected: Selected, before: readonly Block[], after: readonly Block[]): Selected {
-  const ids = before.map((block) => block.manuscript_block_id);
   const place = (at: Place) => {
     const [had, has] = [before, after].map((blocks) => blocks.find((block) => block.manuscript_block_id === at.owner));
-    if (had === undefined) return at;
-    if (has === undefined) return placeAfterRemoval(ids, after, at.owner) ?? at;
-    return at.offset === Infinity ? endOf(ids, after, at.owner) : movedIn(at, had.text, has.text);
+    return had === undefined || has === undefined || at.offset === Infinity ? placeIn(at, before, after) : movedIn(at, had.text, has.text);
   };
   return selected && { anchor: place(selected.anchor), head: place(selected.head) };
 }

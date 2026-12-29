@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, P, asksToStay, refusedSave } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, ROUTES, THIRD_PART, TWO, click, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
@@ -87,6 +87,24 @@ it.each(["has no answer", "fails"])("saves a letter in a candidate while the rea
   server.release(read);
   await saves(workspace, ["First new.ab", "Second new.", "Third new."]);
   await expect.poll(accept).not.toBeNull();
+});
+
+// The Server answers the decision after the letter. The candidates of the Proposal of the decision take no letter then.
+it.each(["accept", "reject"] as const)("saves a letter in the candidate of another Proposal between the press of %s and its answer", async (way) => {
+  const workspace = await open({ undoEdits: true });
+  const { server } = workspace;
+  server.hold(ROUTES[way]);
+  await click(`[data-proposal-operation-id="${FIRST_PART.operation_id}"] [data-proposal-${way}]`);
+  await expect.poll(() => server.isHeld(ROUTES[way])).toBe(true);
+  const takes = () => parts().map((part) => part.isContentEditable);
+  await expect.poll(() => [texts(), takes()]).toEqual([["Second new.", "Third new."], [false, true]]);
+  await typeIn(1, "b", 2);
+  expect([texts(), server.editRequests.length]).toEqual([["Second new.", "Third new.b"], 0]);
+  server.release(ROUTES[way]);
+  await saves(workspace, ["Second new.", "Third new.b"]);
+  await expect.poll(takes).toEqual([true, true]);
+  await workspace.reload();
+  await saves(workspace, ["Second new.", "Third new.b"]);
 });
 
 it("keeps the letters in the second part over a reload when the save of the first one stops the editor", async () => {
