@@ -1,6 +1,9 @@
 use crate::statement_cache::Client;
 use storyos_application::{ApplyAuthorEditCommand, ProjectCommandError};
-use storyos_core::{AuthorEditPrimitive, CurrentOwnershipFacts, ProposalOperationKind};
+use storyos_core::{
+    AuthorEditPrimitive, CurrentOwnershipFacts, OpenProposalFacts, ProposalOperationKind,
+    author_edit_needs_head,
+};
 
 use crate::command_sequence::unavailable;
 
@@ -145,7 +148,17 @@ pub(crate) async fn load_chapter_proposal_heads(
                     AuthorEditPrimitive::ReplaceSelection { .. } => false,
                 })
         });
-        if kind == "block_edit" && versioned && !acknowledged && !mentions_block {
+        let is_beside_candidate = command
+            .proposal_target
+            .as_ref()
+            .is_some_and(|target| target.proposal_id != proposal_id);
+        if !author_edit_needs_head(OpenProposalFacts {
+            is_named: acknowledged,
+            is_beside_candidate,
+            is_block_edit: kind == "block_edit",
+            names_blocks: versioned,
+            changes_its_block: mentions_block,
+        }) {
             continue;
         }
         heads.push(revision_id);

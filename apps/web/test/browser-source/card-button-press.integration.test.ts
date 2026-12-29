@@ -237,7 +237,7 @@ describe("the card of the editor", () => {
   });
   const candidate = (overrides: Partial<BlockProposalProjection> = {}): BlockProposalProjection => ({ proposalId: ID,
     operationId: ID, revisionId: ID, blockId: BLOCK, sourceRunId: ID, sourceDecisionId: ID, text: TEXT, eligible: true,
-    rejectEligible: true, expectedHeads: [ID], ...overrides });
+    rejectEligible: true, ...overrides });
   function open(cards: readonly BlockProposalProjection[]) {
     const host = document.createElement("div");
     document.body.append(host);
@@ -290,15 +290,15 @@ describe("the card of the editor", () => {
 
   // The cards below a closed card move up, so the pointer is then beside the button of the press.
   it.each([
-    { name: "another paragraph", blockId: SECOND_BLOCK, by: "Space" as const, clicked: ["接受"], kept: true },
-    { name: "another paragraph", blockId: SECOND_BLOCK, by: "mouse" as const, clicked: [], kept: true },
-    { name: "the same paragraph", blockId: BLOCK, by: "mouse" as const, clicked: [], kept: false },
-  ])("records a press with $by while the earlier candidate of $name closes", async ({ blockId, by, clicked, kept }) => {
-    const second = candidate({ proposalId: OTHER, operationId: OTHER, blockId, expectedHeads: [ID, OTHER] });
+    { name: "another paragraph", blockId: SECOND_BLOCK, by: "Space" as const, clicked: ["接受"] },
+    { name: "another paragraph", blockId: SECOND_BLOCK, by: "mouse" as const, clicked: [] },
+    { name: "the same paragraph", blockId: BLOCK, by: "mouse" as const, clicked: [] },
+  ])("records a press with $by while the earlier candidate of $name closes", async ({ blockId, by, clicked }) => {
+    const second = candidate({ proposalId: OTHER, operationId: OTHER, blockId });
     const dom = open([candidate(), second]);
     const button = dom.querySelector(`[data-proposal-id="${OTHER}"] [data-proposal-accept]`)!;
     expect({ clicked: await pressDuring(dom, `[data-proposal-id="${OTHER}"] [data-proposal-accept]`,
-      [{ ...second, expectedHeads: [OTHER] }], by), kept: button.isConnected }).toEqual({ clicked, kept });
+      [second], by), kept: button.isConnected }).toEqual({ clicked, kept: true });
   });
 
   it("keeps the pair under the pointer when another candidate gets a revision", async () => {
@@ -308,7 +308,7 @@ describe("the card of the editor", () => {
     const shown = () => dom.querySelectorAll(".proposal-change-pair").length;
     await expect.poll(shown).toBeGreaterThan(0);
     const before = shown();
-    projectBlockProposals(editors[0]!, [candidate({ text: "Base new", expectedHeads: [ID, R2] }), { ...second, revisionId: R2 }]);
+    projectBlockProposals(editors[0]!, [candidate({ text: "Base new" }), { ...second, revisionId: R2 }]);
     await frames(10);
     expect(shown()).toBe(before);
   });
@@ -328,11 +328,11 @@ describe("the card of the editor", () => {
   });
 
   it("keeps the focused button when a candidate of another paragraph closes and opens", () => {
-    const second = candidate({ proposalId: OTHER, operationId: OTHER, blockId: SECOND_BLOCK, expectedHeads: [ID, OTHER] });
+    const second = candidate({ proposalId: OTHER, operationId: OTHER, blockId: SECOND_BLOCK });
     const dom = open([candidate(), second]);
     const button = dom.querySelector<HTMLButtonElement>(`[data-proposal-id="${OTHER}"] button[data-proposal-accept]`)!;
     button.focus();
-    projectBlockProposals(editors[0]!, [{ ...second, expectedHeads: [OTHER] }]);
+    projectBlockProposals(editors[0]!, [second]);
     expect(document.activeElement === button).toBe(true);
     projectBlockProposals(editors[0]!, [candidate(), second]);
     expect(document.activeElement === button).toBe(true);

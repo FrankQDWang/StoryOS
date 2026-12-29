@@ -25,7 +25,7 @@ it("refuses one Tiptap IME intent over a crossing selection from the Block of a 
     const blockId = test.workspace.session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id;
     await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.session.base_snapshot.materialized_revision.blocks,
       proposals: [{ proposalId: id, operationId: id, revisionId: id, blockId,
-        sourceRunId: id, sourceDecisionId: id, text: "Old", eligible: true, expectedHeads: [id] }],
+        sourceRunId: id, sourceDecisionId: id, text: "Old", eligible: true }],
       openCandidates: [{ blockId, proposalId: id, operationId: id }], editable: true, writing })); });
     await expect.poll(() => host.querySelector(".block-proposal-text")).not.toBeNull();
     const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;

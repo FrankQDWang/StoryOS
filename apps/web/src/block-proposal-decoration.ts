@@ -32,7 +32,6 @@ export type BlockProposalProjection = {
   conditionKind?: string;
   validity?: string;
   sessionEligible?: boolean;
-  expectedHeads: string[];
   localPending?: boolean;
   pendingOperationIds?: string[];
   /** Each decision on one part of an `atomic` Proposal selects all of its pending Operations (ADR 0071). */
@@ -59,7 +58,7 @@ export const CANDIDATE_WAITS_FOR_CHAPTER = "稿件还没有保存好，这次没
 
 const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
-  "sourceDecisionId", "eligible", "expectedHeads",
+  "sourceDecisionId", "eligible",
   "rejectEligible", "earlierBase", "withdrawEligible",
   "copyEligible", "waits", "conditionKind", "validity", "sessionEligible",
   "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
@@ -122,7 +121,6 @@ export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirr
         conditionKind: node.attrs.conditionKind as string,
         validity: node.attrs.validity as string,
         sessionEligible: node.attrs.sessionEligible as boolean,
-        expectedHeads: node.attrs.expectedHeads as string[],
       },
       priorText: node.textContent,
       ...replacement,
@@ -178,7 +176,6 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         conditionKind: proposal.conditionKind ?? "absent",
         validity: proposal.validity ?? "",
         sessionEligible: proposal.sessionEligible ?? false,
-        expectedHeads: proposal.expectedHeads,
         pendingOperationIds: proposal.pendingOperationIds ?? [],
         atomicBundle: proposal.atomicBundle ?? false,
         removal: proposal.removal ?? false,

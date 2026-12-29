@@ -20,7 +20,7 @@ const SECOND = "44444444-4444-4444-8444-444444444444";
 const CHAPTER = "55555555-5555-4555-8555-555555555555";
 
 const candidate = (proposalId: string) => ({ proposalId, operationId: proposalId, revisionId: proposalId,
-  blockId: LEFT, eligible: true, expectedHeads: [proposalId] });
+  blockId: LEFT, eligible: true });
 const text = (value: string) => [{ type: "text", text: value }];
 const paragraph = (id: string, ...content: JSONContent[]) => ({ type: "paragraph", attrs: { id }, content });
 

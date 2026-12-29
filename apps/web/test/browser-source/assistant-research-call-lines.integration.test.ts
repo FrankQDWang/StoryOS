@@ -91,6 +91,8 @@ async function openTurns(row: number, state: State, historyQuery = QUERY) {
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.run = current;
+    // The Proposal of the history Run has no decision, so a load reads the Run again (#2657).
+    if (history !== undefined) server.routes.set(`GET ${P}/agent-runs/${history.run_id}`, () => jsonResponse(history));
     server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse({ ...proposalFixture, project_scope: scope,
       proposal: { ...proposalFixture.proposal, proposal_id: PROPOSAL,
         source: { ...proposalFixture.proposal.source, run_id: current.run_id, decision_id: proposal.decision_id } } }));

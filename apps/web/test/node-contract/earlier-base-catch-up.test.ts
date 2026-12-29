@@ -23,9 +23,47 @@ test("a block that only the other tab changed keeps its text, and a block of the
   assert.deepEqual(result, [block(A, "雨夜，风起。"), block(B, "渡口无人。")]);
 });
 
-test("the later edit of the same block wins", () => {
-  assert.deepEqual(blocksOnCurrent({ base: [block(A, "雨夜。")], shown: [block(A, "雨夜，船来了。")] },
-    [block(A, "雨夜，灯灭了。")], mint), [block(A, "雨夜，船来了。")]);
+// Each row: the text of the base, of the tab, and of the current Chapter, and the result.
+const BOTH_CHANGED: Record<string, [string, string, string, ...string[]]> = {
+  "a change after the one of the other tab": ["雨夜。渡口。", "雨夜。渡口无人。", "大雨夜。渡口。", "大雨夜。渡口无人。"],
+  "a change before the one of the other tab": ["雨夜。渡口。", "大雨夜。渡口。", "雨夜。渡口无人。", "大雨夜。渡口无人。"],
+  "a change directly after the words that the other tab rewrote": ["雨夜。", "雨夜！", "雪天。", "雪天！"],
+  "two additions at one place, the saved one first": ["雨夜。", "雨夜。船来了。", "雨夜。灯灭了。", "雨夜。灯灭了。船来了。"],
+  "an earlier save of the tab with no answer, and later letters": ["雨夜。", "雨夜。船来了。", "雨夜。船", "雨夜。船来了。"],
+  "an earlier save of the tab with no answer, and a letter before it": ["雨夜。", "大雨夜。船来了。", "雨夜。船来了。", "大雨夜。船来了。"],
+  "the same text": ["雨夜。", "雨夜。船来了。", "雨夜。船来了。", "雨夜。船来了。"],
+  "a text of the other tab that has the one of the tab": ["雨夜。", "雨夜。船", "雨夜。船来了。", "雨夜。船来了。"],
+  "the same words rewritten": ["雨夜。", "雪夜。", "风夜。", "雪夜。", "风夜。"],
+  "a removal of words of the other tab": ["雨夜，灯灭了。", "雨夜。", "雨夜，灯亮了。", "雨夜，灯亮了。"],
+  "words that the other tab removed": ["雨夜，灯灭了。", "雨夜，灯亮了。", "雨夜。", "雨夜，灯亮了。"],
+  "no change of the tab, and the two ends that the other tab removed": ["“你来了。”", "“你来了。”", "你来了。", "你来了。"],
+  "the two ends that the tab removed, and no change of the other tab": ["“你来了。”", "你来了。", "“你来了。”", "你来了。"],
+  "an addition with the one of the other tab in it": ["他走了。", "他慢慢走了。", "他慢走了。", "他慢慢走了。"],
+  "an addition that the one of the other tab has in it": ["他走了。", "他很走了。", "他很快走了。", "他很快走了。"],
+  "an addition that the other tab saved with a letter before it": ["雨夜。", "雨夜。船", "大雨夜。船", "大雨夜。船"],
+  "a rewrite of all words, and an addition with the new word in it": ["他走了。", "雨", "他走了。外面下雨。", "雨外面下雨。"],
+  "a removal, and a removal of the other tab at another place": ["大雨夜，灯灭了。", "雨夜，灯灭了。", "大雨夜。", "雨夜。"],
+};
+test.each(Object.entries(BOTH_CHANGED))("a block that the two tabs changed has the two changes: %s", (_, [before, mine, there, ...after]) => {
+  assert.deepEqual(blocksOnCurrent({ base: [block(A, before), block(B, "渡口。")], shown: [block(A, mine), block(B, "渡口。")] },
+    [block(A, there), block(B, "渡口。")], mint),
+  [...after.map((text, index) => block(index === 0 ? A : MINTED, text)), block(B, "渡口。")]);
+});
+
+test("a block whose kind the tab changed keeps the text of the other tab, and the other way round", () => {
+  const [plain, heading] = [block(A, "雨夜。"), block(A, "雨夜。", "heading")];
+  assert.deepEqual(blocksOnCurrent({ base: [plain], shown: [heading] }, [block(A, "雨夜，灯灭了。")], mint),
+    [block(A, "雨夜，灯灭了。", "heading")]);
+  assert.deepEqual(blocksOnCurrent({ base: [block(A, "“雨夜。”")], shown: [block(A, "“雨夜。”", "heading")] }, [plain], mint), [heading]);
+  assert.deepEqual(blocksOnCurrent({ base: [plain], shown: [block(A, "雨夜，灯灭了。")] }, [heading], mint),
+    [block(A, "雨夜，灯灭了。", "heading")]);
+});
+
+test("the other text of the same words goes in after a block that the tab moved", () => {
+  assert.deepEqual(blocksOnCurrent({ base: [block(A, "雨夜。"), block(B, "渡口。"), block(C, "天亮了。")],
+    shown: [block(C, "天黑了。"), block(A, "雨夜。"), block(B, "渡口。")] },
+  [block(A, "雨夜。"), block(B, "渡口。"), block(C, "天晴了。")], mint),
+  [block(C, "天黑了。"), block(MINTED, "天晴了。"), block(A, "雨夜。"), block(B, "渡口。")]);
 });
 
 test("a changed block that the current Chapter does not have stays as a paragraph at its place", () => {

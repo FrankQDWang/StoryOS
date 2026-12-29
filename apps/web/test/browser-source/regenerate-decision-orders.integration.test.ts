@@ -216,7 +216,7 @@ it.each([["admitted", ADMITTED], ["not sent", SHOWN]] as const)("keeps no card f
   await withOrder(false, [], {}, async ({ histories, record, run }) => {
     const { decisions } = histories.of("018f0000-0000-7001-8000-000000257701");
     const change = (sourceRunId: string, reversal = false) => ({ cards: [{ reversal, proposalId: "", operationId: "",
-      revisionId: "", blockId: "", sourceRunId, sourceDecisionId: "", text: "", eligible: true, expectedHeads: [] }] });
+      revisionId: "", blockId: "", sourceRunId, sourceDecisionId: "", text: "", eligible: true }] });
     decisions.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"))
       .set("3", change(run, true));
     await record.set(CLICKED(run));
@@ -233,7 +233,7 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
   const fake = server(test.workspace, proposal, []);
   const card = { reversal, proposalId: "018f0000-0000-7001-8000-000000256371", operationId: SECOND,
     revisionId: "018f0000-0000-7001-8000-000000256372", blockId: SECOND_BLOCK, sourceRunId: run, sourceDecisionId: "",
-    text: "Second.", eligible: true, expectedHeads: [] };
+    text: "Second.", eligible: true };
   await withActEnvironment(async () => {
     // A ⌘Z that waits for its turn.
     const queue = decisionQueue();

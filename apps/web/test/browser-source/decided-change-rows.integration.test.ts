@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, P, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, suggest, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { shortLimits, undo } from "./undo-decision-page.ts";
 
@@ -30,6 +31,82 @@ it.each(["applied", "rejected"])("shows no jump for a part that was %s before th
     withReturn(server, CHAPTER, [{ ...locations[0]!, current: { ...locations[0]!.current, resolution, reservation_state: "resolved" } }, locations[1]!]);
   });
   await expect.poll(jumps).toEqual([false, true]);
+});
+
+/** The stored record has the turn of the changes before its last turn, with the state of the changes at the last message. */
+const EARLIER = "018f0000-0000-7001-8000-000000002657";
+function earlierTurn(server: Server, chapterId = CHAPTER) {
+  const run = { ...JSON.parse(JSON.stringify(server.run).replaceAll(`"chapter_id":"${CHAPTER}"`, `"chapter_id":"${chapterId}"`)) as typeof server.run,
+    run_id: EARLIER };
+  server.run = { ...server.run!, results: [], decision: { kind: "absent" } };
+  const [key, stored] = Object.entries({ ...sessionStorage }).find(([name]) => name.startsWith("prose_request:"))!;
+  const record = JSON.parse(String(stored)) as { conversationId: string };
+  sessionStorage.setItem(key, JSON.stringify({ ...record, history: [{ requestId: "018f0000-0000-7001-8000-000000002659",
+    chapterId: CHAPTER, conversationId: record.conversationId, runId: EARLIER, run, message: "Change two places.", status: "completed" }] }));
+}
+/** The page of `openRows`, also when it shows no card. */
+const openPage = (prepare: (server: Server) => void) => openWorkspace((server) => {
+  suggest(server, TWO);
+  withReturn(server, CHAPTER, locations);
+  prepare(server);
+});
+/** The Server has no open suggestion. */
+const noSuggestion = (server: Server) => { server.lists = {}; server.derived.length = 0; };
+const LIST = openProposals(CHAPTER);
+
+it("shows the jumps of an earlier turn after a load by the list of the open suggestions, with no read of its Run", async () => {
+  const { server } = await openPage((fake) => {
+    earlierTurn(fake);
+    noSuggestion(fake);
+    fake.hold(LIST);
+  });
+  // The stored state counts until the list has its answer.
+  await expect.poll(jumps).toEqual([true, true]);
+  await expect.poll(() => server.isHeld(LIST)).toBe(true);
+  server.release(LIST);
+  await expect.poll(jumps).toEqual([false, false]);
+  expect(server.requests.filter((name) => name.includes(EARLIER))).toEqual([]);
+});
+
+it.each<[string, (server: Server) => void]>([
+  ["has the suggestion", () => {}],
+  ["is cut", (server) => { noSuggestion(server); server.truncated = true; }],
+  ["fails", (server) => { noSuggestion(server); server.refuse.add(LIST); }],
+])("keeps the jumps of an earlier turn after a load when the list %s", async (_name, prepare) => {
+  const { server } = await openPage((fake) => {
+    earlierTurn(fake);
+    prepare(fake);
+  });
+  await expect.poll(jumps).toEqual([true, true]);
+  await expect.poll(() => server.answered.includes(LIST)).toBe(true);
+  await frames(5);
+  expect(jumps()).toEqual([true, true]);
+});
+
+it("takes the jumps of an earlier turn into another Chapter away when the author opens that Chapter", async () => {
+  const page = await openPage((server) => {
+    earlierTurn(server, CHAPTER_B);
+    noSuggestion(server);
+  });
+  await expect.poll(() => page.server.answered.includes(LIST)).toBe(true);
+  await expect.poll(jumps).toEqual([true, true]);
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.shown().title).toBe("Chapter B");
+  await expect.poll(jumps).toEqual([false, false]);
+});
+
+it("keeps the jumps of a suggestion that the list does not have yet, also after the next message", async () => {
+  const { server } = await openPage((fake) => {
+    noSuggestion(fake);
+    fake.acceptRuns = true;
+  });
+  await expect.poll(() => server.answered.includes(LIST)).toBe(true);
+  await expect.poll(jumps).toEqual([true, true]);
+  await userEvent.fill(document.querySelector('[name="assistant-message"]')!, "Go on.");
+  await click(".composer button.send-button");
+  await expect.poll(() => document.querySelectorAll("[data-assistant-history-run] .proposal-locations > p").length).toBe(2);
+  await frames(5);
+  expect(jumps().slice(0, 2)).toEqual([true, true]);
 });
 
 it.each(["accept", "reject"] as const)("takes the jump of a change away at the press of %s, and ⌘Z gives it back", async (control) => {
@@ -108,4 +185,29 @@ it("gives the jumps back in another Chapter when the Server refuses the 撤回",
   expect(jumps()).toEqual([false, false]);
   server.release(ROUTES.withdraw);
   await expect.poll(jumps).toEqual([true, true]);
+});
+
+it.each(["before", "after"])("tells until the next letter that a change went %s the open of its Chapter at a jump", async (when) => {
+  let gone = false;
+  const page = await openRows((server) => {
+    reroute(server, PROPOSAL_READ, async (before, init) => {
+      const answer = await (await before(init)).json() as { proposal: object };
+      return jsonResponse(gone ? { ...answer, proposal: { ...answer.proposal, closure: "withdrawn" } } : answer);
+    });
+  });
+  await expect.poll(jumps).toEqual([true, true]);
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => [page.shown().title, page.shown().editable]).toEqual(["Chapter B", true]);
+  gone = when === "before";
+  if (!gone) page.server.hold(SWITCH);
+  await click(`[data-proposal-location="${FIRST_PART.operation_id}"]`);
+  if (!gone) {
+    await expect.poll(() => page.server.isHeld(SWITCH)).toBe(true);
+    gone = true;
+    page.server.release(SWITCH);
+  }
+  const [title, chapter] = when === "before" ? ["Chapter B", CHAPTER_B] : ["Chapter A", CHAPTER];
+  await expect.poll(() => [page.shown().alert, page.shown().title, page.shown().editable]).toEqual(["候选位置已变化，请检查本次结果。", title, true]);
+  await page.typeAtEnd("x", chapter);
+  await expect.poll(() => page.shown().alert).toBeUndefined();
 });

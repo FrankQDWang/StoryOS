@@ -35,7 +35,7 @@ export const CANDIDATE_REVISION = "018f0000-0000-7001-8000-000000000c03";
 /** Candidate typing on the Revision that the editor shows. */
 export function candidateTyped(priorText: string, text: string): CandidateSelectionEdit {
   return { kind: "candidate_selection", target: { proposal_id: PROPOSAL, operation_id: OPERATION,
-    revision_id: CANDIDATE_REVISION, manuscript_block_id: BLOCK }, expectedProposalHeads: [CANDIDATE_REVISION],
+    revision_id: CANDIDATE_REVISION, manuscript_block_id: BLOCK },
   priorText, from: priorText.length, to: priorText.length, text, resultingBody: `${priorText}${text}` };
 }
 

@@ -77,9 +77,9 @@ const typeBlocks = (blocks: readonly ManuscriptParagraph[], mark?: InputMark) =>
 /** The author changes the text of the first paragraph. */
 const type = (text: string, mark?: InputMark) => typeBlocks(blockTexts({ [BLOCK]: text }), mark);
 const candidateTarget = (revision: string) => ({ proposal_id: PROPOSAL, operation_id: OPERATION, revision_id: revision, manuscript_block_id: SECOND });
-const typeCandidate = (before: string, after: string, revision: string, heads = [revision]) => {
+const typeCandidate = (before: string, after: string, revision: string) => {
   const { from, to, text } = contiguousUtf16Replace(before, after)!;
-  return texts.join({ kind: "candidate_selection", target: candidateTarget(revision), expectedProposalHeads: heads, from, to, text,
+  return texts.join({ kind: "candidate_selection", target: candidateTarget(revision), from, to, text,
     priorText: before, resultingBody: after } as CandidateSelectionEdit);
 };
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -211,12 +211,12 @@ it("puts a letter on the next Revision of a candidate that the editor does not h
   await saved();
   expect([revisions.length, server.candidates.get(OPERATION)!.text, server.text(), await list(), opens]).toEqual([2, "xyz", "Basea", [], 1]);
   expect(server.requests[1]!.request.proposal_target!.revision_id).toBe(revisions[1]);
-  // A new suggestion comes between two letters of one text: the request names it too.
+  // A new suggestion comes between two letters of one text: the request names only the Revision of its own candidate.
   const other = id("0f7");
   const latest = server.candidates.get(OPERATION)!.target.revision_id;
   typeCandidate("xyz", "xyz1", latest);
-  server.candidates.set(id("0d4"), { target: { ...candidateTarget(other), operation_id: id("0d4"), manuscript_block_id: id("0b3") }, text: "y" });
-  typeCandidate("xyz1", "xyz12", latest, [latest, other]);
+  server.candidates.set(id("0d4"), { target: { ...candidateTarget(other), proposal_id: id("0d5"), operation_id: id("0d4"), manuscript_block_id: id("0b3") }, text: "y" });
+  typeCandidate("xyz1", "xyz12", latest);
   await saved();
   expect([server.candidates.get(OPERATION)!.text, await list(), opens]).toEqual(["xyz12", [], 1]);
 });
@@ -229,7 +229,7 @@ it("saves a letter in a candidate from before a load when another candidate chan
   server.candidates.set(other, { target, text: "y" });
   await openProject();
   const works = network("save", offline);
-  typeCandidate("x", "xa", id("0f1"), [id("0f1"), id("0f7")]);
+  typeCandidate("x", "xa", id("0f1"));
   await texts.written();
   await texts.close();
   works();
@@ -242,7 +242,7 @@ it("saves a letter in a candidate from before a load when another candidate chan
   });
   await openProject();
   await expect.poll(() => read).toBe(1);
-  texts.join({ kind: "candidate_selection", target, expectedProposalHeads: [id("0f1"), id("0f7")], from: 1, to: 1, text: "b",
+  texts.join({ kind: "candidate_selection", target, from: 1, to: 1, text: "b",
     priorText: "y", resultingBody: "yb" } as CandidateSelectionEdit, { atOnce: true });
   await saved();
   expect([server.candidates.get(OPERATION)!.text, await list()]).toEqual(["xa", []]);
@@ -334,7 +334,7 @@ const AT_A_LOAD: Record<string, readonly [end: (work: () => Promise<Response>) =
   "the Server has the save": [lost, () => {}, "Basea", [], 1],
   "the Server does not have the save": [offline, () => {}, "Basea", [], 1],
   "another browser changed the Chapter": [offline, () => { server.write(CHAPTER, [paragraph("Base"), paragraph("new", SECOND)]); }, "Basea\nnew", [], 2],
-  "another browser changed the paragraph": [offline, () => { server.write(CHAPTER, [paragraph("Base2")]); }, "Basea", [], 2],
+  "another browser changed the paragraph": [offline, () => { server.write(CHAPTER, [paragraph("Base2")]); }, "Base2a", [], 2],
   "another browser deleted the last Chapter": [lost, () => { server.chapters.delete(CHAPTER); }, "", [], 1],
 };
 it.each(Object.entries(AT_A_LOAD))("gives a letter with no answer its end at the next load: %s", async (_name, [end, before, onServer, rows, keys]) => {

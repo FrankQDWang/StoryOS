@@ -22,7 +22,7 @@ const session = { schema_id: "storyos.query.editor-session.response.v2", correla
 const paragraph = (text: string, blockId = BLOCK): ManuscriptParagraph => ({ manuscript_block_id: blockId, block_kind: "paragraph", text });
 const chapter = (before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): UnsavedChapterText =>
   ({ sequence: 3, key: KEY, chapter_id: CHAPTER, before, after });
-const candidate: UnsavedCandidateText = { sequence: 3, key: KEY, chapter_id: CHAPTER, before: "x", after: "xy", heads: [HEAD, OTHER],
+const candidate: UnsavedCandidateText = { sequence: 3, key: KEY, chapter_id: CHAPTER, before: "x", after: "xy",
   candidate: { proposal_id: id("0d1"), operation_id: id("0d2"), revision_id: HEAD, manuscript_block_id: BLOCK } };
 const letter = chapter([paragraph("Base")], [paragraph("Basea")]);
 const withRequest = <Text extends UnsavedChapterText | UnsavedCandidateText>(text: Text) => ({ ...text, sent: requestOf(text, session)! });
@@ -37,7 +37,7 @@ test("gives one request of a letter in the Chapter and in a candidate, and of a 
   const replace = { kind: "replace_block_selection", manuscript_block_id: BLOCK };
   expect([requestOf(letter, session), requestOf(candidate, session), requestOf(chapter(letter.before, letter.before), session, { freeBlock: BLOCK, takesBack: ACTION })]).toEqual([
     { ...request, author_edit_units: [unit({ ...replace, from: 4, to: 4, text: "a" }, 4)] },
-    { ...request, expected_proposal_head_revision_ids: [OTHER, HEAD], proposal_target: candidate.candidate, observed_ownership_partition: "mixed",
+    { ...request, expected_proposal_head_revision_ids: [HEAD], proposal_target: candidate.candidate, observed_ownership_partition: "mixed",
       author_edit_units: [unit({ kind: "replace_selection", from: 1, to: 1, text: "y" }, 1)] },
     { ...request, author_edit_units: [unit({ ...replace, from: 0, to: 0, text: "" }, 0)], compensated_source_sequence: ACTION }]);
   // The same for a candidate, and no request of a text that changes nothing.

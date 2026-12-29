@@ -1,9 +1,17 @@
+import { useSyncExternalStore } from "react";
+
 import type {
   GetManuscriptTreeResponse, ProseChangeLocationInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { isOpenChange } from "./assistant-run-outcome.ts";
+import type { ChapterCopies } from "./chapter-copies.ts";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
+
+/** The open suggestions of the Chapters that the page read. */
+export type OpenSuggestions = Pick<ChapterCopies, "subscribe" | "version" | "canBeOpen">;
+const ignoreChanges = () => () => {};
 
 /** The sentence for the author of each reason of a refused location (issue 2527). */
 const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
@@ -18,15 +26,18 @@ const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
  * The change locations of one Proposal, and a return to the source Chapter. A location that StoryOS refused has a row
  * with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
  */
-export function ProposalLocationLinks({ locations, tree, decided, sourceChapterId, onNavigate }: {
+export function ProposalLocationLinks({ locations, tree, decided, suggestions, sourceChapterId, onNavigate }: {
   locations: readonly ProseChangeLocationInspect[];
   tree?: GetManuscriptTreeResponse | undefined;
   /** The changes that the author decided on this page, `proposalId:operationId`: `locations` has an earlier state. */
   decided?: ReadonlySet<string> | undefined;
+  /** For a turn from before the load, whose `locations` can have an earlier state: its Proposal can be closed since. */
+  suggestions?: OpenSuggestions | undefined;
   sourceChapterId: string;
   onNavigate?: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const readOnly = useReadOnlyTab();
+  useSyncExternalStore(suggestions?.subscribe ?? ignoreChanges, () => suggestions?.version());
   return <div className="proposal-locations">
     {locations.map((location, index) => {
       const outcome = location.outcome;
@@ -41,9 +52,8 @@ export function ProposalLocationLinks({ locations, tree, decided, sourceChapterI
         .filter(item => item.chapter_id === location.chapter_id && item.outcome.kind !== "refused").length;
       const title = `${chapter} · 第${place}处修改`;
       // A decided or closed change has no candidate in the manuscript, so its row starts no jump.
-      const { current } = location;
-      if (current !== null && (current.closure !== "open" || current.resolution !== "pending" || current.reservation_state !== "unresolved")
-        || decided?.has(`${outcome.proposal_id}:${outcome.operation_id}`)) {
+      if (!isOpenChange(location) || decided?.has(`${outcome.proposal_id}:${outcome.operation_id}`)
+        || suggestions?.canBeOpen(location.chapter_id, outcome.proposal_id) === false) {
         return <p key={outcome.operation_id} data-proposal-location-closed={outcome.operation_id}>
           <span className="location-title">{title}</span>
           <span className="location-reason">{location.explanation}</span></p>;

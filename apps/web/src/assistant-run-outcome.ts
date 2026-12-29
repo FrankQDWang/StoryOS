@@ -72,6 +72,10 @@ function gapLine(gap: SourceGapInspect): string {
 /** The result sentence of a research synthesis. The claims and their sources follow it. */
 export const RESEARCH_SYNTHESIS_SENTENCE = "研究结果如下。每条结论后的编号对应下方的来源。";
 
+/** True when the read of `location` gave no decision of its change: the change can have a candidate in the manuscript. */
+export const isOpenChange = ({ outcome, current }: ProseChangeLocationInspect): boolean => outcome.kind !== "refused"
+  && (current === null || (current.closure === "open" && current.resolution === "pending" && current.reservation_state === "unresolved"));
+
 /** The result sentence of a Proposal: the count of its Chapters and of its changes, or a sentence with no count. */
 export function proposalSentence(locations: readonly ProseChangeLocationInspect[]): string {
   // A refused location has no Proposal, so the count leaves it out (issue 2527).

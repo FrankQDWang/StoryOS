@@ -198,6 +198,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       else {
         // The texts from before and after the press of a decision that waits stay two texts.
         let [blocks, from] = [server.blocks, 0];
+        const [inputs, shown] = [inputsOf(own.at(-1)!), own.at(-1)!.after];
         for (const to of [...holdsHere(), texts.last]) {
           const part = own.filter(({ sequence }) => sequence > from && sequence <= to);
           if (part.length === 0) continue;
@@ -206,6 +207,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
           blocks = step.remove === undefined ? part.at(-1)!.after : step.put?.filter(inChapter).at(-1)?.after ?? blocks;
           from = to;
         }
+        inputs.history?.edits.merged(server.blocks, shown, blocks);
       }
     }
     for (const text of ofChapter().filter(inCandidate)) {
@@ -295,9 +297,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         const read = await reads.candidate(target, readImpl);
         if (texts.isOver || server.candidate(owner) !== undefined) return "next";
         if (read !== undefined) server.readCandidate(owner, read.revision, read.text);
-        // A save of another candidate can end during the read, and the read then has the Revisions from before it.
-        void change(onCandidate(ofCandidate(owner), place, read && { ...read, revision: server.latest(read.revision),
-          heads: read.heads.map(server.latest).sort() }));
+        // A save of another part of the Proposal can end during the read, and the read then has the Revision from before it.
+        void change(onCandidate(ofCandidate(owner), place, read && { ...read, revision: server.latest(read.revision) }));
         saves.wake();
         return "next";
       } catch (error) {
@@ -381,7 +382,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const text: UnsavedText = { ...texts.newText(into), before, after: edit.resultingBlocks };
     return { last, text, given: givesBlocks(before, edit, edit.resultingBlocks), block: namedBlockIds(edit)[0] };
   };
-  const candidateInput = ({ target, expectedProposalHeads, priorText, resultingBody }: CandidateSelectionEdit) => {
+  const candidateInput = ({ target, priorText, resultingBody }: CandidateSelectionEdit) => {
     const candidate = { ...target, revision_id: server.latest(target.revision_id) };
     const owner = ownerOf(candidate);
     const last = ofCandidate(owner).at(-1);
@@ -389,8 +390,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       server.readCandidate(owner, candidate.revision_id, priorText);
     }
     const before = last?.after ?? server.candidate(owner)?.text ?? priorText;
-    const text: UnsavedText = { ...texts.newText(chapterId!), candidate,
-      heads: expectedProposalHeads.map(server.latest).sort(), before, after: resultingBody };
+    const text: UnsavedText = { ...texts.newText(chapterId!), candidate, before, after: resultingBody };
     return { last, text, given: before === priorText, block: candidate.manuscript_block_id };
   };
   return {
@@ -470,7 +470,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         && inputsOf(last).marks.some(({ move }) => move !== undefined) === (mark?.move !== undefined);
       const joined = mark?.at !== undefined ? { ...fresh, sequence: mark.at }
         : joins ? { ...fresh, sequence: last.sequence, key: last.key, before: last.before } as UnsavedText : fresh;
-      const heads = joined.candidate !== undefined ? joined.heads : into === chapterId ? server.session?.base_snapshot.proposal_head_revision_ids : [];
+      const heads = into === chapterId ? server.session?.base_snapshot.proposal_head_revision_ids : [];
       const text = joins && !changesNothing(joined) && unitsOf(joined, heads?.length ?? 0) === undefined ? fresh : joined;
       texts.setInputs(text.key, { marks: [...inputsOf(text).marks, ...mark === undefined ? [] : [mark]], history: into === chapterId ? part?.history : made!.history, alone,
         freeBlock: cancels ? block : undefined });
