@@ -593,7 +593,7 @@ export function arrivalServer() {
       const position = String(nextAction());
       snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
       return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
-        ...action.act === "acceptance" ? { proposal_id: PROPOSAL } : {},
+        ...action.act === "acceptance" ? { proposal_id: typeof back === "string" ? back : PROPOSAL } : {},
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
         receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
           .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],

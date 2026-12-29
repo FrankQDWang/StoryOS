@@ -140,6 +140,7 @@ export function suggest(server: Server, fields: object) {
         operation_resolution: "pending", reservation_state: "unresolved",
         validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision) } } });
     });
+    return id;
   };
   const replies = new Map<string, object>();
   const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {

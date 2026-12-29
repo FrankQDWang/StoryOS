@@ -673,7 +673,7 @@ export function ManuscriptEditor({
     if (editable && focusProposal !== undefined && focusProposal !== placedFocusRef.current
       && proposalJumpRef.current?.focus !== focusProposal && proposals.some((proposal) =>
         proposal.proposalId === focusProposal.proposalId && proposal.operationId === focusProposal.operationId
-        && proposal.revisionId === focusProposal.revisionId && proposal.blockId === focusProposal.blockId)) {
+        && proposal.blockId === focusProposal.blockId)) {
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
     }
     const shown = jumpShown();
@@ -685,9 +685,9 @@ export function ManuscriptEditor({
       || jumpEnded(focusProposal)) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
-        || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
+        || node.attrs.operationId !== focusProposal.operationId
         || node.attrs.blockId !== focusProposal.blockId) return;
-      const identity = `${focusProposal.proposalId}:${focusProposal.operationId}:${focusProposal.revisionId}`;
+      const identity = `${focusProposal.proposalId}:${focusProposal.operationId}`;
       if (focusedProposalRef.current !== identity) {
         // A removal card has no candidate text, so the caret goes to the start of its target Block.
         let target: number | undefined;

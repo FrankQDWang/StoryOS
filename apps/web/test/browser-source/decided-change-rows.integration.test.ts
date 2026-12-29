@@ -3,10 +3,10 @@ import { userEvent } from "vitest/browser";
 
 import { CHAPTER_B, PROPOSAL, RETURN_C, UNDO } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { undo } from "./undo-decision-page.ts";
+import { shortLimits, undo } from "./undo-decision-page.ts";
 
 // The row of a change in the conversation has no jump while the change has no card in the manuscript (#2657).
 useDecisionPage();
@@ -22,8 +22,15 @@ const openRows = (prepare: (server: Server) => void = () => {}, fields: object =
 });
 /** Each row of a change: true when a click on it goes to the change. */
 const jumps = () => [...document.querySelectorAll(".proposal-locations > p")].map((row) => row.querySelector("button svg") !== null);
-const button = (control: "accept" | "reject") =>
-  `.block-proposal[data-proposal-operation-id="${FIRST_PART.operation_id}"] [data-proposal-${control}]`;
+const card = ({ operation_id }: { operation_id: string }) => `.block-proposal[data-proposal-operation-id="${operation_id}"]`;
+const button = (control: "accept" | "reject", part = FIRST_PART) => `${card(part)} [data-proposal-${control}]`;
+
+it.each(["applied", "rejected"])("shows no jump for a part that was %s before the load", async (resolution) => {
+  await openRows((server) => {
+    withReturn(server, CHAPTER, [{ ...locations[0]!, current: { ...locations[0]!.current, resolution, reservation_state: "resolved" } }, locations[1]!]);
+  });
+  await expect.poll(jumps).toEqual([false, true]);
+});
 
 it.each(["accept", "reject"] as const)("takes the jump of a change away at the press of %s, and ⌘Z gives it back", async (control) => {
   const { server } = await openRows();
@@ -34,11 +41,33 @@ it.each(["accept", "reject"] as const)("takes the jump of a change away at the p
   await expect.poll(() => server.isHeld(ROUTES[control])).toBe(true);
   server.release(ROUTES[control]);
   await expect.poll(() => server.requests.filter((name) => name === PROPOSAL_READ).length).toBeGreaterThan(1);
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  // The other part takes a decision again, so the page has the answer and the read after it.
+  await expect.poll(() => [document.querySelector(card(FIRST_PART)), document.querySelector<HTMLButtonElement>(button(control, OTHER_PART))?.disabled])
+    .toEqual([null, false]);
   expect(jumps()).toEqual([false, true]);
   await undo();
   await expect.poll(() => server.requests.includes(UNDO)).toBe(true);
   await expect.poll(jumps).toEqual([true, true]);
+  // The Undo made a later Revision, and the row goes to the change. The first read of the jump has no answer.
+  shortLimits();
+  let left = 1;
+  server.silent = (name) => name === PROPOSAL_READ && left-- > 0;
+  await click(`[data-proposal-location="${FIRST_PART.operation_id}"]`);
+  await expect.poll(() => document.querySelector<HTMLElement>(card(FIRST_PART))?.dataset.proposalFocused).toBe("true");
+  expect(document.querySelector(card(FIRST_PART))!.contains(window.getSelection()!.anchorNode)).toBe(true);
+});
+
+it("gives no jump back when the Server gives the change to a new Proposal", async () => {
+  await openRows();
+  await click(button("accept"));
+  await expect.poll(() => document.querySelector<HTMLButtonElement>(button("accept", OTHER_PART))?.disabled).toBe(false);
+  await click(button("accept", OTHER_PART));
+  await expect.poll(cards).toEqual([]);
+  await undo();
+  await expect.poll(() => [cards(), jumps()]).toEqual([[OTHER_PART.operation_id], [false, true]]);
+  await undo();
+  await expect.poll(() => document.querySelector<HTMLButtonElement>(button("accept"))?.disabled).toBe(false);
+  expect(jumps()).toEqual([false, true]);
 });
 
 it("keeps the row of a rejected change with no jump in another Chapter", async () => {

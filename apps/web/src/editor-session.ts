@@ -12,7 +12,7 @@ import type {
   Release1ProtocolProfile,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorState, EditorWorkspace, JournalPartition, ProjectReadyState } from "./editor-types.ts";
-import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
+import { openFetch } from "./decision-request-limit.ts";
 import { moveEarlierTexts } from "./earlier-text.ts";
 import { sessionWithState } from "./text-save.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -329,7 +329,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
   } = options;
   const scope = project.project_scope;
   // The owner of the texts has its own limits, so it gets the `fetch` of the page.
-  const limited = limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {});
+  const limited = openFetch(fetchImpl);
   const started = (async () => {
     const texts = await openProjectTexts(options);
     if (texts.snapshot().session === undefined) await texts.sentEnds(LOAD_SAVE_WAIT_MS);

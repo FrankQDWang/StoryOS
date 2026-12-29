@@ -225,7 +225,7 @@ it("shows the title buttons and the create button as disabled while a Project op
 
 // Issue 2576: a request with no answer ends the wait, as a failed one does.
 it.each([
-  ["an open", `GET /api/v1/projects/${PROJECTS[0][0]}`, [`GET /api/v1/projects/${PROJECTS[0][0]}`]],
+  ["an open", `GET /api/v1/projects/${PROJECTS[0][0]}`, Array<string>(2).fill(`GET /api/v1/projects/${PROJECTS[0][0]}`)],
   ["a create", "POST /api/v1/projects", ["POST /api/v1/projects", "POST /api/v1/projects"]],
 ])("ends %s that gets no answer", async (name, request, requests) => {
   shortLimits();

@@ -209,7 +209,10 @@ export async function runUndo(entry: UndoEntry, page: UndoPage): Promise<UndoEnd
         return { kind: "applied", session: next, noCard: false, reversal: true };
       case "compensated": {
         history.acts.frontierIs(effect.author_undo_frontier_sequence);
-        history.decisions.delete(effect.source_sequence);
+        // The Undo of an Acceptance can give the change to a new Proposal, and an Undo can give no card. Then the change stays decided.
+        const givesBack = effect.authoritative_commit_id == null ? !givesNoCard(answer)
+          : history.decisions.get(effect.source_sequence)?.cards.some((card) => card.proposalId === answer.proposal_id);
+        if (givesBack === true) history.decisions.delete(effect.source_sequence);
         // A command of the tree waits for this read, because it goes with the tree revision that it gives.
         await treeRead?.catch(() => {});
         const leaves = "project" in answer && leavesChapter(answer, base.chapter_id);

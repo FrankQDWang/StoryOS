@@ -25,6 +25,25 @@ export function stoppedFetch(fetchImpl: typeof fetch, signal: AbortSignal): type
   });
 }
 
+/**
+ * The `fetch` of an open of the Project or of a Chapter. A request with no answer in time goes one time more, with the larger
+ * limit, because the Server can need more time after its restart. Each other failure is the one of the request.
+ */
+export function openFetch(fetchImpl: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    let silent = false;
+    try {
+      return await limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => { silent = true; })(input, init);
+    } catch (error) {
+      if (!silent) throw error;
+      return limitedFetch(fetchImpl, DECISION_RETRY_LIMIT_MS, () => {})(input, init);
+    }
+  };
+}
+
+/** True when a request ended by its limit. */
+export const endedByLimit = (error: unknown): boolean => error instanceof DOMException && error.name === "TimeoutError";
+
 /** A `fetch` that ends each request after `limitMs`. `onLimit` runs at each end by the limit. */
 export function limitedFetch(fetchImpl: typeof fetch, limitMs: number, onLimit: () => void): typeof fetch {
   return async (input, init) => {

@@ -26,8 +26,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
-import { forgetChanges } from "./decided-changes.ts";
-import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
+import { DECISION_SEND_LIMIT_MS, limitedFetch, openFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
@@ -337,7 +336,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     editor.current?.endUndo(act !== undefined && histories.presses.end());
   }, [histories]);
   // A send waits for each decision and each Author Undo of the page, as for the save (#2425).
-  const actsRun = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot).entries.some((entry) => !isCommand(entry));
+  const { entries } = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot);
+  const actsRun = entries.some((entry) => !isCommand(entry));
+  const decided = new Set([...histories.decided(), ...entries.filter(isDecision).filter(({ phase }) => phase !== "back")
+    .flatMap(({ act }) => (act.operationIds === "*" ? act.proposal.operations.map((item) => item.operation_id) : act.operationIds)
+      .map((id) => `${act.target.proposalId}:${id}`))]);
   const steps: QueueView["steps"] = (act, go) =>
     act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go();
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
@@ -436,7 +439,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onRequestRecord={setRequestRecord}
       assistant={{
         scope: state.project.project_scope,
-        chapterId: currentChapterId, tree: shownTree,
+        chapterId: currentChapterId, tree: shownTree, decided,
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
         // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
         // the other one runs, and the message goes back to the input. A decision call waits in the same way.
@@ -2079,10 +2082,9 @@ async function createNewProject(
     };
     // The Server gives a repeat with the same key the first answer, so a lost answer makes no second Project.
     const projectId = uuidV7(props.cryptoImpl);
-    const limits = [DECISION_SEND_LIMIT_MS, DECISION_RETRY_LIMIT_MS];
     const created = await withOneRetry(() => createProject({
       baseUrl: props.baseUrl,
-      fetchImpl: limitedFetch(props.fetchImpl, limits.shift()!, () => {}),
+      fetchImpl: openFetch(props.fetchImpl),
       idempotencyKey,
       request: {
         command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
@@ -2420,7 +2422,6 @@ function Stage1View({
   }, [openScope?.owner_user_id, openScope?.project_id, baseUrl, fetchImpl]);
   useEffect(() => () => {
     void closeUnsavedTexts();
-    forgetChanges();
   }, []);
   useEffect(() => {
     if (deleted) return undefined;

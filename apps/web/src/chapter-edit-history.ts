@@ -372,6 +372,9 @@ export function createChapterHistories(presses = new UndoPresses()) {
       }
       return history;
     },
+    /** The changes of the decisions that the Server applied and no Author Undo took back, `proposalId:operationId`. */
+    decided: (): string[] => [...histories.values()].flatMap(({ decisions }) => [...decisions.values()])
+      .flatMap(({ cards }) => cards.map((card) => `${card.proposalId}:${card.operationId}`)),
     /**
      * Ends the record of each decision with a card of `ends`: the page does not know the result of its Author Undo.
      * A new version of an answer closes the cards of the version before it.

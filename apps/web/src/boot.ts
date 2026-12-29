@@ -22,7 +22,7 @@ import type {
   ProtocolBootState,
   StateDifference,
 } from "./editor-types.ts";
-import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
+import { openFetch } from "./decision-request-limit.ts";
 import { openProjectTexts, startEditorWorkspace, type EditorWorkspaceOpening, type OpenedEditorWorkspace } from "./editor-session.ts";
 import { askToEdit, editsProject } from "./project-edit-lock.ts";
 import { countTreeRead } from "./manuscript-tree-read.ts";
@@ -102,19 +102,18 @@ export function validateProtocolProfile(profile: unknown): ProtocolBootState {
   return { kind: "protected-ready", profile: profile as Release1ProtocolProfile };
 }
 
-/** The options of the reads of an open. A read with no answer in time fails, and the open ends as after each failed read. */
-const readOptions = ({ baseUrl, fetchImpl, signal }: { baseUrl: string; fetchImpl: typeof fetch; signal: AbortSignal | undefined }) =>
-  ({ baseUrl, fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}), signal }) as StoryOSQueryOptions;
+/** The options of the reads of an open. */
+const readOptions = ({ baseUrl, fetchImpl }: { baseUrl: string; fetchImpl: typeof fetch }) =>
+  ({ baseUrl, fetchImpl: openFetch(fetchImpl) }) as StoryOSQueryOptions;
 
 export async function bootProtectedWebClient({
-  baseUrl, fetchImpl = globalThis.fetch, signal,
+  baseUrl, fetchImpl = globalThis.fetch,
 }: {
   baseUrl: string;
   fetchImpl?: typeof fetch;
-  signal?: AbortSignal;
 }): Promise<ProtocolBootState> {
   try {
-    const queryOptions = readOptions({ baseUrl, fetchImpl, signal });
+    const queryOptions = readOptions({ baseUrl, fetchImpl });
     const profile: unknown = await getProtocolProfile(queryOptions);
     return validateProtocolProfile(profile);
   } catch (error) {
@@ -128,7 +127,6 @@ type ProjectOpenOptions = {
   baseUrl: string;
   projectId: string;
   fetchImpl?: typeof fetch;
-  signal?: AbortSignal;
   indexedDBImpl?: IDBFactory;
   cryptoImpl?: Crypto;
 };
@@ -154,10 +152,10 @@ export async function openControlledProject(options: ProjectOpenOptions & {
 
 async function openAskedProject(options: Parameters<typeof openControlledProject>[0], asked: Promise<boolean>)
   : Promise<ControlledProjectState> {
-  const { baseUrl, projectId, fetchImpl = globalThis.fetch, signal, panels = false, viewReads = true } = options;
-  const queryOptions = readOptions({ baseUrl, fetchImpl, signal });
+  const { baseUrl, projectId, fetchImpl = globalThis.fetch, panels = false, viewReads = true } = options;
+  const queryOptions = readOptions({ baseUrl, fetchImpl });
   // The protocol profile, the Project, and the list of Projects are independent reads.
-  const booted = bootProtectedWebClient({ baseUrl, fetchImpl, ...(signal === undefined ? {} : { signal }) });
+  const booted = bootProtectedWebClient({ baseUrl, fetchImpl });
   const listed = settle(readSessionProject(queryOptions, projectId));
   const boot = await booted;
   if (boot.kind !== "protected-ready") return boot;
@@ -189,16 +187,17 @@ type EarlyChapterOpen = {
  * Opens the Project again after a settled command of this page. The page keeps the protocol profile and the editor of
  * its last open. The reopen sends four reads at the same time: the Project, the list of Projects, the Chapter
  * `chapterId` (the Current Chapter that the command gave, else the one of `open`, else the Current Chapter of the page), and the Editor
- * Session. The Project read stays the authority: when it names another Chapter, or an empty Project, the open discards
+ * Session. An `open` of the kind `empty` also says that the page does not know the Current Chapter: then the Project read goes
+ * first. The Project read stays the authority: when it names another Chapter, or an empty Project, the open discards
  * the early Chapter read and the early Editor Session read and reads as the first open does. The open of the
  * workspace ends after the Chapter read of the Chapter of the Project read. `chapter` is a read of the Chapter `chapterId`
  * that the reopen uses instead of a new read.
  */
 export async function reopenControlledProject(options: ReopenOptions): Promise<ControlledProjectState> {
-  const { baseUrl, opened, fetchImpl = globalThis.fetch, signal, indexedDBImpl = globalThis.indexedDB,
+  const { baseUrl, opened, fetchImpl = globalThis.fetch, indexedDBImpl = globalThis.indexedDB,
     cryptoImpl = globalThis.crypto } = options;
   const scope = opened.project.project_scope;
-  const queryOptions = readOptions({ baseUrl, fetchImpl, signal });
+  const queryOptions = readOptions({ baseUrl, fetchImpl });
   const open = options.open ?? opened.project.project.open;
   const chapterId = options.chapterId ?? (open.kind === "current_chapter" ? open.current_chapter_id : undefined);
   const early = chapterId === undefined || !editsProject(scope.project_id) ? undefined : { chapterId,
@@ -234,9 +233,9 @@ async function openProjectWorkspace(
   revision: string,
   early?: EarlyChapterOpen,
 ): Promise<ControlledProjectState> {
-  const { baseUrl, projectId, fetchImpl = globalThis.fetch, signal, reads, again = false,
+  const { baseUrl, projectId, fetchImpl = globalThis.fetch, reads, again = false,
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto } = options;
-  const queryOptions = readOptions({ baseUrl, fetchImpl, signal });
+  const queryOptions = readOptions({ baseUrl, fetchImpl });
   try {
     const ownerUserId = project.project_scope.owner_user_id;
     const open = project.project.open;
