@@ -625,7 +625,7 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
 /** Puts the caret at `offset` in the text of the first paragraph of the editor, which has the focus. */
 function caretAt(editor: HTMLElement, offset: number) {
-  focusManuscriptEnd(editor, window);
+  editor.focus();
   getSelection()!.collapse(editor.querySelector("p")!.firstChild!, offset);
   document.dispatchEvent(new Event("selectionchange"));
 }

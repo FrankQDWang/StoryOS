@@ -35,4 +35,6 @@ export function focusManuscriptEnd(
   range.collapse(false);
   selection.removeAllRanges();
   selection.addRange(range);
+  // 20 ms after the focus, `prosemirror-view` puts its own selection back when it did not get this event.
+  editor.ownerDocument.dispatchEvent(new realm.Event("selectionchange"));
 }

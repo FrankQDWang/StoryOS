@@ -366,6 +366,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
     });
     await page.keyboard.insertText(" Keep this line.");
     await page.locator('[data-save-state="saving"]').waitFor();
@@ -378,6 +379,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         const selection = window.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
       });
       // The author types in the same candidate while its edit is in progress.
       await page.keyboard.insertText(" This must wait.");
