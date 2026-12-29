@@ -9,7 +9,7 @@ export const DECISION_SEND_LIMIT_MS = 10_000;
  */
 export const DECISION_RETRY_LIMIT_MS = 60_000;
 
-/** A `fetch` that `signal` stops: its request ends, also while its body arrives, and its promise is refused. */
+/** A `fetch` that `signal`, or the signal of a call, stops: its request ends, also while its body arrives, and its promise is refused. */
 export function stoppedFetch(fetchImpl: typeof fetch, signal: AbortSignal): typeof fetch {
   return (input, init) => new Promise<Response>((resolve, reject) => {
     if (signal.aborted) {
@@ -17,7 +17,7 @@ export function stoppedFetch(fetchImpl: typeof fetch, signal: AbortSignal): type
       return;
     }
     signal.addEventListener("abort", () => { reject(signal.reason); }, { once: true });
-    fetchImpl(input, { ...init, signal }).then(async (response) => {
+    fetchImpl(input, { ...init, signal: init?.signal == null ? signal : AbortSignal.any([signal, init.signal]) }).then(async (response) => {
       // The caller reads the body after the promise, so the promise waits for the whole body.
       await response.clone().arrayBuffer();
       resolve(response);
