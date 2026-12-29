@@ -388,10 +388,10 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   // The follow of the stored record starts after the assistance read and the Skills read.
-  useEffect(() => {
-    requests?.start();
-    return () => { requests?.close(); };
-  }, [requests]);
+  useEffect(() => { requests?.start(); }, [requests]);
+  // The end is in the commit that removes the panel, so a message that has no command then gets none, and the composer
+  // of the next view takes it.
+  useLayoutEffect(() => () => { requests?.close(); }, [requests]);
 
   const terminal = run !== undefined && settledRun(run);
 
@@ -450,9 +450,9 @@ export function WritingAssistantPanel({
     if (context === undefined || requests === undefined) return false;
     const sent = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
       available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen,
-      onReturned: () => {
+      onReturned: (recorded) => {
         setStarted(false);
-        send.onReturned();
+        send.onReturned(recorded);
       } });
     if (sent) {
       setRefused(false);
@@ -729,7 +729,7 @@ export function WritingAssistantPanel({
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
           onControlHeld={(held) => requests?.holdControl(held)}
-          onReveal={onReveal} onLeave={() => requests?.close() === true}
+          onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.

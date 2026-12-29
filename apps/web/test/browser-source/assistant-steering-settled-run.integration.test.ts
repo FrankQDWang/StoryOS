@@ -7,7 +7,6 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
-import { composerPortOf } from "../../src/composer-port.ts";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -182,8 +181,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     }
     if (interruption === "view-change-during-resend") {
       if (step === "type-before") await type("x");
-      // The workspace tells the composer, and then shows the panel of the next view in the same render.
-      composerPortOf(scope)!.leaves();
+      // The panel of the next view shows in the render that removes the panel of this one.
       await mount("next");
     }
     if (step === "send") await send();
@@ -318,7 +316,7 @@ it("keeps the resend record of a message on its way when the author types, so a 
     status: result.status, composer: result.composer, chips: result.chips, retainedIntent: result.retainedIntent })
     .toEqual({ routes: ["steering-inputs"],
       resending: { composer: "", chips: 0, messages: ["Help with this passage.", MESSAGE] },
-      status: UNSENT, composer: MESSAGE, chips: 1, retainedIntent: true });
+      status: UNSENT, composer: `${MESSAGE}\nx`, chips: 1, retainedIntent: true });
 });
 
 it.each([

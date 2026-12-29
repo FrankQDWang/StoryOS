@@ -1,5 +1,4 @@
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -10,7 +9,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { AssistantRequestRecord } from "../../src/assistant-request-record.ts";
-import { composerPortOf, keepCardText, useKeptCardTexts } from "../../src/composer-port.ts";
+import { composerPortOf, keepCardText } from "../../src/composer-port.ts";
 import { readRunControl, runControlKey } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
@@ -59,15 +58,13 @@ type Options = {
   runReadFails?: boolean;
   /** The first read of the Run after it settled waits for this promise, and fails when it gives false. */
   runReadHeld?: Promise<boolean>;
-  /** The draft of an earlier page stays, as at a reload. */
-  keepDraft?: boolean;
   context?: Partial<AssistantContext>;
 };
 
 async function openPanel({ active = false, steer: firstSteer = "retained", later = [], create = "admitted", context = {},
-  steerHeld, runReadFails = false, runReadHeld, keepDraft = false }: Options = {}) {
+  steerHeld, runReadFails = false, runReadHeld }: Options = {}) {
   // The draft of an earlier test stays in the memory of the module.
-  if (!keepDraft) clearDraftReferences(scope, draftEntries(scope).map((item) => item.key));
+  clearDraftReferences(scope, draftEntries(scope).map((item) => item.key));
   if (active) {
     seedProseRequest({ scope, message: "Help with this passage.", chapterId: CHAPTER,
       correlationId: "018f0000-0000-7001-8000-000000000c52", idempotencyKey: "018f0000-0000-7001-8000-000000000c53",
@@ -209,10 +206,10 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
     assistance = new Promise<void>((resolve) => { answer = resolve; });
     return async () => { answer(); await settle(); };
   };
-  /** As the workspace does: `first` and the call to the composer are in one batch with the panel of the next view. */
+  /** As the workspace does: `first` is in one batch with the panel of the next view. */
   const nextView = (first = () => {}) => {
     view += 1;
-    return render({}, () => { first(); composerPortOf(scope)!.leaves(); });
+    return render({}, first);
   };
   const status = () => host.querySelector("[role=status]")?.textContent ?? null;
   return { host, panel, record: () => record, render, reload, holdAssistance, nextView, status, type, send, screen, sent, sentPlaces, settle, field, reveals: () => reveals, watch,
@@ -434,15 +431,14 @@ it.each(ENDS)("keeps the card message in one place when the author opens another
     }
   });
 
-it.each(ENDS)("makes the card message a message of the composer after a reload: $end", async ({ options }) => {
+it.each(ENDS)("keeps the card message in one place after a reload: $end", async ({ end, options }) => {
   // The answer of the first page does not come before the reload.
   const panel = await openPanel({ active: true, ...options as Options, steerHeld: new Promise<void>(() => {}) });
   try {
     await panel.send(CARD);
     await panel.reload();
-    const stored = readRunControl(scope);
-    expect({ card: stored?.kind === "guidance" ? stored.card : undefined, place: placeOf(panel) })
-      .toEqual({ card: undefined, place: options === ENDS[0].options ? "C" : "K" });
+    // A resend after a page load waits for the author, so a conflicted message is in the composer.
+    expect(placeOf(panel)).toBe(end === "retained" ? "C" : end === "no known result" ? "R" : "K");
   } finally {
     await panel.close();
   }
@@ -460,30 +456,6 @@ it("keeps the card text in the card when the store refuses the record of the ste
     refuse.mockRestore();
     expect({ started, sent: panel.sent(), draft: draftEntries(scope).length, ...panel.screen() })
       .toEqual({ started: false, sent: [], draft: 0, composer: "", chips: 0, messages: [] });
-  } finally {
-    await panel.close();
-  }
-});
-
-it("puts the card message in the composer at its next start when the composer ended before the answer", async () => {
-  let reply = () => {};
-  const first = await openPanel({ active: true, steer: "refused",
-    steerHeld: new Promise<void>((resolve) => { reply = resolve; }) });
-  await first.send(CARD);
-  await first.close();
-  // The number of kept texts of the card, as a composer reads it. Only the refusal keeps the text.
-  let kept = 0;
-  const probe = createRoot(document.createElement("div"));
-  await act(async () => { probe.render(createElement(() => { kept = useKeptCardTexts(scope); return null; })); });
-  const before = kept;
-  reply();
-  await expect.poll(() => kept).toBe(1);
-  await act(async () => { probe.unmount(); });
-  expect(before).toBe(0);
-  const panel = await openPanel({ active: true, keepDraft: true });
-  try {
-    await panel.settle();
-    expect(placeOf(panel)).toBe("K");
   } finally {
     await panel.close();
   }
@@ -704,8 +676,8 @@ it.each([1, 2].flatMap((views) => [
     await panel.settle();
     expect({ shown, composer: panel.field().value, status: panel.status(), reveals: panel.reveals() })
       .toEqual({ shown: Array<string>(views).fill(left), composer, status,
-        // The panel opens at a send of the card, and for a text that comes from the earlier view.
-        reveals: (source === "the card" ? 1 : 0) + (left === "" ? 0 : views) });
+        // The panel opens at a send of the card, and not for the text of the field.
+        reveals: source === "the card" ? 1 : 0 });
   } finally {
     await panel.close();
   }
@@ -738,7 +710,7 @@ it.each([["the card", ENDED], ["the composer", `${STEERING}\n${DRAFT}`]])(
       await panel.reload();
       expect({ waiting: [waiting.composer, waiting.messages], shown, back, loaded: panel.field().value }).toEqual({
         waiting: [DRAFT, [source === "the card" ? CARD : STEERING]], shown: [composer, composer, composer],
-        back: { status: UNSENT, sent: 1 }, loaded: source === "the card" ? CARD : STEERING });
+        back: { status: UNSENT, sent: 1 }, loaded: composer });
     } finally {
       await panel.close();
     }

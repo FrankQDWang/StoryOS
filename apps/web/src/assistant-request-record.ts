@@ -177,9 +177,10 @@ export type SendInput = {
   onRecorded: (() => void) | undefined;
   /**
    * Runs one time when the send ends with no admission: a failure, a refusal, or no answer. The message, its
-   * references, and its Skills then go back into the composer (ADR 0123).
+   * references, and its Skills then go back into the composer (ADR 0123). `recorded`: the Server can have the message,
+   * so its request record stays too.
    */
-  onReturned: () => void;
+  onReturned: (recorded: boolean) => void;
   /** 重新生成 of the last Run of the shown path: the Server takes the message, references, and Skills (ADR 0138). */
   regenerate?: true;
 };
@@ -243,10 +244,10 @@ export interface AssistantRequestRecord {
   retainGuidance(steeringInputId: string, labels: string[], references: SelectionReference[]): void;
   setStatus(status: string): void;
   /**
-   * Ends the follow and each answer that is in progress. The end is final. Gives true when
-   * a sent or held message has no command yet: none goes after the end. The next call gives false.
+   * Ends the follow and each answer that is in progress. The end is final. A sent or held message that has no command
+   * yet gets none after the end.
    */
-  close(): boolean;
+  close(): void;
 }
 
 /** The late answer of the send of a module that ended: the admission, a refusal, or a sentence with no change. */
@@ -622,8 +623,6 @@ export function createAssistantRequestRecord({
   let closed = false;
   // The record that the last send started from, by its correlation ID.
   let sendBase: string | undefined;
-  // True from the start of a send until its command goes or its message goes back.
-  let commandWaits = false;
 
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
@@ -1102,11 +1101,10 @@ export function createAssistantRequestRecord({
     let sentRecord: string | undefined;
     // True after the admission or after the message went back into the composer.
     let ended = false;
-    const giveBack = () => {
+    const giveBack = (recorded = false) => {
       if (ended) return;
       ended = true;
-      commandWaits = false;
-      notify(onReturned);
+      notify(() => onReturned(recorded));
     };
     /** Shows the earlier record again with `status`, after the Server refused the command. */
     const restorePrevious = (status: string, error: unknown, cause: "skills" | "command", movedPath = false) => {
@@ -1130,7 +1128,6 @@ export function createAssistantRequestRecord({
     // sentence of a read gives way to each sentence of the send, until the next outcome of the follow: a failure before
     // the send here, and a failure during the send where the follow writes it.
     sendBase = state.reference?.correlationId;
-    commandWaits = true;
     set({ sending: true, status: "", shownSend: exchange,
       failure: state.failure && { ...state.failure, yielded: true } });
     const work = (async () => {
@@ -1187,7 +1184,6 @@ export function createAssistantRequestRecord({
       });
       sentRecord = current.correlationId;
       commandSent = true;
-      commandWaits = false;
       // The follow of the record lives from here to the end of the record, also after a lost acknowledgement. It
       // starts before the subscribers, so that an end of the module in a subscriber closes it.
       startFollow(current, "idle");
@@ -1201,7 +1197,7 @@ export function createAssistantRequestRecord({
           const sentence = { status: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE };
           if (closed) settleLate({ kind: "sentence", correlationId: current.correlationId, ...sentence });
           else change(sentence);
-          giveBack();
+          giveBack(true);
           return;
         }
         // The message and its references go back into the composer, and the author selects again or sends it.
@@ -1260,7 +1256,7 @@ export function createAssistantRequestRecord({
         ended = true;
         notify(onAdmitted);
       }
-      giveBack();
+      giveBack(commandSent);
     }).finally(() => {
       // A send with no answer whose follow stopped during the wait leaves a record that reads no more (#2177).
       const record = state.reference;
@@ -1418,10 +1414,7 @@ export function createAssistantRequestRecord({
       if (pageModules?.size === 0) openModules.delete(storage);
       page.removeEventListener("pagehide", hide);
       page.removeEventListener("pageshow", show);
-      const waits = commandWaits || held !== undefined;
-      commandWaits = false;
       held = undefined;
-      return waits;
     },
   };
 }

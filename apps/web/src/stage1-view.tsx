@@ -96,7 +96,6 @@ import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
-import { composerPortOf } from "./composer-port.ts";
 import { chooseJump, jumpAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
@@ -2287,8 +2286,6 @@ function Stage1View({
   const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
     ? current.project.project_scope : undefined;
   const take = (next: ControlledProjectState) => {
-    // A Project with a Chapter and one with none have two views, each with its composer.
-    if (next.kind !== current.kind && openScope !== undefined) composerPortOf(openScope)?.leaves();
     // A page that shows no Project lets another tab edit it.
     if (!("project" in next) && openScope !== undefined) void leaveProject(openScope.project_id);
     fields.take(next);

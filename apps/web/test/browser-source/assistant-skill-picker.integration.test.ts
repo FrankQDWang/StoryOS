@@ -571,7 +571,7 @@ it("sends no command and adds no line at Enter in an empty field during a Run in
     pressed: "", routes: ["steering-inputs"] });
 });
 
-it("opens no picker with 8 chips, removes a chip, and drops the chips at a reload", async () => {
+it("opens no picker with 8 chips, removes a chip, and keeps the chips at a reload", async () => {
   const many = [..."123456789"].map((digit) => skill(`skill-${digit}`, digit));
   const panel = await openPanel({ skills: many });
   for (let count = 0; count < 8; count += 1) {
@@ -585,10 +585,10 @@ it("opens no picker with 8 chips, removes a chip, and drops the chips at a reloa
   await panel.reload();
 
   expect({ full: [full.picker, full.chips.length], removed: [removed.chips.length, removed.picker?.options],
-    reloaded: panel.view().chips }).toEqual({
+    reloaded: panel.view().chips.length }).toEqual({
     full: [null, 8],
     removed: [7, [["skill-1", "skill-1"], ["skill-9", "skill-9"]]],
-    reloaded: [],
+    reloaded: 7,
   });
 });
 

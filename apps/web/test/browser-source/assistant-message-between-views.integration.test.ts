@@ -1,9 +1,7 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
-import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -11,40 +9,34 @@ import { composerPortOf } from "../../src/composer-port.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
-import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 useArrivalWorkspace();
 
-const RUN = createFixture.effect.run_id;
 const MESSAGE = "Help with this passage.";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 
-/**
- * Sends `MESSAGE` from the panel. With `saving`, the message waits for the automatic save. With `holdCreate`, the command of the message gets no answer.
- */
-async function sendFromPanel({ saving = false, holdCreate = false } = {}) {
+/** Where `MESSAGE` is: in the field, in a wait for the save, in the wait for its tree read, or on its way to the Server. */
+type Place = "field" | "save" | "tree read" | "command";
+
+/** Puts `MESSAGE` with a Skill at `place`. No answer of the Server comes for the step of that place. */
+async function messageAt(place: Place) {
   const routes: string[] = [];
   const unexpected: string[] = [];
-  const watch = runWatchFake();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/manuscript/tree`) {
+      return place === "tree read" ? new Promise<Response>(() => {}) : jsonResponse({ ...treeFixture,
+        project_scope: scope, snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    }
     if (request === `POST ${PREFIX}/agent-runs`) {
       routes.push("agent-runs");
-      if (holdCreate) return new Promise<Response>(() => {});
-      return jsonResponse({ ...createFixture, project_scope: scope }, 202);
+      return new Promise<Response>(() => {});
     }
-    if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "queued",
-        decision: { kind: "absent" } });
-    }
-    if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch`) return watch.answer(init);
     if (request === `GET ${PREFIX}/activity`) {
       return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
     }
@@ -52,16 +44,16 @@ async function sendFromPanel({ saving = false, holdCreate = false } = {}) {
     throw new Error(`Unexpected request ${request}`);
   };
   const panel = openPanelHost();
-  const { host, root } = panel;
+  const { host } = panel;
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
   const show = (view: string) => act(async () => {
-    root.render(createElement(WritingAssistantPanel, {
+    panel.root.render(createElement(WritingAssistantPanel, {
       key: view,
       collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
-        fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: place !== "save", waitsForSave: place === "save",
+        baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
   });
   await show("first");
@@ -71,26 +63,33 @@ async function sendFromPanel({ saving = false, holdCreate = false } = {}) {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, MESSAGE);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => { host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
+  await act(async () => { composerPortOf(scope)!.addSkill(composerPortOf(scope)!.skills[0]!.reference); });
+  if (place !== "field") await act(async () => { host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
   await settle();
   return {
     routes,
-    /** As the workspace does: it tells the composer, and then shows the panel of the next view in the same render. */
+    /** As the workspace does: the panel of the next view shows in the render that removes the panel of this one. */
     nextView: async () => {
-      composerPortOf(scope)!.leaves();
       await show("next");
       await settle();
     },
+    /** A page load: the browser gives the new page the storage that the earlier page wrote, and no step ends that page. */
+    reload: async () => {
+      const stored = Object.entries({ ...sessionStorage });
+      await panel.reload();
+      sessionStorage.clear();
+      for (const [key, value] of stored) sessionStorage.setItem(key, value);
+      await show("reloaded");
+      await settle();
+    },
     view: () => ({
-      dispatch: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch"),
-      status: host.querySelector("[role=status]")?.textContent ?? null,
       composer: host.querySelector("textarea")?.value ?? null,
-      runId: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"),
+      skills: host.querySelectorAll("[data-skill-chip]").length,
       message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
     }),
     async close() {
       await panel.close();
-      expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
+      expect(unexpected).toEqual([]);
     },
   };
 }
@@ -141,26 +140,36 @@ it("puts a sent message with no command into the field of the next view when the
     .toEqual([["ask\nlater", 1], []]);
 });
 
-it("puts a message that waits for the save into the field of the next view", async () => {
-  const send = await sendFromPanel({ saving: true });
-  try {
-    const waiting = send.view();
-    await send.nextView();
-    expect({ waiting: [waiting.message, waiting.composer], next: send.view(), routes: send.routes }).toEqual({
-      waiting: [MESSAGE, ""], next: { dispatch: "idle", status: null, composer: MESSAGE, runId: "", message: null },
-      routes: [] });
-  } finally {
-    await send.close();
-  }
-});
+// #2634: a message with no command is in the field of the next composer of the Project, one time. The Server has a message
+// whose command went, so it does not come back, and its turn shows it.
+const BACK = { composer: MESSAGE, skills: 1, message: null };
+const WENT = { composer: "", skills: 0, message: MESSAGE };
+it.each((["field", "save", "tree read", "command"] as const).flatMap((place) =>
+  (["nextView", "reload"] as const).map((step) => ({ place, step, after: place === "command" ? WENT : BACK }))))(
+  "shows a message at $place one time after $step", async ({ place, step, after }) => {
+    const message = await messageAt(place);
+    try {
+      const before = message.view();
+      await message[step]();
+      expect({ before, after: message.view(), routes: message.routes }).toEqual({
+        before: place === "field" ? BACK : WENT, after, routes: place === "command" ? ["agent-runs"] : [] });
+    } finally {
+      await message.close();
+    }
+  });
 
-it("does not give a message back at a change of the view when its command went", async () => {
-  const send = await sendFromPanel({ holdCreate: true });
+it("keeps the message for the next view of the page when the browser refuses its storage", async () => {
+  const set = Storage.prototype.setItem;
+  const refused = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key.startsWith("message_draft:")) throw new DOMException("Refused", "QuotaExceededError");
+    set.call(this, key, value);
+  });
+  const message = await messageAt("field");
   try {
-    await send.nextView();
-    const { composer, message } = send.view();
-    expect({ composer, message, routes: send.routes }).toEqual({ composer: "", message: MESSAGE, routes: ["agent-runs"] });
+    await message.nextView();
+    expect(message.view()).toEqual(BACK);
   } finally {
-    await send.close();
+    refused.mockRestore();
+    await message.close();
   }
 });
