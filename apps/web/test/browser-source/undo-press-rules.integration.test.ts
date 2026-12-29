@@ -11,7 +11,7 @@ import { CHAPTER } from "./scenario.ts";
 import { OLD, RENAME_B, UNCHANGED, body, count, eachFrame, end, heldUndo, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 import { ACTS, START, open as openPairs, operation, press, settles } from "./undo-pairs-page.ts";
 
-// ADR 0153: where the caret is during an Author Undo, and which input and which press it takes.
+// docs/design/ui-standards.md, "Proposal": where the caret is during an Author Undo, and which input and which press it takes.
 useDecisionPage();
 
 const REMOVED = { ...ONE, operations: [{ ...OTHER_PART, operation_kind: "removal", candidate_text: "" }] };

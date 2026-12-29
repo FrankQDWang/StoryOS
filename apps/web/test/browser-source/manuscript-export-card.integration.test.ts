@@ -157,7 +157,7 @@ const exportCommand = (path: string, method: string) => path === EXPORTS && meth
 const OPEN = { sentence: "", button: { text: "导出", disabled: false } };
 const EXPORTING = { sentence: "", button: { text: "正在导出…", disabled: true } };
 
-// ADR 0123 rule 2: 正在导出… shows on the button from the click until the export is downloaded or fails. The focus stays
+// ADR 0123: 正在导出… shows on the button from the click until the export is downloaded or fails. The focus stays
 // in the card.
 it.each([
   { end: "ready", after: "closed", files: [FILE] },

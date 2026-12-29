@@ -299,7 +299,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await expect.poll(async () => (await getProposal({ ...options, proposalId })).proposal.operations
       .find(operation => operation.operation_id === firstOutcome.operation_id)?.resolution).toBe('applied');
     await expect(primary).toHaveCount(0);
-    // The accepted text goes into the same editor part (ADR 0164, rule 15).
+    // The accepted text goes into the same editor part.
     expect(await previousEditor!.evaluate((element) => element.isConnected)).toBe(true);
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();

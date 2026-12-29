@@ -464,7 +464,7 @@ it("keeps the candidate reference of the message draft during the wait of a with
     }, { references: true });
 });
 
-// The requests of a click do not change (ADR 0123 rule 3). This test passes also with the product code of `main`.
+// The requests of a click do not change. This test passes also with the product code of `main`.
 it.each(["rejections", "withdrawals"] as const)("sends the requests of main for a resolved %s", async (route) => {
   await withDisplay((workspace) => route === "withdrawals" ? withdrawable(candidateFor(workspace))
     : candidateFor(workspace), [[route, { kind: "resolved" }]], async (view, fake, workspace) => {
@@ -481,7 +481,7 @@ it.each(["rejections", "withdrawals"] as const)("sends the requests of main for 
 });
 
 // An Accept shows the accepted form at the click (ADR 0123, #2296): the candidate text as text of the Chapter, or no
-// Block for a removal, with no card. The editor takes no input, as on `main`, until the end.
+// Block for a removal, with no card.
 /** The text that the page shows for each Block. */
 const blockTexts = (view: View) => [...view.tab.host.querySelectorAll<HTMLElement>(
   "[data-manuscript-editor] > :not(.block-proposal)")].filter((node) => node.getClientRects().length > 0)
@@ -529,7 +529,7 @@ const heldReopen = () => {
       await reopened;
     } };
 };
-// ADR 0123 rule 4: the sentence of an answer that did not accept, after the candidate comes back.
+// ADR 0123: the sentence of an answer that did not accept, after the candidate comes back.
 const CONFLICTED = "正文已变化，候选文字尚未接受。";
 const INVALID = "候选文字的验证已失效，请检查当前结果。";
 const failedReopen = async (settled: boolean) => { if (settled) throw new Error("The reopen failed."); };

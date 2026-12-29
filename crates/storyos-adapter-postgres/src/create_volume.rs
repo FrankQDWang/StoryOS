@@ -186,7 +186,8 @@ pub(crate) enum PageIdentity<'a> {
 }
 
 /// Refuses an identity that the Project already has, also of a deleted item. The rows of another
-/// Project or User can have the same ID, so the read does not look there.
+/// Project or User can have the same ID, so the read does not look there. The refusal comes before
+/// the Admission, because no new try with the same ID can succeed.
 pub(crate) async fn require_unused(
     client: &Client,
     scope: &ProjectScope,

@@ -338,7 +338,7 @@ it("shows the earlier exchange and the refusal sentence, and gives the message b
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`, ADR 0123), and the
+  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`), and the
   // refused message goes back into the input before the draft, as in the panel of the send (#2408).
   expect({ reopened, refused, enabled: sendEnabled(), stored: stored() }).toEqual({ stored: panel.first,
     reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
@@ -640,7 +640,7 @@ it("keeps the exchange and gives the message back when the command gets no answe
     });
   });
 
-// Rule 7 of ADR 0123: the record and the draft are as before the click, so a reload shows the page of `main`.
+// The record and the draft are as before the click, so a reload shows the page of `main`.
 it("shows the page from before the click after a reload between the click and the store of the record", async () => {
   // The draft cache of the page can hold the reference of an earlier test, and then `openPanel` writes no draft into
   // the browser storage. The draft is empty first, so the stored draft has the reference.
@@ -669,7 +669,7 @@ it("shows the page from before the click after a reload between the click and th
   });
 });
 
-// ADR 0123 rule 3: the display at the click changes no request of a send.
+// The display at the click changes no request of a send.
 it("sends the exact requests of a send: their order, methods, URLs, bodies, and keys", async () => {
   const panel = await openPanel({ skills: [SKILL] });
   await panel.sendWithSkill();

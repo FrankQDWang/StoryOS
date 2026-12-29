@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "./manuscript-surface.ts";
 
-/** Waits until no change of the page waits for the Server: during that wait, a second action sends nothing (ADR 0123). */
+/** Waits until no change of the page waits for the Server: during that wait, a second action sends nothing. */
 export const nothingWaits = (root: ParentNode | null | undefined) =>
   expect.poll(() => root?.querySelector("[aria-busy]") ?? null, { timeout: 15_000 }).toBeNull();
 

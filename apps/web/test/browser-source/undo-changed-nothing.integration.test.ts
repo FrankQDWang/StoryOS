@@ -274,7 +274,7 @@ it.each(["the manuscript", "the page body"])("takes the rename back, and no earl
   expect([sent(workspace, UNDO), workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual([1, "Basex", "Basex"]);
 });
 
-// Row 10: the Undo of a new Chapter opens the earlier Chapter (ADR 0152).
+// Row 10: the Undo of a new Chapter opens the earlier Chapter.
 /** Chapter B, which the author opened from Chapter A. An Undo gives Chapter A, and the reopen after it waits. */
 async function afterSwitch(prepare: (server: Server) => void = () => {}) {
   const workspace = await openWorkspace((server) => {

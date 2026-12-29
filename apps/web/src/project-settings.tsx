@@ -132,7 +132,7 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * The settings card of a Project over the workspace (docs/design/ui-standards.md, "Settings card"). With a text whose
  * save did not start, a close and a source link ask first, and a reload or a close of the tab shows the leave prompt
  * of the browser. While a save of the instruction or a delete of an entry waits, a source link keeps its target and
- * waits (ADR 0123): when each command is applied, the workspace opens the source, and when one fails, the card shows
+ * waits: when each command is applied, the workspace opens the source, and when one fails, the card shows
  * the section of the failure with its sentence. A close in that time closes at the click: the owner keeps the card
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
  * `onFailed` tells each failure of the instruction or of an entry at once, also while another command waits. A change

@@ -7,7 +7,7 @@ import { CHAPTER } from "./scenario.ts";
 import { redo, undo } from "./undo-decision-page.ts";
 import { ACTS, open, settles, state } from "./undo-pairs-page.ts";
 
-// ⌘Z after each act and each pair of acts gives the page and the Server the state from before them (ADR 0152, ADR 0153). Each
+// ⌘Z after each act and each pair of acts gives the page and the Server the state from before them (ADR 0151). Each
 // row failed at some time, or it is the one for its kind of act.
 useDecisionPage();
 

@@ -13,7 +13,7 @@ import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, an
   frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
 
-// Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0153).
+// Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0151).
 useDecisionPage();
 
 const UNDOING = "正在撤销…";

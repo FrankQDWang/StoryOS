@@ -8,7 +8,7 @@ import { cardShown } from "./settings-card-host.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // A source link of the settings card in a Project with no Chapter opens its Chapter with a page load. The hide of the
-// card sends the held deletes, and the page load waits for them, as a Project switch does (ADR 0133).
+// card sends the held deletes, and the page load waits for them, as a Project switch does.
 
 const OWNER = "018f0000-0000-7001-8000-000000000001";
 const PROJECT = "018f0000-0000-7001-8000-000000000012";

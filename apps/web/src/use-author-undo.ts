@@ -92,7 +92,7 @@ export interface UndoView {
   onFailure: (error: unknown) => void;
 }
 
-/** ⌘Z decides at the press what it takes back: the latest act that the page shows (ADR 0153). */
+/** ⌘Z decides at the press what it takes back: the latest act that the page shows (ADR 0151). */
 export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: string) => Promise<void> } {
   const latest = useRef(view);
   latest.current = view;

@@ -214,7 +214,7 @@ async function showSection(key: string) {
   await expect.poll(() => document.querySelector(`[data-settings-panel="${key}"]`)?.checkVisibility()).toBe(true);
 }
 /**
- * Sends the held deletes with a close of the card (ADR 0133), and shows the card again at once at the section `key`, as
+ * Sends the held deletes with a close of the card, and shows the card again at once at the section `key`, as
  * the gear control does. The card stays mounted while a sent delete waits.
  */
 async function sendHeld(key = "memory") {
@@ -367,7 +367,7 @@ const focusedRow = () => {
 const marks = (number: number | string) => document.querySelector(typeof number === "number"
   ? `[data-memory-item="${number}"]` : `[data-character-name="${number}"]`)?.getAttribute("data-landing-round") ?? null;
 
-// ADR 0133: 删除 asks nothing. The entry leaves the list, the next entry shows, and the foot has 撤销. Each 撤销 takes
+// 删除 asks nothing. The entry leaves the list, the next entry shows, and the foot has 撤销. Each 撤销 takes
 // back the last held delete. Nothing goes to the Server before the card leaves the screen.
 it("holds a delete at 删除 with no question, and each 撤销 takes back the last one with the landing mark on its row", async () => {
   const server = fakeServer([listed(ENTRIES)]);
@@ -502,7 +502,7 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   expect([titles(), actions(4)]).toEqual([["语气", "阿青", "旧事"], ["删除", "这条记忆已经改变，没有删除。"]]);
 });
 
-// ADR 0133: at 删除, the entry leaves the list, and the hide of the card sends the delete. It stays away while the
+// At 删除, the entry leaves the list, and the hide of the card sends the delete. It stays away while the
 // command waits (ADR 0123). At `changed` or `failed` it is in its place again with the sentence of `main`.
 const ALL = ["语气", "林舟", "阿青", "旧事"];
 const AWAY = ["林舟", "阿青", "旧事"];
@@ -1083,7 +1083,7 @@ it("drops the text that is not saved at 离开 while a delete waits, and the nex
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
-  // The question comes before the send: the hide after 离开 sends the held delete (ADR 0133).
+  // The question comes before the send: the hide after 离开 sends the held delete.
   document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
   await expect.poll(leaveQuestion).not.toBeNull();
   const asked = server.sent.length;
@@ -1178,7 +1178,7 @@ it("shows the file of a failed delete in 人物 after another name and a search 
 });
 
 // The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. A source
-// link that the author clicks while a sent delete waits waits for the delete (ADR 0123). The text that is not saved
+// link that the author clicks while a sent delete waits waits for the delete. The text that is not saved
 // then asks. When the section of the link does not show at that time, 留下 gives the focus to the selected item of the
 // navigation.
 it("holds a link that the author clicks during a delete, then asks, and 留下 focuses the shown section", async () => {
@@ -1981,7 +1981,7 @@ it.each([
 });
 
 // A change of the section sends nothing: each foot stays in its section while the card is open, and 撤销 takes back
-// the last held delete of its own section (ADR 0133). The close sends what is held.
+// the last held delete of its own section. The close sends what is held.
 it("keeps the held deletes of each section at a change of the section, and 撤销 takes back only its own", async () => {
   const server = await openCharacters([ENTRIES[0]!, character(5, "林舟"), character(7, "林舟",
     { origin: "author_request" }), character(8, "青石")], [applied(idOf(4)), applied(idOf(7))],

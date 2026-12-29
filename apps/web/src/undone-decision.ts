@@ -7,7 +7,7 @@ type Blocks = readonly ManuscriptParagraph[];
 
 /**
  * An applied Acceptance or a resolved Rejection of this page: ⌘Z shows its cards again at the press, and the Blocks from
- * before an Acceptance (ADR 0153).
+ * before an Acceptance (ADR 0151).
  */
 export interface DecidedChange {
   /** The cards of the decided Operations at the click. */

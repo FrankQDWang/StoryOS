@@ -165,7 +165,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       reply();
       await settle();
     }
-    // The resend waits for its answer (ADR 0123).
+    // The resend waits for its answer.
     const resending = { composer: host.querySelector("textarea")!.value,
       chips: host.querySelectorAll("[data-selection-reference-label]").length,
       messages: [...host.querySelectorAll(".assistant-author-message")].map((message) => message.textContent) };

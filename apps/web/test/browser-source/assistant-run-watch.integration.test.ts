@@ -276,7 +276,7 @@ it.each([
   await until(() => byEvent.watch.open === 1);
   await send(byEvent, body);
   await until(() => first.panel.host.textContent?.includes(text) === true);
-  // The text of the event grows at the pace of the page (ADR 0145), and a text at the load shows at once.
+  // The text of the event grows at the pace of the page, and a text at the load shows at once.
   await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
   // React gives each mount other identities for `useId`.
   const shown = (panel: { host: HTMLElement }) => panel.host.innerHTML.replace(/_r_\w+_/gu, "_r_");

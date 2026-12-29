@@ -10,7 +10,7 @@ import { frameEnd, frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
 import { CHAPTER, OWNER, PROJECT } from "./scenario.ts";
 
-// ADR 0149: the plan is the last part of a turn whose Run works, and while the view follows the end, it has one place on
+// The plan is the last part of a turn whose Run works, and while the view follows the end, it has one place on
 // the screen (issue 2546). Each test sends a message in the workspace, and the Run Watch gives each Run read.
 useArrivalWorkspace();
 const { width, height } = { width: innerWidth, height: innerHeight };

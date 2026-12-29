@@ -217,7 +217,7 @@ async function open(end: End = "applied",
         .some((item) => idOf(item) === command.id && item.title === given.title);
       keys.push(`${command.schema} ${key}`);
       const applies = ended === "applied" || ended === "unopened";
-      // The Server refuses an id that the Project has (ADR 0164).
+      // The Server refuses an id that the Project has.
       if (!stored.has(key) && command.schema.startsWith("create") && idsOf(volumes).includes((given.identity?.chapter_id ?? given.volume_id)!)) {
         return jsonResponse({ schema_id: "storyos.problem.v1", code: "identity_exists", message: "no" }, 409);
       }

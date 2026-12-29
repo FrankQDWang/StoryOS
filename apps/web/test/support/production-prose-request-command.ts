@@ -520,7 +520,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         const result = await response.json() as RejectProposalOperationsResponse;
         if (rejectionResult === undefined) rejectionResult = result;
         else assert.deepEqual(result, rejectionResult);
-        // The page finds the result of a lost answer with no press of the author (ADR 0164, rule 5).
+        // The page finds the result of a lost answer with no press of the author (ADR 0164).
         if (rejectionPosts === 1) await route.abort("failed");
         else await route.fulfill({ response });
       });

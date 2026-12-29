@@ -373,7 +373,7 @@ it("gives a message back when the save of the instruction fails while a delete o
   typeInto(field()!, "New rule.");
   click("[data-project-instruction-save]");
   await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
-  // The close sends the held delete (ADR 0133).
+  // The close sends the held delete.
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
@@ -389,7 +389,7 @@ it("gives a message back when the save of the instruction fails while a delete o
     unexpected: workspace.server.unexpected }).toEqual({ back: false, runs: 0, left: "Help.", unexpected: [] });
 });
 
-/** Presses 删除 of each entry `numbers` of the card, and closes the card: the close sends the held deletes (ADR 0133). */
+/** Presses 删除 of each entry `numbers` of the card, and closes the card: the close sends the held deletes. */
 async function deleteAndClose(numbers = ["1"]) {
   for (const number of numbers) {
     await expect.poll(() => document.querySelector(`[data-memory-entry="${number}"] [data-memory-delete]`)).not.toBeNull();

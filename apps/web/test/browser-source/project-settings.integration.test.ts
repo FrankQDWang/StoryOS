@@ -852,7 +852,7 @@ it("shows the same card with its waiting save when the author opens it again", a
 });
 
 // The leave question and a save that waits do not show at the same time, so `离开` cannot stop the save. A source link
-// that the author clicks after the start of the save waits for the save, with no question (ADR 0123).
+// that the author clicks after the start of the save waits for the save, with no question.
 it("holds a source link that the author clicks during a save until the save is applied, with no leave question",
   async () => {
       document.addEventListener("click", holdLinks);

@@ -757,7 +757,7 @@ function ProjectEditorView({
   // the composition of a hand-over that waits, so the command refuses here.
   const handOverComposing = () => handOverRef.current?.composing() === true;
   useEffect(() => {
-    // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
+    // A change of only the Undo state or the candidates does not touch the save state or the failure.
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
     // A state that is already there at the start of the subscription is new for the view.
     let acts = writing === undefined || writing.snapshot().local ? 0 : writing.snapshot().acts;
@@ -2303,7 +2303,7 @@ function Stage1View({
     show: (next) => { void shows(next, { anew: true }); }, rests: () => newChapterRests(),
     open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
   // The rename and the change of the default first line of the open Project wait for each other, and stay through each
-  // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict, and the read
+  // change of the view during their wait. The owner takes each answer that is not a conflict, and the read
   // that the queue asks for after a conflict or an unknown result.
   const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, current: (projectId) => {
     const now = fields.now();

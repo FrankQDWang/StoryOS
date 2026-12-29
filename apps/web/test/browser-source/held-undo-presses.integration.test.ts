@@ -14,7 +14,7 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, READY, body, buttons, count, end, fromRun, heldUndo, opens, redo, rename, serverText, start, undo }
   from "./undo-decision-page.ts";
 
-// ADR 0152: a press of ⌘Z for an act with no answer goes after it, and 正在撤销… shows.
+// ADR 0164: a press of ⌘Z for an act with no answer goes after it, and 正在撤销… shows.
 useDecisionPage();
 
 const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;

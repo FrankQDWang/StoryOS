@@ -10,7 +10,7 @@ import { click } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { REMOVE, UNCHANGED, count, deletesC, eachFrame, end, losesFirst, opens, rename, shortLimits, undo } from "./undo-decision-page.ts";
 
-// ADR 0164, rule 5: an Author Undo with no answer goes again with the same key. When no answer comes, the Author Undo
+// ADR 0164: an Author Undo with no answer goes again with the same key. When no answer comes, the Author Undo
 // Frontier of the Server tells if it applied.
 useArrivalWorkspace();
 

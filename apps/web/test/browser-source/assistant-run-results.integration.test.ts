@@ -48,7 +48,7 @@ const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, pro
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
-// The Tool Uses of a settled turn are in a folded group above its first result (ADR 0143): one line for each done call of
+// The Tool Uses of a settled turn are in a folded group above its first result: one line for each done call of
 // each kind.
 const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin",
   matches: 2 },

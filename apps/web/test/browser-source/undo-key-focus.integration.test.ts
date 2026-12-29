@@ -226,7 +226,7 @@ it.each([
   await expect.poll(() => workspace.shown().alert).toBe(BARRIER);
 });
 
-/** The latest open action is a command of the tree, so an Author Undo goes out from each Chapter (ADR 0152). */
+/** The latest open action is a command of the tree, so an Author Undo goes out from each Chapter. */
 const treeCommand = ({ server }: Workspace) => { server.act("tree", () => {}); };
 
 // The Undo of the removal of the shown Chapter opens it again. The editor of the later one stays until then.

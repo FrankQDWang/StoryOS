@@ -308,7 +308,7 @@ export function BlockProposalDisplay({
   const isHeld = (proposalId: string, proposal: BlockProposalInspect | undefined) => refusedClicks[proposalId] === undefined
     && currentRefusal(proposalId, proposal) === undefined && shownHeld.some(({ act }) => act.target.proposalId === proposalId);
   // The cards at the click of a decision, and the ones that ⌘Z gave back (`returned`), until the page has them from the
-  // Server (ADR 0153): a read can fail.
+  // Server (ADR 0151): a read can fail.
   const [given] = useState(() => histories?.openCards?.chapterId === chapterId ? histories.openCards : undefined);
   const [keptCards, setKeptCards] = useState<readonly BlockProposalProjection[]>(given?.cards ?? []);
   useEffect(() => { if (histories !== undefined) histories.openCards = undefined; }, []);
@@ -936,7 +936,7 @@ export function BlockProposalDisplay({
       return undefined;
     },
     // A resolved Rejection does not change the Chapter text, so the view reads the open suggestions again, and the rejected
-    // Operations do not show from the reads before it (#1979). ⌘Z gives the cards of the press back (ADR 0153).
+    // Operations do not show from the reads before it (#1979). ⌘Z gives the cards of the press back (ADR 0151).
     reject: async (entry, { effect, receipt }) => {
       const { proposal_id: proposalId, selected_pending_operation_ids: operationIds } = receipt;
       if (effect.kind !== "resolved") {
@@ -1056,7 +1056,7 @@ export function BlockProposalDisplay({
     onFailure: editorProps.onFailure });
   useLayoutEffect(() => decisions.deciding({ run: (entry) => run(entry.act.kind, entry), dropped }));
 
-  /** The sentence of an answer that did not accept the candidate, after the candidate comes back (ADR 0123 rule 4). */
+  /** The sentence of an answer that did not accept the candidate, after the candidate comes back (ADR 0123). */
   const notAccepted = (proposalId: string, { effect, receipt }: AcceptProposalResponse) => {
     if (effect.kind === "conflicted" || effect.kind === "invalid") {
       notApplied(proposalId, NOT_ACCEPTED_SENTENCES[effect.kind]);

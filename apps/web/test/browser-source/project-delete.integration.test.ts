@@ -270,7 +270,7 @@ it("removes the copies of this tab when another tab deletes a Project that this 
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
 });
 
-// ADR 0123 rule 2: `正在删除…` shows in the dialog from the click until the end of the delete, in the place of the failure.
+// ADR 0123: `正在删除…` shows in the dialog from the click until the end of the delete, in the place of the failure.
 it.each([
   { answer: "applied" as const, end: { question: undefined, status: undefined, error: undefined }, listed: [] },
   { answer: "stale" as const, end: { question: undefined, status: undefined, error: undefined }, listed: ["First Novel"] },

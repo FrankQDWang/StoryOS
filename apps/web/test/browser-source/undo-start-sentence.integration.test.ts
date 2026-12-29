@@ -86,7 +86,7 @@ it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and sh
   const pages = recordPages(() => ({ title: workspace.shown().title, line: workspace.footer() }));
   const clicked = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
-  // The switch sends nothing while the Undo waits (ADR 0160).
+  // The switch sends nothing while the Undo waits.
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); });
   expect({ sent: workspace.server.requests.slice(clicked), title: workspace.shown().title, line: workspace.footer() })
     .toEqual({ sent: [], title: "Chapter A", line: UNDOING });

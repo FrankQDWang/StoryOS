@@ -427,7 +427,7 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
       held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
         requests: [A3] },
-      // A settled Run shows its results and no plan, and a Run that works shows its Proposals and its plan (ADR 0149).
+      // A settled Run shows its results and no plan, and a Run that works shows its Proposals and its plan.
       parts: { ...status === "completed" ? { result: 2, plan: 0, skills: 1, research: 1 }
         : { result: 1, plan: 1, skills: 0, research: 0 }, subruns: 1, manuscript: 1, proposal: 1, steering: 1 },
       unexpected: [], unused: [] });
@@ -460,7 +460,7 @@ it("shows the time of each Run row of an opened Conversation below its answer, a
       opened: [shown, shown, shown], unexpected: [] });
   });
 
-// ADR 0143: the row of a Run gives its Run Timeline, its start time, and its end time, so an earlier turn of an opened
+// The row of a Run gives its Run Timeline, its start time, and its end time, so an earlier turn of an opened
 // Conversation has the groups and the time of the work of its Run read. A Run that ended before the end time was stored
 // has no end time, and its steps show no time.
 it("shows the groups and the time of the work of each row of an opened Conversation", async () => {
@@ -570,7 +570,7 @@ it.each([
       conversation: { kind: "new" }, earlierShown: false, unexpected: [], unused: [] });
   });
 
-// ADR 0123 rule 2: `正在打开对话…` shows in the status line from the selection until the messages show, or until the
+// ADR 0123: `正在打开对话…` shows in the status line from the selection until the messages show, or until the
 // sentence of a failed open.
 const OPENING = "正在打开对话…";
 /** The failure sentence of a search that ended with a 404. */
