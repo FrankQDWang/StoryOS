@@ -5,6 +5,7 @@ import { applyImeComposition, applyTrustedInput, updateClipboardPermission } fro
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { draftEntries } from "../../src/selection-reference-draft.ts";
+import { frames } from "./frames.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
@@ -548,9 +549,8 @@ it.each([
   await workspace.typeAtEnd("?");
   const typed = { ...workspace.shown(), save: workspace.saveState() };
   workspace.stopIdle();
-  const answered = workspace.server.answered.length;
   workspace.server.release(hold);
-  await expect.poll(() => workspace.server.answered.length).toBeGreaterThan(answered);
+  await frames(5);
   // The next try waits for a pause, which a timer of the test ends.
   workspace.server.effect = undefined;
   workspace.server.refuse.clear();

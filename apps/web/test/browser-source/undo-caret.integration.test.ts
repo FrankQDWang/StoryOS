@@ -19,6 +19,7 @@ const click = async (selector: string) => {
 };
 const chapters = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent?.trim());
 const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
+const inEditor = () => document.activeElement?.closest(EDITOR) != null;
 const inText = () => element(EDITOR)!.contains(document.activeElement);
 
 const deleteOpen = async () => {
@@ -90,7 +91,8 @@ it.each(KINDS)("takes the next letter in the text when a button had the focus at
   element("[data-manuscript-more]")!.focus();
   await undo();
   await held(workspace);
-  expect(document.activeElement).toBe(element("[data-manuscript-more]"));
+  // One of three shows at the press, and the text gets the focus with it.
+  expect([document.activeElement === element("[data-manuscript-more]"), inEditor()]).toEqual(kind === "the only Chapter" ? [true, false] : [false, true]);
   await opens(workspace);
   await userEvent.keyboard("a");
   await expect.poll(() => workspace.shown().body).toBe("aGamma");
@@ -104,9 +106,12 @@ it.each(KINDS)("takes the next letter in the text after the row 撤销 gives %s 
   await click("[data-manuscript-more]");
   await click('[data-menu-row="undo"]');
   await held(workspace);
-  await opens(workspace);
+  if (kind === "one of three Chapters") await userEvent.keyboard("x");
+  workspace.server.release(UNDO);
+  const early = kind === "one of three Chapters" ? "x" : "";
+  await expect.poll(() => element(EDITOR) && workspace.ready()).toMatchObject({ title: "Chapter C", body: `${early}Gamma`, editable: true });
   await userEvent.keyboard("a");
-  await expect.poll(() => workspace.shown().body).toBe("aGamma");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${early}aGamma`, "saved"]);
 });
 
 it.each(KINDS)("leaves the caret in the message when the author goes to it while a second press waits: %s", async (kind) => {

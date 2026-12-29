@@ -165,7 +165,7 @@ it.each([
   expect([workspace.shown().title, page().chapters.at(-1)]).toEqual([to, "First"]);
 });
 
-it("takes no letter during the Undo of the second of two deletes, because the Server opens its Chapter", async () => {
+it("shows the Chapter of the second of two deletes at the press of its Undo, and saves a letter from before the answer", async () => {
   const workspace = await open();
   workspace.server.hold(deletes(CHAPTER));
   await removes(CHAPTER);
@@ -177,9 +177,11 @@ it("takes no letter during the Undo of the second of two deletes, because the Se
   workspace.server.hold(UNDO);
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  expect(workspace.shown()).toMatchObject({ title: "Chapter C", editable: false });
+  expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: true });
+  await workspace.typeAtEnd("!");
   workspace.server.release(UNDO);
-  await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", body: "Beta", editable: true });
+  await expect.poll(() => [workspace.ready(), workspace.server.texts[CHAPTER_B]!.body], { timeout: 5_000 })
+    .toMatchObject([{ title: "Chapter B", body: "Beta!", editable: true }, "Beta!"]);
   expect(page().chapters).toEqual(["Chapter B", "Chapter C"]);
 });
 

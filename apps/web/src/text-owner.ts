@@ -338,9 +338,12 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     }
     const chapters = await reads.chapters(readImpl).catch(() => undefined);
     if (chapters === undefined) return "no_answer";
+    const canWait = chapters.has(text.chapter_id) && inChapter(text) && own().every((item) => inChapter(item) && !isSent(item) && item.sequence <= loaded);
+    const now = canWait ? await reads.blocks(text.chapter_id, readImpl).catch(() => undefined) : [];
+    if (now === undefined) return "no_answer";
     // The author can be back in the Chapter.
     if (!isAway(text.chapter_id) || open() !== undefined) return "next";
-    if (chapters.has(text.chapter_id) && own().every((item) => inChapter(item) && !isSent(item) && item.sequence <= loaded)) {
+    if (canWait && paragraphsEqual(text.before as readonly ManuscriptParagraph[], now)) {
       forOpen.add(text.chapter_id);
       publish();
     } else void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));

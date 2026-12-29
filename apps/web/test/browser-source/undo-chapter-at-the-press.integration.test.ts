@@ -207,26 +207,6 @@ it.each([["no letter", ""], ["a letter", "!"]])("opens a Chapter that the author
   expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ during: "Chapter A", stored: `Ba${letter}se` });
 });
 
-it("shows an open suggestion of Chapter A only after its open, and takes no letter before it", async () => {
-  const page = await start();
-  await creates(page);
-  page.server.lists[CHAPTER] = "018f0000-0000-7001-8000-000000000474";
-  // The pointer on the row reads the list of Chapter A again after a change of the suggestions.
-  page.server.activity.push({ event_id: "018f0000-0000-7001-8000-000000000481", event_kind: "agent_run_completed" } as never);
-  await userEvent.keyboard("x");
-  await saved(page, "New", "x");
-  await undo();
-  await saved(page, "New", "");
-  page.server.hold(UNDO);
-  await undo();
-  await held(page, UNDO);
-  await userEvent.keyboard("!");
-  const during = { title: page.shown().title, body: page.shown().body, editable: page.shown().editable };
-  page.server.release(UNDO);
-  await expect.poll(() => page.ready().title).toBe("Chapter A");
-  expect({ during, stored: page.server.texts[CHAPTER]!.body }).toEqual({ during: { title: "Chapter A", body: "Base", editable: false }, stored: "Base" });
-});
-
 it("keeps the letters on the page, and opens Chapter A later, when its open after the answer fails one time", async () => {
   const page = await start();
   await creates(page);

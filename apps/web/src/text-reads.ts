@@ -1,4 +1,5 @@
-import { getManuscriptTree, getProposal, listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getChapter, getManuscriptTree, getProposal, listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { editorParagraphs } from "./chapter-copies.ts";
 import type { TextReads } from "./texts-view.ts";
 
 /** What the owner of the unsaved text reads of the Server, with the routes of the page. */
@@ -24,5 +25,7 @@ export function createTextReads(baseUrl: string, projectId: string): TextReads {
       const tree = await getManuscriptTree({ baseUrl, projectId, fetchImpl });
       return new Set(tree.volumes.flatMap((volume) => volume.chapters.map((chapter) => chapter.chapter_id)));
     },
+    blocks: async (chapterId, fetchImpl) =>
+      editorParagraphs((await getChapter({ baseUrl, projectId, chapterId, fetchImpl })).chapter.current_revision.blocks),
   };
 }

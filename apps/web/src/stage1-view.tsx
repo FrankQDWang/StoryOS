@@ -404,7 +404,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     await actsEnd(props.authorQueue);
     return await (editor.current?.saved() ?? true);
   };
-  const focusText = () => { (arriving?.controls ?? historyControls).current?.focus?.(); };
+  // With no copy, the earlier text shows, in the editor of the open Chapter.
+  const shownControls = arriving?.blocks() === undefined ? historyControls : arriving.controls;
+  const focusText = () => { shownControls.current?.focus?.(); };
   // A read-only tab only shows the Chapter (ADR 0166).
   const opensChapters = state.editor.kind === "editor-ready" || inOtherTab(state);
   // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
@@ -499,7 +501,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         </>
       )}
       editor={<>
-        <ManuscriptMore controls={arriving?.controls ?? historyControls} />
+        <ManuscriptMore controls={shownControls} />
         <ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
           treeOpen={treeOpen}
           historyControls={historyControls}
@@ -1072,6 +1074,11 @@ function ProjectEditorView({
       arrivals.leave();
       return false;
     };
+    /** Shows the read of the switch. Another tab can open another Chapter during it, or none, and the page shows that then. */
+    const opens = (next: ControlledProjectState, chapter: string) => {
+      if ((next.kind !== "project-ready" || next.chapter.chapter.chapter_id !== chapter) && arrivals.now()?.hasInput() !== true) arrivals.leave();
+      return shows(next, { still: () => generation === switchGenerationRef.current });
+    };
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
@@ -1079,7 +1086,6 @@ function ProjectEditorView({
       // True when the switch gave a state to the workspace. Then the next editor part runs the waiting selection. A Project
       // with no Current Chapter has no contents of Chapters to select, so the waiting selection ends with the workspace.
       let handedOff = false;
-      const still = () => generation === switchGenerationRef.current;
       // The Server does not have the Chapter.
       let missing = false;
       // A repeat uses the Chapter of the first read, so the command and its idempotency key stay the same.
@@ -1145,7 +1151,7 @@ function ProjectEditorView({
               // accepts input again only when no earlier command moved its base.
               const noEffect = !moved && chapter === unknownChapter && chapter === goal();
               if (current === undefined || (!moved && !ready) || (noEffect && movedRef.current)) {
-                handedOff = await shows(next, { still });
+                handedOff = await opens(next, chapter);
                 return;
               }
               if (noEffect) {
@@ -1254,7 +1260,7 @@ function ProjectEditorView({
             const clicked = placeRef.current;
             if (clicked !== undefined && next.kind === "project-ready"
               && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
-            handedOff = await shows(next, { still });
+            handedOff = await opens(next, chapter);
             return;
           }
         }, { holds: true });
@@ -1365,6 +1371,7 @@ function ProjectEditorView({
         navigationEndedRef.current();
       },
       onOpened: (next, focus, notice) => {
+        if (arrivals.now()?.hasInput() !== true) arrivals.leave();
         keepUndoSentence(); onProposalOpened(next, focus, notice);
       },
       onFailure: setSwitchRecovery, onLocator: openedProposal,
@@ -1678,7 +1685,8 @@ function ProjectEditorView({
           }}
           onUndoPress={() => { actBegins(); }}
           onUndoShows={(chapterId) => {
-            if (copies.get(chapterId) === undefined) return;
+            // A click after the press is the later choice.
+            if (copies.get(chapterId) === undefined || arrivals.now() !== undefined) return;
             chooseChapter(document.activeElement);
             arrives(chapterId, true);
           }}

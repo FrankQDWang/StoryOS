@@ -2,7 +2,7 @@ import { digestApplyAuthorEdit, type ApplyAuthorEditRequest, type ApplyAuthorEdi
   type AuthorEditProposalTarget, type GetEditorSessionResponse, type ManuscriptBlock }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
-import { flattenChapterBody } from "../../src/manuscript-doc.ts";
+import { flattenChapterBody, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import type { TextReads } from "../../src/texts-view.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, createBrowserScenario, jsonResponse } from "./scenario.ts";
 
@@ -11,7 +11,7 @@ const mint = () => `018f0000-0000-7001-9000-${(ids += 1).toString(16).padStart(1
 type Effect = ApplyAuthorEditResponse["effect"];
 type Revision = { revision: string; blocks: ManuscriptBlock[] };
 export const paragraph = (text: string, blockId = BLOCK): ManuscriptBlock => ({ manuscript_block_id: blockId, block_kind: "paragraph", text });
-export type Kind = "save" | "close" | "session" | "chapters" | "candidate" | "blocks";
+export type Kind = "save" | "close" | "session" | "chapters" | "text" | "candidate" | "blocks";
 /** No answer comes to the page. With `lost`, the Server does its work first. */
 export const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 export const lost = async (work: () => Promise<Response>) => { await work(); return offline(); };
@@ -156,6 +156,8 @@ export function createTextServer(projectId = PROJECT) {
         });
       }
       if (route === "GET test-chapters") return server.on("chapters", async () => jsonResponse([...chapters.keys()]));
+      const textOf = /^GET test-text\/([^/]+)$/.exec(route)?.[1];
+      if (textOf !== undefined) return server.on("text", async () => jsonResponse(chapters.get(textOf)!.blocks));
       server.unknown.push(route);
       throw new Error(`The Server has no answer for ${route}`);
     }) as typeof fetch,
@@ -164,6 +166,7 @@ export function createTextServer(projectId = PROJECT) {
       candidate: async ({ operation_id: operation }, fetchImpl) => (await testRead(fetchImpl, `candidate/${operation}`) ?? undefined) as
         Awaited<ReturnType<TextReads["candidate"]>>,
       chapters: async (fetchImpl) => new Set(await testRead(fetchImpl, "chapters") as string[]),
+      blocks: async (chapterId, fetchImpl) => await testRead(fetchImpl, `text/${chapterId}`) as ManuscriptParagraph[],
     } satisfies TextReads as TextReads,
   };
   /** A read of the page. An answer that is no success is the error of the client. */

@@ -266,18 +266,18 @@ async function afterCreate(before: () => Promise<unknown> = async () => {}) {
 const D = ({ server }: Workspace) => server.created[0]!;
 const chapter = (workspace: Workspace) => { const { title, body, editable } = workspace.shown(); return { title, body, editable }; };
 
-it("keeps the Chapter on the page and takes no input from the answer of the Undo of a new Chapter until the reopen", async () => {
+it("takes input in the earlier Chapter from the press of the Undo of a new Chapter, and through the reopen", async () => {
   const workspace = await afterCreate();
   const { server } = workspace;
   await press();
   await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
-  await userEvent.keyboard("Z");
-  expect(chapter(workspace)).toEqual({ title: "Chapter D", body: "", editable: false });
-  server.release(`GET ${P}`);
-  await expect.poll(() => chapter(workspace)).toEqual({ title: "Chapter A", body: "Base", editable: true });
   await caretAtEnd();
+  await userEvent.keyboard("Z");
+  expect(chapter(workspace)).toEqual({ title: "Chapter A", body: "BaseZ", editable: true });
+  server.release(`GET ${P}`);
+  await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
   await userEvent.keyboard("y");
-  await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Basey", "saved"]);
+  await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["BaseZy", "saved"]);
 });
 
 it.each([
@@ -293,9 +293,8 @@ it.each([
   const before = server.requests.length;
   const reads = sent(workspace, `GET ${P}`);
   await userEvent.click(workspace.button(id));
-  await userEvent.keyboard("Z");
   expect({ requests: server.requests.slice(before), ...chapter(workspace) })
-    .toEqual({ requests: [], title: "Chapter D", body: "", editable: false });
+    .toEqual({ requests: [], title: "Chapter A", body: "Base", editable: true });
   server.release(`GET ${P}`);
   await expect.poll(() => ["arriving" in workspace.ready(), chapter(workspace)]).toEqual([false, end]);
   // The Undo has one reopen, and the switch to a third Chapter has its own after it.
@@ -341,7 +340,7 @@ async function reopensB() {
   server.hold(`GET ${P}`);
   await press();
   await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
-  expect(chapter(workspace)).toEqual({ title: "Chapter B", body: "Beta", editable: false });
+  expect(chapter(workspace)).toEqual({ title: "Chapter A", body: "Base", editable: true });
   server.moveTo(CHAPTER_B);
   return workspace;
 }
@@ -349,10 +348,8 @@ async function reopensB() {
 it("takes input again when the reopen after the Undo keeps the editor", async () => {
   const workspace = await reopensB();
   const { server } = workspace;
-  const editor = workspace.editor();
   server.release(`GET ${P}`);
   await expect.poll(() => chapter(workspace)).toEqual({ title: "Chapter B", body: "Beta", editable: true });
-  expect(workspace.editor()).toBe(editor);
   await caretAtEnd();
   await userEvent.keyboard("y");
   await expect.poll(() => [server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual(["Betay", "saved"]);

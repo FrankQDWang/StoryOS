@@ -593,10 +593,12 @@ it("selects the match of a result in the Arriving Chapter when the Chapter read 
   await workspace.typeAtEnd("?");
 
   (await resultIn(workspace, CHAPTER_B)).click();
+  workspace.server.acceptEdits = true;
   workspace.server.release(READ_B);
 
-  // The read stops the input of the earlier Revision. That is not an action of the author.
   expect(await shownMatch(workspace, "Chapter B")).toEqual([[CHAPTER, CHAPTER_B]]);
+  // The letter goes on the later Revision.
+  await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?");
 });
 
 it("moves the Block of a result into view in the Arriving Chapter that accepts no input while its read waits",

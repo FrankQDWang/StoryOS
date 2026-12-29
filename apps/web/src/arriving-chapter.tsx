@@ -175,14 +175,13 @@ export interface Arrivals {
 
 /**
  * The Arriving Chapter shows until the page opens it or leaves it, until another tab edits the Project, or until the tree with
- * the acts of the author does not have it: the Server refused its create, or the author deleted it. A selected one with no input
- * also ends when the page opens a third Chapter. Nothing ends it during a composition, because the browser would drop that text.
+ * the acts of the author does not have it: the Server refused its create, or the author deleted it. Nothing ends it during a composition, because the browser would drop that text.
  * `part` names the editor part: the author can go back to the open Chapter while the page goes away from it.
  */
 export function useArrivals({ queue, texts, histories, openChapterId, part, edits }: { queue: AuthorQueue; texts: UnsavedTexts | undefined;
   histories: ChapterHistories; openChapterId: string | undefined; part: string; edits: boolean }): Arrivals {
   const { confirmed, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
-  const [press, setPress] = useState<{ chapter: ArrivingChapter; part: string; from: string | undefined }>();
+  const [press, setPress] = useState<{ chapter: ArrivingChapter; part: string }>();
   const given = press?.chapter;
   const left = useRef<{ chapter: ArrivingChapter; end: MadeEnd }>(undefined);
   /** The Arriving Chapter that the Server had. */
@@ -191,7 +190,7 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
   const wanted = given !== undefined && edits && left.current?.chapter !== given
     && confirmed !== undefined && hasChapter(shownWith(confirmed, entries), given.chapterId);
   const isOpen = given?.chapterId === openChapterId && press?.part !== part;
-  const wentAway = given?.selected === true && !given.hasInput() && (texts === undefined || press?.from !== openChapterId);
+  const wentAway = given?.selected === true && !given.hasInput() && texts === undefined;
   const shown = !isOpen && !wentAway && (wanted || given?.composing() === true) ? given : undefined;
   if (shown !== given) setPress(undefined);
   const now = useRef(shown);
@@ -218,7 +217,7 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
     show(next) {
       if (texts === undefined) return;
       now.current = createArrivingChapter(next, texts, histories);
-      setPress({ chapter: now.current, part, from: openChapterId });
+      setPress({ chapter: now.current, part });
     },
     leave(end = "left") {
       const { current: chapter } = now;
@@ -231,8 +230,8 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
 }
 
 /** The state line while an Arriving Chapter shows. */
-export const saveStateWith = <State extends string>(chapter: ArrivingChapter | undefined, state: State): State | "needs_attention" =>
-  chapter?.failure() === undefined ? state : "needs_attention";
+export const saveStateWith = <State extends string>(chapter: ArrivingChapter | undefined, state: State): State | "saving" | "needs_attention" =>
+  chapter?.failure() !== undefined ? "needs_attention" : state === "saved" && chapter?.hasInput() === true ? "saving" : state;
 
 /** The editor of an Arriving Chapter, or the text `earlier` while the page has no copy of it. */
 export function arrivingView(chapter: ArrivingChapter, earlier: readonly ManuscriptParagraph[] = []): ArrivingView {

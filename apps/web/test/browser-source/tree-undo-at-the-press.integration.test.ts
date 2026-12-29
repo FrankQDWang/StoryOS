@@ -295,7 +295,7 @@ it("shows the row of the open Chapter that a move back keeps in its place in the
     element("[aria-current=true]")?.textContent]).toEqual([true, 0, "Chapter B", "Chapter B"]);
 });
 
-it("removes the row of the open new Chapter at the press, and shows the Chapter from before it", async () => {
+it("removes the row of the open new Chapter at the press, and shows Chapter A, which takes no letter before its suggestion shows", async () => {
   const workspace = await page();
   await menu(CHAPTER, "after");
   await userEvent.keyboard("New{Enter}");
@@ -305,10 +305,13 @@ it("removes the row of the open new Chapter at the press, and shows the Chapter 
   workspace.server.hold(UNDO);
   await undo();
   await held(workspace);
-  expect([...seen(), workspace.shown().title, workspace.shown().editable]).toEqual([NAMES, false, "Chapter A", true]);
+  const text = body(workspace);
+  await userEvent.keyboard("!");
+  expect([...seen(), workspace.shown().title, workspace.shown().editable, body(workspace)]).toEqual([NAMES, false, "Chapter A", false, text]);
   workspace.server.release(UNDO);
   await workspace.opened("Chapter A");
   await quiet();
+  await expect.poll(() => cards().length).toBe(1);
   expect(seen()).toEqual([NAMES, false]);
 });
 
