@@ -2,7 +2,10 @@ import type { Node } from "@tiptap/pm/model";
 
 type Block = { manuscript_block_id: string; text: string };
 
-/** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
+/**
+ * A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. The offset `Infinity` is the
+ * end of its text, also when that gets more Blocks.
+ */
 export type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
@@ -37,16 +40,19 @@ function placeAfterRemoval(earlier: readonly string[], after: readonly Block[], 
   if (after.length === 0) return undefined;
   const indexOf = (id: string) => after.findIndex((block) => block.manuscript_block_id === id);
   const previous = earlier.slice(0, Math.max(earlier.indexOf(gone), 0)).reverse().find((id) => indexOf(id) >= 0);
-  if (previous === undefined) return { owner: after[0]!.manuscript_block_id, offset: 0 };
-  let index = indexOf(previous);
-  // The new Blocks of a split follow the Block that keeps its ID.
+  return previous === undefined ? { owner: after[0]!.manuscript_block_id, offset: 0 } : endOf(earlier, after, previous);
+}
+/** The end of the Block `id` in `after`. The new Blocks of a split follow the Block that keeps its ID. */
+function endOf(earlier: readonly string[], after: readonly Block[], id: string): Place {
+  let index = after.findIndex((block) => block.manuscript_block_id === id);
   while (index + 1 < after.length && !earlier.includes(after[index + 1]!.manuscript_block_id)) index += 1;
   return { owner: after[index]!.manuscript_block_id, offset: after[index]!.text.length };
 }
 
 /** `selected` of the text with the Blocks `before` in the text `after`: each end stays at its place in its Block or candidate, or goes as after a removal. */
 export function keptPlaces(selected: Selected, before: readonly string[], after: readonly Block[]): Selected {
-  const place = (at: Place) => before.includes(at.owner)
-    && !after.some((block) => block.manuscript_block_id === at.owner) ? placeAfterRemoval(before, after, at.owner) ?? at : at;
+  const place = (at: Place) => !before.includes(at.owner) ? at
+    : !after.some((block) => block.manuscript_block_id === at.owner) ? placeAfterRemoval(before, after, at.owner) ?? at
+      : at.offset === Infinity ? endOf(before, after, at.owner) : at;
   return selected && { anchor: place(selected.anchor), head: place(selected.head) };
 }

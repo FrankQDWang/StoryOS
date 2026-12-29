@@ -45,10 +45,9 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
  * of each act. `applied` runs at its answer with the Author Action. The view that shows at the end of an act does this for
  * it, also for an act of a press in an earlier view.
  */
-type TreeWork = { steps: QueueView["steps"] } & (
+type TreeWork = { steps: QueueView["steps"]; applied: (entry: QueueEntry, action: string | null) => void } & (
   | { shown?: undefined }
-  | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
-    applied: (entry: QueueEntry, action: string | null) => void });
+  | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void });
 
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
@@ -78,7 +77,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   };
   const ended: QueueView["ended"] = (entry, end) => {
     const { key } = entry;
-    if (end.kind === "applied" && work.shown !== undefined) work.applied(entry, end.action);
+    if (end.kind === "applied") work.applied(entry, end.action);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
     // The failed act did the rest for a dropped one.

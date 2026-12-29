@@ -96,13 +96,13 @@ it("reads nothing at a click on the row of a new Chapter before its answer, and 
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
   // The click on another Chapter is a later choice than the Enter, and the click on the new row is a later one again.
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await workspace.opened("Chapter B");
   const row = element("li[data-chapter-id]:last-child [data-chapter-title]")!;
   const id = row.getAttribute("data-chapter-id")!;
   await userEvent.click(row);
   const atClick = workspace.server.requests.filter((name) => name.includes(id));
   workspace.server.release(CREATE);
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "First", editable: true });
+  await workspace.opened("First");
   await userEvent.keyboard("x");
   await expect.poll(() => workspace.shown().body).toBe("x");
   expect({ atClick, created: workspace.server.created }).toEqual({ atClick: [], created: [id] });
@@ -158,7 +158,7 @@ it.each([
   await userEvent.keyboard("First{Enter}");
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
   await choose(workspace);
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: to, editable: true });
+  await workspace.opened(to);
   workspace.server.release(CREATE);
   await rests();
   await frames(20);

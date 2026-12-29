@@ -261,7 +261,7 @@ it("takes the 接受 back while the save of the undo of a first line is on its w
   expect([count(workspace, UNDO), workspace.shown().alert]).toEqual([1, undefined]);
 });
 
-it("takes the rename before the 接受 back with a second press, after the answer", async () => {
+it("takes the rename before the 接受 back with a second press, and shows both at the presses", async () => {
   const workspace = await start();
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
@@ -277,7 +277,7 @@ it("takes the rename before the 接受 back with a second press, after the answe
   expect(body(workspace)).toBe(OLD);
   await undo();
   await heldUndo(workspace);
-  expect([body(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([OLD, "Chapter B!"]);
+  expect([body(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([OLD, "Chapter B"]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), workspace.button(CHAPTER_B).textContent, buttons(), workspace.footer()])
     .toEqual([OLD, "Chapter B", READY, ""]);

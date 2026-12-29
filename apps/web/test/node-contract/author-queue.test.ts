@@ -8,7 +8,7 @@ import createChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import { type BlockProposalInspect, type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { tryCommand } from "../../src/command-tries.ts";
 import { DECISION_RETRY_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { type ActEnd, createAuthorQueue, isDecision, isUndo, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
+import { type ActEnd, createAuthorQueue, isCommand, isDecision, isUndo, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
 import type { Tree } from "../../src/tree-acts.ts";
 import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
 
@@ -54,7 +54,7 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     if (request.kind === "delete-chapter") {
       sent.push(`${key} delete ${request.chapterId} at ${request.expectedTreeRevision}`);
       await new Promise<void>((resolve) => { gates.push(resolve); });
-      return { ...deleted, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
+      return { ...deleted, receipt: { ...deleted.receipt, author_action_sequence: String(action += 1) }, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
     }
     if (request.kind !== "update-chapter" && request.kind !== "create-chapter") throw new Error(`unexpected ${request.kind}`);
     const target = request.kind === "update-chapter" ? request.chapterId : "c";
@@ -96,6 +96,8 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
     queue, around, sent, ends, unread, shown, change,
     /** The number of a tree read that starts now. */
     start: () => reads += 1,
+    /** One good tree read. */
+    read: () => queue.take(reads += 1, tree(now, String(revision))),
     rename: (target: string, before: string, after: string) =>
       queue.add({ kind: "rename", item: "chapter", target, before, after }, (end) => {
         ends[after] = end.kind === "applied" ? `applied ${end.action}` : end.kind;
@@ -213,6 +215,127 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     at.queue.undo({ move: "undo", at: 1, of: at.queue.snapshot().entries[0]!.key, chapterId: "a", since: 0, closes: false, pressed: null, ended: (end) => { log.push(end); } });
     await at.rest();
     expect(log).toEqual(expected);
+  });
+
+  /** Holds each Author Undo until `answer`: the Server took it back with a new state, or it did not. */
+  const undoes = (at: ReturnType<typeof page>) => {
+    const waiting: ((good: Partial<Titles> | "fails") => void)[] = [];
+    at.queue.undoing((entry) => isUndo(entry) ? new Promise<void>((resolve) => {
+      waiting.push((good) => {
+        if (good !== "fails") {
+          at.change(good);
+          at.queue.undone(entry.key);
+        }
+        at.queue.dropUndo(entry.key, good === "fails" ? "not_saved" : "saved");
+        resolve();
+      });
+    }) : Promise.resolve());
+    return {
+      press: (key: string) => {
+        const entry = at.queue.snapshot().entries.filter(isCommand).find((each) => each.key === key);
+        at.queue.undo({ move: "undo", at: 1, of: key, back: entry!.back, chapterId: "a", since: 0, closes: false, pressed: null, ended: () => {} });
+      },
+      answer: async (good: Partial<Titles> | "fails") => { await vi.waitUntil(() => waiting.length > 0); waiting.shift()!(good); },
+    };
+  };
+  it("shows the title of before each of two Author Undos at its press, and an earlier tree read does not bring one back", async () => {
+    const at = page({ holds: true });
+    const { press, answer } = undoes(at);
+    const shown: string[] = [];
+    at.queue.subscribe(() => { if (shown.at(-1) !== at.shown()) shown.push(at.shown()); });
+    at.rename("a", "a", "A");
+    at.rename("a", "A", "AA");
+    press("k2");
+    press("k1");
+    expect(at.shown()).toBe("a b");
+    await at.release();
+    await at.release();
+    const early = at.start();
+    await answer({ a: "A" });
+    expect([at.queue.take(early, tree({ a: "AA", b: "b" }, "5")), at.shown()]).toEqual([false, "a b"]);
+    await answer({ a: "a" });
+    await at.rest();
+    expect([shown, at.shown()]).toEqual([["A b", "AA b", "A b", "a b"], "a b"]);
+  });
+
+  it.each(["applies", "fails"])("does a later rename on the title that shows when the Undo before it %s", async (way) => {
+    const at = page({ holds: true });
+    const { press, answer } = undoes(at);
+    at.rename("a", "a", "A");
+    press("k1");
+    at.rename("a", "a", "AA");
+    expect(at.shown()).toBe("AA b");
+    await at.release();
+    await answer(way === "fails" ? "fails" : { a: "a" });
+    expect(at.shown()).toBe("AA b");
+    at.read();
+    await at.release();
+    await at.rest();
+    expect([at.shown(), at.ends]).toEqual(["AA b", { A: "applied 41", AA: "applied 42" }]);
+  });
+
+  it("does a later rename when the command below the Undo fails", async () => {
+    const at = page({ answers: ["refused"] });
+    const { press } = undoes(at);
+    at.rename("a", "a", "A");
+    press("k1");
+    at.rename("a", "a", "AA");
+    await at.rest();
+    expect([at.shown(), at.ends]).toEqual(["AA b", { A: "refused", AA: "applied 41" }]);
+  });
+
+  it.each([["applied", "applied 41", "A b"], ["refused", "refused", "a b"]] as const)(
+    "ends a rename one time after its ⌘Z went away before the answer: %s", async (answer, end, shown) => {
+      const at = page({ answers: [answer], holds: true });
+      const ends: string[] = [];
+      at.around((_act, go) => go(), (entry, each) => { ends.push(`${entry.key} ${each.kind}`); });
+      const { press } = undoes(at);
+      at.rename("a", "a", "A");
+      await vi.waitUntil(() => at.sent.length === 1);
+      press("k1");
+      at.queue.dropUndo(at.queue.snapshot().entries.find(isUndo)!.key, "gone");
+      await at.release();
+      await at.rest();
+      expect([at.sent, at.ends, at.shown(), ends]).toEqual([["k1 a=A at 3"], { A: end }, shown, [`k1 ${answer}`]]);
+    });
+
+  it("takes a rename back to the title that the Server had before it, after the Undo below it failed", async () => {
+    const at = page();
+    const backs: (Tree | undefined)[] = [];
+    at.around((_act, go) => go(), ({ back }, end) => { if (end.kind === "applied") backs.push(back?.(at.queue.snapshot().confirmed!)); });
+    const { press, answer } = undoes(at);
+    at.rename("a", "a", "A");
+    press("k1");
+    at.rename("a", "a", "AA");
+    await answer("fails");
+    await at.rest();
+    expect(backs.map((tree) => titles(tree!))).toEqual(["a b", "A b"]);
+  });
+
+  it("takes a delete back with the title that the Server had, also at a ⌘Z before the answers, after the rename below it failed", async () => {
+    const at = page({ answers: ["refused"] });
+    const { press } = undoes(at);
+    at.rename("b", "b", "B");
+    at.queue.add({ kind: "delete", item: "chapter", target: "b" }, () => {});
+    press("k2");
+    expect(at.shown()).toBe("a B");
+    await at.release();
+    await vi.waitUntil(() => at.queue.snapshot().entries.length === 1);
+    expect([at.shown(), at.queue.snapshot().entries.map((entry) => isUndo(entry) && entry.action !== undefined)]).toEqual(["a b", [true]]);
+  });
+
+  it("shows the command again when its Undo goes or fails", async () => {
+    const at = page({ holds: true });
+    const { press, answer } = undoes(at);
+    at.rename("a", "a", "A");
+    press("k1");
+    at.queue.dropUndo(at.queue.snapshot().entries.find(isUndo)!.key, "gone");
+    expect(at.shown()).toBe("A b");
+    press("k1");
+    expect(at.shown()).toBe("a b");
+    await at.release();
+    await answer("fails");
+    expect(at.shown()).toBe("A b");
   });
 
   it("rests when the decisions behind an Author Undo end before their turn", async () => {

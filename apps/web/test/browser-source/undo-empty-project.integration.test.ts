@@ -163,7 +163,7 @@ it("counts each press during the wait for the answer, and a held key does nothin
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   await menu(true, true);
   await userEvent.keyboard("{Escape}");
-  expect([undos(workspace), page().volumes]).toEqual([1, ["Volume A", "One", "Two"]]);
+  expect([undos(workspace), page().volumes]).toEqual([1, ["Volume A"]]);
   workspace.server.release(UNDO);
   await shows({});
   await rests();
@@ -197,8 +197,10 @@ it("takes a new Volume back that is on its way at the press, and then the comman
   await createVolume("Two");
   await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
   await key();
+  await expect.poll(() => page().volumes).toEqual(["Volume A", "One"]);
   await key();
-  expect([undos(workspace), page().volumes]).toEqual([0, ["Volume A", "One", "Two"]]);
+  await expect.poll(() => page().volumes).toEqual(["Volume A"]);
+  expect(undos(workspace)).toBe(0);
   workspace.server.release(VOLUMES);
   await shows({});
   await rests();
@@ -409,16 +411,15 @@ it("starts no delete of a Volume while the Undo runs, as during each other comma
   const workspace = await emptied();
   await createVolume("Later");
   await rests();
-  const [volume] = workspace.server.laterVolumes;
   workspace.server.hold(UNDO);
   await key();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  await click(`[data-create-chapter-menu="${volume!.id}"]`);
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-volume]");
   await new Promise(requestAnimationFrame);
   expect([page(), workspace.server.requests.filter((name) => name.startsWith("DELETE") && name.includes("/volumes/"))])
-    .toEqual([{ ...EMPTY, volumes: ["Volume A", "Later"] }, []]);
+    .toEqual([EMPTY, []]);
   workspace.server.release(UNDO);
   await shows({});
 });
@@ -489,7 +490,7 @@ it("repeats the same Undo when its answer does not come", async () => {
   const workspace = await emptied((server) => { server.lostUndo = 1; });
   await key();
   await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
-  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
+  await expect.poll(() => [workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
 });
 
 it("shows no sentence when the read has the Undo whose answers did not come", async () => {
@@ -514,5 +515,5 @@ it.each([["the Undo", [UNDO]], ["the Undo and the reads", [UNDO, `GET ${P}`]]] a
   workspace.server.refuse.clear();
   await key();
   await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
-  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([4, 1]);
+  await expect.poll(() => [workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([4, 1]);
 });
