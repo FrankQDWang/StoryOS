@@ -76,6 +76,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let through = texts.last;
   // The texts up to this one are from before the load. A text keeps its sequence when it goes on a new base.
   const loaded = texts.last;
+  // The Chapters with letters from before the load that went into no request: the letters wait for the open of their Chapter.
+  const forOpen = new Set<string>();
   let idle: ReturnType<typeof setTimeoutImpl> | undefined;
   // The keys with a request on its way, or with the write before it.
   const flights = new Set<string>();
@@ -313,11 +315,14 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     return steps.includes("no_answer") ? "no_answer" : "next";
   }, timers);
 
-  /** The texts of the Chapters that no editor shows go into the list. The key of a request closes first (ADR 0159). */
+  /**
+   * The texts of the Chapters that no editor shows go into the list, or they wait for its open (`forOpen`). The key of a
+   * request closes first (ADR 0159).
+   */
   const others = createSaveLane(async () => {
     // A Chapter with a request on its way comes after the end of that request.
     const busy = new Set(texts.all.filter(({ key }) => flights.has(key)).map(({ chapter_id: chapter }) => chapter));
-    const text = texts.all.find(({ chapter_id: chapter }) => isAway(chapter) && !busy.has(chapter));
+    const text = texts.all.find(({ chapter_id: chapter }) => isAway(chapter) && !busy.has(chapter) && !forOpen.has(chapter));
     if (text === undefined || texts.isOver) return "rest";
     const own = () => textsOf(text.chapter_id);
     const open = () => own().filter(isSent).find((item) => !stops.has(item.key));
@@ -334,7 +339,11 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     const chapters = await reads.chapters(readImpl).catch(() => undefined);
     if (chapters === undefined) return "no_answer";
     // The author can be back in the Chapter.
-    if (isAway(text.chapter_id) && open() === undefined) void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
+    if (!isAway(text.chapter_id) || open() !== undefined) return "next";
+    if (chapters.has(text.chapter_id) && own().every((item) => inChapter(item) && !isSent(item) && item.sequence <= loaded)) {
+      forOpen.add(text.chapter_id);
+      publish();
+    } else void change(toList(own(), place, { chapterRemoved: !chapters.has(text.chapter_id) }));
     return "next";
   }, timers);
   const lanes = [saves, candidates, others];
@@ -407,7 +416,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const own = ofChapter();
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
         chapterSaved: own.length === 0 && !server.isBehind,
-        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
+        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.some(({ chapter_id: chapter }) => !forOpen.has(chapter)) || server.isBehind || writes.waits ? "saving" : "saved",
         texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
@@ -432,6 +441,9 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       else server.install(read);
       chapterId = server.session?.base_snapshot.chapter_id ?? null;
       if (made?.chapterId === chapterId) made = undefined;
+      const first = chapterId !== null && forOpen.delete(chapterId) ? ofChapter()[0] : undefined;
+      // The Chapter changed after these letters, so the author decides.
+      if (first !== undefined && inChapter(first) && !paragraphsEqual(first.before, server.blocks)) void change(toList(ofChapter(), place));
       placeTexts();
       through = texts.last;
       publish();

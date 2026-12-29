@@ -148,8 +148,12 @@ it("has the letter of a Chapter that did not open yet after the back button and 
     .toEqual({ state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined });
   await updateAuthorEditSubmissionHold({ action: "release" });
   await afterLoad(frame, () => { applicationWindow(frame).history.forward(); }, "project-ready");
-  await expect.poll(() => [...appRoot(frame).querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim()),
-    { timeout: 15_000 }).toEqual(["?"]);
+  // The letter waits for the open of its Chapter, and then it is saved there.
+  await selectTreeChapter(appRoot(frame), chapterB, { arrival: "in-progress" });
+  await expect.poll(() => ({ heading: page(frame).heading, body: manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame))) }),
+    { timeout: 15_000 }).toEqual({ heading: "Chapter B", body: "?" });
+  await waitSaved(appRoot(frame));
+  expect(appRoot(frame).querySelector("[data-local-recovery-text]")).toBeNull();
 });
 
 it("shows the shown Chapter and the Project in the tab title, also after a switch and each rename", {

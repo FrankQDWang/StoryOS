@@ -182,3 +182,27 @@ it("the title and the text at each frame after a click, and a letter at once", a
     ["Chapter A: Base", ...Array.from({ length: 7 }, () => "Chapter B: Beta"), "then Chapter B: Beta", ...Array.from({ length: 6 }, () => "Chapter A: Base")],
     "Chapter B: !Beta", "Chapter B: !Beta", "!Beta", false]);
 });
+
+const list = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim());
+it.each([
+  { text: "is the one from before the letter", server: "Beta", stored: "Beta!", rows: [] },
+  { text: "changed since then", server: "Beta two", stored: "Beta two", rows: ["Beta!"] },
+])("a load before the open of B with a letter, and the text of B $text", async ({ server, stored, rows }) => {
+  const page = await start();
+  await page.copy(CHAPTER_B);
+  page.server.hold(READ_B);
+  page.button(CHAPTER_B).click();
+  await held(page, READ_B);
+  await page.typeAtEnd("!");
+  await frames(5);
+  await page.reload(true);
+  page.server.release(READ_B);
+  await ends(page, "Chapter A", "Base");
+  await frames(20);
+  const atLoad = { list: list(), stored: page.server.texts[CHAPTER_B]!.body };
+  if (server !== "Beta") page.server.texts[CHAPTER_B] = { ...page.server.texts[CHAPTER_B]!, body: server, revision: "018f0000-0000-7001-8000-000000000809" };
+  page.button(CHAPTER_B).click();
+  await ends(page, "Chapter B", stored);
+  await expect.poll(list).toEqual(rows);
+  expect({ atLoad, stored: page.server.texts[CHAPTER_B]!.body }).toEqual({ atLoad: { list: [], stored: "Beta" }, stored });
+});
