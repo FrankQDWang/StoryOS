@@ -287,6 +287,8 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   it.each([["applied", "applied 41", "A b"], ["refused", "refused", "a b"]] as const)(
     "ends a rename one time after its ⌘Z went away before the answer: %s", async (answer, end, shown) => {
       const at = page({ answers: [answer], holds: true });
+      const ends: string[] = [];
+      at.around((_act, go) => go(), (entry, each) => { ends.push(`${entry.key} ${each.kind}`); });
       const { press } = undoes(at);
       at.rename("a", "a", "A");
       await vi.waitUntil(() => at.sent.length === 1);
@@ -294,7 +296,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
       at.queue.dropUndo(at.queue.snapshot().entries.find(isUndo)!.key, "gone");
       await at.release();
       await at.rest();
-      expect([at.sent, at.ends, at.shown()]).toEqual([["k1 a=A at 3"], { A: end }, shown]);
+      expect([at.sent, at.ends, at.shown(), ends]).toEqual([["k1 a=A at 3"], { A: end }, shown, [`k1 ${answer}`]]);
     });
 
   it("takes a rename back to the title that the Server had before it, after the Undo below it failed", async () => {
