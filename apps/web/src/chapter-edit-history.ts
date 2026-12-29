@@ -11,7 +11,8 @@ import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts"
 import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
-import type { AuthorAct } from "./tree-acts.ts";
+import type { QueueEntry } from "./author-queue.ts";
+import type { TreeChange } from "./tree-acts.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
@@ -63,7 +64,8 @@ export interface ServerAct {
   readonly place: number;
   /** An act with no Chapter belongs to each one: a command of the tree. */
   readonly chapterId?: string | undefined;
-  readonly command?: AuthorAct | undefined;
+  /** What ⌘Z of a command of the tree shows. */
+  readonly back?: TreeChange | undefined;
   /** The save of a letter in a candidate that has no card. */
   readonly letter?: true | undefined;
   /** The undo of the command can open another Chapter (`leavesOf`). */
@@ -86,6 +88,10 @@ export class ServerActs {
     this.see(act.action);
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
+  /** Adds an applied command of the tree. */
+  addCommand({ place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"]): void {
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves });
+  }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
 
   see(action: bigint): void { this.#own.add(action); }
@@ -106,6 +112,13 @@ export class ServerActs {
   latest(chapterId: string, taken: ReadonlySet<bigint | undefined>, before: number): ServerAct | undefined {
     return this.#acts.filter((act) => !taken.has(act.action) && act.place < before && (act.chapterId === undefined || act.chapterId === chapterId))
       .sort((left, right) => left.place - right.place || (left.action < right.action ? -1 : 1)).at(-1);
+  }
+
+  /** Only the commands of the tree, for the Project after its last Chapter went. */
+  ofTree(): ServerActs {
+    const tree = new ServerActs();
+    for (const act of this.#acts) if (act.chapterId === undefined) tree.add(act);
+    return tree;
   }
 
   dropLetters(): void { this.#acts = this.#acts.filter(({ letter }) => letter !== true); }
@@ -342,11 +355,10 @@ export interface ChapterHistory {
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
-export function createChapterHistories(presses = new UndoPresses()) {
+export function createChapterHistories(presses = new UndoPresses(), acts = new ServerActs()) {
   const histories = new Map<string, ChapterHistory>();
   const noWayBack: ChapterHistory["noWayBack"] = new Map();
   const redone: ChapterHistory["redone"] = new Set();
-  const acts = new ServerActs();
   return {
     presses,
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */

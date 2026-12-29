@@ -23,7 +23,7 @@ const noChanges = () => () => {};
 /** True while 正在撤销… shows: a press waits, and the page does not show its result. */
 export function useUndoing(presses: UndoPresses | undefined, undos: readonly UndoEntry[]): boolean {
   const count = useSyncExternalStore(presses?.subscribe ?? noChanges, () => presses?.count ?? 0);
-  return count > 0 || undos.some(({ change }) => change === undefined || change.hidden === true);
+  return count > 0 || undos.some(({ change, back, closes }) => closes || (change === undefined ? back === undefined : change.hidden === true));
 }
 
 /** What the open editor does for ⌘Z. */
@@ -181,7 +181,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     const { queue, openCandidates, shownWork } = latest.current;
     if (target.step !== undefined) history.edits.took(move, target.step);
     if (keepsTurn(besides)) {
-      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, step: undefined, out: false, chapterId, ...target });
+      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, back: undefined, step: undefined, out: false, chapterId, ...target });
       return;
     }
     const work = shownWork?.start();
@@ -231,7 +231,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const decided = isDecision(entry) ? entry.act : undefined;
         const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
           ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
-        return goes(page, move, pressed, { at: entry.place, of: entry.key, change,
+        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
           closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, chapterId) }, chapterId) }, besides);
       }
       if (act === undefined) return goes(page, move, pressed, { at: 0, closes: false }, besides);
@@ -242,7 +242,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of such a Rejection shows nothing, so the same press goes on to the act before it (ADR 0157).
       const goesOn = noCard && change?.text === undefined;
       const keeps = keepsTurn(besides);
-      goes(page, move, pressed, { at: act.place, action: act.action,
+      goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
         closes: change === undefined && !staysIn(act, chapterId) }, besides);
       if (!goesOn || keeps) return;
@@ -310,15 +310,17 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       return;
     }
     const { baseUrl, fetchImpl, cryptoImpl } = latest.current;
-    const command = history.acts.of(entry.action)?.command;
     const end = await runUndo(entry, { ...page, baseUrl, fetchImpl, cryptoImpl, isGone, free: () => latest.current.free(),
-      onSend: () => { queue.changeUndo(key, { out: true }); }, onTree: () => latest.current.onTree() });
+      onSend: () => { queue.changeUndo(key, { out: true }); }, onTree: () => {
+        queue.undone(key);
+        return latest.current.onTree();
+      } });
     if (isGone()) return;
     switch (end.kind) {
       case "applied": {
         if (end.opens !== undefined) {
           const opens = latest.current.onOpens(end.opens, pressed);
-          queue.dropUndo(key, "saved", command);
+          queue.dropUndo(key, "saved");
           return opens;
         }
         await writing.whenComposed();
@@ -335,7 +337,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
           }
           // The next press is for what shows with no card.
           if (goesNext) queue.changeUndo(key, { out: false, change: { cards: [] } });
-          else queue.dropUndo(key, "saved", command);
+          else queue.dropUndo(key, "saved");
         });
         if (goesNext) await goesOn("saved");
         return;
@@ -344,8 +346,9 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         // The page waits for no answer now.
         queue.changeUndo(key, { out: false });
         if (end.later) queue.dropUndos(entry.since);
+        else queue.undone(key);
         await latest.current.onMoved(false);
-        queue.dropUndo(key, "saved", end.later ? undefined : command);
+        queue.dropUndo(key, "saved");
         return;
       default:
         if (end.unknown !== undefined) latest.current.onUnknown(end.unknown);

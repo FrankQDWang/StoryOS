@@ -6,7 +6,7 @@ import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
 import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, type Tree, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 
@@ -25,6 +25,8 @@ export interface QueueEntry {
   request?: TreeRequest | undefined;
   /** The text of the page: the texts from before the press go before its request, and the later ones after its end. */
   text?: TextHold | undefined;
+  /** What its ⌘Z shows in the tree. */
+  back?: TreeChange | undefined;
 }
 
 /**
@@ -63,6 +65,8 @@ export interface UndoEntry {
   action?: bigint | undefined;
   /** What the page shows as taken back from the press. */
   change?: DecidedChange | undefined;
+  /** The same for a command of the tree. */
+  back?: TreeChange | undefined;
   /** The place of the latest act of the author at the press. The presses with no act between them have the same one. */
   since: number;
   /** It moves this step of the text at its turn, with no Author Undo. */
@@ -80,7 +84,7 @@ export interface UndoEntry {
 }
 export type UndoPress = Omit<UndoEntry, "key" | "place" | "out">;
 /** What a press takes back. A press whose act was not there goes on to the act before it, with the same place and texts. */
-export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "step" | "closes" | "chapterId">;
+export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "back" | "step" | "closes" | "chapterId">;
 /** It only reads whether the action `asks` is still open, after an Author Undo with no known result. */
 export interface AskEntry { key: string; place: number; asks: bigint; ended: () => void }
 export type Entry = QueueEntry | DecisionEntry | UndoEntry | AskEntry;
@@ -124,9 +128,24 @@ const APPLIED: ActEnd = { kind: "applied", action: null };
 const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
   : act.kind === "rename" && earlier.kind === "rename" && act.target === earlier.target;
 
+/** `shown` with the command of `entry`, or with the command that it takes back not made. */
+const withEntry = (shown: Tree, entry: Entry): Tree => isCommand(entry) ? kindOf(entry.act).apply(shown, entry.act)
+  : isUndo(entry) ? entry.back?.(shown) ?? shown : shown;
 /** What the page shows: `state` with the acts that the Server did not confirm. */
-export const shownWith = (state: Tree, entries: readonly Entry[]): Tree =>
-  entries.reduce((shown, entry) => isCommand(entry) ? kindOf(entry.act).apply(shown, entry.act) : shown, state);
+export const shownWith = (state: Tree, entries: readonly Entry[]): Tree => entries.reduce(withEntry, state);
+/** `entries` with no `gone`. A rename that was made on the title of its result goes on from the title that shows without it. */
+const without = (state: Tree | undefined, entries: readonly Entry[], gone: UndoEntry): readonly Entry[] => {
+  const rest = entries.filter((entry) => entry !== gone);
+  if (state === undefined || gone.back === undefined) return rest;
+  return rest.map((entry, at) => {
+    if (!isCommand(entry) || entry.act.kind !== "rename") return entry;
+    const { act } = entry;
+    const title = (before: readonly Entry[]) => titleOf(shownWith(state, before), act);
+    const before = title(rest.slice(0, at));
+    return before === undefined || act.before !== title(entries.slice(0, entries.indexOf(entry))) ? entry
+      : { ...entry, act: { ...act, before } };
+  });
+};
 
 export interface QueueState {
   /** What the Server said last. */
@@ -181,11 +200,10 @@ export interface AuthorQueue {
   /** `run` does an Author Undo at its turn. Gives the end of it. */
   undoing: (run: (entry: UndoEntry | AskEntry) => Promise<void>) => () => void;
   changeUndo: (key: string, change: Partial<UndoTarget> & Pick<UndoEntry, "out">) => void;
-  /**
-   * Takes an Author Undo out. `undone` is the command of the tree that it took back. A rename that waits and was made on the
-   * title of that command goes on from the title before it, so the last title of the author wins.
-   */
-  dropUndo: (key: string, end: WorkEnd, undone?: AuthorAct) => void;
+  /** The Server took the command of the tree of this Author Undo back. A tree read from before that does not count. */
+  undone: (key: string) => void;
+  /** Takes an Author Undo out. */
+  dropUndo: (key: string, end: WorkEnd) => void;
   /** Ends each Author Undo whose turn did not come. With `since`, a press from after a later act of the author stays: it takes that act back. */
   dropUndos: (since?: number) => void;
 }
@@ -214,15 +232,10 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of [...listeners]) listener(); };
 
-  const dropUndo: AuthorQueue["dropUndo"] = (key, end, undone) => {
+  const dropUndo: AuthorQueue["dropUndo"] = (key, end) => {
     const entry = state.entries.filter(isUndo).find((each) => each.key === key);
     if (entry === undefined) return;
-    state = { ...state, entries: state.entries.filter((each) => each !== entry) };
-    if (undone?.kind === "rename") {
-      const next = state.entries.filter(isCommand).find(({ act }) => act.kind === "rename" && act.target === undone.target);
-      state = { ...state, entries: state.entries.map((each) => each !== next || next?.act.kind !== "rename" || next.act.before !== undone.after ? each
-        : { ...next, act: { ...next.act, before: undone.before } }) };
-    }
+    state = { ...state, entries: without(state.confirmed, state.entries, entry) };
     entry.text?.end();
     entry.ended(end, entry);
     tell();
@@ -253,13 +266,17 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     ends(head, result);
     let shown = confirmed;
     for (const entry of state.entries) {
-      if (entry === head || !isCommand(entry)) continue;
+      if (entry === head) continue;
+      if (!isCommand(entry)) {
+        shown = withEntry(shown, entry);
+        continue;
+      }
       const failure = entry.needs.map((key) => failures.get(key)).find((each) => each !== undefined);
       const kind = kindOf(entry.act);
       if (entry.request === undefined && kind.done(shown, entry.act)) ends(entry, APPLIED);
       else if (failure !== undefined) ends(entry, failure);
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
-      else shown = kind.apply(shown, entry.act);
+      else shown = withEntry(shown, entry);
     }
     const deletes = state.entries.flatMap((entry) => isCommand(entry) && entry.act.kind === "delete" ? [entry.act.target] : []);
     state = { ...state, confirmed, entries: state.entries.filter((entry) => !isCommand(entry) || !results.has(entry)) };
@@ -390,13 +407,16 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     },
     add: (act, ended, lost) => {
       if (state.confirmed === undefined) return false;
+      const { entries } = state;
       const kind = kindOf(act);
-      if (lost === undefined && kind.done(shownWith(state.confirmed, state.entries), act)) return false;
+      const shown = shownWith(state.confirmed, entries);
+      if (lost === undefined && kind.done(shown, act)) return false;
       const key = lost?.key ?? newKey();
       presses.set(key, ended);
-      const needed = lost !== undefined ? [] : state.entries.filter((entry) => isCommand(entry) && needs(act, entry.act))
-        .map((entry) => entry.key);
-      enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press() });
+      // A command that ⌘Z took back is not under this act.
+      const needed = lost !== undefined ? [] : entries.filter((entry) => isCommand(entry) && needs(act, entry.act)
+        && !undosOf(entries).some(({ of }) => of === entry.key)).map((entry) => entry.key);
+      enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press(), back: kind.undone(shown, act) });
       return true;
     },
     around: (next) => {
@@ -432,6 +452,13 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     },
     changeUndo: (key, change) => {
       state = { ...state, entries: state.entries.map((entry) => entry.key === key && isUndo(entry) ? { ...entry, ...change } : entry) };
+      tell();
+    },
+    undone: (key) => {
+      const back = state.entries.filter(isUndo).find((entry) => entry.key === key)?.back;
+      if (back === undefined || state.confirmed === undefined) return;
+      taken = Math.max(taken, started());
+      state = { ...state, confirmed: back(state.confirmed) };
       tell();
     },
     dropUndo,

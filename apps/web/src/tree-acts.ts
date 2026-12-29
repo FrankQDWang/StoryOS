@@ -31,6 +31,9 @@ export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => ac
   || act.kind === "move" && act.of === target
   || act.kind === "create-chapter" && (act.volumeId === target || act.placement?.chapter_id === target);
 
+/** A change of what the page shows. It gives a tree back as it is when that has nothing to change. */
+export type TreeChange = (tree: Tree) => Tree;
+
 interface Kind<Act> {
   /** The state with the act. */
   apply(tree: Tree, act: Act): Tree;
@@ -39,6 +42,8 @@ interface Kind<Act> {
   /** True when the target still is as the author saw it. */
   fits(tree: Tree, act: Act): boolean;
   request(tree: Tree, act: Act): TreeRequest;
+  /** What ⌘Z of the act shows. `from` is the tree that the author saw at its press. `undefined`: that tree does not tell it. */
+  undone(from: Tree, act: Act): TreeChange | undefined;
 }
 
 type Row = { title: string; order: string } & ({ volume_id: string } | { chapter_id: string });
@@ -52,9 +57,17 @@ const listOf = (tree: Tree, { item, target }: Place): readonly Row[] =>
   (item === "volume" ? [tree.volumes] : tree.volumes.map((volume) => volume.chapters))
     .find((rows: readonly Row[]) => rows.some((row) => idOf(row) === target)) ?? [];
 const rowOf = (tree: Tree, place: Place) => listOf(tree, place).find((row) => idOf(row) === place.target);
+/** The title of the target, or undefined when it is not there. */
+export const titleOf = (tree: Tree, place: Place): string | undefined => rowOf(tree, place)?.title;
 const withList = (tree: Tree, { item, target }: Place, change: <Each extends Row>(rows: Each[]) => Each[]): Tree =>
   ({ ...tree, volumes: item === "volume" ? change(tree.volumes) : tree.volumes.map((volume) =>
     volume.chapters.some((chapter) => chapter.chapter_id === target) ? { ...volume, chapters: change(volume.chapters) } : volume) });
+/** `rows` with `row` before the row `next`, or with no `next` after the row `previous`. With no such row, `rows` stays as it is. */
+const between = <Each extends Row>(rows: readonly Each[], row: Each, next: string | undefined, previous: string | undefined): Each[] => {
+  const at = next !== undefined ? rows.findIndex((each) => idOf(each) === next)
+    : previous !== undefined ? rows.findIndex((each) => idOf(each) === previous) + 1 || -1 : 0;
+  return at < 0 ? [...rows] : numbered([...rows.slice(0, at), row, ...rows.slice(at)]);
+};
 /** The places of the target and of its neighbour in their list, -1 for one that is not there. */
 const pair = (tree: Tree, act: Place & { of: string }) => {
   const ids = listOf(tree, act).map(idOf);
@@ -73,6 +86,10 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     done: (tree, act) => rowOf(tree, act)?.title === act.after,
     fits: (tree, act) => rowOf(tree, act)?.title === act.before,
     request: (tree, act) => update(tree, act, { title: act.after }),
+    undone: (_from, act) => {
+      const back = { ...act, before: act.after, after: act.before };
+      return (tree) => KINDS.rename.fits(tree, back) ? KINDS.rename.apply(tree, back) : tree;
+    },
   },
   move: {
     apply: (tree, act) => !KINDS.move.fits(tree, act) || KINDS.move.done(tree, act) ? tree : withList(tree, act, (rows) => {
@@ -87,6 +104,14 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     },
     fits: (tree, act) => pair(tree, act).every((at) => at >= 0),
     request: (tree, act) => update(tree, act, { order: rowOf(tree, { item: act.item, target: act.of })!.order }),
+    undone: (from, act) => {
+      // The act takes the target over each row up to `of`, so the first one of them has its place now.
+      const rows = listOf(from, act);
+      const passed = rows[pair(from, act)[0] + (act.side === "after" ? 1 : -1)];
+      if (passed === undefined || KINDS.move.done(from, act)) return undefined;
+      const back = { ...act, side: act.side === "after" ? "before" : "after", of: idOf(passed) } as const;
+      return (tree) => KINDS.move.apply(tree, back);
+    },
   },
   delete: {
     // The Server refuses the delete of a Volume with Chapters.
@@ -96,6 +121,17 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     fits: (tree, act) => rowOf(tree, act) !== undefined,
     request: (tree, { item, target }) => item === "volume" ? { ...base(tree), kind: "delete-volume", volumeId: target }
       : { ...base(tree), kind: "delete-chapter", chapterId: target },
+    undone: (from, act) => {
+      const ids = listOf(from, act).map(idOf);
+      const at = ids.indexOf(act.target);
+      const back = <Each extends Row>(rows: readonly Each[], row: Each) => between(rows, row, ids[at + 1], ids[at - 1]);
+      const volume = from.volumes.find((each) => act.item === "volume" ? each.volume_id === act.target
+        : each.chapters.some((chapter) => chapter.chapter_id === act.target));
+      const chapter = volume?.chapters.find((each) => each.chapter_id === act.target);
+      if (volume === undefined) return undefined;
+      return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: chapter === undefined ? back(tree.volumes, volume)
+        : tree.volumes.map((each) => each.volume_id === volume.volume_id ? { ...each, chapters: back(each.chapters, chapter) } : each) };
+    },
   },
   "create-chapter": {
     apply: (tree, act) => KINDS["create-chapter"].done(tree, act) ? tree : { ...tree, volumes: tree.volumes.map((volume) => {
@@ -114,6 +150,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     },
     request: (tree, { target, firstBlockId, volumeId, placement, title }) =>
       ({ ...base(tree), kind: "create-chapter", chapterId: target, firstBlockId, volumeId, placement, title }),
+    undone: (_from, { target }) => (tree) => KINDS.delete.apply(tree, { kind: "delete", item: "chapter", target }),
   },
   "create-volume": {
     apply: (tree, act) => KINDS["create-volume"].done(tree, act) ? tree
@@ -121,6 +158,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     done: (tree, { target }) => rowOf(tree, { item: "volume", target }) !== undefined,
     fits: () => true,
     request: (tree, { target, title }) => ({ ...base(tree), kind: "create-volume", volumeId: target, title }),
+    undone: (_from, { target }) => (tree) => KINDS.delete.apply(tree, { kind: "delete", item: "volume", target }),
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];

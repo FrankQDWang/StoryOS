@@ -290,7 +290,7 @@ it("keeps the last title when the author renames a Chapter again during the Undo
   workspace.server.release(UNDO);
   await expect.poll(() => names(workspace, UNDO, RENAME_B)).toEqual([RENAME_B, UNDO, RENAME_B]);
   await expect.poll(() => workspace.server.answered.filter((name) => name === RENAME_B).length).toBe(2);
-  expect([workspace.button(CHAPTER_B).textContent, workspace.shown().alert]).toEqual(["Chapter B!?", undefined]);
+  expect([workspace.button(CHAPTER_B).textContent, workspace.shown().alert]).toEqual(["Chapter B?", undefined]);
 });
 
 it("tells at the press that a step cannot go back in a paragraph with an open card", async () => {
