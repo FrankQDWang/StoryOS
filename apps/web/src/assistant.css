@@ -184,8 +184,9 @@ a.work-source:focus-visible { outline: 2px solid var(--muted); outline-offset: -
 /* The live line: the values of a folded line, with a soft shimmer over its text. It stops with reduced motion. */
 p.work-live { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; padding: 4px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .work-live .work-text { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 38%, var(--faint) 50%, var(--muted) 62%, var(--muted) 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: work-shimmer 1.8s linear infinite; animation-delay: -1.05s; }
-/* The time since the start of the Run, from 15 s. The words are cut before it. */
-.work-time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The time since the start of the Run, from 15 s. The words are cut before it. Its place is there from the start, for
+   `59 分 59 秒`, so the ellipsis of cut words does not move. */
+.work-time { flex: none; min-width: 66px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @keyframes work-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A line of

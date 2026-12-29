@@ -104,10 +104,12 @@ it("goes on with the time after a steering message and after a reload", async ()
 });
 
 // The words and the lines keep their place, the view does not scroll, and a screen reader gets only the words.
-it("shows the time in grey with no shimmer, and moves nothing when it comes and when a second passes", async () => {
+it.each([["short", "通读前五章"], ["cut", "通读前五章，列出每个人物的每种名字写法，再找出每处时间不一致的段落，并说明原因"]])(
+  "shows the time in grey with no shimmer, and moves nothing when it comes and changes after %s words", async (length, title) => {
   const { give } = await runs(13);
-  give({ timeline: [chapter(0x1, "working")] });
-  await expect.poll(live).toEqual(["正在读第 1 章…"]);
+  give({ timeline: [{ ...SUBRUN, subrun: { ...SUBRUN.subrun, title } }] });
+  const text = `正在做子任务「${title}」…`;
+  await expect.poll(live).toEqual([text]);
   const words = document.querySelector<HTMLElement>("[data-assistant-run-status] .work-text")!;
   const line = words.parentElement!;
   const boxes = () => [words, line.closest(".assistant-work")!, document.querySelector("textarea")!].map((part) => {
@@ -117,16 +119,17 @@ it("shows the time in grey with no shimmer, and moves nothing when it comes and 
   const before = boxes();
   const scrolls = vi.fn();
   view().addEventListener("scroll", scrolls);
-  await passes(2);
-  const first = { live: live(), boxes: boxes() };
-  await passes(50);
+  const at: unknown[] = [];
+  for (const seconds of [1, 1, 44, 1, 3539]) {
+    await passes(seconds);
+    at.push([live(), boxes()]);
+  }
   const style = getComputedStyle(time());
   const faint = document.body.appendChild(Object.assign(document.createElement("i"), { style: "color: var(--faint)" }));
 
-  expect({ first, later: { live: live(), boxes: boxes() }, scrolls: scrolls.mock.calls.length,
+  expect({ at, cut: words.scrollWidth > words.clientWidth, scrolls: scrolls.mock.calls.length,
     look: [style.color === getComputedStyle(faint).color, style.fontSize, style.fontVariantNumeric, style.animationName],
-    named: page.getByRole("button", { name: "正在读第 1 章…", exact: true }).elements().length }).toEqual({
-    first: { live: ["正在读第 1 章… 15 秒"], boxes: before },
-    later: { live: ["正在读第 1 章… 1 分 5 秒"], boxes: before }, scrolls: 0,
+    named: page.getByRole("button", { name: text, exact: true }).elements().length }).toEqual({
+    at: ["", " 15 秒", " 59 秒", " 1 分 0 秒", " 59 分 59 秒"].map((shown) => [[`${text}${shown}`], before]), cut: length === "cut", scrolls: 0,
     look: [true, "12px", "tabular-nums", "none"], named: 1 });
 });

@@ -27,20 +27,20 @@ function line() {
   const status = document.body.appendChild(Object.assign(document.createElement("div"), { className: "editor-status" }));
   const host = status.appendChild(document.createElement("small"));
   root = createRoot(host);
-  const pressedSave = { send: vi.fn(), waits: false };
+  const sendNow = vi.fn();
   return {
-    show: (state: string, flags: { base?: string; settlements?: number; opening?: boolean; undoing?: boolean; allSaved?: boolean; part?: string } = {}) => {
+    show: (state: string, flags: { base?: string; settlements?: number; opening?: boolean; undoing?: boolean; allSaved?: boolean; listWrites?: number } = {}) => {
       host.dataset.saveState = state;
-      return act(() => root!.render(createElement(SaveStateText, { key: flags.part, state,
-        revision: flags.base ?? "revision-1", settlements: flags.settlements ?? 0, pressedSave, allSaved: flags.allSaved ?? true,
-        opening: flags.opening ?? false, undoing: flags.undoing ?? false })));
+      return act(() => root!.render(createElement(SaveStateText, { state,
+        revision: flags.base ?? "revision-1", settlements: flags.settlements ?? 0, sendNow, allSaved: flags.allSaved ?? true,
+        listWrites: flags.listWrites ?? 0, opening: flags.opening ?? false, undoing: flags.undoing ?? false })));
     },
     text: () => host.textContent,
     /** ⌘S, or Ctrl+S on a system that is not from Apple. */
     press: (init: KeyboardEventInit = {}) => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "s",
       code: "KeyS", bubbles: true, cancelable: true, [MAC ? "metaKey" : "ctrlKey"]: true, ...init })); }),
     passes: (time: number) => act(() => vi.advanceTimersByTime(time)),
-    sends: () => pressedSave.send.mock.calls.length,
+    sends: () => sendNow.mock.calls.length,
     host,
   };
 }
@@ -155,16 +155,18 @@ it("ends 已保存 at the next letter, and does not show it again after the auto
   expect(steps).toEqual(["", ""]);
 });
 
-it("goes on with ⌘S when the editor part starts again before the save ends", async () => {
+it("ends ⌘S when a text goes into 本地恢复内容, and a later press shows 已保存", async () => {
   const shown = line();
-  await shown.show("saving", { part: "first" });
+  await shown.show("saving");
   await shown.press();
-  await shown.show("saving", { part: "second" });
+  await shown.show("saving", { listWrites: 1 });
   const steps = [shown.text()];
-  await shown.show("saved", { part: "second" });
+  await shown.show("saved", { listWrites: 1 });
+  steps.push(shown.text());
+  await shown.press();
   steps.push(shown.text());
 
-  expect(steps).toEqual(["保存中", "已保存"]);
+  expect(steps).toEqual(["", "", "已保存"]);
 });
 
 it.each([

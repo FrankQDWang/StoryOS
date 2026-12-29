@@ -39,7 +39,7 @@ export interface ProjectReads {
   takeStatistics(): StatisticsRead | undefined;
   takeTree(): TreeRead | undefined;
   /** The end of each of these reads, with or with no answer. */
-  ended: Promise<unknown>;
+  ended: Promise<void>;
   /** The same tree read for the open, which looks for a deleted Chapter (#2606). The view can still take it. */
   tree: TreeRead["tree"];
 }
@@ -60,7 +60,7 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
   };
   // A read that the view does not take fails with no unhandled rejection.
   for (const read of Object.values(reads)) read.catch(() => {});
-  const ended = Promise.allSettled([treeRead.tree, statistics.page, ...Object.values(reads)]);
+  const ended = Promise.allSettled([treeRead.tree, statistics.page, ...Object.values(reads)]).then(() => {});
   return {
     tree: treeRead.tree,
     ended,
