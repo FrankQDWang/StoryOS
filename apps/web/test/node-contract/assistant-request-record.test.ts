@@ -9,7 +9,7 @@ import {
   type RequestSnapshot, type SendInput, type TranscriptExchange,
 } from "../../src/assistant-request-record.ts";
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
-import { replacedVersions } from "../../src/assistant-versions.ts";
+import { admittedOutcome, replacedVersions } from "../../src/assistant-versions.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
 // The order cases of the request record of the assistant panel (#2150), with no browser: a fake Server that answers
@@ -1110,21 +1110,122 @@ describe("a send with no answer", () => {
         back: ["Help."], stored: null, served: [] });
   });
 
-  it("shows the earlier version again at 停止 of a 重新生成, with no message to give back", async () => {
+  // The candidates of the replaced versions stay away until the key has its outcome, because the Server can have closed
+  // them before (ADR 0139).
+  it.each<[string, object, boolean, boolean, boolean]>([
+    ["the key is closed", CLOSED, false, false, false],
+    ["the Server has its Run", COMMITTED, false, false, true],
+    ["the key is closed after a reload", CLOSED, true, false, false],
+    ["the Server has its Run after a reload", COMMITTED, true, false, true],
+    ["the key is closed after the open of another Conversation", CLOSED, false, true, false],
+    ["the Server has its Run after the open of another Conversation", COMMITTED, false, true, true],
+  ])("shows the earlier version again at 停止 of a 重新生成, and hides its candidates until %s",
+    async (_, answer, reloads, leaves, admits) => {
+      const server = fakeServer();
+      const first = await settled(server);
+      copies(server, offline);
+      first.send({ message: "", regenerate: true });
+      await until(() => first.timers.pending.size === 1);
+      const key = keyOf(first);
+      const hidden = [replacedVersions(first.module.snapshot())];
+      if (reloads) server.serve(key, () => new Promise(() => {}));
+      const close = reloads ? undefined : server.hold(key);
+      server.serve(CANCEL, cancelled);
+      server.serve(NEW_RUN_READ, CANCELLED);
+
+      if (leaves) {
+        serveOther(server);
+        first.module.select(OTHER);
+      } else first.module.stop();
+      const atPress = facts(first);
+      hidden.push(replacedVersions(first.module.snapshot()));
+      let record = first;
+      let late = close;
+      if (reloads) {
+        await until(() => server.served.includes(key));
+        first.close();
+        server.serve(RUN_READ, DONE);
+        late = server.hold(key);
+        record = begin(server, { storage: first.storage });
+        hidden.push(replacedVersions(record.module.snapshot()));
+      }
+      await until(() => late!.state.asked && !record.view().sending && record.view().opening === undefined);
+      late!.give(answer);
+      await until(() => replacedVersions(record.module.snapshot()) === undefined);
+      const snapshot = record.module.snapshot();
+
+      expect({ hidden, atPress: leaves ? EARLIER : atPress, admitted: admittedOutcome(snapshot, [RUN]),
+        runId: snapshot.reference?.runId, back: record.messagesBack }).toEqual({
+        hidden: hidden.map(() => [RUN]), atPress: EARLIER, admitted: admits,
+        runId: leaves ? OTHER_RUN : admits && !reloads ? NEW_RUN : RUN, back: [] });
+    });
+
+  // Two tabs with one record: the first one stops the message.
+  it.each<[string, Answer, object]>([
+    ["closed the key", commandProblem("command_not_applied", 422),
+      { view: { ...SETTLED_VIEW, runId: undefined, conversationId: undefined, run: undefined }, back: ["Help."] }],
+    ["cancelled the Run", accepted, { view: { ...SETTLED_VIEW, runId: NEW_RUN, run: "cancelled" }, back: [] }],
+  ])("tells nothing wrong in the other tab after a 停止 that %s, and takes its next message", async (_, answer, expected) => {
     const server = fakeServer();
-    const record = await settled(server);
+    copies(server, offline, offline, answer);
+    const tabs = [0, 1].map(() => begin(server, { record: UNANSWERED })) as [Handle, Handle];
+    await until(() => tabs.every((tab) => tab.timers.pending.size === 1));
+    server.serve(keyOf(tabs[0]), answer === accepted ? COMMITTED : CLOSED, CLOSED);
+    server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED, CANCELLED);
+    tabs[0].module.stop();
+    await until(() => !tabs[0].storage.items.has(LEFT));
+
+    await pause(tabs[1]);
+    await until(() => !tabs[1].view().sending);
+    await until(() => !tabs[1].storage.items.has(LEFT));
+    const after = { view: tabs[1].view(), back: tabs[1].messagesBack };
+    const LATER_RUN = id("104");
+    copies(server, () => json({ ...admitted, effect: { ...admitted.effect, run_id: LATER_RUN } }, 202));
+    server.serve(`GET ${P}/agent-runs/${LATER_RUN}`, { ...DONE, run_id: LATER_RUN });
+    const sent = tabs[1].send({ message: "Later." });
+    await until(() => tabs[1].view().run === "completed");
+
+    expect({ first: tabs[0].messagesBack, after, sent, runId: tabs[1].view().runId, unexpected: server.unexpected })
+      .toEqual({ first: ["Help."], after: expected, sent: true, runId: LATER_RUN, unexpected: [] });
+  });
+
+  it("gives the first message of a new Conversation back at 停止 after a reload, also when the Server has its Run", async () => {
+    const server = fakeServer();
     copies(server, offline);
-    record.send({ message: "", regenerate: true });
-    await until(() => record.timers.pending.size === 1);
-    server.serve(keyOf(record), CLOSED);
-    const hidden = replacedVersions(record.module.snapshot());
+    server.serve(NEW_KEY(id("132")), COMMITTED);
+    server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED);
+    const again = begin(server, { record: UNANSWERED });
+    await until(() => again.timers.pending.size === 1);
+    again.module.stop();
+    const atPress = [...again.messagesBack];
+    await until(() => !again.storage.items.has(LEFT));
 
-    record.module.stop();
-    await quiet();
+    expect({ atPress, back: again.messagesBack, view: again.view(), unexpected: server.unexpected }).toEqual({
+      atPress: ["Help."], back: ["Help."], view: { ...SETTLED_VIEW, runId: undefined, conversationId: undefined,
+        run: undefined }, unexpected: [] });
+  });
 
-    expect({ hidden, after: replacedVersions(record.module.snapshot()), view: facts(record), back: record.messagesBack,
-      stored: stored(record.storage), unexpected: server.unexpected }).toEqual({ hidden: [RUN], after: undefined,
-      view: EARLIER, back: [], stored: STORED, unexpected: [] });
+  // The author stops a live Run and sends the next message at once. Its first copy gets no answer.
+  it("sends the message after a stopped Run again with the same place after that Run, and shows its Run", async () => {
+    const server = fakeServer();
+    server.serve(RUN_READ, { ...DONE, status: "claimed", decision: { kind: "absent" } },
+      { ...DONE, status: "cancelled", decision: { kind: "absent" } });
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const record = begin(server, { record: STORED });
+    await until(() => record.view().run === "claimed");
+    const control = record.module.runControl(RUN);
+    await control.refresh();
+    const sent = copies(server, offline, accepted);
+    const started = record.send();
+    await pause(record);
+    await until(() => record.view().run === "completed");
+
+    expect({ started, places: sent.map((copy) => inputOf(copy).conversation), same: sent[0]!.key === sent[1]!.key
+      && sent[0]!.body === sent[1]!.body, view: record.view() }).toEqual({ started: true,
+      places: Array(2).fill({ kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }), same: true,
+      view: { ...SETTLED_VIEW, runId: NEW_RUN } });
   });
 });
 

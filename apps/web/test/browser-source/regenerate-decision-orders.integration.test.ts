@@ -8,7 +8,7 @@ import { addDraftReferences, clearDraftReferences, draftEntries } from "../../sr
 import { accepted, rejected, server, withdrawn, type FakeOptions, type Planned } from "./decision-page-fake.ts";
 import { decisionQueue, SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
-import { ADMITTED, CLICKED, SHOWN, WAITING, fakeRecord } from "./replaced-record-fake.ts";
+import { ADMITTED, CLICKED, SHOWN, STOPPED, WAITING, fakeRecord } from "./replaced-record-fake.ts";
 import { BLOCK } from "./scenario.ts";
 
 // #2425: the orders of a decision on a candidate and a 重新生成 of the same turn. A 重新生成 that the author presses
@@ -254,7 +254,9 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
 // A replaced answer changed the second suggestion of an earlier answer. The admission puts its earlier text back
 // (ADR 0139), so from the press the page shows that suggestion only with the text of after the outcome.
 const ANSWER = "018f0000-0000-7001-8000-000000264101";
-it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."]] as const)(
+it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."],
+  ["stopped, and its key is closed", (run: string) => STOPPED(run, false), "Second. Newer."],
+  ["stopped, and its key has a Run", (run: string) => STOPPED(run, true), "Second."]] as const)(
   "hides the suggestion that the replaced answer changed until the read of the outcome: %s", async (result, next, after) => {
   await withOrder(true, [], {}, async ({ fake, record, card, kept, refresh, answers }) => {
     const second = (proposal: Proposal, text: string, run?: string) => proposal.operations.map((operation) =>
@@ -270,7 +272,10 @@ it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."
     fake.holdReads();
     await record.set(CLICKED(ANSWER));
     const pressed = { first: card() !== null, second: shown(), kept: kept() };
-    if (result === "admitted") {
+    // Before the outcome of the key, the Server can admit the 重新生成, so 停止 reads nothing yet.
+    if (result.startsWith("stopped")) await record.set(STOPPED(ANSWER));
+    const stopped = { second: shown(), reads: fake.heldReads() };
+    if (after === "Second.") {
       fake.change((proposal) => ({ ...proposal, revision_id: revision("03"), operations: second(proposal, "Second.") }));
     }
     await record.set(next(ANSWER));
@@ -278,7 +283,8 @@ it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."
     const outcome = { first: card() !== null, second: shown() };
     fake.releaseReads();
     await expect.poll(shown).toBe(after);
-    expect({ pressed, outcome, kept: kept() }).toEqual({ pressed: { first: true, second: undefined, kept: [FIRST, SECOND] },
+    expect({ pressed, stopped, outcome, kept: kept() }).toEqual({
+      pressed: { first: true, second: undefined, kept: [FIRST, SECOND] }, stopped: { second: undefined, reads: 0 },
       outcome: { first: true, second: undefined }, kept: [FIRST, SECOND] });
   });
 });

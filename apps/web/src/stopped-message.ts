@@ -12,16 +12,18 @@ import { NoAnswerError } from "./no-answer.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 
 /** A message that ended with no answer. The Server can have it, so its key closes before the next message goes. */
-export type StoppedMessage = { idempotencyKey: string; request: CreateAgentRunRequest };
+export type StoppedMessage = { idempotencyKey: string; request: CreateAgentRunRequest;
+  /** The versions that a 重新生成 replaces. The editor hides their candidates until the key has its outcome. */
+  versions?: readonly string[] };
 
 type MessageStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const stoppedMessageKey = (scope: ProjectScope) => `stopped_message:${scope.owner_user_id}:${scope.project_id}`;
 
 export function readStoppedMessage(storage: MessageStorage, scope: ProjectScope): StoppedMessage | undefined {
   try {
-    const { idempotencyKey, request } = JSON.parse(storage.getItem(stoppedMessageKey(scope)) ?? "{}") as Partial<StoppedMessage>;
+    const { idempotencyKey, request, versions } = JSON.parse(storage.getItem(stoppedMessageKey(scope)) ?? "{}") as Partial<StoppedMessage>;
     return typeof idempotencyKey === "string" && request?.create_agent_run_input !== undefined
-      ? { idempotencyKey, request } : undefined;
+      ? { idempotencyKey, request, ...(versions === undefined ? {} : { versions }) } : undefined;
   } catch {
     return undefined;
   }

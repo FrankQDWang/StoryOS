@@ -54,21 +54,26 @@ export function turnVersions({ runId, versions, versionOf }: Pick<Versioned, "ru
 /**
  * The versions whose candidates a 重新生成 hides from the start of its send to its outcome (ADR 0139). A 重新生成 that
  * waits for the save or for a decision hides nothing yet (#2425). After the outcome only the editor hides them, until
- * its Proposal read of the outcome answers; a record with an outcome hides nothing.
+ * its Proposal read of the outcome answers; a record with an outcome hides nothing. The outcome of a stopped 重新生成 is
+ * the one of its key.
  */
-export function replacedVersions({ reference, shownSend, sending, unresolved }:
-  Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "unresolved">): readonly string[] | undefined {
-  if (shownSend?.versionOf !== undefined) return sending ? shownSend.versions ?? [shownSend.versionOf] : undefined;
-  if (reference?.versionOf === undefined || reference.runId !== undefined || !unresolved) return undefined;
+export function replacedVersions({ reference, shownSend, sending, unresolved, stopped }:
+  Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "unresolved" | "stopped">): readonly string[] | undefined {
+  const hidden = stopped !== undefined && stopped.admitted === undefined ? stopped.versions : undefined;
+  if (shownSend?.versionOf !== undefined) return sending ? shownSend.versions ?? [shownSend.versionOf] : hidden;
+  if (reference?.versionOf === undefined || reference.runId !== undefined || !unresolved) return hidden;
   return reference.versions ?? [reference.versionOf];
 }
 
 /**
  * True when the outcome of a 重新生成 that hid `hidden` is an admission, whose admission closed them (ADR 0139): the
- * record after the outcome shows a new Run. A refusal, a failure, and no Run found show a Run of `hidden`.
+ * record after the outcome shows a new Run, or the key of a stopped 重新生成 has a Run. A refusal and a failure show a Run
+ * of `hidden`.
  */
-export function admittedOutcome({ reference }: Pick<RequestSnapshot, "reference">, hidden: readonly string[]): boolean {
-  return reference?.runId !== undefined && !hidden.includes(reference.runId);
+export function admittedOutcome({ reference, stopped }: Pick<RequestSnapshot, "reference" | "stopped">,
+  hidden: readonly string[]): boolean {
+  const ofKey = stopped?.versions.some((runId) => hidden.includes(runId)) === true ? stopped.admitted : undefined;
+  return ofKey ?? (reference?.runId !== undefined && !hidden.includes(reference.runId));
 }
 
 /** A refused command: its sentence, `moved` when the shown path is old, and the reads of `onRefused`. */

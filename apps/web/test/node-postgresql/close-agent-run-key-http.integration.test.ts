@@ -5,7 +5,7 @@ import { afterAll, test } from "vitest";
 import { closeAgentRunKey, createAgentRun, digestCreateAgentRun, listProjectConversations }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { message, request } from "../support/agent-run-http.ts";
+import { message, request, run } from "../support/agent-run-http.ts";
 import { createStory, drainLeftoverWork, problemOf, serverForFile, type TestStory } from "../support/http-harness.ts";
 import { NOTHING_STORED, storedCommand } from "../support/stored-command.ts";
 
@@ -57,4 +57,16 @@ test("a close stops each later copy of a message, and gives the Run of a message
   assert.ok(effect.kind === "admitted");
   assert.deepEqual(await close(story, usedKey, used), { outcome_kind: "committed", run_id: effect.run_id,
     conversation_id: effect.conversation_id });
+});
+
+test("a second copy of the message after a stopped Run gives the Run of the first copy", async () => {
+  const story = await createStory(server, { title: "Message After A Stop Novel", assistance: true });
+  const live = await run(story, message(story, "Stop this."), false);
+  await story.send("cancelAgentRun", { path: { runId: live.runId }, request: {
+    command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding() } });
+  const [key, body] = [story.key(), request(story, message(story, "Next.", { kind: "existing",
+    conversation_id: live.conversationId, after_run_id: live.runId }))];
+  const first = await send(story, key, body);
+  assert.ok(first.effect.kind === "admitted");
+  assert.deepEqual(await send(story, key, body), first);
 });

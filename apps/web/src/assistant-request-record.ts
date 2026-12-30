@@ -26,7 +26,7 @@ import {
   REGENERATE_FAILED_SENTENCE, VERSION_READ_FAILED_SENTENCE, messageRefusal, shownVersions, versionExchange,
   versionRefusal, withRun, type Refusal,
 } from "./assistant-versions.ts";
-import { commandRefusalCode } from "./refused-command.ts";
+import { commandRefusalCode, nothingApplied } from "./refused-command.ts";
 import { keepStoppedMessage, readStoppedMessage, settleStoppedMessage, type StoppedMessage } from "./stopped-message.ts";
 import {
   ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, failureOf, followRequest, hearing,
@@ -154,6 +154,8 @@ export type RequestSnapshot = {
   readonly regenerable: boolean;
   /** True when the rules of the record let 从这里分出新对话 start now, at a turn with a final answer (ADR 0140). */
   readonly branchOpen: boolean;
+  /** The last stopped 重新生成 before the next request: its replaced versions, and with the outcome of its key, `admitted`. */
+  readonly stopped?: { readonly versions: readonly string[]; readonly admitted?: boolean } | undefined;
 };
 
 /** The snapshot of a panel with no Project. */
@@ -455,6 +457,7 @@ type State = {
   openFailed: boolean;
   /** True while a run control of the composer waits for its answer or holds a message to send again. */
   controlHeld: boolean;
+  stopped?: RequestSnapshot["stopped"];
 };
 
 /**
@@ -497,7 +500,7 @@ const snapshotOf = (state: State): RequestSnapshot => {
     answer: state.answer.place, sending, stoppable: stoppable(state), opening, openFailed,
     unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
-    branchOpen: branchOpen(state),
+    branchOpen: branchOpen(state), stopped: state.stopped,
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
       ? failure.sentence : status };
 };
@@ -951,12 +954,17 @@ export function createAssistantRequestRecord({
    * the author went to another turn (`shows` of the caller).
    */
   const settle = (message: StoppedMessage, show: (run: GetAgentRunResponse) => void = () => {}) => {
+    const { versions } = message;
+    if (versions !== undefined) set({ stopped: { versions } });
     const mine = settleStoppedMessage(message, { scope, baseUrl, fetchImpl, cryptoImpl,
       tries: { signal: ending.signal, timers, network: page } }).then((run) => {
       if (settling === mine) settling = undefined;
-      if (closed || run === undefined) return;
-      keepStoppedMessage(storage, scope, undefined);
-      if (run !== "none") show(run);
+      if (closed) return;
+      if (run !== undefined) keepStoppedMessage(storage, scope, undefined);
+      const admitted = run !== undefined && run !== "none";
+      if (versions !== undefined) set({ stopped: { versions, admitted } });
+      if (admitted) show(run);
+      if (versions !== undefined) publish();
     }).catch(reportError);
     settling = mine;
   };
@@ -979,8 +987,10 @@ export function createAssistantRequestRecord({
     if (isOpen && current?.idempotencyKey !== undefined && current.request !== undefined) {
       const { idempotencyKey, request } = current;
       const at = selection;
-      keepStoppedMessage(storage, scope, { idempotencyKey, request });
-      settle({ idempotencyKey, request }, (run) => {
+      const stopped: StoppedMessage = { idempotencyKey, request,
+        ...(current.versionOf === undefined ? {} : { versions: current.versions ?? [current.versionOf] }) };
+      keepStoppedMessage(storage, scope, stopped);
+      settle(stopped, (run) => {
         if (origin === undefined || at !== selection || state.reference !== origin.reference) return;
         const { request: _, ...known } = current;
         const shown = { ...withRun(known, run.run_id, run.conversation_id), runId: run.run_id };
@@ -1036,6 +1046,8 @@ export function createAssistantRequestRecord({
       const isVersion = current.versionOf !== undefined;
       const refusal: Refusal = !isVersion && skillSelectionUnavailable(error)
         ? { sentence: SKILL_UNAVAILABLE_SENTENCE, moved: false, reads: "skills" }
+        // Another tab with this record stopped the message and closed its key.
+        : nothingApplied(error) ? { sentence: "", moved: false, reads: "command" }
         : (isVersion ? versionRefusal(error) : messageRefusal(error))
           ?? { sentence: isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE, moved: false, reads: "command" };
       const noSkills = refusal.reads === "skills" && !isVersion;
@@ -1100,7 +1112,8 @@ export function createAssistantRequestRecord({
       }
       sent.current = current;
       sent.origin = { reference, run, ...steps };
-      set({ reference: current, run: undefined, shownSend: undefined });
+      set({ reference: current, run: undefined, shownSend: undefined,
+        ...(regenerate === true ? { stopped: undefined } : {}) });
       const answered = sendUntilAnswered(sent, current, true);
       publish();
       notify(() => onRecorded?.(), "evenAfterClose");
