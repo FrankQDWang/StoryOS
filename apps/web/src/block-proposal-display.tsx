@@ -27,8 +27,8 @@ import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVe
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
-import { ACCEPTANCE_REFUSED_SENTENCE, proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
-import { proposalCardControls } from "./proposal-card-controls.ts";
+import { type CardPage, cardOf, controlsOf, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
+import { ACCEPTANCE_REFUSED_SENTENCE } from "./proposal-recovery-surface.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { ProposalDecisionStatus, refusalText, type AcceptanceRefusalStatus }
@@ -294,9 +294,7 @@ export function BlockProposalDisplay({
   // Revision of the answer (ADR 0123). The document has the earlier text under it, so its Block takes no input.
   const shownHeld = [...away.filter(({ act }) => act.kind === "accept"), ...notShown].filter(({ accepted }) => accepted === undefined
     || accepted.shownRevisionId === authoritativeRevisionId && accepted.revisionId !== authoritativeRevisionId);
-  const accepted = shownHeld.flatMap(({ act, accepted }) => act.cards.filter(({ operationId }) =>
-    accepted?.operationIds.includes(operationId) !== false).map((card): HeldBlock => card.removal === true
-      ? { blockId: card.blockId, removal: true } : { blockId: card.blockId, text: card.text }));
+  const accepted = shownHeld.flatMap(heldByAcceptance);
   const undoneText = undone.reduce<readonly ManuscriptParagraph[]>((shown, change) => beforeChange(shown, change) ?? shown, editorProps.blocks);
   const heldBlocks = [...accepted, ...undos.length === 0 ? [] : heldAs(editorProps.blocks, undoneText)
     .filter(({ blockId }) => !accepted.some((item) => item.blockId === blockId))];
@@ -649,32 +647,14 @@ export function BlockProposalDisplay({
   // The decisions depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
   const allRead = listedIds !== undefined
     && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
-  // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
-  // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
-  // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0158).
-  const openCandidates = reads.flatMap<OpenCandidate>(({ proposal }) => {
-    if (proposal?.chapter_id !== chapterId || proposal.closure !== "open") return [];
-    const pending = proposal.operations.filter((item) => item.resolution === "pending"
-      && item.reservation_state === "unresolved" && !settledEarlier(proposal, item.operation_id)
-      && !isTakenAway(proposal, item.operation_id));
-    const candidate = (blockId: string, operationId: string) => ({ blockId, proposalId: proposal.proposal_id,
-      operationId });
-    if (proposal.kind === "block_edit" || pending.length === 0) {
-      return pending.map((item) => candidate(item.manuscript_block_id, item.operation_id));
-    }
-    return editorProps.blocks.map(({ manuscript_block_id: blockId }) => candidate(blockId, (pending.find((item) =>
-      item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
-  });
-  // A closed Proposal has no candidate, also before the open list arrives: a superseded Operation stays pending (ADR 0139).
-  // A hidden Proposal has no candidate from the start of the request of the 重新生成, and `openCandidates` keeps it
-  // until the read of the outcome.
-  const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
-    ? [{ locator, proposal, operation: undefined }]
-    : proposal.closure !== "open" ? []
-    : proposal.operations.filter((item) => item.resolution === "pending"
-      && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id)
-      && !isReplaced(proposal, item.operation_id))
-      .map((operation) => ({ locator, proposal, operation })));
+  const cardPage: CardPage = { chapterId, blocks: editorProps.blocks, revisionId: authoritativeRevisionId, focus: editorProps.focusProposal,
+    local: { allRead, sessionOpen: editorProps.persistWorkspace !== undefined, editable },
+    isTaken: (proposal, id) => settledEarlier(proposal, id) || isTakenAway(proposal, id), isReplaced, lettersOf: candidateText };
+  const openCandidates = openCandidatesOf(reads.flatMap(({ proposal }) => proposal ?? []), cardPage);
+  // A hidden Proposal has no card from the start of the request of the 重新生成, and `openCandidates` keeps it until the read of the outcome.
+  const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) =>
+    proposal === undefined ? [{ locator, proposal, operation: undefined }]
+      : shownOperations(proposal, cardPage).map((operation) => ({ locator, proposal, operation })));
   const awayAtClick = (proposal: BlockProposalInspect | undefined) => proposal !== undefined
     && (away.some(({ act }) => act.target.proposalId === proposal.proposal_id)
       && proposal.operations.every((item) => item.resolution !== "pending" || settledEarlier(proposal, item.operation_id)
@@ -682,21 +662,6 @@ export function BlockProposalDisplay({
       || (resolvedAtClick.includes(proposal.proposal_id)
         && ![...projections, ...unavailable.map(({ locator }) => ({ proposalId: locator.proposalId }))]
           .some((item) => item.proposalId === proposal.proposal_id)));
-  // The facts of the display for one pending Operation of a read Proposal. A decision at its turn has its own `local`.
-  const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
-    condition: ProposalConditionKind, local = { allRead, sessionOpen: editorProps.persistWorkspace !== undefined,
-      editable }) => proposalCardControls({
-    proposal: {
-      generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
-      receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
-    },
-    operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
-      candidateEmpty: operation.candidate_text.length === 0,
-      targetChanged: proposal.base_authoritative_revision_id !== authoritativeRevisionId
-        && operation.base_text !== editorProps.blocks.find((block) =>
-          block.manuscript_block_id === operation.manuscript_block_id)?.text },
-    local,
-  });
   const savedBlocks = editorParagraphs(
     editorProps.writing?.snapshot().session.base_snapshot.materialized_revision.blocks ?? []);
   /** True when the target of each pending part of `proposal` is the saved one: a button can decide all parts (#2561). */
@@ -710,7 +675,6 @@ export function BlockProposalDisplay({
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
     if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
-    const condition = proposal === undefined ? "absent" : proposalConditionKind(proposal);
     const anchored = proposal !== undefined
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
@@ -722,36 +686,13 @@ export function BlockProposalDisplay({
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
         && !blockCounts.has(operation.manuscript_block_id)) {
-        const { rejectEligible } = controlsOf(proposal, operation, condition);
+        const { rejectEligible } = controlsOf(proposal, operation, cardPage);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
           blockId: operation.manuscript_block_id, rejectEligible });
       }
       continue;
     }
-    const localText = candidateText(proposal, operation.operation_id);
-    const controls = controlsOf(proposal, operation, condition);
-    projections.push({
-      proposalId: proposal.proposal_id,
-      operationId: operation.operation_id,
-      focused: editorProps.focusProposal?.proposalId === proposal.proposal_id
-        && editorProps.focusProposal.operationId === operation.operation_id,
-      pendingOperationIds: proposal.operations.filter((item) => item.resolution === "pending" && !settledEarlier(proposal, item.operation_id)
-        && !isTakenAway(proposal, item.operation_id) && !isReplaced(proposal, item.operation_id))
-        .map((item) => item.operation_id).sort(),
-      atomicBundle: proposal.bundle_policy === "atomic",
-      ...(operation.operation_kind === "removal"
-        ? { removal: true, explanation: operation.explanation } : {}),
-      revisionId: proposal.revision_id,
-      blockId: operation.manuscript_block_id,
-      sourceRunId: proposal.source.kind === "agent_run_decision" ? proposal.source.run_id : "",
-      sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
-      text: localText ?? operation.candidate_text,
-      ...controls,
-      reversal: proposal.kind === "reversal",
-      conditionKind: condition,
-      validity: proposal.validation,
-      localPending: localText !== undefined,
-    });
+    projections.push(cardOf(proposal, operation, cardPage));
   }
 
   const readCards = projections;
@@ -835,8 +776,8 @@ export function BlockProposalDisplay({
       const fits = proposalForDecision({
         // After a failed save, the text at the press can be one that the Server does not have.
         target: saved ? target : covered, shown: atPress, read: proposal,
-        permitted: (item) => controlsOf(proposal, item, proposalConditionKind(proposal),
-          { allRead: true, sessionOpen: true, editable: true })[CONTROL_OF[kind]],
+        permitted: (item) => controlsOf(proposal, item,
+          { ...cardPage, local: { allRead: true, sessionOpen: true, editable: true } })[CONTROL_OF[kind]],
       });
       return fits === undefined ? { sentence: CHANGED_SENTENCE } : { proposal: fits, headRevisionId };
     };
