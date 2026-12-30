@@ -25,14 +25,15 @@ struct Fixture {
 
 impl Fixture {
     async fn new(store: &PostgresProjectReader, admin: &Client, lead: &str, suffix: u16) -> Self {
-        Self::with(store, admin, (lead, suffix), &["Rain.", "Wind."]).await
+        Self::with(store, admin, lead, suffix, &["Rain.", "Wind."]).await
     }
 
     /// The Project with the Blocks `sentences` in Chapter A.
     async fn with(
         store: &PostgresProjectReader,
         admin: &Client,
-        (lead, suffix): (&str, u16),
+        lead: &str,
+        suffix: u16,
         sentences: &[&str],
     ) -> Self {
         let (scope, chapter_a, fog, session) = project(store, admin, lead, suffix, sentences).await;
@@ -737,10 +738,10 @@ async fn a_change_with_the_text_of_its_block_opens_no_suggestion() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let sentences = [storyos_core::PROSE_CHANGE_TEXT, "Wind."];
-    let fixture = Fixture::with(&store, &admin, ("db7", 0xdb80), &sentences).await;
+    let fixture = Fixture::with(&store, &admin, "db7", 0xdb80, &sentences).await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let mut calls = Vec::new();
-    for (prefix, blocks) in [("dba", a[0].clone()), ("dbb", format!("{} {}", a[0], a[1]))] {
+    for (prefix, blocks) in [("c05", a[0].clone()), ("c14", format!("{} {}", a[0], a[1]))] {
         let message = format!("SCRIPT:propose_block {blocks}");
         let run_id = fixture.run(&store, prefix, &message).await;
         complete(&store, &admin, &fixture.scope, &run_id).await;

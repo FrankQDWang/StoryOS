@@ -194,7 +194,7 @@ it("shows the handle and opens the menu of a Block whose rows are all disabled, 
       look: true, edits: 0, blocks: ["0:p:"] });
   });
 
-it.runIf(MAC)("goes to the start and the end of the Chapter at ⌘↑ and ⌘↓, and changes no text", async () => {
+it("goes to the start and the end of the Chapter at ⌘↑ and ⌘↓ (Ctrl+Home and Ctrl+End), and changes no text", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
   const edits = recordEdits(editor);
   await caretAt(editor, tiptapOf(editor).state.doc.child(0).nodeSize + 2);
@@ -202,10 +202,10 @@ it.runIf(MAC)("goes to the start and the end of the Chapter at ⌘↑ and ⌘↓
     const { anchorNode, anchorOffset, isCollapsed } = document.getSelection()!;
     return [anchorNode?.textContent, anchorOffset, isCollapsed];
   };
-  await userEvent.keyboard("{Meta>}{ArrowUp}{/Meta}");
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{Home}{/Control}");
   await frames(2);
   const up = caret();
-  await userEvent.keyboard("{Meta>}{ArrowDown}{/Meta}");
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{End}{/Control}");
   await frames(2);
   expect({ up, down: caret(), edits: edits.length }).toEqual({ up: ["甲。", 0, true], down: ["丙。", 2, true], edits: 0 });
 });
