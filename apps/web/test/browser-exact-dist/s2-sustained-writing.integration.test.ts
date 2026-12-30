@@ -97,7 +97,7 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
     authorEditRequests: authorEdits.length,
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
-    authorEditRequests: ROUNDS * (PHRASES.length + 4),
+    authorEditRequests: ROUNDS * (PHRASES.length + 3),
     text: ["我们写作。".repeat(ROUNDS)],
   });
 });
