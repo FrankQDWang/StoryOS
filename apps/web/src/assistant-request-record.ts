@@ -981,7 +981,7 @@ export function createAssistantRequestRecord({
       const at = selection;
       keepStoppedMessage(storage, scope, { idempotencyKey, request });
       settle({ idempotencyKey, request }, (run) => {
-        if (origin === undefined || leaves || at !== selection || state.reference !== origin.reference) return;
+        if (origin === undefined || at !== selection || state.reference !== origin.reference) return;
         const { request: _, ...known } = current;
         const shown = { ...withRun(known, run.run_id, run.conversation_id), runId: run.run_id };
         record(shown, { run });
