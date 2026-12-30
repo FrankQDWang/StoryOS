@@ -2157,10 +2157,10 @@ it.each(ORDERS)("opens a new tab with the reads of the Project in the step of th
 it.each([
   { decision: "acceptance", command: ACCEPTANCE, button: "accept",
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ],
-    // The new editor part reads after the reopen. The Proposal that only the list gives waits for the list. The
-    // accepted Proposal has no read: its list does not have it, and its Acceptance is settled (#2105).
+    // The new editor part reads after the reopen. The copy of the page names the other Proposal, so its read does not wait
+    // for the list. The accepted Proposal has no read: its Acceptance took it out of the copy (#2105).
     steps: [[], [ACCEPTANCE], reopenReads(CHAPTER),
-      [TREE, STATISTICS, openProposalsRead(CHAPTER), ACTIVITY_READ], [OTHER_READ]] },
+      [TREE, STATISTICS, openProposalsRead(CHAPTER), ACTIVITY_READ, OTHER_READ]] },
   { decision: "rejection", command: REJECTION, button: "reject", reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ],
     steps: [[], [REJECTION], [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ]] },
 ].flatMap((row) => ORDERS.map((order) => ({ ...row, order }))))("settles the $decision of a Proposal in three steps,"

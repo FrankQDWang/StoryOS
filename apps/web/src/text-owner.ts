@@ -528,12 +528,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     /**
      * The press of an act that needs the Server: at its turn, `flush` sends the texts from before the press, and the ones in
      * the `kept` places after them. Each later one waits for `end`. A command of the tree (`ofTree`) is an act of each Chapter.
+     * `into` is the Chapter of the act.
      */
-    press(kept = 0, ofTree = false): TextHold {
+    press(kept = 0, ofTree = false, into = chapterId): TextHold {
       const first = texts.keepPlaces(kept);
       const places = Array.from({ length: kept }, (_, at) => first + at);
       cut = texts.last;
-      const [last, own] = [cut, hold(cut, true, ofTree ? undefined : chapterId)];
+      const [last, own] = [cut, hold(cut, true, ofTree ? undefined : into)];
       return {
         places,
         async flush() {

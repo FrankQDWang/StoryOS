@@ -376,3 +376,50 @@ export async function verifyProductionCandidateConflict(context: BrowserContext,
     await page.close();
   }
 }
+
+/**
+ * 接受 on a card of an Arriving Chapter, before its open, with the real Server: the card and the accepted text show from the
+ * copy of the page, the Acceptance goes after the open, and a reload shows the same.
+ */
+export async function verifyProductionAcceptBeforeOpen(context: BrowserContext, origin: string) {
+  const { page, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Accept before the open", { script: "propose_block" });
+  const card = page.locator(".block-proposal");
+  const text = await page.locator(".block-proposal-text").textContent();
+  assert.ok(text);
+  const row = (title: string) => page.locator("button[data-chapter-id]").filter({ hasText: title });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator('[data-chapter-placement="append"]').click();
+  await page.locator('input[name="chapter-title"]').fill("Chapter B");
+  await page.locator('input[name="chapter-title"]').press("Enter");
+  await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
+  await expect(page.locator('[data-arrival-no-open-suggestion=""]')).toHaveCount(1);
+  await page.locator(EDITABLE).waitFor();
+  await page.locator(SAVED).waitFor();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname.endsWith("/current-chapter"), async (route) => { await held; await route.continue(); });
+  const sent: string[] = [];
+  page.on("request", (sending) => {
+    if (sending.method() !== "GET") sent.push(new URL(sending.url()).pathname.split("/").at(-1)!);
+  });
+  await row("Chapter A").click();
+  await expect(card.locator("button:enabled")).toHaveText(["接受", "拒绝"]);
+  await card.locator("button[data-proposal-accept]").click();
+  await expect(page.locator("[data-accepted-text]")).toHaveText([text]);
+  expect({ title: await page.locator(".editor-panel h2").textContent(), cards: await card.count(), stored: await chapterBlocks(),
+    accepts: sent.filter((name) => name === "acceptances") })
+    .toEqual({ title: "Chapter A", cards: 0, stored: TEXTS, accepts: [] });
+  release();
+  const after = ["One.", "Two.", text, "Four."];
+  await expect.poll(chapterBlocks).toEqual(after);
+  await page.locator(SAVED).waitFor();
+  expect(sent.filter((name) => ["current-chapter", "acceptances"].includes(name))).toEqual(["current-chapter", "acceptances"]);
+  for (const reloads of [true, false]) {
+    await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
+    await expect(blocks).toHaveText(after);
+    await expect(card).toHaveCount(0);
+    if (reloads) await page.reload();
+  }
+  await page.close();
+}
