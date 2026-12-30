@@ -1,11 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals, suggestFromRun } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals, searchMatch, suggestFromRun } from "./chapter-arrival-harness.ts";
 import { ONE, cards, click, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, READY, REMOVE, RENAME_B, RESTS, UNCHANGED, accepted, answers, body, buttons, count, decided, deletesC, eachFrame, end,
   heldUndo, letter, noCardOnce, opens, page, pressed, rename, rests, serverText, shortLimits, start, undo } from "./undo-decision-page.ts";
 
@@ -286,8 +287,11 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   await expect.poll(() => document.querySelector("[data-local-recovery]")?.textContent).toContain("Thirdz");
 });
 
-it("switches from the Chapter that the Undo opens when a press that shows goes on and takes the open Chapter away", async () => {
-  const workspace = await start(ONE, (server) => { server.deleteChapter = true; });
+it.each([["the contents", false], ["a search result at the end of an IME composition", true]] as const)(
+  "switches at a click on %s from the Chapter that the Undo opens when a press that shows goes on and takes the open Chapter away", async (_name, isSearch) => {
+  const workspace = await start(ONE, (server) => {
+    Object.assign(server, { deleteChapter: true, search: [searchMatch(CHAPTER_C, BLOCK, 0, 5)] });
+  });
   const { server } = workspace;
   // Chapter B is before Chapter A, so its delete opens Chapter A.
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
@@ -306,8 +310,14 @@ it("switches from the Chapter that the Undo opens when a press that shows goes o
   await pressed(workspace, 1);
   expect(cards()).toEqual(PART);
   const switches = server.switches.length;
-  await userEvent.click(workspace.button(CHAPTER_C));
+  if (isSearch) {
+    await searchManuscriptFor(workspace.root, "Gamma");
+    workspace.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    document.querySelector<HTMLElement>("[data-search-match]")!.click();
+    workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  } else await userEvent.click(workspace.button(CHAPTER_C));
   server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().alert]).toEqual(["Chapter C", false, undefined]);
   expect([titles(), server.switches.slice(switches)]).toEqual([["Chapter B", "Chapter A", "Chapter C"], [[CHAPTER_B, CHAPTER_C]]]);
+  if (isSearch) await expect.poll(() => getSelection()!.toString()).toBe("Gamma");
 });

@@ -500,7 +500,7 @@ export function BlockProposalDisplay({
     return () => { clearTimeout(timer); };
   }, [suggestionList]);
   const focus = editorProps.focusProposal?.chapterId === chapterId ? editorProps.focusProposal : undefined;
-  // The candidate of a jump can be later than the last list, so only a list from after the jump tells that it is gone.
+  // The candidate of a jump can be later than the last list, so only a complete list from after the jump tells that it is gone.
   const focusAfter = useRef(0);
   /** The page has the open candidate of the jump, also while it draws no card. */
   const hasFocus = useRef(false);
@@ -783,7 +783,7 @@ export function BlockProposalDisplay({
   useEffect(() => {
     if (focus === undefined) return;
     if (projections.some((card) => card.focused)) onFocusSettled?.(true);
-    else if (!hasFocus.current && candidatesRest() && listReadStarts.current > focusAfter.current) onFocusSettled?.(false);
+    else if (!hasFocus.current && listComplete && candidatesRest() && listReadStarts.current > focusAfter.current) onFocusSettled?.(false);
   });
   // The Undo of an Acceptance puts the caret at the change. The one of a Rejection changes no text.
   const givenBack = undos.at(-1) === textUndo ? undefined : undos.at(-1)?.change?.cards.at(-1)?.operationId;

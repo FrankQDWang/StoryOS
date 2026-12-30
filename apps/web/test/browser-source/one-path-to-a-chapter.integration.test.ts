@@ -5,6 +5,7 @@ import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, JUMP_PROPOSAL, P, READ_C, SESSION_READ, SWITCH, openProposals, openWorkspace,
   searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
 // A click in the contents, on a search result, and on the location of a change is one act: the selection of a Chapter. The two last
@@ -19,6 +20,11 @@ const LINES = "长".repeat(6000);
 const longC = (server: Server) => {
   server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: `${LINES}\nGamma`,
     blocks: [{ manuscript_block_id: BLOCK, text: LINES }, { manuscript_block_id: FAR, text: "Gamma" }] };
+};
+/** Chapter A has a second paragraph with no candidate. */
+const longA = (server: Server) => {
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond",
+    blocks: [{ manuscript_block_id: BLOCK, text: "Base" }, { manuscript_block_id: FAR, text: "Second" }] };
 };
 const WAYS = ["the contents", "a search result", "the location of a change"] as const;
 type Way = typeof WAYS[number];
@@ -37,14 +43,7 @@ async function start(way: Way, prepare: (server: Server) => void = () => {}, { c
   return page;
 }
 /** Gives the page its copy of Chapter C, as a stay of the pointer on the row does. */
-async function copied(page: Page, way: Way) {
-  const from = page.server.answered.length;
-  target(page, way).dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-  expect(page.stay()).toBe(1);
-  await expect.poll(() => page.server.answered.slice(from).sort()).toEqual([READ_C, openProposals(CHAPTER_C)].sort());
-  await settles();
-  target(page, way).dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
-}
+const copied = (page: Page, way: Way) => page.copy(CHAPTER_C, target(page, way));
 const card = () => document.querySelector<HTMLElement>(".editor-panel [data-proposal-id]");
 const inView = (element: Element | null | undefined) => {
   const box = document.querySelector(".editor-panel")!.getBoundingClientRect();
@@ -53,16 +52,14 @@ const inView = (element: Element | null | undefined) => {
 };
 const farBlock = (page: Page) => page.editor().querySelectorAll(":scope > p")[1];
 const GONE = "候选位置已变化，请检查本次结果。";
-const settles = () => new Promise((resolve) => { setTimeout(resolve, 100); });
 
 it.each(WAYS)("shows the Chapter with its place at a click on %s, before each answer", async (way) => {
   const page = await start(way, longC, { blockId: FAR });
   await copied(page, way);
   page.server.holdsAnswers = () => true;
   target(page, way).click();
-  await settles();
-  expect([page.shown().title, page.shown().body, page.ready().arriving]).toEqual(["Chapter C", `${LINES}\nGamma`, String(way !== "the location of a change")]);
-  if (way !== "the contents") expect(inView(farBlock(page))).toBe(true);
+  await expect.poll(() => [page.shown().title, page.shown().body, page.ready().arriving]).toEqual(["Chapter C", `${LINES}\nGamma`, String(way !== "the location of a change")]);
+  if (way !== "the contents") await expect.poll(() => inView(farBlock(page))).toBe(true);
   page.server.releaseAll();
   await page.opened("Chapter C");
   expect(page.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
@@ -77,12 +74,23 @@ it.each(WAYS)("shows the Chapter with its place at a click on %s, before each an
 it("goes to a change of the open Chapter with no request", async () => {
   const page = await start("the location of a change", () => {}, { chapterId: CHAPTER });
   await expect.poll(card).not.toBeNull();
-  await settles();
   const requests = page.server.requests.length;
   target(page, "the location of a change").click();
   await expect.poll(() => card()?.contains(getSelection()!.anchorNode)).toBe(true);
-  await settles();
+  await frames(3);
   expect([page.server.requests.slice(requests), page.shown().alert]).toEqual([[], undefined]);
+});
+
+it("takes the caret back to the card at a second click on the same change", async () => {
+  const page = await start("the location of a change", longA, { chapterId: CHAPTER });
+  const inCard = () => [document.activeElement === page.editor(), card()?.contains(getSelection()!.anchorNode)];
+  await expect.poll(card).not.toBeNull();
+  await userEvent.click(target(page, "the location of a change"));
+  await expect.poll(inCard).toEqual([true, true]);
+  await userEvent.click(farBlock(page)!);
+  await expect.poll(inCard).toEqual([true, false]);
+  await userEvent.click(target(page, "the location of a change"));
+  await expect.poll(inCard).toEqual([true, true]);
 });
 
 it.each([
@@ -102,6 +110,20 @@ it.each([
   await expect.poll(page.saveState).toBe("saved");
 });
 
+it("does not tell that a change is gone when its read fails and the list of the open changes is not complete", async () => {
+  const page = await start("the location of a change", () => {}, { changes: (server) => {
+    server.derived.splice(0);
+    server.truncated = true;
+  } });
+  const [list, read] = [openProposals(CHAPTER_C), `GET ${P}/proposals/${JUMP_PROPOSAL}`];
+  page.server.routes.set(read, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." }, 503));
+  target(page, "the location of a change").click();
+  await page.opened("Chapter C");
+  await expect.poll(() => [list, read].every((name) => page.server.answered.includes(name))).toBe(true);
+  await frames(5);
+  expect(page.shown().alert).toBeUndefined();
+});
+
 it("goes to the present card of a change that has a later version", async () => {
   const page = await start("the location of a change");
   const later = "018f0000-0000-7001-8000-000000000c99";
@@ -113,7 +135,7 @@ it("goes to the present card of a change that has a later version", async () => 
     .replaceAll("Gamma two.", "Gamma three."), { headers: { "content-type": "application/json" } }));
   target(page, "the location of a change").click();
   await expect.poll(() => [card()?.textContent?.includes("Gamma three."), card()?.contains(getSelection()!.anchorNode)]).toEqual([true, true]);
-  await settles();
+  await frames(3);
   expect([page.shown().title, page.shown().alert]).toEqual(["Chapter C", undefined]);
 });
 
@@ -196,7 +218,7 @@ it.each(["the location of a change", "a search result"].flatMap((way) => [READ_C
     page.button(later).click();
     page.server.release(step);
     await page.opened(title);
-    await settles();
+    await frames(3);
     // One command goes from the Current Chapter that the one before it gave.
     const first = step === SWITCH || later === CHAPTER_C ? [[CHAPTER, CHAPTER_C]] : [];
     const second = later === CHAPTER_C || later === CHAPTER && step === READ_C ? [] : [[step === SWITCH ? CHAPTER_C : CHAPTER, later]];
@@ -245,11 +267,26 @@ it("keeps the caret that the author put into the earlier text before the open fa
   await expect.poll(() => page.server.isHeld(READ_C)).toBe(true);
   await userEvent.click(page.editor().querySelector("p")!);
   getSelection()!.collapse(page.editor().querySelector("p")!.firstChild, 2);
-  await settles();
+  await frames(3);
   page.server.refuse.add(READ_C);
   page.server.release(READ_C);
   await expect.poll(page.ready).toMatchObject({ title: "Chapter A", editable: true });
-  await settles();
+  await expect.poll(() => document.activeElement === page.editor()).toBe(true);
   await userEvent.keyboard("x");
   await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Baxse");
 });
+
+it.each(WAYS.flatMap((way) => [["a copy", true], ["no copy", false]].map((copy) => [way, ...copy] as [Way, string, boolean])))(
+  "keeps the caret in the earlier text after a failed click on %s with %s", async (way, _name, hasCopy) => {
+    const page = await start(way);
+    if (hasCopy) await copied(page, way);
+    await userEvent.click(page.editor().querySelector("p")!);
+    getSelection()!.collapse(page.editor().querySelector("p")!.firstChild, 2);
+    await frames(3);
+    page.server.refuse.add(READ_C);
+    await userEvent.click(target(page, way));
+    await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章：快照已过期。" });
+    await expect.poll(() => document.activeElement === page.editor()).toBe(true);
+    await userEvent.keyboard("x");
+    await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Baxse");
+  });
