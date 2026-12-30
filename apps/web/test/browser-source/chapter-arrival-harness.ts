@@ -325,6 +325,8 @@ export function arrivalServer() {
       bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position });
     },
     deleteElsewhere(chapterId: string) {
+      // A repeat of the same delete changes nothing.
+      if (texts[chapterId] === undefined) return;
       const order = Object.keys(texts);
       const at = order.indexOf(chapterId);
       removed.delete(chapterId);

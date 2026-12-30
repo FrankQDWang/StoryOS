@@ -299,6 +299,42 @@ async fn the_tree_gives_each_deleted_chapter_with_its_time_its_count_and_its_pla
     assert_eq!(author.deleted().await, deleted);
 }
 
+/// Another Editor Session writes in a new Chapter. ⌘Z takes that text back before it can take the creation
+/// back, so a Chapter that goes away with its creation is empty, and the list does not have it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_creation_goes_back_only_after_the_text_of_another_editor_session() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = Author::new(&store, &admin, [0x5140, 0x5150]).await;
+    let volume = author.volume("A").await;
+    let chapter = author.chapter(&volume, "new").await;
+    let empty = chapter_blocks(&store, &author.scope, &chapter).await;
+    let session = author.next();
+    let session = open_session(&store, &author.scope, &session).await;
+    let head = session_chapter_head(&admin, &session).await;
+    let suffix = author.next();
+    let edit = NamedEdit {
+        editor_session_id: &session,
+        chapter_id: &chapter,
+        expected_revision_id: &head,
+        suffix: &suffix,
+        local_intent_sequence: 1,
+        text: "另一个标签页的字。",
+        proposal_target: None,
+    };
+    apply_named_edit(&store, &author.scope, edit).await;
+    assert_ne!(chapter_blocks(&store, &author.scope, &chapter).await, empty);
+
+    // `undo` opens its own Editor Session.
+    author.undo().await;
+    assert_eq!(author.live().await, "A: new");
+    assert_eq!(chapter_blocks(&store, &author.scope, &chapter).await, empty);
+    author.undo().await;
+    assert_eq!(author.live().await, "A: ");
+    assert_eq!(author.deleted_titles().await, " | ");
+}
+
 /// The Volume of the Chapter is deleted too. It comes back with the Chapter, and its other deleted Chapter
 /// stays in the list.
 #[tokio::test]
