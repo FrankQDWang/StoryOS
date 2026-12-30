@@ -248,15 +248,15 @@ function Group({ group, label, live, startedAt, open, steps, notePace, onToggle,
  * is the last part. With `processing`, the line `正在处理…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */
-export function RunWorkList({ run, processing = false, stopped = false, context, answers, input, catalog }: {
+export function RunWorkList({ run, processing = false, asEnded = false, context, answers, input, catalog }: {
   run: ShownRun;
   /** The Skills that the page read, which give the name of a Skill for the author. */
   catalog: readonly SkillCatalogEntry[] | undefined;
   /** The bubble of a Steering Input. */
   input: (input: AgentRunSteeringInspect) => ReactNode;
   processing?: boolean;
-  /** The author stopped the Run, so no step of it shows as one that works. */
-  stopped?: boolean;
+  /** The work shows as after the end of the Run, also when that end did not come yet after 停止. */
+  asEnded?: boolean;
   context: AssistantContext | undefined;
   /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
   answers?: RunAnswers | undefined;
@@ -275,10 +275,10 @@ export function RunWorkList({ run, processing = false, stopped = false, context,
       [...work.current?.querySelectorAll<HTMLElement>(last.control) ?? []].at(-1)?.focus();
     }
   });
-  const parts = workParts(run, (name) => shownSkillName(name, catalog));
+  const parts = workParts(run, (name) => shownSkillName(name, catalog), asEnded);
   const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
   const settled = settledRun(run);
-  const live = (group: WorkGroup) => settled || stopped ? undefined : workingStep(group);
+  const live = (group: WorkGroup) => settled || asEnded ? undefined : workingStep(group);
   const time = settled ? workTime(run) : undefined;
   const subrunShown = opened !== undefined && groups.some((group) => group.steps.some((step) =>
     step.kind === "subrun" && step.subrun.subrun_id === opened.subrunId));
@@ -306,7 +306,7 @@ export function RunWorkList({ run, processing = false, stopped = false, context,
     return next;
   }) };
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
-  const changes = stopped ? [] : shownPreview(run)?.changes ?? [];
+  const changes = asEnded ? [] : shownPreview(run)?.changes ?? [];
   // The next change of the Run has its own line and pacing: the key has the count of the changes that are done.
   const changeKey = `change ${groups.flatMap((group) => group.steps).filter((step) =>
     step.kind === "tool_use" && step.use.kind === "change_proposal").length}`;
@@ -316,7 +316,7 @@ export function RunWorkList({ run, processing = false, stopped = false, context,
   // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
   // note is its place among the notes of the Run (`runNotes`).
   const { stored: storedCount, texts: noteTexts } = runNotes(run);
-  const previewNotes = noteTexts.slice(storedCount);
+  const previewNotes = asEnded ? [] : noteTexts.slice(storedCount);
   const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
   const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
   const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);

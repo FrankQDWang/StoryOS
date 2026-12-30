@@ -406,13 +406,13 @@ export function WritingAssistantPanel({
 
   const terminal = run !== undefined && settledRun(run);
 
-  // The add control counts the references of the active AgentRun toward its limit.
+  // The add control counts the references of the AgentRun that takes the next message toward its limit.
   useEffect(() => {
     if (context === undefined) return;
-    setRunReferences(context.scope, reference?.runId === undefined || terminal ? []
-      : (reference.guidance ?? []).reduce((all, input) => mergeReferences(all, input.references),
+    setRunReferences(context.scope, reference?.runId === undefined || reference.conversationChoice === "new" || terminal
+      || stopping ? [] : (reference.guidance ?? []).reduce((all, input) => mergeReferences(all, input.references),
         reference.references ?? []));
-  }, [reference, terminal]);
+  }, [reference, terminal, stopping]);
 
   useEffect(() => {
     if (requests === undefined || onOpener === undefined) return;
@@ -634,9 +634,9 @@ export function WritingAssistantPanel({
               <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null
-                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} stopped />}
-              {exchange.run !== undefined && runResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
+                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} asEnded />}
+              {exchange.run !== undefined && listedResults(exchange.run) !== undefined
+                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -675,7 +675,7 @@ export function WritingAssistantPanel({
                 skills={current.skillNames} catalog={skills} />
               {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
-                processing={waiting && !textGrows && !stopLine} stopped={stopLine} input={steeringBubble(current.guidance)} />}
+                processing={waiting && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
               {currentRun !== undefined || !waiting || stopLine ? null
                 : shownOpening !== undefined && (newestRow === undefined || settledRun(newestRow))
@@ -761,7 +761,8 @@ export function WritingAssistantPanel({
             keepEffort(context.scope, value);
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
-          onControlHeld={(held) => requests?.holdControl(held)} onRunStopped={(runId) => requests?.runStopped(runId)}
+          onControlHeld={(held) => requests?.holdControl(held)} onStopRun={(run) => requests?.stopRun(run)}
+          onStopsGoOn={() => requests?.goOnWithStops()}
           onNoConnection={setSteeringWaits}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {

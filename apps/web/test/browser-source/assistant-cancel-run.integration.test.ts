@@ -85,7 +85,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     status: host.querySelector("[role=status]")?.textContent ?? null,
     line: host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
     dispatch: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch") ?? null,
-    retainedIntent: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) !== null,
+    retainedIntent: sessionStorage.getItem(`run_stops:${OWNER}:${PROJECT}`) !== null,
   });
   try {
     await mount();
