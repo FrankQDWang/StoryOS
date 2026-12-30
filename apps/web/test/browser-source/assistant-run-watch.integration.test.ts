@@ -280,8 +280,9 @@ it.each([
   await until(() => first.panel.host.textContent?.includes(text) === true);
   // The text of the event grows at the pace of the page, and a text at the load shows at once.
   await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
-  // React gives each mount other identities for `useId`.
-  const shown = (panel: { host: HTMLElement }) => panel.host.innerHTML.replace(/_r_\w+_/gu, "_r_");
+  // React gives each mount other identities for `useId`, and the time of the live line can be one second later.
+  const shown = (panel: { host: HTMLElement }) => panel.host.innerHTML.replace(/_r_\w+_/gu, "_r_")
+    .replace(/(data-work-time[^>]*>)[^<]*/gu, "$1");
   const fromEvent = shown(first.panel);
   await first.close();
   const byRead = fakeServer({ [RUN_READ]: [ok(body)] });
