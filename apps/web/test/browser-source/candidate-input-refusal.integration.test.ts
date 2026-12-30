@@ -488,15 +488,15 @@ it("keeps a letter in the candidate text, with no reason on the card", async () 
 });
 
 // A move names the Block that the Server sees move: the first Block whose place changes (manuscript-doc.ts).
-it("refuses ⌘⌥1, ⌘↑, and ⌘↓ that name a paragraph with an open candidate, with the reason on the card, and takes ⌘↓ "
+it("refuses ⌘⌥1, ⌥⇧↑, and ⌥⇧↓ that name a paragraph with an open candidate, with the reason on the card, and takes ⌥⇧↓ "
   + "that names only the next paragraph", async () => {
   const kinds = (tab: Tab) => [...tab.editor.querySelectorAll(":scope > :is(p, h1)")].map((block) =>
     `${block.tagName}:${block.textContent}`);
   const results: Record<string, unknown> = {};
   for (const [name, operation, at, target] of [
     ["⌘⌥1 in the paragraph", "retype_block", 0, 0],
-    ["⌘↑ in the paragraph", "move_block_up", 1, 1],
-    ["⌘↓ in the paragraph above", "move_block_down", 0, 1],
+    ["⌥⇧↑ in the paragraph", "move_block_up", 1, 1],
+    ["⌥⇧↓ in the paragraph above", "move_block_down", 0, 1],
   ] as const) {
     await withCandidate("change", async (tab) => {
       await select(tab.editor, [at, 2]);
@@ -509,12 +509,12 @@ it("refuses ⌘⌥1, ⌘↑, and ⌘↓ that name a paragraph with an open candi
     await select(tab.editor, [0, 2]);
     await applyTrustedInput({ operation: "move_block_down" });
     await expect.poll(() => tab.edits.length).toBe(1);
-    results["⌘↓ in the paragraph"] = { blocks: kinds(tab), sentence: shown(tab).sentence,
+    results["⌥⇧↓ in the paragraph"] = { blocks: kinds(tab), sentence: shown(tab).sentence,
       sent: sentPrimitives(tab) };
   });
   const unchanged = { blocks: ["P:Base", "P:Second"], routes: [] };
-  expect(results).toEqual({ "⌘⌥1 in the paragraph": unchanged, "⌘↑ in the paragraph": unchanged,
-    "⌘↓ in the paragraph above": unchanged, "⌘↓ in the paragraph": { blocks: ["P:Second", "P:Base"], sentence: null,
+  expect(results).toEqual({ "⌘⌥1 in the paragraph": unchanged, "⌥⇧↑ in the paragraph": unchanged,
+    "⌥⇧↓ in the paragraph above": unchanged, "⌥⇧↓ in the paragraph": { blocks: ["P:Second", "P:Base"], sentence: null,
       sent: [[{ kind: "move_block", manuscript_block_id: SECOND_BLOCK, to_index: 0 }]] } });
 });
 

@@ -31,11 +31,24 @@ pub struct DeclaredLocation {
     pub block_id: String,
     pub base_revision_id: String,
     pub kind: DeclaredTargetKind,
+    /// The text of the block at its base. `None` for the block of an open suggestion.
+    pub block_text: Option<String>,
+}
+
+impl DeclaredLocation {
+    /// True when an Acceptance of `candidate` changes nothing. An empty text removes the block (ADR 0116), and a
+    /// line feed makes one more block (ADR 0106), so each of the two is a change of a block with the same text.
+    pub fn has_text(&self, candidate: &str) -> bool {
+        !candidate.is_empty()
+            && !candidate.contains('\n')
+            && self.block_text.as_deref() == Some(candidate)
+    }
 }
 
 /// Why the prose change validation refuses a prose change result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProseChangeRefusal {
+    /// The result has no change, or each change gives the text that its block has.
     NoChange,
     /// The declared targets repeat a block.
     Targets,

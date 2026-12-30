@@ -27,12 +27,12 @@ pub enum GotChapters {
     },
 }
 
-/// The Blocks of one Chapter Revision that the Run got, in Block order.
+/// The Blocks of one Chapter Revision that the Run got, in Block order: the identity and the text of each one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GotChapterBlocks {
     pub chapter_id: String,
     pub revision_id: String,
-    pub block_ids: Vec<String>,
+    pub blocks: Vec<(String, String)>,
 }
 
 /// Each Chapter whose revision the Working text of the request record gives, with that revision.
@@ -165,7 +165,7 @@ fn chapter_group(
     request: &[DeclaredLocation],
     candidates: &[OpenCandidate],
 ) -> Vec<DeclaredLocation> {
-    let location = |block_id: &String| {
+    let location = |(block_id, text): &(String, String)| {
         let candidate =
             (candidates.iter()).find(|candidate| candidate.manuscript_block_id == *block_id);
         let joinable = request.iter().find(|target| {
@@ -179,6 +179,7 @@ fn chapter_group(
                 block_id: block_id.clone(),
                 base_revision_id: candidate.base_authoritative_revision_id.clone(),
                 kind: DeclaredTargetKind::PendingCandidate,
+                block_text: None,
             },
             (None, Some(joinable)) => joinable.clone(),
             (None, None) => DeclaredLocation {
@@ -186,10 +187,11 @@ fn chapter_group(
                 block_id: block_id.clone(),
                 base_revision_id: chapter.revision_id.clone(),
                 kind: DeclaredTargetKind::ChapterBlock,
+                block_text: Some(text.clone()),
             },
         }
     };
-    chapter.block_ids.iter().map(location).collect()
+    chapter.blocks.iter().map(location).collect()
 }
 
 /// The changes `candidates` in the order of the open set `open`: the Chapters in the order of

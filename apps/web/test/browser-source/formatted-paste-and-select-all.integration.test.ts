@@ -97,6 +97,42 @@ it.each<{ name: string; texts: string[]; from: [number, number]; to?: [number, n
   await expect.poll(() => blocks(workspace)).toEqual(after);
 });
 
+/** The paragraphs with the first line of their own, and the number of the paragraphs that show indented. */
+const firstLines = (workspace: Workspace) => [...workspace.editor().querySelectorAll<HTMLElement>(":scope > :is(p, h1)")]
+  .map((block) => `${block.dataset.firstLine ?? ""}|${block.textContent}`);
+
+// Issue 2658: the page shows and exports the indent of a paragraph, so the characters of the source for it go.
+it.each<{ name: string; texts: string[]; from: [number, number]; to?: [number, number]; text: string; after: string[] }>([
+  { name: "each paragraph of a book", texts: [""], from: [0, 0], text: "　　甲\n　　乙\n丙", after: ["|甲", "|乙", "|丙"] },
+  { name: "the last paragraph before the rest of the line", texts: ["一二"], from: [0, 1], text: "甲\n　　乙", after: ["|一甲", "|乙二"] },
+  { name: "no text in a line", texts: ["一二"], from: [0, 1], text: "　　甲", after: ["|一　　甲二"] },
+  { name: "one paragraph at its start", texts: ["一二"], from: [0, 0], text: "　　甲", after: ["|甲一二"] },
+  { name: "over two paragraphs", texts: ["一二", "三四"], from: [0, 0], to: [1, 1], text: "　　甲\n　　乙", after: ["|甲", "|乙四"] },
+  { name: "a line with only the characters", texts: ["一"], from: [0, 1], text: "甲\n　　\n　　乙", after: ["|一甲", "|", "|乙"] },
+  { name: "no single character", texts: ["一"], from: [0, 1], text: "甲\n　乙", after: ["|一甲", "|　乙"] },
+])("takes the full-width spaces of the first line away at a paste: $name", async ({ texts, from, to, text, after }) => {
+  const workspace = await openWith(texts);
+  await select(workspace, from, to);
+  await put(workspace, { "text/plain": text });
+  expect(firstLines(workspace)).toEqual(after);
+  await userEvent.keyboard("x");
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  await workspace.reload();
+  await expect.poll(() => blocks(workspace).length).toBe(after.length);
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+});
+
+it("takes a paste with full-width spaces back with one ⌘Z, and keeps the ones that the author types", async () => {
+  const workspace = await openWith(["一"]);
+  await select(workspace, [0, 1]);
+  await put(workspace, { "text/plain": "甲\n　　乙" });
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => blocks(workspace)).toEqual(["一"]);
+  await select(workspace, [0, 0]);
+  await applyTrustedInput({ operation: "insert_text", text: "　　" });
+  await expect.poll(() => blocks(workspace)).toEqual(["　　一"]);
+});
+
 it("copies three paragraphs of the manuscript, one of them empty, and pastes the same three", async () => {
   await updateClipboardPermission({ action: "grant" });
   const workspace = await openWith(["一", "", "二"]);

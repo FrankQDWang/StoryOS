@@ -24,7 +24,7 @@ import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo
 import { admittedOutcome } from "./assistant-versions.ts";
 import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
-import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
+import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, decisionNames, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
@@ -143,7 +143,7 @@ export function BlockProposalDisplay({
   /** The queue of the page. It has each decision from its press to its end, also after the end of this display (ADR 0164). */
   decisions: DecisionQueue;
   /** Runs at the press of each decision. */
-  onDecisionPress?: ((chapterId: string) => void) | undefined;
+  onDecisionPress?: ((chapterId: string, decision: readonly string[]) => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
   onUndoShows?: UndoView["onShows"] | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
@@ -375,7 +375,7 @@ export function BlockProposalDisplay({
   const appliedHeld = ({ key, act, place }: DecisionEntry, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
     const { proposal_id: proposalId, selected_operation_ids: accepted } = response.receipt;
-    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place);
+    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place, decisionNames(act));
     const { revision_id: revisionId, blocks: after } = response.effect.authoritative_revision;
     const base = editorProps.writing?.snapshot().session.base_snapshot;
     const cards = act.cards.filter((item) => accepted.includes(item.operationId));
@@ -895,13 +895,14 @@ export function BlockProposalDisplay({
     histories?.proposalChapters.set(proposalId, proposal.chapter_id);
     holdCandidateReferences(scope, proposalId, operationIds);
     const into = proposal.chapter_id;
-    onDecisionPress?.(into);
+    onDecisionPress?.(into, decisionNames({ kind, target, operationIds }));
     const work = shownWork?.start();
     decisions.decide({ kind, chapterId: into, target, operationIds, proposal, cards: pressCards.filter(ofDecision({ proposalId, operationIds })) },
       editorProps.persistWorkspace.texts.press(0, false, into), (end) => {
         work?.(end);
         if (end !== "saved") releaseCandidateReferences(scope, proposalId, false, operationIds);
       });
+    histories?.of(into).edits.redoFollows();
   };
 
   /** Shows an answer. `checks`: the Server did not take the decision, and it can have a later text. */
@@ -938,7 +939,7 @@ export function BlockProposalDisplay({
         return "checks";
       }
       const { author_action_sequence: action } = effect;
-      historyOfProposal(proposalId)?.decided(action, entry.place);
+      historyOfProposal(proposalId)?.decided(action, entry.place, decisionNames(entry.act));
       const own = histories?.proposalChapters.get(proposalId);
       const { cards } = entry.act;
       if (own !== undefined && cards.length === operationIds.length) {
@@ -952,7 +953,7 @@ export function BlockProposalDisplay({
       const { proposalId } = entry.act.target;
       setSettlementRefresh((value) => value + 1);
       if (effect.kind === "resolved") {
-        historyOfProposal(proposalId)?.decided(effect.author_action_sequence, entry.place);
+        historyOfProposal(proposalId)?.decided(effect.author_action_sequence, entry.place, decisionNames(entry.act));
         const own = histories?.proposalChapters.get(proposalId);
         if (own !== undefined) histories!.of(own).decisions.set(effect.author_action_sequence, { cards: entry.act.cards.map(unrejectedCard), hidden: true });
         resolved(entry, undefined, effect.author_action_sequence);

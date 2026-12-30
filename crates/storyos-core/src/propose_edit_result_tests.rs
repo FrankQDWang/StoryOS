@@ -1,13 +1,14 @@
 use super::*;
 use LocationRefusal::*;
 
-const REFUSALS: [LocationRefusal; 6] = [
+const REFUSALS: [LocationRefusal; 7] = [
     ConflictingReservation,
     ChangedHead,
     UnavailableTarget,
     StaleCandidate,
     GroupPreconditionFailed,
     Other,
+    SameText,
 ];
 
 #[test]
@@ -29,7 +30,8 @@ fn each_stored_reason_has_its_refusal() {
         "wrong_scope",
     ];
 
-    assert_eq!(reasons.map(LocationRefusal::of_reason), REFUSALS);
+    // The opening does not store `SameText`: the validation leaves that change out.
+    assert_eq!(reasons.map(LocationRefusal::of_reason), REFUSALS[..6]);
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn the_result_of_each_mix_of_refusals_fits_in_the_limit_of_the_tool_spec() {
             .filter(|(bit, _)| mix & (1 << bit) != 0)
             .map(|(_, &refusal)| refusal)
             .collect();
-        // The mix of all six reasons has the longest count form, also with 6 digits in each count.
+        // The mix of all reasons has the longest count form, also with 6 digits in each count.
         let most = if mixed.len() == REFUSALS.len() {
             600_001
         } else {

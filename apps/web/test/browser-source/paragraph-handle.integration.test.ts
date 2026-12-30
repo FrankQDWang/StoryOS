@@ -16,7 +16,9 @@ import {
 // #2325 are the tests below. The Author Edits and their Undo with the real Server are in s2-move-retype.
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
-const KEY = MAC ? { retype: "⌘⌥1", up: "⌘↑", down: "⌘↓" } : { retype: "Ctrl+Alt+1", up: "Ctrl+↑", down: "Ctrl+↓" };
+const KEY = MAC ? { retype: "⌘⌥1", up: "⌥⇧↑", down: "⌥⇧↓" } : { retype: "Ctrl+Alt+1", up: "Alt+Shift+↑", down: "Alt+Shift+↓" };
+/** The keys of 上移 and 下移. */
+const MOVE = { up: "{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}", down: "{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}" };
 
 const { width: windowWidth, height: windowHeight } = { width: innerWidth, height: innerHeight };
 
@@ -192,16 +194,32 @@ it("shows the handle and opens the menu of a Block whose rows are all disabled, 
       look: true, edits: 0, blocks: ["0:p:"] });
   });
 
-it("does nothing with ⌘↑ and ⌘⌥1 when the edit names a Block with a candidate, as the rows", async () => {
+it("goes to the start and the end of the Chapter at ⌘↑ and ⌘↓ (Ctrl+Home and Ctrl+End), and changes no text", async () => {
+  const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
+  const edits = recordEdits(editor);
+  await caretAt(editor, tiptapOf(editor).state.doc.child(0).nodeSize + 2);
+  const caret = () => {
+    const { anchorNode, anchorOffset, isCollapsed } = document.getSelection()!;
+    return [anchorNode?.textContent, anchorOffset, isCollapsed];
+  };
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{Home}{/Control}");
+  await frames(2);
+  const up = caret();
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{End}{/Control}");
+  await frames(2);
+  expect({ up, down: caret(), edits: edits.length }).toEqual({ up: ["甲。", 0, true], down: ["丙。", 2, true], edits: 0 });
+});
+
+it("does nothing with ⌥⇧↑ and ⌘⌥1 when the edit names a Block with a candidate, as the rows", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [candidateOf(BLOCK_IDS[1]!, "候选。")] });
   const edits = recordEdits(editor);
   await caretAt(editor, tiptapOf(editor).state.doc.child(0).nodeSize + 2);
-  await userEvent.keyboard(MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{ArrowUp}{/Control}");
+  await userEvent.keyboard(MOVE.up);
   await userEvent.keyboard(MAC ? "{Meta>}{Alt>}1{/Alt}{/Meta}" : "{Control>}{Alt>}1{/Alt}{/Control}");
   await frames(2);
   const refused = { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) };
-  // ⌘↓ names the Block after it, so it moves, as its row shows.
-  await userEvent.keyboard(MAC ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{ArrowDown}{/Control}");
+  // ⌥⇧↓ names the Block after it, so it moves, as its row shows.
+  await userEvent.keyboard(MOVE.down);
   await frames(2);
   expect({ refused, down: { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) } }).toEqual({
     refused: { edits: [], blocks: ["0:p:甲。", "1:p:乙。", "2:p:丙。"] },
@@ -506,8 +524,8 @@ it("gives the symbol of each row one width, so that the labels of the menu start
   expect(lines).toEqual([{ symbols: [15], labels: 1 }, { symbols: [15], labels: 1 }]);
 });
 
-// #2354: an arrow key with a modifier is the key of a row, as ⌘↑ of 上移, and not a move of the highlight.
-it("moves the highlight only at an arrow key with no modifier, so ⌘↑ in the menu of the first paragraph does nothing",
+// #2354: an arrow key with a modifier is the key of a row, as ⌥⇧↑ of 上移, and not a move of the highlight.
+it("moves the highlight only at an arrow key with no modifier, so ⌥⇧↑ in the menu of the first paragraph does nothing",
   async () => {
     const { editor } = await showEditor(blocks("甲。", "乙。"));
     const edits = recordEdits(editor);
@@ -517,9 +535,9 @@ it("moves the highlight only at an arrow key with no modifier, so ⌘↑ in the 
     await expect.poll(() => menu()).not.toBeNull();
     const active = () => menu()!.querySelector<HTMLElement>("[data-menu-row][data-active]")?.dataset.menuRow;
     const opened = active();
-    // The highlight after each key with a modifier: ⌘↑ (Ctrl+↑), then ⌥↓.
+    // The highlight after each key with a modifier: ⌥⇧↑, then ⌥↓.
     const withModifier: (string | undefined)[] = [];
-    for (const key of [MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{ArrowUp}{/Control}", "{Alt>}{ArrowDown}{/Alt}"]) {
+    for (const key of [MOVE.up, "{Alt>}{ArrowDown}{/Alt}"]) {
       await userEvent.keyboard(key);
       await frames(2);
       withModifier.push(active());

@@ -54,8 +54,11 @@ function centre(element: Element): number {
  * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request. With
  * `holdRename`, the rename of the first Project does not end.
  */
-async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }, holdRename = false) {
+async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void>; answer?: () => Response }, holdRename = false) {
   const unexpected: string[] = [];
+  /** The commands of the creates, and the number of the list reads. */
+  const commands: { key: string | null; project: string; title: string }[] = [];
+  let listReads = 0;
   const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
@@ -72,11 +75,18 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
     routes.set(failing.request, async () => {
       sent.push(failing.request);
       await failing.gate;
+      if (failing.answer !== undefined) return failing.answer();
       throw new TypeError("Failed to fetch");
     });
   }
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (request === "GET /api/v1/projects") listReads += 1;
+    if (request === "POST /api/v1/projects") {
+      const body = JSON.parse(String(init?.body)) as { prospective_project_id: string; create_project_input: { title: string } };
+      commands.push({ key: new Headers(init?.headers).get("idempotency-key"), project: body.prospective_project_id,
+        title: body.create_project_input.title });
+    }
     const route = routes.get(request);
     if (route !== undefined) return route();
     unexpected.push(request);
@@ -87,7 +97,7 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
     locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl, cryptoImpl: crypto });
   mountStage1View(loaded.root, loaded);
   await expect.poll(() => loaded.root.querySelectorAll("button[data-project-id]").length).toBe(3);
-  return { root: loaded.root, unexpected, sent };
+  return { root: loaded.root, unexpected, sent, commands, lists: () => listReads };
 }
 
 it("shows the Projects as rows in the look of the workspace, with no ready line", async () => {
@@ -223,43 +233,70 @@ it("shows the title buttons and the create button as disabled while a Project op
   });
 });
 
-// Issue 2576: a request with no answer ends the wait, as a failed one does.
-it.each([
-  ["an open", `GET /api/v1/projects/${PROJECTS[0][0]}`, Array<string>(2).fill(`GET /api/v1/projects/${PROJECTS[0][0]}`)],
-  ["a create", "POST /api/v1/projects", ["POST /api/v1/projects", "POST /api/v1/projects"]],
-])("ends %s that gets no answer", async (name, request, requests) => {
-  shortLimits();
-  const { root, sent } = await openHome(false, { request, gate: new Promise<void>(() => {}) });
+const OPEN = `GET /api/v1/projects/${PROJECTS[0][0]}`;
+const CREATE = "POST /api/v1/projects";
+const FAILED = "创建未确认，标题已保留。请按 Enter 重试。";
+const titleField = (root: HTMLElement) => root.querySelector<HTMLInputElement>(".project-create input[name=title]")!;
+const press = (root: HTMLElement, name: string) => {
   if (name === "an open") root.querySelector<HTMLButtonElement>(".project-row > button[data-project-id]")!.click();
   else {
-    root.querySelector<HTMLInputElement>(".project-create input[name=title]")!.value = "New Novel";
+    titleField(root).value = "New Novel";
     root.querySelector<HTMLButtonElement>(".project-create button")!.click();
   }
-  await expect.poll(() => root.querySelector("h1")?.textContent).toBe("StoryOS 无法打开项目");
-  expect(sent.filter((item) => item === request)).toEqual(requests);
+};
+const homeSentence = (root: HTMLElement) => root.querySelector(".project-create + [data-home-opening]")?.textContent ?? null;
+
+// Issue 2576: a request with no answer ends the wait, as a failed one does.
+it.each([["an open", OPEN], ["a create", CREATE]])("ends %s that gets no answer", async (name, request) => {
+  shortLimits();
+  const { root, sent } = await openHome(false, { request, gate: new Promise<void>(() => {}) });
+  press(root, name);
+  await expect.poll(() => name === "an open" ? root.querySelector("h1")?.textContent : homeSentence(root))
+    .toBe(name === "an open" ? "StoryOS 无法打开项目" : FAILED);
+  expect(sent.filter((item) => item === request)).toEqual([request, request]);
 });
 
-// ADR 0123: one sentence below the create form from the click until the open or the create ends. A refused
-// first request ends it with the page of `main`.
+// ADR 0123: one sentence below the create form from the click until the open or the create ends.
 it.each([
-  { name: "an open", sentence: "正在打开项目…", first: `GET /api/v1/projects/${PROJECTS[0][0]}` },
-  { name: "a create", sentence: "正在创建项目…", first: "POST /api/v1/projects" },
-])("shows one sentence below the create form during $name, and the page of main after a failure", async ({ name,
-  sentence, first }) => {
+  { name: "an open", sentence: "正在打开项目…", first: OPEN, after: null },
+  { name: "a create", sentence: "正在创建项目…", first: CREATE, after: FAILED },
+])("shows one sentence below the create form during $name", async ({ name, sentence, first, after }) => {
   let fail!: () => void;
   const { root, unexpected, sent } = await openHome(false, { request: first,
     gate: new Promise<void>((resolve) => { fail = resolve; }) });
-  const shown = () => root.querySelector(".project-create + [data-home-opening]")?.textContent ?? null;
-  const pages = recordPages(shown);
-  if (name === "an open") root.querySelector<HTMLButtonElement>(".project-row > button[data-project-id]")!.click();
-  else {
-    root.querySelector<HTMLInputElement>(".project-create input[name=title]")!.value = "New Novel";
-    root.querySelector<HTMLButtonElement>(".project-create button")!.click();
-  }
+  const pages = recordPages(() => homeSentence(root));
+  press(root, name);
   await expect.poll(() => sent).toEqual([first]);
-  expect(shown()).toBe(sentence);
+  expect(homeSentence(root)).toBe(sentence);
   fail();
-  await expect.poll(() => root.querySelector(".home-page")).toBeNull();
+  await expect.poll(() => homeSentence(root)).toBe(after);
   expect({ pages: pages.stop(), heading: root.querySelector("h1")?.textContent, unexpected })
-    .toEqual({ pages: [null, sentence, null], heading: "StoryOS 无法打开项目", unexpected: [] });
+    .toEqual({ pages: [null, sentence, after], heading: name === "an open" ? "StoryOS 无法打开项目" : "StoryOS", unexpected: [] });
+});
+
+// Issue 2648: the page keeps the title, and Enter sends the same command, so a lost answer makes no second Project.
+it.each<{ name: string; answer: () => Response; title: string; same: boolean }>([
+  { name: "a lost answer", answer: () => { throw new TypeError("Failed to fetch"); }, title: "New Novel", same: true },
+  { name: "a create whose open fails",
+    answer: () => jsonResponse({ project_scope: { owner_user_id: OWNER, project_id: "018f0000-0000-7001-8000-000000199309" } }),
+    title: "New Novel", same: true },
+  { name: "a lost answer and a new title", answer: () => { throw new TypeError("Failed to fetch"); }, title: "Other Novel", same: false },
+  { name: "a refusal", answer: () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request", status: 422 }, 422),
+    title: "New Novel", same: false },
+])("keeps the home page and the title of a create after $name, and Enter creates again", async ({ answer, title, same }) => {
+  const { root, sent, commands, lists } = await openHome(false, { request: CREATE, gate: Promise.resolve(), answer });
+  const listed = lists();
+  await userEvent.click(titleField(root));
+  await userEvent.keyboard("New Novel");
+  await userEvent.click(root.querySelector(".project-create button")!);
+  await expect.poll(() => [homeSentence(root), titleField(root).value, document.activeElement === titleField(root),
+    root.querySelector<HTMLButtonElement>(".project-create button")!.disabled]).toEqual([FAILED, "New Novel", true, false]);
+  await expect.poll(lists).toBeGreaterThan(listed);
+  const before = sent.length;
+  await userEvent.clear(titleField(root));
+  await userEvent.keyboard(`${title}{Enter}`);
+  await expect.poll(() => [sent.length > before, homeSentence(root)]).toEqual([true, FAILED]);
+  const [first, last] = [commands[0], commands.at(-1)];
+  expect({ same: JSON.stringify(first) === JSON.stringify(last), title: last?.title, keys: first?.key === last?.key })
+    .toEqual({ same, title, keys: same });
 });

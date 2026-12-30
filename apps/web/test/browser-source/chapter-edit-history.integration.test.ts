@@ -163,7 +163,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
     await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}{Meta>}x{/Meta}");
   }, "Basecond\nThird"],
   ["a small heading", () => end(1).then(() => userEvent.keyboard("{Meta>}{Alt>}1{/Alt}{/Meta}")), "Base\nSecond\nThird"],
-  ["a move of a paragraph", () => end(1).then(() => userEvent.keyboard("{Meta>}{ArrowUp}{/Meta}")), "Second\nBase\nThird"],
+  ["a move of a paragraph", () => end(1).then(() => userEvent.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}")), "Second\nBase\nThird"],
   ["a join with a small heading", async (workspace) => {
     await end(1);
     await userEvent.keyboard("{Meta>}{ArrowLeft}{/Meta}{Backspace}");
@@ -637,7 +637,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
 
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   ["Enter", async () => { await end(1); await userEvent.keyboard("{Enter}"); }, "Base\nSecond\n\nThird"],
-  ["a move of the paragraph", async () => { await end(1); await userEvent.keyboard("{Meta>}{ArrowUp}{/Meta}"); }, "Second\nBase\nThird"],
+  ["a move of the paragraph", async () => { await end(1); await userEvent.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}"); }, "Second\nBase\nThird"],
 ])("keeps the text after %s, a letter, and its deletion apart from the step before", async (_name, act, text) => {
   const workspace = await start();
   await act(workspace);

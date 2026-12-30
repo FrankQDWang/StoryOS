@@ -293,7 +293,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
       event.preventDefault();
       setCardKey(active);
     } else if (active !== undefined && (event.key === "ArrowDown" || event.key === "ArrowUp") && plain) {
-      // An arrow key with a modifier is the key of a row, as ⌘↑ of 上移, and not a move of the highlight.
+      // An arrow key with a modifier is the key of a row, as ⌥⇧↑ of 上移, and not a move of the highlight.
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : keys.length - 1;
       highlight(keys[(keys.indexOf(active) + step) % keys.length]!, false);
