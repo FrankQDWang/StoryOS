@@ -49,7 +49,7 @@ async function openPanel(current: object, { width = 390, message = QUESTION, ear
   await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
   const earlierRun = run(EARLIER);
   seedProseRequest({ scope, chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id, message,
-    correlationId: id("905"), idempotencyKey: id("906"), snapshotId: id("907"), runId: RUN,
+    correlationId: id("905"), idempotencyKey: id("906"), runId: RUN,
     guidance: labels ? [{ steeringInputId: STEERING, labels: ["第一章 · 第 2 段"], references: [] }] : undefined,
     history: earlier ? [{ requestId: id("908"), chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id,
       runId: EARLIER, run: earlierRun, message: EARLIER_QUESTION, status: "completed", result: LONG_ANSWER }] : [] });

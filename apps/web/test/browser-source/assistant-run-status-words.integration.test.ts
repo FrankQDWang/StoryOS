@@ -46,7 +46,7 @@ afterEach(async () => {
 async function openPanel(reads: readonly Read[], { held = [] as readonly number[] } = {}) {
   seedProseRequest({
     scope, message: "帮我看看这一段。", chapterId: CHAPTER,
-    correlationId: id("fa2"), idempotencyKey: id("fa3"), snapshotId: id("fa4"), runId: RUN,
+    correlationId: id("fa2"), idempotencyKey: id("fa3"), runId: RUN,
     conversationId: agentRunFixture.conversation_id,
   });
   const holds = new Map(held.map((read) => {

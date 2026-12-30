@@ -7,6 +7,8 @@ use ts_rs::Config;
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_wire::U64_WIRE;
 
+#[path = "release1_operation_rows_agent_run_key.rs"]
+mod agent_run_key_rows;
 #[path = "release1_operation_rows_agent_run.rs"]
 mod agent_run_rows;
 #[path = "release1_operation_rows_author_edit_outcome.rs"]
@@ -358,6 +360,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &generation_rows::GET_PROPOSAL_ROW,
     &generation_rows::LIST_CHAPTER_OPEN_PROPOSALS_ROW,
     &author_edit_outcome_rows::CLOSE_AUTHOR_EDIT_KEY_ROW,
+    &agent_run_key_rows::CLOSE_AGENT_RUN_KEY_ROW,
     &stream_rows::GET_SNAPSHOT_ROW,
     &stream_rows::ACTIVITY_STREAM_ROW,
     &query_rows::SEARCH_MANUSCRIPT_ROW,

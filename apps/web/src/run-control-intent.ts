@@ -4,6 +4,7 @@ import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { NoAnswerError } from "./no-answer.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 
 type Target = { scope: ProjectScope; runId: string; conversationId: string; idempotencyKey: string };
@@ -69,7 +70,7 @@ export function clearResendRunControl(scope: ProjectScope) {
   if (intent?.kind === "guidance" && intent.resend === true) globalThis.sessionStorage?.removeItem(runControlKey(scope));
 }
 
-export function freezeRunControl(context: AssistantContext, run: Pick<GetAgentRunResponse, "run_id" | "conversation_id">,
+export function freezeRunControl(context: Pick<AssistantContext, "scope" | "cryptoImpl">, run: Pick<GetAgentRunResponse, "run_id" | "conversation_id">,
   action: { kind: "cancel" }
     | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[];
       card?: boolean; read?: string[] },
@@ -95,7 +96,8 @@ export function freezeRunControl(context: AssistantContext, run: Pick<GetAgentRu
   }
 }
 
-export async function submitRunControl(context: AssistantContext, intent: RunControlIntent) {
+export async function submitRunControl(context: Pick<AssistantContext, "scope" | "baseUrl" | "fetchImpl">,
+  intent: RunControlIntent) {
   if (context.scope.owner_user_id !== intent.scope.owner_user_id
     || context.scope.project_id !== intent.scope.project_id) throw new Error("Run control Scope changed");
   const commandKind = ({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind];
@@ -108,7 +110,7 @@ export async function submitRunControl(context: AssistantContext, intent: RunCon
     || response.project_scope.project_id !== intent.scope.project_id
     || response.receipt.command_kind !== commandKind
     || ("run_id" in response.effect && response.effect.run_id !== intent.runId)) {
-    throw new Error("Run control response Scope mismatch");
+    throw new NoAnswerError("Run control response Scope mismatch");
   }
   return response;
 }

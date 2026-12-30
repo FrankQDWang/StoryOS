@@ -48,6 +48,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   getProposal: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}", requestSchema: "storyos.query.proposal.request.v1" }),
   listChapterOpenProposals: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals", requestSchema: "storyos.query.chapter-open-proposals.request.v1" }),
   closeAuthorEditKey: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close", requestSchema: "storyos.command.close-author-edit-key.request.v1" }),
+  closeAgentRunKey: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/agent-run-outcomes/{idempotency_key}/close", requestSchema: "storyos.command.close-agent-run-key.request.v1" }),
   getSnapshot: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}", requestSchema: "storyos.query.snapshot.request.v1" }),
   activityStream: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/activity", requestSchema: "storyos.stream.activity-stream.request.v1" }),
   searchManuscript: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/queries/manuscript-search", requestSchema: "storyos.query.manuscript-search.request.v1" }),
@@ -681,6 +682,13 @@ export async function closeAuthorEditKey({ projectId, idempotencyKey, request, .
   if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) throw new TypeError("closeAuthorEditKey requires idempotencyKey");
   if (!request || typeof request !== "object") throw new TypeError("closeAuthorEditKey requires request");
   return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}/close`, body: request });
+}
+
+export async function closeAgentRunKey({ projectId, idempotencyKey, request, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("closeAgentRunKey requires projectId");
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) throw new TypeError("closeAgentRunKey requires idempotencyKey");
+  if (!request || typeof request !== "object") throw new TypeError("closeAgentRunKey requires request");
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/agent-run-outcomes/${encodeURIComponent(idempotencyKey)}/close`, body: request });
 }
 
 export async function getSnapshot({ projectId, snapshotId, ...options } = {}) {

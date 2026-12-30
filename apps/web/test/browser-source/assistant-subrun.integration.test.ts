@@ -169,7 +169,7 @@ beforeAll(async () => {
 async function renderPanel(run: string, reads: readonly object[], { earlier, records = {} }: { earlier?: object;
   records?: Record<string, readonly (object | Failure | Held)[]> } = {}) {
   seedProseRequest({ scope, message: "请检查第一章到第五章。", chapterId: CHAPTER, correlationId: id(0x12),
-    idempotencyKey: id(0x13), snapshotId: id(0x14), runId: run, conversationId: agentRunFixture.conversation_id,
+    idempotencyKey: id(0x13), runId: run, conversationId: agentRunFixture.conversation_id,
     ...(earlier === undefined ? {} : { history: [{ requestId: id(0x15), chapterId: CHAPTER,
       conversationId: agentRunFixture.conversation_id, runId: EARLIER, run: earlier, message: "先通读前文。",
       status: "completed", result: ANSWER }] }) });

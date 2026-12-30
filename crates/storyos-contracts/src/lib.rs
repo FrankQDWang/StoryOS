@@ -8,6 +8,7 @@ mod release1_accept_proposal;
 mod release1_agent_run;
 mod release1_agent_run_control;
 mod release1_agent_run_form;
+mod release1_agent_run_key;
 mod release1_artifacts;
 mod release1_author_edit;
 mod release1_author_edit_outcome;
@@ -119,6 +120,10 @@ pub use release1_agent_run_control::{
     SteerAgentRunRequest, SteerAgentRunResponse,
 };
 pub use release1_agent_run_form::{CreateAgentRunForm, MessageConversation};
+pub use release1_agent_run_key::{
+    CLOSE_AGENT_RUN_KEY_METHOD, CLOSE_AGENT_RUN_KEY_PATH, CLOSE_AGENT_RUN_KEY_RESPONSE_SCHEMA_ID,
+    CloseAgentRunKeyRequest, CloseAgentRunKeyResponse, CreateAgentRunOutcome,
+};
 pub use release1_artifacts::{
     check_release1_artifacts, release1_protocol_profile, write_release1_artifacts,
 };

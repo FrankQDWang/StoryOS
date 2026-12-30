@@ -108,7 +108,7 @@ async function openTurns(row: number, state: State, historyQuery = QUERY) {
       });
     }
     seedProseRequest({ scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
-      correlationId: id(0xcb0), idempotencyKey: id(0xcb1), snapshotId: id(0xcb2), runId: current.run_id,
+      correlationId: id(0xcb0), idempotencyKey: id(0xcb1), runId: current.run_id,
       conversationId: agentRunFixture.conversation_id,
       history: history === undefined ? [] : [{ requestId: id(0xcb3), chapterId: CHAPTER,
         conversationId: agentRunFixture.conversation_id, runId: history.run_id, run: history,

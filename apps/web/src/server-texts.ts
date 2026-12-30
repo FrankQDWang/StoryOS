@@ -3,7 +3,8 @@ import type { GetEditorSessionResponse } from "../../../generated/typescript/sto
 import { paragraphsEqual, type ManuscriptParagraph } from "./manuscript-doc.ts";
 import { chapterMarksEnd, ownerOf, type TextMarks } from "./text-marks.ts";
 import type { UnsavedCandidateText, UnsavedChapterText, UnsavedText } from "./text-record.ts";
-import { unanswered, type SaveEnd } from "./text-save.ts";
+import { unanswered } from "./command-tries.ts";
+import type { SaveEnd } from "./text-save.ts";
 
 /** A candidate of the Server: its text, and each Revision of its Proposal that this text continues. */
 export interface CandidateText { readonly revisions: readonly string[]; readonly text: string }

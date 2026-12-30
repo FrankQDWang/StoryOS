@@ -144,10 +144,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     });
     await composer.fill(guidance);
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("操作结果待确认");
-    await expect(composer).toHaveValue(guidance);
-    await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveCount(0);
-    await page.reload();
+    // The first answer is lost, so the page sends the same steering input again.
     await expect.poll(() => inputs.length).toBe(2);
     assert.deepEqual(inputs[1], inputs[0]);
     await expect(composer).toHaveValue("");

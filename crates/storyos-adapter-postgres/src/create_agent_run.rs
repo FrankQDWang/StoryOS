@@ -77,8 +77,7 @@ mod read_wait_tests;
 mod read_unused_rows_tests;
 
 impl PostgresProjectReader {
-    /// Settles one createAgentRun. A refusal of its facts and a transaction race are refusals
-    /// before Admission.
+    /// Settles one createAgentRun. A refusal of its facts is a refusal before Admission.
     pub async fn create_agent_run(
         &self,
         envelope: &ProjectCommandEnvelope,

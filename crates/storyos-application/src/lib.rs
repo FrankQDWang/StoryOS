@@ -96,7 +96,9 @@ pub use author_edit::{
     AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
     AuthoritativeAppliedIds,
 };
-pub use author_edit_outcome::{ApplyAuthorEditOutcome, CommittedApplyAuthorEdit};
+pub use author_edit_outcome::{
+    ApplyAuthorEditOutcome, CommittedApplyAuthorEdit, CreateAgentRunOutcome,
+};
 
 pub use accept_proposal::{AcceptProposalInput, AcceptProposalSettlement};
 pub use agent_run_control::{

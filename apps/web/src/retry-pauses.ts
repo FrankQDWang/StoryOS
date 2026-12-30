@@ -13,10 +13,13 @@ export interface RetryPauses {
   close(): void;
 }
 
+/** The page, or an event target of a test. */
+export type NetworkEvents = Pick<EventTarget, "addEventListener" | "removeEventListener">;
+
 export function createRetryPauses({
   setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),
   clearTimeoutImpl = (timer) => { globalThis.clearTimeout(timer); },
-}: PageTimers = {}): RetryPauses {
+}: PageTimers = {}, network: NetworkEvents = globalThis): RetryPauses {
   let pause = FIRST_RETRY_PAUSE_MS;
   let closed = false;
   let endRunning: (() => void) | undefined;
@@ -26,7 +29,7 @@ export function createRetryPauses({
     restart();
     end();
   };
-  globalThis.addEventListener("online", online);
+  network.addEventListener("online", online);
   return {
     async wait() {
       if (closed) return;
@@ -45,7 +48,7 @@ export function createRetryPauses({
     end,
     close() {
       closed = true;
-      globalThis.removeEventListener("online", online);
+      network.removeEventListener("online", online);
       end();
     },
   };

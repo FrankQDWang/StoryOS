@@ -54,8 +54,7 @@ function advisoryRun(runId: string, text: string, results: AgentRunResultInspect
 function seed(run: Run, earlier?: { run: Run; result: string }) {
   seedProseRequest({
     scope, message: "Help.", chapterId: CHAPTER, correlationId: "018f0000-0000-7001-8000-000000000f64",
-    idempotencyKey: "018f0000-0000-7001-8000-000000000f65", snapshotId: "018f0000-0000-7001-8000-000000000f66",
-    runId: run.run_id, conversationId: CONVERSATION,
+    idempotencyKey: "018f0000-0000-7001-8000-000000000f65", runId: run.run_id, conversationId: CONVERSATION,
     ...(earlier === undefined ? {} : { history: [{ requestId: "018f0000-0000-7001-8000-000000000f67",
       chapterId: CHAPTER, conversationId: CONVERSATION, runId: earlier.run.run_id, run: earlier.run,
       message: "Earlier.", status: earlier.run.status, result: earlier.result }] }),

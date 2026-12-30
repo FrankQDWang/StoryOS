@@ -5,7 +5,6 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest, ProjectAssistanceModel, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -70,8 +69,6 @@ async function openPanel(first: Assistance = { model: MODEL },
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope,
       skills: setup.skills ?? [SKILL] });
     if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
-    if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     // The admitted Run of the fake stays queued.
     if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id });
@@ -358,7 +355,7 @@ it("keeps the model button in its place from the click on the arrow until the Ag
   await expect.poll(() => panel.creates.length).toBe(1);
   const sending = control();
   panel.releaseCreate();
-  await expect.poll(control).toBe("停止");
+  await expect.poll(() => panel.watch.open).toBe(1);
   await act(async () => {
     panel.watch.last.send({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "cancelled" });
@@ -368,7 +365,7 @@ it("keeps the model button in its place from the click on the arrow until the Ag
   watcher.disconnect();
 
   // The place closes one time, at the end of the work.
-  expect({ sending, changes }).toEqual({ sending: null, changes: ["false"] });
+  expect({ sending, changes }).toEqual({ sending: "停止", changes: ["false"] });
 });
 
 it("shows the current model after the Server refuses an effort that it does not list, and the next send sends an effort"
