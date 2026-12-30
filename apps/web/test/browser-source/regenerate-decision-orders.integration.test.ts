@@ -282,3 +282,42 @@ it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."
       outcome: { first: true, second: undefined }, kept: [FIRST, SECOND] });
   });
 });
+
+const NEXT = "018f0000-0000-7001-8000-000000264102";
+// The author decides an atomic Proposal as one, so no card of it shows without the others. The suggestion that joined in
+// the replaced answer goes out at the admission, and its reference with it.
+it("hides each card of an atomic Proposal while a 重新生成 replaces the answer that changed one", async () => {
+  await withOrder(true, [], {}, async ({ fake, record, card, kept, refresh }) => {
+    fake.change((proposal) => ({ ...proposal, revision_id: NEXT, bundle_policy: "atomic", operations: proposal.operations.map((operation) =>
+      operation.operation_id === SECOND ? { ...operation, candidate_text: "Second. Newer.", text_run_id: ANSWER } : operation) }));
+    await refresh();
+    await expect.poll(() => card(SECOND)?.textContent).toContain("Newer.");
+    const shown = () => [FIRST, SECOND].filter((operation) => card(operation) !== null);
+    await record.set(SHOWN(ANSWER));
+    const before = shown();
+    await record.set(CLICKED(ANSWER));
+    const pressed = shown();
+    fake.change((proposal) => ({ ...proposal, bundle_policy: "none", revision_id: "018f0000-0000-7001-8000-000000264104",
+      operations: proposal.operations.map((operation) => operation.operation_id === SECOND
+        ? { ...operation, text_run_id: undefined, resolution: "rejected", reservation_state: "resolved" } : operation) }));
+    await record.set(ADMITTED(ANSWER));
+    await expect.poll(shown).toEqual([FIRST]);
+    await expect.poll(kept).toEqual([FIRST]);
+    expect({ before, pressed }).toEqual({ before: [FIRST, SECOND], pressed: [] });
+  });
+});
+
+it("accepts only the shown suggestion while a 重新生成 hides another one of its Proposal", async () => {
+  await withOrder(true, [accepted({ kind: "applied" })], {}, async ({ fake, record, card, click, refresh }) => {
+    fake.change((proposal) => ({ ...proposal, revision_id: NEXT, operations: proposal.operations.map((operation) =>
+      operation.operation_id === SECOND ? { ...operation, candidate_text: "Second. Newer.", text_run_id: ANSWER } : operation) }));
+    await refresh();
+    await expect.poll(() => card(SECOND)?.textContent).toContain("Newer.");
+    await record.set(SHOWN(ANSWER));
+    await record.set(CLICKED(ANSWER));
+    expect(card(SECOND)).toBeNull();
+    await click("accept");
+    // The fake refuses an Acceptance of more than one Operation.
+    await expect.poll(() => fake.events.filter((event) => event.startsWith("command"))).toEqual(["command applied"]);
+  });
+});

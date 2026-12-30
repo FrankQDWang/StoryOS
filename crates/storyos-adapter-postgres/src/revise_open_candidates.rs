@@ -83,7 +83,6 @@ pub(crate) async fn apply(
             .chain(joined.iter().copied().zip(joined_ids));
         outcomes.extend(applied.map(|(change, operation_id)| {
             replaced.push(ReplacedState {
-                proposal_id: proposal_id.clone(),
                 operation_id: operation_id.clone(),
                 bundle_policy: locked.bundle_policy.clone(),
                 before: (locked.open.iter())

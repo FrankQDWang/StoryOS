@@ -7,7 +7,7 @@ import type { RequestReference, RequestSnapshot } from "../../src/assistant-requ
 import {
   admittedOutcome, earlierVersion, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
 } from "../../src/assistant-versions.ts";
-import { replacedAway } from "../../src/replaced-answer-candidates.ts";
+import { replacedOperations } from "../../src/replaced-answer-candidates.ts";
 
 // The pure rules of the versions of a turn (#2407, ADR 0137 to ADR 0139). The request record is their one writer.
 const [R1, R2, R3] = ["run-1", "run-2", "run-3"];
@@ -36,13 +36,15 @@ it.each([
 });
 
 it("hides only an open Block edit candidate of a hidden version", () => {
-  const proposal = (kind: string, closure: string, run_id: string) => ({ kind, closure, source: { run_id } });
+  const proposal = (kind: string, closure: string, run_id: string, policy = "none", texts = [R3, R3]) => ({ kind, closure,
+    source: { run_id }, bundle_policy: policy,
+    operations: texts.map((text_run_id, index) => ({ operation_id: `O${index}`, text_run_id })) });
   expect([proposal("block_edit", "open", R1), proposal("reversal", "open", R1), proposal("block_edit", "superseded", R1),
-    proposal("block_edit", "open", R2)].map((item) => replacedAway([R1], item, {}))).toEqual([true, false, false, false]);
-  // The candidate of an earlier answer whose text a hidden version gave.
-  expect([R1, R2].map((text_run_id) => replacedAway([R1], proposal("block_edit", "open", R2), { text_run_id })))
-    .toEqual([true, false]);
-  expect(replacedAway(undefined, proposal("block_edit", "open", R1), {})).toBe(false);
+    proposal("block_edit", "open", R2)].map((item) => replacedOperations([R1], item))).toEqual([["O0", "O1"], [], [], []]);
+  // The candidate of an earlier answer whose text a hidden version gave: the author decides an atomic Proposal as one.
+  expect(["none", "atomic"].map((policy) => replacedOperations([R1], proposal("block_edit", "open", R2, policy, [R3, R1]))))
+    .toEqual([["O1"], ["O0", "O1"]]);
+  expect(replacedOperations(undefined, proposal("block_edit", "open", R1))).toEqual([]);
 });
 
 // The order of the outcome: the record after the outcome, and the versions that the 重新生成 hid.

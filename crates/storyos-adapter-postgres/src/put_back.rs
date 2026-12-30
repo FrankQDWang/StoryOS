@@ -57,10 +57,10 @@ pub(crate) async fn read(
                   CROSS JOIN LATERAL jsonb_array_elements(
                      attempt.payload #> '{proposed_edit,replaced}') AS replaced
                    JOIN storyos.proposal_operations AS operation
-                     ON (operation.owner_user_id, operation.project_id, operation.proposal_id,
-                         operation.operation_id) =
+                     -- Also in the Proposal that an Undo of an Acceptance derived.
+                     ON (operation.owner_user_id, operation.project_id, operation.operation_id) =
                         (attempt.owner_user_id, attempt.project_id,
-                         (replaced ->> 'proposal_id')::uuid, (replaced ->> 'operation_id')::uuid)
+                         (replaced ->> 'operation_id')::uuid)
                    JOIN storyos.proposals AS proposal
                      ON (proposal.owner_user_id, proposal.project_id, proposal.proposal_id) =
                         (operation.owner_user_id, operation.project_id, operation.proposal_id)

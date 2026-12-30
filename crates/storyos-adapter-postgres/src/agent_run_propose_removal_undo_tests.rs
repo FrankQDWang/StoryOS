@@ -484,7 +484,7 @@ async fn undo_on(
 }
 
 /// The newest Proposal of the Project.
-async fn newest_proposal(admin: &Client, scope: &ProjectScope) -> String {
+pub(super) async fn newest_proposal(admin: &Client, scope: &ProjectScope) -> String {
     admin
         .query_one(
             "SELECT proposal_id::text FROM storyos.proposals

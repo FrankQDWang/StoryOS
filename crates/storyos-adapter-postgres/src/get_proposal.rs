@@ -222,25 +222,25 @@ async fn read_operations(
                   AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
                   AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
              ), latest AS (
-               -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
-               -- A Decision that gave the present text comes before one whose text went back (ADR 0139).
+               -- A Decision that gave the present text comes before one whose text went back (ADR 0139). Then the
+               -- Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
                -- In one Revision, the later Decision of its Run and the later location of its payload.
                SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation,
-                      location.candidate_text, location.run_id, chain.proposal_id
+                      location.candidate_text, location.run_id
                  FROM location JOIN chain ON chain.revision_id::text = location.revision_id
                  JOIN storyos.proposal_operations AS present
                    ON present.owner_user_id = $1::text::uuid AND present.project_id = $2::text::uuid
                   AND present.proposal_id = $3::text::uuid
                   AND present.operation_id::text = location.operation_id
-                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid,
-                         location.candidate_text IS DISTINCT FROM present.candidate_text, chain.depth, chain.proposal_id,
+                ORDER BY location.operation_id, location.candidate_text IS DISTINCT FROM present.candidate_text,
+                         chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
                          location.decision_position DESC, location.item_index DESC, location.model_attempt_id DESC
              )
              SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
                     operation.reservation_state, operation.candidate_text, operation.operation_kind,
                     COALESCE(latest.explanation, ''),
-                    CASE WHEN operation.resolution = 'pending' AND latest.proposal_id = operation.proposal_id
-                          AND latest.candidate_text = operation.candidate_text THEN latest.run_id::text END
+                    CASE WHEN operation.resolution = 'pending' AND latest.candidate_text = operation.candidate_text
+                         THEN latest.run_id::text END
                FROM storyos.proposal_operations AS operation
                LEFT JOIN latest ON latest.operation_id = operation.operation_id::text
               WHERE operation.owner_user_id = $1::text::uuid

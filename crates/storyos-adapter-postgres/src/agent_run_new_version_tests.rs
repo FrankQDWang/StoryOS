@@ -896,7 +896,7 @@ async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
     (turn.admit(&store, 2, message, Some(references.clone()), next)).await;
     let scope = &turn.fixture.scope;
     let more = Some(vec![turn.fixture.chapter_text(0, 0)]);
-    let input = turn.steering(&store, 0x2ac9, message, more).await;
+    let input = turn.steering(&store, 0x2ea0, message, more).await;
     let author = AuthorAt::new(&store, Moment::DuringRequest(1), input);
     (settle(&store, &admin, scope, &turn.newest, &author).await).unwrap();
     let state = async |turn: &Turn| {
@@ -970,7 +970,8 @@ async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
 
 /// ⌘Z after 重新生成. The author changed or decided one suggestion of the answer, which stays, and the
 /// other one goes back in a new Revision of the same Proposal. ⌘Z takes the last act of the
-/// author back, in that Proposal, and it stops at a Revision of the Agent (ADR 0067).
+/// author back, in that Proposal, and it stops at a Revision of the Agent (ADR 0067). A suggestion
+/// that two ⌘Z put in a Proposal of its own goes back too.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
@@ -1004,14 +1005,15 @@ async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
     save.compensated_source_sequence = Some(last);
     store.apply_author_edit(&save).await.unwrap();
     let mut observed = vec![texts(&turn).await];
-    turn.undo(&store, &admin, 0x2aca).await;
+    turn.undo(&store, &admin, 0x2eb0).await;
     observed.push(texts(&turn).await);
     // The edit of before the answer is under the Revision of the Agent.
-    assert!(!turn.undone(&store, &admin, 0x2acb).await);
+    assert!(!turn.undone(&store, &admin, 0x2eb1).await);
     assert_eq!(texts(&turn).await, observed[1]);
     turn.complete(&store, &admin).await;
 
-    for (offset, decision, index) in [(4, ("accept", 0x2acc), 1), (5, ("reject", 0x2ace), 0)] {
+    let mut versions = Vec::new();
+    for (offset, decision, index) in [(4, ("accept", 0x2eb2), 1), (5, ("reject", 0x2eb4), 0)] {
         let shown = texts(&turn).await;
         turn.decide(&store, &admin, decision, index).await;
         turn.replace(&store, offset, &message, None).await;
@@ -1024,7 +1026,21 @@ async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
         assert_eq!(read.unwrap().unwrap().candidate_text, undone[0][0][2]);
         observed.push(undone);
         turn.complete(&store, &admin).await;
+        versions.push(turn.newest.clone());
     }
+
+    turn.decide(&store, &admin, ("accept", 0x2eb6), 0).await;
+    turn.decide(&store, &admin, ("accept", 0x2eb7), 1).await;
+    for suffix in [0x2eb8, 0x2eb9] {
+        turn.undo(&store, &admin, suffix).await;
+    }
+    let derived = super::removal_undo_tests::newest_proposal(&admin, &turn.fixture.scope).await;
+    let read = (store.open_proposal(&turn.fixture.scope, &derived)).await;
+    let given_by = read.unwrap().unwrap().operations.remove(0).text_run_id;
+    // The last version started while this suggestion was rejected, so the one before it gave the text.
+    assert_eq!(given_by.as_ref(), Some(&versions[0]));
+    turn.replace(&store, 6, &message, None).await;
+    let apart = texts(&turn).await;
 
     let shown = |one: &str, count: usize, two: &str| {
         let one = format!("{one}{first}{}", AGAIN.repeat(count));
@@ -1038,6 +1054,19 @@ async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
             shown("Still, ", 0, &format!("{first}{AGAIN}")),
             shown("Still, ", 1, first),
         ]
+    );
+    let accepted = json!([
+        1,
+        "replacement",
+        format!("Still, {first}{AGAIN}"),
+        "applied"
+    ]);
+    assert_eq!(
+        apart,
+        json!([
+            [accepted, waits(2, first)],
+            [waits(1, &format!("Still, {first}"))]
+        ])
     );
 }
 
