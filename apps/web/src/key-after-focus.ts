@@ -30,7 +30,7 @@ export function keyAfterFocus(read: (view: EditorView) => TextSelection | undefi
       keyed = false;
       // The library starts no timer for a focus that it has. A key can come between two timers, so this one does the work of both.
       if ("focused" in view) view.focused = true;
-      setTimeout(settle, 20, view, true);
+      setTimeout(() => { settle(view, true); }, 20);
     },
     blur: (view) => { settle(view, false); },
   } } });
