@@ -3,7 +3,7 @@
 use storyos_application::{CreateAgentRunOutcome, ProjectCommandBinding, ProjectCommandError};
 
 use super::*;
-use crate::command_sequence::{KeyState, SAVE_IN_PROGRESS, close_key, unavailable};
+use crate::command_sequence::{KEY_IN_PROGRESS, KeyState, close_key, unavailable};
 use crate::project_command_transaction::TransactionKind;
 use crate::statement_cache::Client;
 
@@ -27,7 +27,7 @@ impl PostgresProjectReader {
             match key? {
                 KeyState::Closed => Ok(None),
                 KeyState::Settled { receipt_id } => committed(client, &receipt_id).await.map(Some),
-                KeyState::InProgress => Err(unavailable(SAVE_IN_PROGRESS)),
+                KeyState::InProgress => Err(unavailable(KEY_IN_PROGRESS)),
                 KeyState::FirstUse => Err(unavailable("the idempotency key did not close")),
             }
         }

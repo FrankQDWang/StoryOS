@@ -29,8 +29,6 @@ import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 import { untilAnswered } from "./command-tries.ts";
-import { limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
-import { NO_CONNECTION_SENTENCE } from "./run-work-list.tsx";
 import { LONG_SAVE_MS, useLasts } from "./save-state-line.tsx";
 
 
@@ -80,7 +78,7 @@ function cardToField(scope: ProjectScope) {
 }
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStatus,
+  regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStatus, onNoConnection,
   onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
@@ -122,6 +120,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   /** Tells whether a run control waits for its answer or holds a message to send again. No branch starts then. */
   onControlHeld?: (held: boolean) => void;
   onStatus: (status: string) => void;
+  /** Tells whether a steering input has no answer of the Server for a long time. */
+  onNoConnection?: (long: boolean) => void;
   /** Keeps the labels and the references of a retained steering input for the history. */
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
   /** Opens the collapsed panel, for an action of the card of selected text that has its result here. */
@@ -232,12 +232,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
     controlTries.current = tries;
     say("正在确认任务操作…");
     try {
-      const end = await untilAnswered((limitMs) => submitRunControl({ ...context,
-        fetchImpl: limitedFetch(stoppedFetch(context.fetchImpl, tries.request.signal), limitMs, () => {}) }, intent)
+      const end = await untilAnswered((fetchImpl) => submitRunControl({ ...context, fetchImpl }, intent)
         .catch((error: unknown) => {
           if (controlTries.current === tries) setAgain(true);
           throw error;
-        }), { signal: tries.loop.signal, first: !recovered });
+        }), { fetchImpl: context.fetchImpl, signal: tries.loop.signal, request: tries.request.signal, first: !recovered });
       // The next composer sends the same stored command again, and only it uses the answer.
       if (end === undefined) return;
       if ("error" in end) throw end.error;
@@ -324,8 +323,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
       onStopSend();
       return;
     }
+    // Before the first read of the Run after a reload, only the steering input names it.
+    const works = active ? run : pending?.kind === "guidance" && !(known && settledRun(run))
+      ? { run_id: pending.runId, conversation_id: pending.conversationId } : undefined;
     if (pending?.kind === "guidance") endControl(pending);
-    if (context !== undefined && active) startControl(freezeRunControl(context, run, { kind: "cancel" }));
+    if (context !== undefined && works !== undefined) startControl(freezeRunControl(context, works, { kind: "cancel" }));
   };
   // The Run Watch can tell the end of the Run before the answer of 停止.
   const settled = known && settledRun(run) ? run.run_id : undefined;
@@ -334,7 +336,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   }, [again, pending, settled]);
   const noConnection = useLasts(busy === "guidance" && pending !== undefined, LONG_SAVE_MS);
   useEffect(() => {
-    if (noConnection && onRunControl(pending?.runId).selected()) onStatus(NO_CONNECTION_SENTENCE);
+    if (!noConnection || !onRunControl(pending?.runId).selected()) return;
+    onNoConnection?.(true);
+    return () => onNoConnection?.(false);
   }, [noConnection]);
 
   /** Keeps the message of the field and the taken message that has no command yet, for the next composer. */

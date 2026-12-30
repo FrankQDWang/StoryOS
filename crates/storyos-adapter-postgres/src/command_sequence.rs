@@ -41,7 +41,7 @@ pub(crate) use authoritative_revision::{
 };
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
-pub(crate) use idempotency_key::{KeyState, SAVE_IN_PROGRESS, claim_key, close_key, key_state};
+pub(crate) use idempotency_key::{KEY_IN_PROGRESS, KeyState, claim_key, close_key, key_state};
 pub(crate) use one_transaction::settle_in_one_transaction;
 pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,

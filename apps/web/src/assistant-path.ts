@@ -61,3 +61,20 @@ export function branchView(reference: RequestReference, current: RecordRun | und
   return view({ ...turn, chapterId: turn.chapterId ?? reference.chapterId }, earlier.slice(0, at),
     { ...turn.run, conversation_id: turn.conversationId });
 }
+
+/**
+ * The record of the turn that shows again after a send with no admission, from the stored record of that send: the turn
+ * that a 重新生成 replaces, else the last turn of the path. Gives `undefined` when nothing showed before the message.
+ */
+export function turnBefore({ scope, chapterId, conversationId, history = [], branchedFrom, opened, versionOf, replaced }:
+  RequestReference): RequestReference | undefined {
+  const isVersion = versionOf !== undefined;
+  const shown = isVersion ? replaced : history.at(-1);
+  if (shown?.run === undefined || shown.runId === undefined) return undefined;
+  const { requestId, run, runId, result: _, status: __, ...turn } = shown;
+  return { ...turn, scope, chapterId: turn.chapterId ?? chapterId, correlationId: requestId, runId,
+    history: isVersion ? history : history.slice(0, -1), shownRun: { ...run, conversation_id: turn.conversationId },
+    ...(opened === undefined ? {} : { opened }), ...(branchedFrom === undefined ? {} : { branchedFrom }),
+    // The first message of a branch has no Conversation yet.
+    ...(conversationId === undefined ? { conversationChoice: "branch" as const } : {}) };
+}

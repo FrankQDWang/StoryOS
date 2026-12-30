@@ -61,8 +61,9 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   let refuse = () => {};
   const refusing = new Promise<void>((resolve) => { refuse = resolve; });
   if (waitsForClose) sessionStorage.setItem(`stopped_message:${OWNER}:${PROJECT}`, JSON.stringify({
-    idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
-      create_agent_run_input: { author_message: { text: "Stopped." } } } }));
+    left: true, sent: { scope, message: "Stopped.", chapterId: CHAPTER, correlationId: STOPPED_KEY,
+      idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
+        create_agent_run_input: { author_message: { text: "Stopped." } } } } }));
   const watch = runWatchFake();
   const unexpected: string[] = [];
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c55", selected: true,
@@ -95,7 +96,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       if (interruption === "edit-before-reply") await edited;
       if (steering === "unknown") throw new TypeError("Failed to fetch");
       if (steering === "refused") return jsonResponse({ schema_id: "storyos.problem.v1",
-        code: "project_command_refused", message: "No." }, 403);
+        code: "request_site_refused", message: "No." }, 403);
       return jsonResponse({ ...steerFixture, project_scope: scope,
         receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
         effect: { kind: "conflicted", reason: "terminal_run" } });

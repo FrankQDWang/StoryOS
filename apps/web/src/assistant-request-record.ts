@@ -1,5 +1,5 @@
 import {
-  createAgentRun, getAgentRun, getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
+  getAgentRun, getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AgentRunResultInspect, CreateAgentRunRequest, GetAgentRunResponse, ProjectAssistanceModel,
@@ -11,12 +11,14 @@ import {
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, refusesAgain, runResults,
   settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
-import { branchView } from "./assistant-path.ts";
+import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { createMessageSends, readStoppedMessage, type RunIds, type SendEnd, type StoppedMessage, type StoppedRun }
+  from "./message-send.ts";
 import { untilAnswered } from "./command-tries.ts";
-import { limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { NoAnswerError } from "./no-answer.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
   readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
@@ -26,8 +28,7 @@ import {
   REGENERATE_FAILED_SENTENCE, VERSION_READ_FAILED_SENTENCE, messageRefusal, shownVersions, versionExchange,
   versionRefusal, withRun, type Refusal,
 } from "./assistant-versions.ts";
-import { commandRefusalCode, nothingApplied } from "./refused-command.ts";
-import { keepStoppedMessage, readStoppedMessage, settleStoppedMessage, type StoppedMessage } from "./stopped-message.ts";
+import { nothingApplied } from "./refused-command.ts";
 import {
   ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, failureOf, followRequest, hearing,
   type Follow, type FollowTimers, type PageEvents,
@@ -92,8 +93,8 @@ export type RequestReference = {
   /** The Run that the shown branch starts after: the page gives it until a Conversation read gives `branched_from`. */
   branchedFrom?: BranchPoint;
   /**
-   * The Run of a branch view: the data of the page at the click, and each Run read of the module after it. A reload
-   * shows it until its read.
+   * The Run of a branch view: the data of the page at the click, and each Run read of the module after it. Also the Run
+   * of a turn that shows again after a reload in a send, and of a stopped message. It shows until the read of the Run.
    */
   shownRun?: RecordRun;
   history?: TranscriptExchange[];
@@ -113,6 +114,8 @@ export type RequestReference = {
   versions?: string[];
   /** The shown Run of the turn of a 重新生成, whose admitted Run is its next version (ADR 0138). */
   versionOf?: string;
+  /** The shown turn of a 重新生成 with no Run yet, which shows again when the 重新生成 has no admission. */
+  replaced?: TranscriptExchange;
 };
 
 /** The references of a message, their labels for the history, and their draft keys. */
@@ -308,10 +311,10 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
       // shown Run is not checked. No other record has a shown Run.
       || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
         || ref.branchedFrom?.conversationId !== ref.conversationId
-        || ref.shownRun?.run_id !== ref.runId || ref.shownRun?.conversation_id !== ref.conversationId
-        || ref.idempotencyKey !== undefined
+        || ref.shownRun === undefined || ref.idempotencyKey !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
-      || (ref.conversationChoice !== "branch" && ref.shownRun !== undefined)
+      || (ref.shownRun !== undefined
+        && (ref.shownRun.run_id !== ref.runId || ref.shownRun.conversation_id !== ref.conversationId))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -366,7 +369,7 @@ function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
 }
 
 /** The exchange of the current turn of `reference`, with its Run, as an earlier turn of the next record. */
-function exchangeOf(reference: RequestReference, run: ShownRun, conversationId: string): TranscriptExchange {
+export function exchangeOf(reference: RequestReference, run: ShownRun, conversationId: string): TranscriptExchange {
   const result = resultText(run);
   return {
     requestId: reference.correlationId, chapterId: reference.chapterId, conversationId,
@@ -431,6 +434,21 @@ function shownProposals(run: GetAgentRunResponse)
 
 /** The source of a Proposal revision that a Run revised, or the failure of its read. */
 type RevisedSource = { source: ProposalLocator | undefined } | { error: unknown };
+
+/** The versions that a stopped 重新生成 replaces. */
+const replacedBy = ({ sent: { versionOf, versions } }: StoppedMessage): RequestSnapshot["stopped"] =>
+  versionOf === undefined ? undefined : { versions: versions ?? [versionOf] };
+
+/** The refusal of a message or of a 重新生成, with its sentence and the reads after it. */
+function refusalOf(error: unknown, isVersion: boolean): Refusal {
+  // Another tab with this record stopped the message and closed its key.
+  if (nothingApplied(error)) return { sentence: "", moved: false, reads: "command" };
+  if (!isVersion && skillSelectionUnavailable(error)) {
+    return { sentence: SKILL_UNAVAILABLE_SENTENCE, moved: false, reads: "skills" };
+  }
+  return (isVersion ? versionRefusal(error) : messageRefusal(error))
+    ?? { sentence: isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE, moved: false, reads: "command" };
+}
 
 /** The Conversation selection and the request record of the moment when a step started. */
 type Mark = { readonly selection: number; readonly correlationId: string | undefined };
@@ -533,9 +551,14 @@ export function createAssistantRequestRecord({
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
+  const kept = readStoppedMessage(storage, scope, (raw) => readReference(raw, scope));
+  // The end of the module.
+  const ending = new AbortController();
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
     answer: { place: 0 }, status: "",
-    failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false };
+    failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
+    // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
+    stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };
   // True after the first change of the memory. Before it, `start` takes a stored record that changed.
   let changed = false;
   let shown: RequestSnapshot = snapshotOf(state);
@@ -581,22 +604,6 @@ export function createAssistantRequestRecord({
     void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
   };
   let closed = false;
-  /** The send that has no answer yet. A send that a reload goes on with has no `origin`. */
-  type Attempt = {
-    /** The record with the frozen request, from the first request on. */
-    current?: RequestReference;
-    /** The turn that shows again after a refusal, and the steps of the composer. */
-    origin?: Pick<SendInput, "onAdmitted" | "onReturned"> & { reference: RequestReference | undefined;
-      run: GetAgentRunResponse | undefined; unavailable?: (() => void) | undefined };
-    /** The end of the tries, and the end of the request on its way. */
-    loop: AbortController;
-    request: AbortController;
-  };
-  let attempt: Attempt | undefined;
-  // The close of the key of a stopped message, which the next message waits for. The end of the module ends its tries.
-  let settling: Promise<void> | undefined;
-  const ending = new AbortController();
-
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
    * undo or stop the step (rule 2 of #2150). After the end, it calls only a callback that records a fact that exists
@@ -665,16 +672,37 @@ export function createAssistantRequestRecord({
       if (runId === undefined || exchange.run === undefined
         || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
-        const now = state.reference;
-        if (now?.correlationId !== reference.correlationId || now.history === undefined
-          || run.project_scope.owner_user_id !== scope.owner_user_id
-          || run.project_scope.project_id !== scope.project_id) return;
-        const result = resultText(run);
-        const { result: _old, ...rest } = exchange;
-        keep({ ...now, history: now.history.map((item) => item.runId !== runId ? item
-          : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) }) });
+        if (state.reference?.correlationId === reference.correlationId && isScope(run.project_scope)) showInHistory(run);
       }, () => {});
     }
+  };
+  const isScope = (other: ProjectScope) => other.owner_user_id === scope.owner_user_id
+    && other.project_id === scope.project_id;
+  /** Shows the Run read `run` in its earlier turn of the record. */
+  const showInHistory = (run: GetAgentRunResponse) => {
+    const now = state.reference;
+    if (now?.history?.some(({ runId }) => runId === run.run_id) !== true) return;
+    const result = resultText(run);
+    keep({ ...now, history: now.history.map((item) => {
+      const { result: _old, ...rest } = item;
+      return item.runId !== run.run_id ? item : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) };
+    }) });
+  };
+  /**
+   * Reads the cancelled Run of a stopped message that is not the current turn: for its earlier turn, and for the editor,
+   * because the Run can have opened or changed a suggestion before its end.
+   */
+  const readStoppedRun = async ({ run_id: runId, conversation_id: conversationId }: RunIds) => {
+    const read = await untilAnswered(async (limited) => {
+      const run = await getAgentRun({ baseUrl, fetchImpl: limited, projectId: scope.project_id, runId });
+      if (!isScope(run.project_scope) || run.run_id !== runId || run.conversation_id !== conversationId) {
+        throw new NoAnswerError("The Run read is of another Run");
+      }
+      return run;
+    }, { fetchImpl, signal: ending.signal, timers, network: page });
+    if (read === undefined || "error" in read) return;
+    showInHistory(read.answer);
+    await showProposals(scope, read.answer, () => !closed);
   };
   /** `onRefused` after the status sentence. Its error goes to `reportError`. */
   const refused = async (error: unknown, cause: "skills" | "command") => {
@@ -701,10 +729,10 @@ export function createAssistantRequestRecord({
    * Gives each Proposal of the Run to the editor. Gives false and no locator when `still` became false. The Proposal
    * reads go together, and the locators go in their order in one step, so the editor refreshes one time.
    */
-  const showProposals = async (current: RequestReference, result: GetAgentRunResponse, still: () => boolean)
+  const showProposals = async (current: ProjectScope, result: GetAgentRunResponse, still: () => boolean)
     : Promise<boolean> => {
     const proposals = shownProposals(result);
-    const { owner_user_id: ownerId, project_id: projectId } = current.scope;
+    const { owner_user_id: ownerId, project_id: projectId } = current;
     const reads = proposals.map((proposal) => proposal.locations.map((location) => {
       if (location.outcome.kind !== "revised") return undefined;
       const { proposal_id: proposalId, revision_id: revisionId } = location.outcome;
@@ -775,15 +803,16 @@ export function createAssistantRequestRecord({
     // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
     const run = keptRun(state.run, result);
     // The read replaces the Run of a branch view, so no older copy stays.
-    const current = { ...state.reference!, conversationId: result.conversation_id,
-      ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
+    const { shownRun: _, ...shownReference } = state.reference!;
+    const current = { ...shownReference, conversationId: result.conversation_id,
+      ...(shownReference.conversationChoice === "branch" ? { shownRun: run } : {}) };
     const last = newOutcome(from);
     record(current, { failure: undefined, run, textGrew: readTextGrew(result, state.run),
       answer: nextAnswer(state.run, state.answer, result),
       status: state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
-    void showProposals(current, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
+    void showProposals(current.scope, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
     publish();
     // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     notify(onAnswer);
@@ -841,7 +870,7 @@ export function createAssistantRequestRecord({
    */
   const open = async (conversationId: string, failure: string,
     { after, through, chosen = false }: { after?: string; through?: string; chosen?: boolean } = {}) => {
-    if (UUID.test(conversationId)) stop(true);
+    if (UUID.test(conversationId)) endByAuthor("left");
     if (closed) return;
     if (!UUID.test(conversationId) || exitsLocked(state)) {
       change({ status: failure });
@@ -880,7 +909,7 @@ export function createAssistantRequestRecord({
         ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
-      void showProposals(next, run, newOutcome(mark())).catch(() => {});
+      void showProposals(scope, run, newOutcome(mark())).catch(() => {});
       publish();
     } catch {
       if (!shows(from)) return;
@@ -904,7 +933,10 @@ export function createAssistantRequestRecord({
     const previous = state.reference;
     const previousRun = recordRun(state);
     const conversationOf = previousRun?.conversation_id;
-    if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString());
+    if (regenerate === true && previous?.runId !== undefined && previousRun !== undefined && conversationOf !== undefined) {
+      return { ...versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString()),
+        replaced: exchangeOf(previous, previousRun, conversationOf) };
+    }
     const choice = previous?.conversationChoice;
     return {
       message, chapterId, sentAt: new Date().toISOString(),
@@ -949,129 +981,94 @@ export function createAssistantRequestRecord({
     },
   });
 
-  /**
-   * Closes the key of a stopped message. When the Server admitted the message first, its cancelled Run shows, unless
-   * the author went to another turn (`shows` of the caller).
-   */
-  const settle = (message: StoppedMessage, show: (run: GetAgentRunResponse) => void = () => {}) => {
-    const { versions } = message;
-    if (versions !== undefined) set({ stopped: { versions } });
-    const mine = settleStoppedMessage(message, { scope, baseUrl, fetchImpl, cryptoImpl,
-      tries: { signal: ending.signal, timers, network: page } }).then((run) => {
-      if (settling === mine) settling = undefined;
-      if (closed) return;
-      if (run !== undefined) keepStoppedMessage(storage, scope, undefined);
-      const admitted = run !== undefined && run !== "none";
-      if (versions !== undefined) set({ stopped: { versions, admitted } });
-      if (admitted) show(run);
-      if (versions !== undefined) publish();
-    }).catch(reportError);
-    settling = mine;
-  };
+  /** The composer steps of a send, and the turn that it follows. */
+  type Origin = Pick<SendInput, "onAdmitted" | "onReturned"> & { reference: RequestReference | undefined;
+    run: GetAgentRunResponse | undefined; unavailable?: (() => void) | undefined };
 
-  /**
-   * Ends a send with no admission: the earlier turn shows again with `status`, and the message goes back (ADR 0123).
-   * `open`: a copy of the message can be at the Server. `leaves`: the author goes to another Conversation. `sending`: the
-   * next send waits for the read after a refusal.
-   */
-  const endSend = (sent: Attempt, { status, open: isOpen, leaves = false, moved = false, noSkills = false,
-    sending = false }: { status: string; open: boolean; leaves?: boolean; moved?: boolean; noSkills?: boolean;
-    sending?: boolean }) => {
-    attempt = undefined;
-    sent.loop.abort();
-    sent.request.abort();
-    const { current, origin } = sent;
-    const ended = { sending, trying: false, shownSend: undefined, status };
+  /** Ends a send with no admission: the turn before it shows again, and the message goes back (ADR 0123). */
+  const sendEnded = async ({ current, origin }: { current?: RequestReference; origin?: Origin | undefined },
+    end: SendEnd) => {
+    if (closed) return;
+    const isVersion = (current ?? state.shownSend)?.versionOf !== undefined;
+    const refusal = end.cause === "refused" ? refusalOf(end.error, isVersion) : undefined;
+    const before = origin ?? (current === undefined ? undefined : { reference: turnBefore(current), run: undefined });
+    const status = refusal?.sentence ?? (end.cause !== "not_started" ? ""
+      : isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE);
+    // The shown path is old. Or the record is of an earlier release, and it does not have the turn before the send.
+    const opened = end.cause !== "left" && (refusal?.moved === true || before?.reference === undefined)
+      ? current?.conversationId : undefined;
+    // The next send waits for the read after a refusal.
+    const ended = { sending: refusal !== undefined && opened === undefined, trying: false, shownSend: undefined, status };
     if (current === undefined) set(ended);
-    else record(origin?.reference, { ...ended, run: origin?.run });
-    if (isOpen && current?.idempotencyKey !== undefined && current.request !== undefined) {
-      const { idempotencyKey, request } = current;
-      const at = selection;
-      const stopped: StoppedMessage = { idempotencyKey, request,
-        ...(current.versionOf === undefined ? {} : { versions: current.versions ?? [current.versionOf] }) };
-      keepStoppedMessage(storage, scope, stopped);
-      settle(stopped, (run) => {
-        if (origin === undefined || at !== selection || state.reference !== origin.reference) return;
-        const { request: _, ...known } = current;
-        const shown = { ...withRun(known, run.run_id, run.conversation_id), runId: run.run_id };
-        record(shown, { run });
-        startFollow(shown, settledRun(run) ? "end" : "watch");
-        publish();
-      });
-    }
+    else record(before?.reference, { ...ended, run: before?.run });
     publish();
+    const noSkills = refusal?.reads === "skills";
     // `unavailable` comes first, so refused Skills do not go back.
     if (noSkills) notify(() => origin?.unavailable?.());
     if (origin !== undefined) notify(origin.onReturned);
-    else if (current !== undefined && current.versionOf === undefined) {
+    else if (current !== undefined && !isVersion) {
       notify(() => onMessageBack(current.message, noSkills ? []
         : current.request?.create_agent_run_input.skill_selections ?? []));
     }
-    // The shown path is old, or this page has no earlier turn: the newest path shows.
-    const conversationId = current?.conversationId ?? current?.branchedFrom?.conversationId;
-    if (!closed && !leaves && (moved || origin === undefined) && conversationId !== undefined) {
-      void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { after: status });
+    if (opened !== undefined) await open(opened, CONVERSATION_OPEN_FAILED_SENTENCE, { after: status });
+    else if (end.cause === "refused") {
+      await refused(end.error, refusal!.reads);
+      change({ sending: false });
     }
   };
 
-  /** 停止 of a message that waits for the save, or of a send with no answer. `leaves` as in `endSend`. */
-  const stop = (leaves = false) => {
-    if (closed) return;
-    if (attempt !== undefined) endSend(attempt, { status: "", open: true, leaves });
-    else if (held !== undefined) {
-      const returned = takeHeld();
-      change({ shownSend: undefined });
-      returned();
-    }
+  /** True when the record shows the place where a stopped message went, so that its Run is the next turn. */
+  const isAtPlace = ({ sent, left }: StoppedMessage) => {
+    const at = state.reference;
+    const place = sent.request.create_agent_run_input.conversation;
+    if (state.opening !== undefined) return false;
+    if (place.kind === "new") return !left && (at === undefined || at.conversationChoice === "new");
+    if (place.kind === "branch") return !left && at?.conversationChoice === "branch" && at.runId === place.run_id;
+    return at?.conversationChoice === undefined && at?.conversationId === place.conversation_id
+      && at.runId === (place.kind === "version" ? place.run_id : place.after_run_id);
   };
-
-  /** Sends the request of `current` until the Server answers. The key gives one Run (ADR 0159). */
-  const sendUntilAnswered = async (sent: Attempt, current: RequestReference & { idempotencyKey: string;
-    request: CreateAgentRunRequest }, first: boolean) => {
-    const end = await untilAnswered(async (limitMs) => {
-      const admitted = await createAgentRun({ baseUrl, projectId: scope.project_id, request: current.request,
-        idempotencyKey: current.idempotencyKey,
-        fetchImpl: limitedFetch(stoppedFetch(fetchImpl, sent.request.signal), limitMs, () => {}) });
-      if (admitted.project_scope.owner_user_id !== scope.owner_user_id
-        || admitted.project_scope.project_id !== scope.project_id
-        || (current.conversationId !== undefined && admitted.conversation_id !== current.conversationId)) {
-        throw new NoAnswerError("Run admission Scope mismatch");
-      }
-      return admitted;
-    }, { signal: sent.loop.signal, timers, network: page, first });
-    // After the end of the module, the record in the storage sends the request again in the next one.
-    if (end === undefined) return;
-    if ("error" in end) {
-      const { error } = end;
-      const isVersion = current.versionOf !== undefined;
-      const refusal: Refusal = !isVersion && skillSelectionUnavailable(error)
-        ? { sentence: SKILL_UNAVAILABLE_SENTENCE, moved: false, reads: "skills" }
-        // Another tab with this record stopped the message and closed its key.
-        : nothingApplied(error) ? { sentence: "", moved: false, reads: "command" }
-        : (isVersion ? versionRefusal(error) : messageRefusal(error))
-          ?? { sentence: isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE, moved: false, reads: "command" };
-      const noSkills = refusal.reads === "skills" && !isVersion;
-      // The refusal is of this copy only, so an earlier copy can have a Run.
-      endSend(sent, { status: refusal.sentence, moved: refusal.moved, noSkills,
-        open: !end.first || commandRefusalCode(error) === undefined,
-        sending: !refusal.moved && sent.origin !== undefined });
-      if (refusal.moved) return;
-      await refused(error, refusal.reads);
-      if (sent.origin !== undefined) change({ sending: false });
-      return;
+  /** The outcome of the key of a stopped message. Its cancelled Run is the last turn of its Conversation. */
+  const stoppedOutcome = (message: StoppedMessage, run: StoppedRun | undefined) => {
+    const { request: _, replaced: __, ...sent } = message.sent;
+    const shows = run !== undefined && isAtPlace(message);
+    const replaced = replacedBy(message);
+    if (replaced !== undefined) set({ stopped: { ...replaced, admitted: run !== undefined } });
+    if (shows) {
+      const { run_id: runId, conversation_id: conversationId, status } = run;
+      // A message that waits goes before the read of the Run. A Run that ended before the cancellation shows after its read.
+      const next = { ...withRun(sent, runId, conversationId), runId, ...(status !== "cancelled" && !state.sending ? {}
+        : { shownRun: { run_id: runId, status, conversation_id: conversationId, decision: { kind: "absent" as const },
+          unknown_create_successor: { kind: "absent" as const } } }) };
+      record(next, { run: undefined });
+      if (!state.sending) void startFollow(next, "idle").read("share").catch(() => {});
     }
-    attempt = undefined;
-    const { effect: { run_id: runId }, conversation_id: conversationId } = end.answer;
-    const { request: _, ...known } = current;
-    const admitted = { ...withRun(known, runId, conversationId), runId };
-    record(admitted, { trying: false });
-    const reading = startFollow(admitted, "idle").read("share");
     publish();
-    // The Run exists, so its references go from the composer also after the end of the module.
-    notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
-    notify(() => sent.origin?.onAdmitted());
-    await reading;
-    change({ sending: false });
+    // The follow of the record reads its current turn.
+    if (run !== undefined && (!shows || state.sending)) void readStoppedRun(run).catch(reportError);
+  };
+
+  const sends = createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network: page,
+    kept, ending: ending.signal, reportError, onEnd: sendEnded, onOutcome: stoppedOutcome,
+    onStopped: (message) => set({ stopped: replacedBy(message) }),
+    onAdmitted: async ({ origin }, current, { run_id: runId, conversation_id: conversationId }) => {
+      const { request: _, replaced: __, ...known } = current;
+      const admitted = { ...withRun(known, runId, conversationId), runId };
+      record(admitted, { trying: false });
+      const reading = startFollow(admitted, "idle").read("share");
+      publish();
+      // The Run exists, so its references go from the composer also after the end of the module.
+      notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
+      notify(() => origin?.onAdmitted());
+      await reading;
+      change({ sending: false });
+    } });
+
+  /** The author ends a message that waits for the save, or a send with no answer. */
+  const endByAuthor = (cause: "stopped" | "left") => {
+    if (closed || sends.end({ cause }) || held === undefined) return;
+    const returned = takeHeld();
+    change({ shownSend: undefined });
+    returned();
   };
 
   const send = (input: SendInput): boolean => {
@@ -1086,35 +1083,34 @@ export function createAssistantRequestRecord({
     const takesOver = held !== undefined;
     held = undefined;
     const steps = { onAdmitted, onReturned, unavailable: selected?.unavailable };
-    const sent: Attempt = { loop: new AbortController(), request: new AbortController(),
-      origin: { reference: state.reference, run: state.run, ...steps } };
-    attempt = sent;
+    const sending = sends.begin({ reference: state.reference, run: state.run, ...steps });
     set({ sending: true, trying: true, status: "", failure: undefined, shownSend: exchange });
     const firstRequest = async () => {
       // The caller takes the message from the composer first, and the key of a stopped message closes.
-      const stopped = settling === undefined ? readStoppedMessage(storage, scope) : undefined;
-      if (stopped !== undefined) settle(stopped);
-      await settling;
-      if (closed || attempt !== sent) return;
+      const known = await sends.settled();
+      if (closed || !sends.goes(sending)) return;
+      if (!known) {
+        sends.end({ cause: "not_started" });
+        return;
+      }
       const { reference, run } = state;
       const idempotencyKey = uuidV7(cryptoImpl);
-      // The close of the key can show the Run of the stopped message, which this message then follows.
+      // The Run of the stopped message can be the last turn now, which this message then follows.
       const next: RequestReference = { scope, correlationId: uuidV7(cryptoImpl), idempotencyKey,
-        ...(regenerate === true ? exchange : { ...nextExchange(exchangeInput), sentAt: exchange.sentAt! }) };
+        ...nextExchange(exchangeInput), sentAt: exchange.sentAt! };
       const request = requestOf(next, reference?.runId, input);
       const current = { ...next, idempotencyKey, request };
       // Only this write must pass: without the record, a reload cannot go on with the send.
       try {
         store(current);
       } catch {
-        endSend(sent, { open: false, status: regenerate === true ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE });
+        sends.end({ cause: "not_started" });
         return;
       }
-      sent.current = current;
-      sent.origin = { reference, run, ...steps };
+      Object.assign(sending.origin!, { reference, run });
       set({ reference: current, run: undefined, shownSend: undefined,
         ...(regenerate === true ? { stopped: undefined } : {}) });
-      const answered = sendUntilAnswered(sent, current, true);
+      const answered = sends.go(sending, current, true);
       publish();
       notify(() => onRecorded?.(), "evenAfterClose");
       await answered;
@@ -1142,8 +1138,7 @@ export function createAssistantRequestRecord({
       storedRuns = state.reference?.history?.map((exchange) => exchange.runId) ?? [];
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
-      const stopped = readStoppedMessage(storage, scope);
-      if (stopped !== undefined) settle(stopped);
+      sends.start();
       if (state.reference === undefined) {
         storedReadDone = true;
         openAddress();
@@ -1163,14 +1158,13 @@ export function createAssistantRequestRecord({
         addressTaken = true;
         storedReadDone = true;
         const current = state.reference;
-        attempt = { current, loop: new AbortController(), request: new AbortController() };
         if (idempotencyKey === undefined || request === undefined) {
           // A record of an earlier release has no request to send again.
-          endSend(attempt, { status: "", open: false });
+          void sendEnded({ current }, { cause: "stopped" }).catch(reportError);
           return;
         }
         set({ sending: true, trying: true });
-        void sendUntilAnswered(attempt, { ...current, idempotencyKey, request }, false).catch(reportError);
+        void sends.go(sends.begin(undefined), { ...current, idempotencyKey, request }, false).catch(reportError);
         publish();
         return;
       }
@@ -1193,7 +1187,7 @@ export function createAssistantRequestRecord({
     },
     select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { chosen: true }),
     send,
-    stop: () => { stop(); },
+    stop: () => endByAuthor("stopped"),
     hold(input) {
       if (closed || state.sending || state.opening !== undefined || unresolved(state)
         || (input.regenerate === true ? !regenerable(state) : input.message.length === 0)) {
@@ -1222,7 +1216,7 @@ export function createAssistantRequestRecord({
     },
     newConversation() {
       if (closed || exitsLocked(state) || state.opening !== undefined) return;
-      stop(true);
+      endByAuthor("left");
       const { reference } = state;
       if (closed || reference === undefined) return;
       addressTaken = true;
@@ -1274,8 +1268,6 @@ export function createAssistantRequestRecord({
     setStatus: (status) => change({ status }),
     close() {
       closed = true;
-      // A request on its way stays: it can still reach the Server. The next module sends it again.
-      attempt?.loop.abort();
       ending.abort();
       selection += 1;
       follow?.follow.close();

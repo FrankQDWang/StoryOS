@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 mod accept_proposal;
 mod acknowledgement_hold;
+mod agent_run_key_close;
 mod agent_run_shown;
 #[cfg(unix)]
 mod agent_trace;
@@ -98,11 +99,12 @@ pub use web_assets::WebAssetSet;
 pub use web_host::router_with_web;
 
 use accept_proposal::accept_proposal;
+use agent_run_key_close::close_agent_run_key;
 use author_edit::apply_author_edit;
 use author_edit_outcome::close_author_edit_key;
 use cancel_agent_run::cancel_agent_run;
 use chapter::get_chapter;
-use create_agent_run::{close_agent_run_key, create_agent_run, get_agent_run};
+use create_agent_run::{create_agent_run, get_agent_run};
 use create_chapter::create_chapter;
 use create_project::create_project;
 use create_volume::create_volume;

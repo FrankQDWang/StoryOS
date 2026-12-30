@@ -6,7 +6,7 @@ use storyos_application::{
 };
 
 use super::contention::contended;
-use super::idempotency_key::{KeyState, SAVE_IN_PROGRESS, claim_key};
+use super::idempotency_key::{KEY_IN_PROGRESS, KeyState, claim_key};
 use super::records::{ProjectRead, read_counters, read_project};
 use super::skeleton::{record_ids, record_result};
 use super::{
@@ -89,7 +89,7 @@ async fn claim_and_settle<C: ProjectCommand>(
         match key? {
             KeyState::FirstUse => {}
             KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
-            KeyState::InProgress => return Err(unavailable(SAVE_IN_PROGRESS).into()),
+            KeyState::InProgress => return Err(unavailable(KEY_IN_PROGRESS).into()),
             KeyState::Closed => return Err(ProjectCommandError::NotApplied.into()),
         }
         let project = project?;

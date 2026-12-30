@@ -35,7 +35,7 @@ import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import { LONG_SAVE_MS, useLasts } from "./save-state-line.tsx";
-import { NO_CONNECTION_SENTENCE, ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
+import { ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -193,6 +193,8 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [started, setStarted] = useState(false);
+  // A steering input has no answer of the Server for a long time.
+  const [steeringWaits, setSteeringWaits] = useState(false);
   // The count of the requests for the focus of the message field: after 从这里分出新对话, and when the button 回到底部
   // goes while it has the focus.
   const [fieldFocus, setFieldFocus] = useState(0);
@@ -735,7 +737,7 @@ export function WritingAssistantPanel({
               during the open. */}
           {opening !== undefined ? opening.read === undefined && opening.through === undefined
             ? <p role="status">正在打开对话…</p> : null
-            : status === NO_CONNECTION_SENTENCE ? <SendWaitsLine connection status />
+            : steeringWaits ? <SendWaitsLine connection status />
               : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
@@ -753,7 +755,7 @@ export function WritingAssistantPanel({
             keepEffort(context.scope, value);
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
-          onControlHeld={(held) => requests?.holdControl(held)}
+          onControlHeld={(held) => requests?.holdControl(held)} onNoConnection={setSteeringWaits}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this

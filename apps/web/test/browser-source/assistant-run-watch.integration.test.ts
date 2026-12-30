@@ -698,6 +698,26 @@ it("tells after 30 seconds that a steering input has no answer, and 停止 keeps
     muted: "work-live", shimmer: null }, text: "Shorter.", stored: null, again: true, unexpected: [] });
 });
 
+it("cancels the Run of a steering input with no answer at a 停止 before the first read of the Run after a reload", async () => {
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), () => new Promise(() => {}), ok(runRead("cancelled"))] });
+  const first = await mount(server);
+  await until(() => server.watch.open === 1);
+  const field = (panel: typeof first.panel) => panel.host.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(first.panel), "Shorter.");
+    field(first.panel).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { first.panel.host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
+  await until(() => server.letters() === "RWS");
+  const reload = await first.reload();
+  await until(() => server.letters() === "RWSRS");
+  await reload.cancel();
+  await until(() => server.letters() === "RWSRSXR" && !reload.state().working);
+
+  expect({ text: field(reload.panel).value, stored: sessionStorage.getItem(CONTROL), unexpected: server.unexpected })
+    .toEqual({ text: "Shorter.", stored: null, unexpected: [] });
+});
+
 // #2226: a reload of the page is the way back from each state that reads no more. A step of the follow stopped on 404
 // `resource_unavailable` (P3). The panel of the reload reads the Run of the stored record.
 const STOP_404 = problem(404, "resource_unavailable");

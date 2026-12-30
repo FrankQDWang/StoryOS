@@ -112,7 +112,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       }
       if (delivery === "refused") {
         await route.fulfill({ status: 404, contentType: "application/problem+json",
-          body: JSON.stringify({ schema_id: "storyos.problem.v1", code: "conversation_not_found", message: "No." }) });
+          body: JSON.stringify({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." }) });
         return;
       }
       keys.add(route.request().headers()["idempotency-key"]);

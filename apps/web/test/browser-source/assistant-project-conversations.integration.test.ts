@@ -111,6 +111,8 @@ async function openPanel(setup: Setup) {
   const started = setup.started ?? "2026-11-16T09:30:00.000Z";
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
+  // The key of the stored message, and each key that went to the Server.
+  const keys = new Set([id("f92")]);
   const watch = runWatchFake();
   const unexpected: string[] = [];
   // A settled Run has an advisory decision, and its results end with the final answer, as the Server gives them.
@@ -170,7 +172,8 @@ async function openPanel(setup: Setup) {
       await setup.runHeld;
       return jsonResponse(runRead(read));
     }
-    if (/^POST \/agent-run-outcomes\/[^/]+\/close$/.test(name)) return jsonResponse({
+    if (name === "POST /agent-runs") keys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
+    if ([...keys].some((key) => name === `POST /agent-run-outcomes/${key}/close`)) return jsonResponse({
       schema_id: "storyos.command.close-agent-run-key.response.v1", correlation_id: id("f94"), project_scope: scope,
       outcome: { outcome_kind: "closed" } });
     if (setup.lost !== undefined && name === "POST /agent-runs") throw new TypeError("Failed to fetch");

@@ -11,25 +11,29 @@ export const DECISION_RETRY_LIMIT_MS = 60_000;
 
 /** A `fetch` that `signal`, or the signal of a call, stops: its request ends, also while its body arrives, and its promise is refused. */
 export function stoppedFetch(fetchImpl: typeof fetch, signal: AbortSignal): typeof fetch {
-  return (input, init) => new Promise<Response>((resolve, reject) => {
+  return (input, init) => {
     const request = new AbortController();
-    for (const each of [signal, init?.signal]) {
-      const stop = () => {
-        request.abort(each?.reason);
-        reject(each?.reason);
-      };
-      if (each?.aborted === true) {
-        stop();
-        return;
+    const ended = new AbortController();
+    return new Promise<Response>((resolve, reject) => {
+      for (const each of [signal, init?.signal]) {
+        const stop = () => {
+          request.abort(each?.reason);
+          reject(each?.reason);
+        };
+        if (each?.aborted === true) {
+          stop();
+          return;
+        }
+        // The signal can be of many requests, so the listener goes with the request.
+        each?.addEventListener("abort", stop, { once: true, signal: ended.signal });
       }
-      each?.addEventListener("abort", stop, { once: true });
-    }
-    fetchImpl(input, { ...init, signal: request.signal }).then(async (response) => {
-      // The caller reads the body after the promise, so the promise waits for the whole body.
-      await response.clone().arrayBuffer();
-      resolve(response);
-    }).catch(reject);
-  });
+      fetchImpl(input, { ...init, signal: request.signal }).then(async (response) => {
+        // The caller reads the body after the promise, so the promise waits for the whole body.
+        await response.clone().arrayBuffer();
+        resolve(response);
+      }).catch(reject);
+    }).finally(() => { ended.abort(); });
+  };
 }
 
 /**
