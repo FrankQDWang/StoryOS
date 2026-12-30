@@ -79,7 +79,7 @@ pub(crate) fn of_proposal<'a>(back: &'a [PutBack], proposal_id: &str) -> Option<
 
 /// Gives the open suggestions `candidates` their state after `back`, and gives the Blocks that it
 /// takes out of a Proposal.
-pub(crate) fn apply(back: &[PutBack], candidates: &mut Vec<OpenCandidate>) -> BTreeSet<String> {
+pub(crate) fn apply(back: &[PutBack], candidates: &mut [OpenCandidate]) -> BTreeSet<String> {
     for candidate in candidates.iter_mut() {
         if let Some(back) = of_proposal(back, &candidate.proposal_id) {
             candidate.revision_id.clone_from(&back.revision_id);
