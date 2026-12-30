@@ -595,6 +595,7 @@ it("reads the open suggestions again at the next event after a Proposal read of 
   server.failNext(proposalRead(OWN.proposalId));
 
   await answerRun(server);
+  await expect.poll(() => server.requests.includes(proposalRead(OWN.proposalId))).toBe(true);
   const failed = workspace.card(OWN);
   await answerRun(server);
 
@@ -611,11 +612,30 @@ it("reads the open suggestions again at the next event after a Proposal read gav
   server.answerNext(proposalRead(OWN.proposalId), { ...OWN, decisionId: id("019") });
 
   await answerRun(server);
+  await expect.poll(() => server.requests.includes(proposalRead(OWN.proposalId))).toBe(true);
   const mismatched = workspace.card(OWN);
   await answerRun(server);
 
   await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
   expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: undefined, unexpected: [] });
+});
+
+it("reads the open suggestions again after an event that came before the answer of another source", async () => {
+  const server = fakeServer();
+  server.run = runRead("claimed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  server.store(OWN);
+  server.answerNext(proposalRead(OWN.proposalId), { ...OWN, decisionId: id("019") });
+  server.holdNext(proposalRead(OWN.proposalId));
+  await answerRun(server);
+  await expect.poll(() => server.held()).toBe(1);
+  await answerRun(server);
+  server.release(proposalRead(OWN.proposalId));
+
+  await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  expect({ reads: server.requests.filter((name) => name === proposalRead(OWN.proposalId)).length, unexpected: server.unexpected })
+    .toEqual({ reads: 2, unexpected: [] });
 });
 
 it("reads the open suggestions again at the next event after a Proposal read failed that a later refresh used",

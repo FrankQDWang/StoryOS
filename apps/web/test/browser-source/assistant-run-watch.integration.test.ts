@@ -94,12 +94,17 @@ const nextTask = () => new Promise((resolve) => {
   channel.port2.postMessage(undefined);
 });
 const task = () => act(async () => { await nextTask(); });
-/** Runs tasks until `done` gives true. Fails after 100 tasks. */
+/**
+ * Runs tasks until `done` gives true, for up to 4 s of real time. A task does not move the fake time. The browser reads the
+ * body of a response in its own steps, so a wait can take each number of tasks.
+ */
+const runs = async (done: () => boolean) => {
+  for (const end = performance.now() + 4_000; !done() && performance.now() < end;) await task();
+};
+/** As `runs`, and fails when the state did not come. */
 const until = async (done: () => boolean) => {
-  for (let turn = 0; !done(); turn += 1) {
-    if (turn === 100) throw new Error("The state did not come");
-    await task();
-  }
+  await runs(done);
+  if (!done()) throw new Error("The state did not come");
 };
 /**
  * Runs tasks until `done` gives true, and then one task more. The steps of the page after the read of a body are
@@ -798,7 +803,7 @@ it.each([
   await arrive(row, arrival, at);
   const observe = () => [at.server.letters(), at.panel.state().status.join(" "), at.panel.shown(), at.server.watch.open];
   const expected = [requests, status, shown, open];
-  for (let turn = 0; turn < 100 && JSON.stringify(observe()) !== JSON.stringify(expected); turn += 1) await task();
+  await runs(() => JSON.stringify(observe()) === JSON.stringify(expected));
 
   expect({ state: observe(), unexpected: at.server.unexpected }).toEqual({ state: expected, unexpected: [] });
 });

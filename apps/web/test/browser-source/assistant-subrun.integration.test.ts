@@ -93,12 +93,12 @@ function abortable(signal: AbortSignal | null | undefined, answer: Promise<Respo
 }
 
 /**
- * Runs the next task until `done` gives true. A state that does not come fails the test. `inAct` runs the tasks in the
+ * Runs the next task until `done` gives true. A state that does not come in 4 s of real time fails the test. `inAct` runs the tasks in the
  * act of the caller, so that React renders nothing until that act ends.
  */
 async function until(done: () => boolean, { inAct = false }: { inAct?: boolean } = {}) {
-  for (let turn = 0; !done(); turn += 1) {
-    if (turn === 100) throw new Error("The page did not come to the expected state");
+  for (const end = performance.now() + 4_000; !done();) {
+    if (performance.now() > end) throw new Error("The page did not come to the expected state");
     if (inAct) await nextTask();
     else await act(async () => { await nextTask(); });
   }
