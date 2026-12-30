@@ -391,6 +391,34 @@ it("holds a delete at 删除 with no question, and each 撤销 takes back the la
   expect(server.sent).toEqual([]);
 });
 
+// The foot stands in the list, and a rule for the rows of the list is not for 撤销.
+it("shows 撤销 in the foot of each list as a small button with a fill", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  try {
+    await loaded;
+    await openCharacters([ENTRIES[0]!, ENTRIES[1]!, character(5, "林舟"), character(8, "青石")]);
+    const form = (place: HTMLElement) => {
+      const button = place.querySelector<HTMLElement>("[data-memory-undo]")!;
+      const { height, width } = button.getBoundingClientRect();
+      const { backgroundColor, textAlign, fontSize } = getComputedStyle(button);
+      return { height, small: width < 60, fill: backgroundColor, textAlign, fontSize };
+    };
+    const fill = getComputedStyle(document.querySelector('[data-character-name][aria-current="true"]')!).backgroundColor;
+    const small = { height: 28, small: true, fill, textAlign: "center", fontSize: "13px" };
+    pressInFile(5, "delete");
+    await expect.poll(() => foot(characters())).toBe("已删除。撤销");
+    expect(form(characters()!)).toEqual(small);
+    await showSection("memory");
+    await remove(4);
+    await expect.poll(foot).toBe("已删除。撤销");
+    expect(form(section()!)).toEqual(small);
+  } finally {
+    styles.remove();
+  }
+});
+
 it("gives the focus to 撤销 when the last entry of the list goes, and to its row when 撤销 takes it back", async () => {
   const server = fakeServer([listed([ENTRIES[0]!, character(5, "林舟")])]);
   await settingsPage(server.fetchImpl);
