@@ -27,7 +27,7 @@ import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVe
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
-import { type CardPage, cardOf, cardsOf, controlsOf, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
+import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
 import { ACCEPTANCE_REFUSED_SENTENCE } from "./proposal-recovery-surface.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
@@ -360,7 +360,7 @@ export function BlockProposalDisplay({
   };
   /**
    * A read-only tab (ADR 0166), an Author Undo whose text the page does not know, or an accepted text that needs a reload:
-   * then no decision starts.
+   * then no decision starts, and no button of one is enabled.
    */
   const busy = () => !editsProject(scope.project_id) || notShown.length > 0
     || undosOf(decisions.snapshot().entries).some(({ closes }) => closes);
@@ -653,11 +653,7 @@ export function BlockProposalDisplay({
       .then(() => { setUnknownText((now) => now?.list === undefined ? undefined : now); });
   }, [suggestionList]);
 
-  const blockCounts = new Map<string, number>();
-  for (const block of editorProps.blocks) {
-    blockCounts.set(block.manuscript_block_id,
-      (blockCounts.get(block.manuscript_block_id) ?? 0) + 1);
-  }
+  const blockIds = new Set(editorProps.blocks.map((block) => block.manuscript_block_id));
   let projections: BlockProposalProjection[] = [];
   let unavailable: ProposalRead[] = [];
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
@@ -701,16 +697,15 @@ export function BlockProposalDisplay({
     // The list of the copy can be from before a Proposal that a Run reported.
     if (listedIds !== undefined && listAnsweredKey !== undefined && !listedIds.has(locator.proposalId)) continue;
     const anchored = proposal !== undefined
-      && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
-      && blockCounts.get(operation.manuscript_block_id) === 1
+      && hasPlace(proposal, operation, editorProps.blocks)
       && (safeToProject || targetsSaved(proposal)
         // An Undo that already shows changes the text of its Blocks before the save. Their cards stay.
         || undoneCards.some(({ blockId }) => blockId === operation.manuscript_block_id));
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
-        && !blockCounts.has(operation.manuscript_block_id)) {
+        && !blockIds.has(operation.manuscript_block_id)) {
         const { rejectEligible } = controlsOf(proposal, operation, cardPage);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
           blockId: operation.manuscript_block_id, rejectEligible });
@@ -729,7 +724,7 @@ export function BlockProposalDisplay({
     const own = writing?.candidates.get(`${card.proposalId}:${card.operationId}`);
     return own?.revisions.includes(card.revisionId) === true ? { ...card, text: own.text, localPending: true } : card;
   };
-  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: unknownUndoWaits,
+  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: busy(),
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: decided.length === 0 && undos.length === 0 && !editable && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true)
@@ -745,7 +740,7 @@ export function BlockProposalDisplay({
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
-  hasFocus.current = focus !== undefined && suggestionList !== undefined && blockCounts.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
+  hasFocus.current = focus !== undefined && suggestionList !== undefined && blockIds.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
     && openCandidates.some((item) => item.proposalId === focus.proposalId && item.operationId === focus.operationId);
   useEffect(() => {
     if (focus === undefined) return;
@@ -767,7 +762,8 @@ export function BlockProposalDisplay({
     focus: editorProps.focusProposal, local: { allRead: true, sessionOpen: true, editable: true }, isReplaced, lettersOf: () => undefined,
     isTaken: (proposal, operationId) => arrivingAway.some(({ act }) => isOf(act, proposal.proposal_id, operationId)) };
   // Its decisions wait for its open, and no letter goes into its candidates before that.
-  const arrivingCards = cardsOf(arriving?.suggestions ?? [], arrivingPage).map((card) => ({ ...card, candidateEditable: false }));
+  const { cards: arrivingCards } = withKeptCards({ cards: cardsOf(arriving?.suggestions ?? [], arrivingPage).map((card) => ({ ...card, candidateEditable: false })),
+    kept: [], undone: [], openCandidates: [], stopped: false, stops: busy(), isGone: () => false });
   /** The cards that the author sees. */
   const pressCards = arriving === undefined ? projections : arrivingCards;
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP_PROPOSAL, P, READ_B, RUN_START, SWITCH, openProposals, openWorkspace, seedSourceRun, suggestFromRun, LOCATION }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP_PROPOSAL, P, READ_B, RUN_START, SWITCH, UNDO, openProposals, openWorkspace, seedSourceRun, suggestFromRun, LOCATION }
   from "./chapter-arrival-harness.ts";
 import { askNewVersion, FIRST_PART, ONE, OTHER_PART, P2, PROPOSAL_READ, RECOVERY, ROUTES, THIRD_PART, TWO, cards, click, count, element, open, reroute,
   sentences, suggestOther, useDecisionPage, type Control, type Server, type Workspace } from "./decision-page.ts";
@@ -298,6 +298,7 @@ it.each([["a read", [], ["First new.!"]], ["no read", [LIST, PROPOSAL_READ], [nu
     await arrives(workspace);
     await opens(workspace);
     await expect.poll(() => element(".block-proposal-text")?.textContent).toBe("First new.!");
+    await frames(2);
     expect(seen().flat()).toEqual(expected);
   });
 
@@ -425,6 +426,23 @@ it("keeps the read that the pointer started on one Chapter when the page goes to
   workspace.button(CHAPTER_C).click();
   await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter C", [THIRD_ID]]);
   expect([arriving(workspace), count(workspace.server.requests, read)]).toEqual([true, 1]);
+});
+
+it("disables the buttons of the cards that ⌘Z of a delete shows, until its answer", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { sessionBases: true, deleteChapter: true, undoEdits: true }); });
+  await expect.poll(() => workspace.server.answered.includes(PROPOSAL_READ)).toBe(true);
+  await frames(3);
+  for (const row of [`[data-chapter-menu="${CHAPTER}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
+  await workspace.opened("Chapter B");
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  workspace.server.hold(UNDO);
+  await undo();
+  await expect.poll(() => [workspace.server.isHeld(UNDO), workspace.shown().title, cards()]).toEqual([true, "Chapter A", [FIRST]]);
+  expect(buttons()).toEqual({ accept: true, reject: true });
+  workspace.server.release(UNDO);
+  await expect.poll(buttons, { timeout: 5_000 }).toEqual(READY);
+  await press("accept");
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("First new.\nSecond\nThird");
 });
 
 it("shows no card of an earlier list when the list of the Chapter is too long to be complete", async () => {
