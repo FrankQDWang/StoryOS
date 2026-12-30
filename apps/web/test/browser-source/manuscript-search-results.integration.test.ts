@@ -6,7 +6,7 @@ import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, READ_B, READ_C, SWITCH, SESSION_READ, AUTHOR_EDITS, type Text, searchMatch,
   useArrivalWorkspace,
-  journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
+  journalFaults, openWorkspace, openProposals, JUMP, suggestFromRun,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
@@ -294,11 +294,11 @@ it.each([
 it("opens no Chapter for a Proposal navigation that started during a switch in the contents before a click on a result"
   + " of the Arriving Chapter", async () => {
   const workspace = await openWorkspace((server) => {
-    seedRun(server, CHAPTER_C, [RETURN_C]);
+    suggestFromRun(server);
     server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
     server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6)];
   });
-  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+  await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
@@ -306,7 +306,7 @@ it("opens no Chapter for a Proposal navigation that started during a switch in t
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   // The navigation to Chapter C starts during the switch and waits for its Chapter read.
   workspace.server.hold(READ_C);
-  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+  workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
 
   (await resultIn(workspace, CHAPTER_B)).click();
@@ -427,12 +427,12 @@ it.each([
   { stage: "command", result: "Chapter B", switches: [[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]] },
 ] as const)("selects the match in $result of a result clicked while the $stage of a Proposal navigation waits",
   async ({ stage, result, switches }) => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); withMatches(server); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); withMatches(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     const rows = await searchFor(workspace, "星辰");
     const held = stage === "command" ? SWITCH : READ_C;
     workspace.server.hold(held);
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
 
     rows[Object.keys(MATCH).indexOf(result)]!.click();

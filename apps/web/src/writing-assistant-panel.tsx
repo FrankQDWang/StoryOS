@@ -34,7 +34,7 @@ import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
-import { ProcessingLine, RunWorkList } from "./run-work-list.tsx";
+import { ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -73,6 +73,8 @@ export type AssistantContext = {
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. The composer then waits for it. */
   waitsForSave?: boolean;
+  /** True when a text of the author waits for its save for 5 s with no applied save, the time of 保存中. */
+  textSavesSlowly?: boolean;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -513,6 +515,8 @@ export function WritingAssistantPanel({
   const expected = currentTerminal ? undefined
     : run !== undefined && currentRun === run ? run.run_id : started ? current?.runId : undefined;
   useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
+  // A message or a 重新生成 that waits before its send.
+  const held = shownSend !== undefined && !sending;
   // The panel waits for the Run of the current turn: the live line shows.
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
@@ -588,7 +592,7 @@ export function WritingAssistantPanel({
         <header className="agent-header">
           <strong>写作助手</strong>
           <SymbolButton name="新对话" data-assistant-new-conversation=""
-            disabled={reference === undefined || exitsLocked || busy || reference.conversationChoice === "new"}
+            disabled={exitsLocked || busy || !held && (reference === undefined || reference.conversationChoice === "new")}
             onClick={() => requests?.newConversation()}><PlusSymbol /></SymbolButton>
           <SymbolButton ref={historyControl} name="历史对话" data-assistant-conversation-history=""
             aria-haspopup="menu" aria-expanded={listOpen} disabled={historyLocked}
@@ -622,7 +626,7 @@ export function WritingAssistantPanel({
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
-                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
+                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
                     : exchange.run !== undefined && answerText(exchange.run) !== undefined
@@ -638,7 +642,7 @@ export function WritingAssistantPanel({
                     : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
+                      suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />}
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
@@ -667,6 +671,7 @@ export function WritingAssistantPanel({
               {currentRun !== undefined || !waiting ? null
                 : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+                  : held && context?.textSavesSlowly === true ? <SendWaitsLine />
                   // The time of the row is the start of its Run. A send has no Run yet.
                   : <ProcessingLine startedAt={shownOpening === undefined ? undefined : newestRow?.created_at} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
@@ -676,7 +681,7 @@ export function WritingAssistantPanel({
                   : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
                     catalog={skills}
                     history={false}
-                    tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
+                    tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
                     when the Run settles (issue 2524). */}
@@ -699,7 +704,7 @@ export function WritingAssistantPanel({
                   {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
+                      onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}

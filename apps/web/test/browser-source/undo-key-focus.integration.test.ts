@@ -6,8 +6,8 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace,
-  refusedSave, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, READ_C, JUMP, SESSION_READ, SWITCH, UNDO, openWorkspace,
+  refusedSave, suggestFromRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { createsD, rename } from "./undo-decision-page.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -393,9 +393,9 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     focused().blur();
   } },
   { step: "the page opens the Chapter of a result", name: READ_C, title: "Chapter C",
-    prepare: (server) => { seedRun(server, CHAPTER_C, [RETURN_C]); }, enter: async ({ server, shown }) => {
+    prepare: (server) => { suggestFromRun(server); }, enter: async ({ server, shown }) => {
     server.hold(READ_C);
-    await click("[data-proposal-return]");
+    await click(JUMP);
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
     expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
   } },
@@ -423,20 +423,20 @@ it.each(OPEN_STEPS)("does a press one time at the end when $step", async ({ name
 it.each([
   ["fails", async ({ server }) => {
     server.refuse.add(READ_C);
-    await click("[data-proposal-return]");
+    await click(JUMP);
     await expect.poll(() => element('.editor-panel [role="alert"]')).not.toBeNull();
   }],
   // The read of Chapter C has no answer here.
   ["ends by the choice of another Chapter", async ({ server, button, shown, ready }) => {
     server.hold(READ_C);
-    await click("[data-proposal-return]");
+    await click(JUMP);
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
     await userEvent.click(button(CHAPTER_B));
     await expect.poll(() => [shown().title, shown().editable, "arriving" in ready()]).toEqual(["Chapter B!", true, false]);
   }],
 ] satisfies [string, Place][])("starts one Author Undo after the opening of the Chapter of a result %s", async (
   _name, end) => {
-  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
+  const workspace = await typed((server) => { suggestFromRun(server); });
   await end(workspace);
   await pageBody(workspace);
   await undoesOnce(workspace);
@@ -444,14 +444,14 @@ it.each([
 });
 
 it("does a press one time after the opening of the Chapter of a result that fails again", async () => {
-  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
+  const workspace = await typed((server) => { suggestFromRun(server); });
   // The second failure shows the sentence of the first one, so it changes no state of the page.
   workspace.server.refuse.add(READ_C);
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await expect.poll(() => workspace.shown().alert).toBe("无法打开候选位置。");
   workspace.server.refuse.delete(READ_C);
   workspace.server.hold(READ_C);
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
   expect(await undo()).toEqual({ cancelled: true, undoing: true });
   workspace.server.refuse.add(READ_C);
@@ -460,9 +460,9 @@ it("does a press one time after the opening of the Chapter of a result that fail
 });
 
 it("shows only why the editor stopped when a press waited for an opening with no answer", async () => {
-  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.lostSwitch = 2; });
+  const workspace = await typed((server) => { suggestFromRun(server); server.lostSwitch = 2; });
   workspace.server.hold(SWITCH);
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   expect(await undo()).toEqual({ cancelled: true, undoing: true });
   workspace.server.release(SWITCH);

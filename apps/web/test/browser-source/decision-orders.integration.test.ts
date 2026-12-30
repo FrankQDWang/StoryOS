@@ -2,10 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, SWITCH, VOLUME, suggestBlockEdit } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, JUMP, PROPOSAL, READ_B, SWITCH, VOLUME, suggestBlockEdit, suggestFromRun } from "./chapter-arrival-harness.ts";
 import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
   PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
-  useDecisionPage, withReturn, type Workspace, type Server, type Control }
+  useDecisionPage, type Workspace, type Server, type Control }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -107,10 +107,10 @@ it.each(["accept", "type"])("row 2: the other candidate takes %s after that", as
     await expect.poll(() => element(".block-proposal-text")!.textContent).toContain("Q");
   }
 });
-it("row 2: a return to a candidate during 拒绝 opens its Chapter after it", async () => {
-  const workspace = await open(ONE, withReturn);
+it("row 2: a jump to a candidate during 拒绝 opens its Chapter after it", async () => {
+  const workspace = await open(ONE, suggestFromRun);
   await decide(workspace, "reject");
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await frames(10);
   expect([alert(workspace), sends(workspace, SWITCH)]).toEqual([undefined, 0]);
   await answer(workspace, "reject");

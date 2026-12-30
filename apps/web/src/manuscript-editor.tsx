@@ -584,11 +584,7 @@ export function ManuscriptEditor({
 
   useEffect(() => {
     editor?.setEditable(editable);
-    // A read-only Arriving Chapter keeps the focus of a click, for the caret at the start of input (#1934).
-    if (editor === null || arrival === undefined) return;
-    if (editable) editor.view.dom.removeAttribute("tabindex");
-    else editor.view.dom.tabIndex = -1;
-  }, [editable, editor, arrival]);
+  }, [editable, editor]);
 
   useLastPlace(editor, { places: lastPlace, editable, jumps: initialSelection !== undefined || focusPlace !== undefined,
     goesOn: keptCaret?.current !== undefined, arrives: arrival !== undefined });

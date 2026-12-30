@@ -54,7 +54,7 @@ function resultKey(result: ShownResult, index: number): string {
  * Proposals and that list, and each keeps its place and its rows when the Run settles. Only a Research Artifact,
  * which shows from the end, takes the list to its own place.
  */
-export function RunResultList({ run, answer = 0, results, context, history, tree, suggestions, sourceChapterId, onNavigate, catalog }: {
+export function RunResultList({ run, answer = 0, results, context, history, tree, suggestions, onNavigate, catalog }: {
   run: ShownRun;
   /** The place of the current answer among the answers of the Run (`nextAnswer`), for its pace. */
   answer?: number;
@@ -65,7 +65,6 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
   history: boolean;
   tree: GetManuscriptTreeResponse | undefined;
   suggestions?: OpenSuggestions | undefined;
-  sourceChapterId: string;
   onNavigate: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const settled = settledRun(run);
@@ -90,7 +89,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
     {result.kind === "research_artifact" && context !== undefined
       ? <ResearchTurn context={context} run={run} artifactId={result.research_artifact_id} /> : null}
     {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree} decided={context?.decided} suggestions={suggestions}
-      sourceChapterId={sourceChapterId} onNavigate={onNavigate} /> : null}
+      onNavigate={onNavigate} /> : null}
   </Fragment>)}
   {callLines === undefined ? null
     : <p className="assistant-result" data-assistant-result={history ? undefined : ""}>{callLines}</p>}
