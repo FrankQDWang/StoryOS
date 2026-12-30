@@ -357,7 +357,7 @@ it("reads the later text of another tab during a restore", async () => {
   await workspace.typeAtEnd("!");
   // The save of the letter goes before the restore, and it finds the later text.
   await click("[data-undo-delete]");
-  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter A", body: "Base~", editable: true });
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter A", body: "Base~!", editable: true });
   expect(workspace.server.isHeld(restoreOf(CHAPTER_C))).toBe(true);
   workspace.server.release(restoreOf(CHAPTER_C));
   await quiet();
