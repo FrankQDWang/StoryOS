@@ -580,9 +580,9 @@ function ProjectEditorView({
   // The current Chapter changes.
   const structureInFlightRef = useRef(false);
   // That, or a delete waits in the queue or runs.
-  const removalWaits = (entries = authorQueue.snapshot().entries) => deleteRunsRef.current
+  const deleteWaits = (entries = authorQueue.snapshot().entries) => deleteRunsRef.current
     || entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
-  const structureRuns = () => structureInFlightRef.current || removalWaits();
+  const structureRuns = () => structureInFlightRef.current || deleteWaits();
   // The Server does not have the Chapter before the answer of its restore.
   const restoreWaits = (chapterId: string) => authorQueue.snapshot().entries.some((entry) =>
     isCommand(entry) && entry.act.kind === "restore" && entry.act.target === chapterId);
@@ -1040,7 +1040,7 @@ function ProjectEditorView({
     if (shown?.chapterId === chapterId) return waitFor({ chapterId, contents }, chapterId);
     // The save of its letters needs its Editor Session, so a later choice waits for that. So does one during an Undo.
     if (shown?.hasInput() === true || shown?.ofUndo === true) return waitFor({ chapterId, contents, place, press }, undefined);
-    if (press === undefined && (removalWaits() || restoreWaits(chapterId))) return waitFor({ chapterId, contents, place }, undefined);
+    if (press === undefined && (deleteWaits() || restoreWaits(chapterId))) return waitFor({ chapterId, contents, place }, undefined);
     arrivals.leave();
     if (press !== undefined) {
       waitingStore.current = undefined;
@@ -1355,7 +1355,7 @@ function ProjectEditorView({
   // The Arriving Chapter opens when the Server has it and no other step runs. Each of these waits ends with a draw: the queue tells the
   // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
-    if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureInFlightRef.current || removalWaits(entriesBeforeOpen())
+    if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureInFlightRef.current || deleteWaits(entriesBeforeOpen())
       || decisionsHold() || undoRuns(entriesBeforeOpen())
       || undoOpensRef.current !== undefined || catchUpRef.current !== undefined
       || state.editor.kind !== "editor-ready" || writing === undefined || !editsProject(projectId)) return;
@@ -1378,7 +1378,7 @@ function ProjectEditorView({
   // The switch to this editor part ended, or an act of the queue, or the wait of an Arriving Chapter, so
   // the waiting selection runs.
   useEffect(() => { if (!structureRuns()) runWaiting(); },
-    [entries.length, decisionWaits, arriving === undefined, removalWaits()]);
+    [entries.length, decisionWaits, arriving === undefined, deleteWaits()]);
 
   // The row leaves the tree at the click (ADR 0123).
   const remove = (item: TreeItem, target: string) => {
