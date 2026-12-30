@@ -258,7 +258,7 @@ impl ProjectCommand for RejectProposalOperationsInput {
                        FROM storyos.proposal_operations AS operation
                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                         AND proposal_id = $3::text::uuid AND ",
-                    crate::put_back::in_open_proposal!("operation"),
+                    crate::open_candidates::in_open_proposal!("operation"),
                     " ORDER BY operation_id"
                 ),
                 &proposal,

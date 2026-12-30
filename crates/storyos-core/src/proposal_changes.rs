@@ -74,33 +74,27 @@ pub struct SuggestionState {
 pub struct ReplacedState {
     pub proposal_id: String,
     pub operation_id: String,
-    /// The Revision that the call made.
-    pub revision_id: String,
     /// The bundle policy of the Proposal before the call.
     pub bundle_policy: String,
     /// `None` for a Block that joined the Proposal in the call (ADR 0071).
     pub before: Option<SuggestionState>,
+    pub after: SuggestionState,
 }
 
-/// A stored step of one open suggestion.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SuggestionStep<T> {
-    /// A change of an answer of the turn that a version replaces.
-    Answer(T),
-    /// An edit or a decision of the author, or a change of an answer of another turn.
-    Other,
-}
-
-/// The changes of `newest_first` that a version of the turn takes back, the newest first: the state
-/// of before the last one goes back (ADR 0139). What another step made or decided stays, so only
-/// the changes after the newest other step go.
-pub fn changes_to_take_back<T>(newest_first: &[SuggestionStep<T>]) -> Vec<&T> {
-    (newest_first.iter())
-        .map_while(|step| match step {
-            SuggestionStep::Answer(change) => Some(change),
-            SuggestionStep::Other => None,
-        })
-        .collect()
+/// The state of the suggestion `present` when a version of the turn takes back `changes`, the
+/// newest first (ADR 0139). A change goes back only when the suggestion has the state that the
+/// change gave it, so a later text of the author stays. `None` takes the Block out of the Proposal.
+pub fn state_before<'a>(
+    present: &'a SuggestionState,
+    changes: &'a [ReplacedState],
+) -> Option<&'a SuggestionState> {
+    let mut state = Some(present);
+    for change in changes {
+        if state == Some(&change.after) {
+            state = change.before.as_ref();
+        }
+    }
+    state
 }
 
 #[cfg(test)]

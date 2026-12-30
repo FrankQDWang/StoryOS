@@ -5,20 +5,21 @@ use std::sync::Arc;
 
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunInput, ProjectAssistanceRecord,
-    ProjectCommandEnvelope, ProjectCommandError, RunPlace,
+    ProjectCommandEnvelope, ProjectCommandError, ProjectScope, RunPlace,
 };
-use storyos_core::{AgentRunKind, AssistanceAvailability, ConversationAdmission};
+use storyos_core::{
+    AdmittedSelection, AgentRunKind, AssistanceAvailability, ConversationAdmission,
+};
 
 use super::earlier_turns::{self, TurnsBefore};
 use super::{context, place, read, sequence_error, supersession, write};
-use crate::agent_run_current_candidate::{current_rows, follow_added};
 use crate::command_sequence::unavailable;
 use crate::listed_chapters::WorkingChapters;
 use crate::memory_entries::{NEWEST_MEMORY_REVISION, memory_head, read_memory_index};
 use crate::project_destination_binding::{binding_offers, insert_destination_binding};
 use crate::project_embedding_binding::{embedding_plan, insert_embedding_binding};
 use crate::project_research_binding::{ResearchPlan, insert_research_binding, research_plan};
-use crate::put_back::PutBack;
+use crate::put_back::PutBacks;
 use crate::skill_package_snapshot::{pin_skill_catalog, stored_digests};
 use crate::statement_cache::Client;
 use crate::update_project_assistance::{
@@ -41,7 +42,7 @@ pub(crate) struct StartReads {
     /// replaced answer can have changed.
     pub(super) references: Option<Vec<storyos_core::SelectionReference>>,
     /// The earlier suggestions that a version puts back.
-    back: Vec<PutBack>,
+    back: PutBacks,
     pub(super) facts: context::StartFacts,
 }
 
@@ -179,11 +180,7 @@ pub(super) async fn read(
             command.selection_references.as_deref(),
         ),
         crate::put_back::read(client, scope, place),
-        async {
-            let named = command.selection_references.iter().flatten();
-            let is_version = matches!(place, RunPlace::VersionOf { .. });
-            current_rows(client, scope, named.filter(|_| is_version)).await
-        },
+        first_references(client, scope, place),
     );
     let assistance = match assistance.map_err(unavailable)? {
         Some(row) => Some((
@@ -219,15 +216,10 @@ pub(super) async fn read(
     freed.extend(crate::put_back::apply(&back, &mut reserved.candidates));
     reserved.held.retain(|block_id| !freed.contains(block_id));
     (reserved.candidates).retain(|candidate| !freed.contains(&candidate.manuscript_block_id));
-    let mut references = command.selection_references.clone();
-    if let Some(references) = references
-        .as_mut()
-        .filter(|_| matches!(place, RunPlace::VersionOf { .. }))
-    {
-        let mut rows = referenced.map_err(unavailable)?;
-        rows.iter_mut().for_each(|row| row.put_back(&back));
-        follow_added(&rows, references);
-    }
+    let references = match referenced? {
+        Some(first) => Some(follow_put_back(command, first, &reserved.candidates)),
+        None => command.selection_references.clone(),
+    };
     Ok(StartReads {
         assistance,
         conversation,
@@ -241,6 +233,73 @@ pub(super) async fn read(
         back,
         facts,
     })
+}
+
+/// The references of the request of the first version of the turn, with the text of each candidate.
+async fn first_references(
+    client: &Client,
+    scope: &ProjectScope,
+    place: &RunPlace,
+) -> Result<Option<Vec<AdmittedSelection>>, ProjectCommandError> {
+    let RunPlace::VersionOf { run_id } = place else {
+        return Ok(None);
+    };
+    let row = client
+        .query_opt(
+            "SELECT (requirement.payload #> '{operation_requirement,selection_references}')::text
+               FROM storyos.agent_runs AS named
+               JOIN storyos.operation_requirements AS requirement
+                 ON (requirement.owner_user_id, requirement.project_id, requirement.run_id) =
+                    (named.owner_user_id, named.project_id,
+                     COALESCE(named.version_of_run_id, named.run_id))
+              WHERE (named.owner_user_id, named.project_id, named.run_id) =
+                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                AND requirement.requirement_role = 'primary' AND requirement.decision_position = 0",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    let stored: Option<String> = row.and_then(|row| row.get(/*idx*/ 0));
+    let first = stored.map(|stored| serde_json::from_str::<Option<Vec<_>>>(&stored));
+    Ok(first.transpose().map_err(unavailable)?.flatten())
+}
+
+/// The references of a version: each one follows its suggestion of `open`, and it keeps its range
+/// when the suggestion has the text that the first version referred to.
+fn follow_put_back(
+    command: &CreateAgentRunInput,
+    first: Vec<AdmittedSelection>,
+    open: &[storyos_core::OpenCandidate],
+) -> Vec<storyos_core::SelectionReference> {
+    let mut followed: Vec<_> = (command.selection_references.iter().flatten())
+        .map(|reference| AdmittedSelection {
+            reference: reference.clone(),
+            selected_text: None,
+            manuscript_block_ids: Vec::new(),
+            candidate_text: (first.iter())
+                .find(|admitted| admitted.reference == *reference)
+                .and_then(|admitted| admitted.candidate_text.clone()),
+        })
+        .collect();
+    let current: Vec<_> = (open.iter())
+        .map(|candidate| storyos_core::CurrentCandidate {
+            target: storyos_core::ProposalCandidateTarget {
+                proposal_id: candidate.proposal_id.clone(),
+                operation_id: candidate.operation_id.clone(),
+                revision_id: candidate.revision_id.clone(),
+            },
+            candidate_text: &candidate.candidate_text,
+        })
+        .collect();
+    storyos_core::follow_current_candidates(&mut followed, &current);
+    followed
+        .into_iter()
+        .map(|admitted| admitted.reference)
+        .collect()
 }
 
 /// Makes the deployment destination current with an available policy revision (ADR 0048).

@@ -70,13 +70,8 @@ pub(crate) async fn read_next(
         serde_json::from_str(&row.get::<_, String>(/*idx*/ 2))
             .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
     if let Some(added) = added.as_mut() {
-        let rows = crate::agent_run_current_candidate::current_rows(
-            client,
-            &claim.project_scope,
-            added.iter(),
-        )
-        .await?;
-        crate::agent_run_current_candidate::follow_added(&rows, added);
+        crate::agent_run_current_candidate::follow_added(client, &claim.project_scope, added)
+            .await?;
         crate::agent_run_current_chapter::follow_added(client, claim, added).await?;
     }
     let run_references = requirement
