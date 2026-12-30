@@ -248,10 +248,6 @@ async fn a_refused_and_a_cancelled_run_are_earlier_turns_and_a_continuing_reques
     let ordinary = next_run(&store, &admin, project, "483", "Make Mara older.", "486").await;
     let continuing = next_run(&store, &admin, project, "483", "Name the dog.", "487").await;
     let earlier = turns(&[
-        &[
-            ("author", "Help with this passage."),
-            ("answer", ADVISORY_TEXT),
-        ],
         &[("author", "Name the inn."), ("no_answer", "not_received")],
         &[("author", "Name the gull."), ("no_answer", "stopped")],
     ]);
@@ -274,10 +270,10 @@ async fn a_refused_and_a_cancelled_run_are_earlier_turns_and_a_continuing_reques
         ),
         (
             [AgentRunStatus::Refused, AgentRunStatus::Cancelled],
-            // The Run directly before it did not complete, so the request sends the full input.
-            json!([["decision", 0, false, earlier]]),
+            // The response of the first Run does not have the two turns after it.
+            json!([["decision", 0, true, earlier]]),
             json!([[0, &sources]]),
-            // The Run directly before it completed, and its response has each earlier turn.
+            // The response of the Run directly before it has each earlier turn.
             json!([["decision", 0, true, null]]),
         )
     );

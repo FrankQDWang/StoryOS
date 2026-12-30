@@ -1,12 +1,17 @@
-//! The next message after a turn with no answer (#2656): each such turn admits it, and its request
-//! sends the turn from the Host records.
+//! The next message after a turn with no answer (#2656): each such turn admits it. Its request
+//! continues the response of the latest completed Run, and sends each turn after that Run from the
+//! Host records.
 
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunReadSelection, NoContractFaults, ProjectScope, RunPlace, complete_agent_run,
+    AgentRunReadSelection, NoContractFaults, ProjectScope, RunPlace, SteerAgentRunInput,
+    complete_agent_run,
 };
-use storyos_core::{ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus};
+use storyos_core::{
+    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, SteerAgentRunConflict,
+    TransitionOutcome,
+};
 
 use super::tests::{Refusing, next_run, sent, status, turns};
 use crate::PostgresProjectReader;
@@ -17,7 +22,7 @@ use crate::shared_tests::agent_run_steering::{
 };
 use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_support::{CommandCall, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock};
 use crate::statement_cache::Client;
@@ -88,8 +93,8 @@ async fn left(admin: &Client, run_id: &str) -> Value {
     .await
 }
 
-/// After a stop at each moment of a Run, the next Run works, and its request sends the stopped turn
-/// and names no prior response. An open Proposal stays open, and a response that arrives after the
+/// After a stop at each moment of a Run, the next Run works. Its request continues the response of
+/// the completed Run and sends only the stopped turn. An open Proposal stays open, and a response that arrives after the
 /// stop stays evidence (ADR 0033).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -139,10 +144,7 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
         }
         let next_run = next_run(&store, &admin, project, first, "Name the dog.", next).await;
         late_response(&store, &admin, &scope, &stopped_run).await;
-        let earlier = turns(&[
-            &[("author", FIRST), ("answer", ADVISORY_TEXT)],
-            &[("author", message), ("no_answer", "stopped")],
-        ]);
+        let earlier = turns(&[&[("author", message), ("no_answer", "stopped")]]);
 
         assert_eq!(
             (
@@ -156,7 +158,7 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
             (
                 [AgentRunStatus::Cancelled, AgentRunStatus::Completed],
                 json!(expected),
-                json!([["decision", 0, false, earlier]]),
+                json!([["decision", 0, true, earlier]]),
             ),
             "{case}"
         );
@@ -276,11 +278,8 @@ async fn a_run_with_no_result_admits_the_next_message_and_a_new_version() {
                 json!([[
                     "decision",
                     0,
-                    false,
-                    turns(&[
-                        &[("author", FIRST), ("answer", ADVISORY_TEXT)],
-                        &[("author", script), ("no_answer", "not_received")],
-                    ])
+                    true,
+                    turns(&[&[("author", script), ("no_answer", "not_received")]])
                 ]]),
             ),
             "{script}"
@@ -344,18 +343,19 @@ async fn a_version_and_a_branch_send_the_stopped_turn_of_their_path() {
         ],
         [
             json!([["decision", 0, true, null]]),
-            json!([["decision", 0, false, turns(&stopped_turns[..2])]]),
-            json!([["decision", 0, false, turns(&stopped_turns[..2])]]),
+            json!([["decision", 0, true, turns(&stopped_turns[1..2])]]),
+            json!([["decision", 0, true, turns(&stopped_turns[1..2])]]),
             json!([["decision", 0, false, turns(&stopped_turns)]]),
         ]
     );
 }
 
-/// A compaction sends the message of a stopped turn with the earlier messages of the author. A stop
-/// after the compaction: the next Run sends each turn from the Host records, and no summary.
+/// A stop before a compaction: the summary does not have the stopped turn, so the later request
+/// sends it, and its earlier messages do not repeat it. A stop after a compaction: the next Run
+/// continues the response that has the summary.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_compaction_before_and_after_a_stopped_turn_keeps_the_message_of_the_author() {
+async fn a_stopped_turn_before_and_after_a_compaction_is_sent_one_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id, first) = queued(&store, "068").await;
@@ -363,37 +363,84 @@ async fn a_compaction_before_and_after_a_stopped_turn_keeps_the_message_of_the_a
     let project = (&scope, chapter_id.as_str());
     let stopped = admit(&store, project, ("068", "069"), "Name the inn.").await;
     cancel(&store, &scope, 0x0f90, &stopped).await;
-    next_run(&store, &admin, project, "068", NEXT, "06a").await;
     let compacts = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} Keep the voice.");
     let compacted = next_run(&store, &admin, project, "068", &compacts, "06b").await;
     let stopped_after = admit(&store, project, ("068", "06c"), "Name the gull.").await;
     cancel(&store, &scope, 0x0f91, &stopped_after).await;
     let next = next_run(&store, &admin, project, "068", "Name the dog.", "06d").await;
-    let earlier_messages = json_of(
+    let later_request = json_of(
         &admin,
-        "SELECT (payload #>> '{wire,serialized_payload}')::jsonb ->> 'earlier_author_messages'
-           FROM storyos.model_attempts
-          WHERE run_id = $1::text::uuid AND attempt_role = 'decision' AND decision_position = 0",
+        "SELECT jsonb_build_array(wire -> 'earlier_author_messages',
+                                  wire #> '{earlier_turns,turns}')::text
+           FROM (SELECT (payload #>> '{wire,serialized_payload}')::jsonb AS wire
+                   FROM storyos.model_attempts
+                  WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
+                    AND decision_position = 0) AS request",
         &[&compacted],
     )
     .await;
 
     assert_eq!(
-        (earlier_messages, sent(&admin, &next).await),
+        (later_request, sent(&admin, &next).await),
         (
-            json!([FIRST, "Name the inn.", NEXT]),
+            json!([
+                [FIRST],
+                [[["author", "Name the inn."], ["no_answer", "stopped"]]]
+            ]),
             json!([[
                 "decision",
                 0,
-                false,
-                turns(&[
-                    &[("author", FIRST), ("answer", ADVISORY_TEXT)],
-                    &[("author", "Name the inn."), ("no_answer", "stopped")],
-                    &[("author", NEXT), ("answer", ADVISORY_TEXT)],
-                    &[("author", &compacts), ("answer", ADVISORY_TEXT)],
-                    &[("author", "Name the gull."), ("no_answer", "stopped")],
-                ])
+                true,
+                turns(&[&[("author", "Name the gull."), ("no_answer", "stopped")]])
             ]]),
+        )
+    );
+}
+
+/// A steering input resumes a Run that a recovery paused only while it is the newest Run of its
+/// Conversation. Beside a newer Run, it gets the answer of an ended Run, and no Run changes.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_does_not_resume_a_paused_run_beside_a_newer_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, paused) = queued(&store, "0a6").await;
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs SET status = 'paused',
+                    settlement = '{\"kind\": \"unknown_create_successor\"}'
+              WHERE run_id = $1::text::uuid",
+            &[&paused],
+        )
+        .await
+        .unwrap();
+    let statuses = async || {
+        json_of(
+            &admin,
+            "SELECT jsonb_agg(status ORDER BY run_id)::text FROM storyos.agent_runs
+              WHERE project_id = $1::text::uuid",
+            &[&scope.project_id.as_ref()],
+        )
+        .await
+    };
+    let project = (&scope, chapter_id.as_str());
+    let newer = admit(&store, project, ("0a6", "0a7"), NEXT).await;
+    let steer = async |call: CommandCall<SteerAgentRunInput>| {
+        let answer = store.steer_agent_run(&call.envelope, &call.input).await;
+        answer.unwrap().outcome
+    };
+    let input = steering(&store, &scope, 0x0f98, &paused, "Keep the voice.", None).await;
+    let beside_live = (steer(input).await, statuses().await);
+    complete(&store, &admin, &scope, &newer).await;
+    let input = steering(&store, &scope, 0x0f99, &paused, "Keep the voice.", None).await;
+    let after_newer = (steer(input).await, statuses().await);
+
+    let ended = TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun);
+    assert_eq!(
+        (beside_live, after_newer),
+        (
+            (ended.clone(), json!(["paused", "queued"])),
+            (ended, json!(["paused", "completed"]))
         )
     );
 }
@@ -469,9 +516,9 @@ async fn only_a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
         )
     };
     let sent = format!(
-        "Assistant:\nKeep it.\n\n{}{}Author request:\n{NEXT}",
-        unanswered(2, "Name the inn."),
-        unanswered(3, "Name the dog.")
+        "are not here:\n{}{}Author request:\n{NEXT}",
+        unanswered(1, "Name the inn."),
+        unanswered(2, "Name the dog.")
     );
     assert!(text.contains(&sent), "{text}");
     assert_eq!(served.await.unwrap().len(), 5);

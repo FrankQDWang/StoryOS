@@ -159,7 +159,7 @@ existing dispositions. Every missing required case is `BLOCK-ALL`.
    submission has its own admission, manifest, Attempt, and usage. Summaries
    do not prove semantic equivalence or replace exact required current input.
 5. Separate confirmed reference expiry from unknown create. For expiry, prove
-   the prior Run completed, same permitted destination, current inputs,
+   the prior response is of a completed Run, same permitted destination, current inputs,
    authority and budget, fresh assembly, and a new RunStep/Invocation when the
    Effective Model Context changes. Missing required input or authority blocks
    automatic rebuild. Preserve conversation identity and historical evidence.

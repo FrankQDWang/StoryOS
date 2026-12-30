@@ -608,11 +608,6 @@ fn request_text(request: &CreateRequest) -> String {
         Some(format!("{heading}:\n{}", item.content))
     }));
     for item in &request.context {
-        if let Some(earlier) = &request.earlier_turns
-            && item.source_class == ContextSourceClass::AuthorInstruction
-        {
-            sections.push(earlier_turns_section(earlier));
-        }
         if item.source_class == ContextSourceClass::AuthorInstruction
             && !request.earlier_author_messages.is_empty()
         {
@@ -624,6 +619,12 @@ fn request_text(request: &CreateRequest) -> String {
                 .collect::<Vec<_>>()
                 .join("\n\n");
             sections.push(format!("{EARLIER_AUTHOR_MESSAGES_LABEL}:\n{messages}"));
+        }
+        // After a compaction, these turns are newer than the summary and the earlier messages.
+        if let Some(earlier) = &request.earlier_turns
+            && item.source_class == ContextSourceClass::AuthorInstruction
+        {
+            sections.push(earlier_turns_section(earlier));
         }
         let heading = match item.source_class {
             // The tool results, the Skill resources, the manuscript reads and searches, and the

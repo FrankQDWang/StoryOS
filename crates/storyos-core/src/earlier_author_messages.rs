@@ -30,11 +30,20 @@ pub struct EarlierAuthorMessage {
 
 /// Puts the newest of `messages` (oldest first) that fit the limit together into the later
 /// request `record`, oldest first, after its summary and before the current input. The Host takes
-/// whole messages from the newest, and the first message that does not fit ends the selection.
+/// whole messages from the newest, and the first message that does not fit ends the selection. A
+/// message of an earlier turn of `record` goes with its turn.
 pub fn keep_earlier_author_messages(
     record: &mut CurrentPassageAssemblyRecord,
     messages: &[EarlierAuthorMessage],
 ) {
+    let in_turn = |message: &EarlierAuthorMessage| {
+        (record.operation_requirement.earlier_turns.iter())
+            .flat_map(|earlier| &earlier.sources)
+            .any(|source| source.message_id == message.source.message_id)
+    };
+    let messages: Vec<_> = (messages.iter())
+        .filter(|message| !in_turn(message))
+        .collect();
     let mut total = 0;
     let mut first_kept = messages.len();
     for (index, message) in messages.iter().enumerate().rev() {

@@ -272,6 +272,7 @@ fn the_expected_input_of_a_pass_counts_each_section() {
         decision: Some(&record),
         declared_target_texts: &[],
         prior_reported_tokens: None,
+        held_turns: crate::HeldTurns::All,
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,

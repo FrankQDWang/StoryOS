@@ -187,8 +187,8 @@ fn holds_step_response(attempt: &ResponseAttemptFacts) -> bool {
 
 /// The Attempt whose response a request continues from, of `attempts` newest first. In its own
 /// Run a request continues from the latest bound response. Across Runs it continues only from the
-/// last response of the completed Run directly before it, so when that response has no binding the
-/// request has no prior response and sends the earlier turns (ADR 0102).
+/// last response of the latest completed Run, so when that response has no binding the request has
+/// no prior response and sends each earlier turn (ADR 0102).
 pub fn prior_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
     let index = attempts.iter().position(|attempt| match attempt.own_run {
         true => attempt.bound,

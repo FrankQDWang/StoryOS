@@ -192,6 +192,8 @@ pub struct CompactionRequestFacts<'a> {
     pub declared_target_texts: &'a [String],
     /// The reported input and output tokens of the prior response, or `None` when unreported.
     pub prior_reported_tokens: Option<u64>,
+    /// The earlier turns that the prior response has.
+    pub held_turns: crate::HeldTurns<'a>,
     /// The Decision of the prior response. The request sends the output of each of its calls.
     pub prior_decision_id: Option<&'a str>,
     /// Whether the prior response read the current input of the request.
@@ -246,6 +248,7 @@ impl<'a> CompactionRequestFacts<'a> {
             record,
             declared_target_texts: self.declared_target_texts,
             names_prior_response: true,
+            held_turns: self.held_turns,
             prior_decision_id: self.prior_decision_id,
             prior_input: self.prior_input,
             prior_response: self.prior_response,
@@ -560,15 +563,16 @@ pub fn summary_fits_item(decision: &crate::CurrentPassageAssemblyRecord, summary
 /// the same Conversation as the first selected item. The summary is a Derived Summary, so the
 /// sufficiency of the Exact Required input does not change. Each Tool result whose candidate in
 /// `candidates` has the stub form is a stub (ADR 0093). The summary replaces the
-/// earlier turns of the Conversation (ADR 0102).
+/// earlier turns that the compacted response has, `held_turns` (ADR 0102).
 pub fn later_request_record(
     decision: &crate::CurrentPassageAssemblyRecord,
     compaction_id: &str,
     summary: &str,
     candidates: &[crate::ToolResultCandidate<'_>],
+    held_turns: crate::HeldTurns<'_>,
 ) -> crate::CurrentPassageAssemblyRecord {
     let mut record = decision.clone();
-    crate::remove_earlier_turns(&mut record);
+    crate::earlier_turns::keep_missing_turns(&mut record, held_turns);
     crate::tool_result_context::stub_selected_results(&mut record, candidates);
     let token_count = crate::assemble_context::count_context_item_tokens(summary);
     record.considered.insert(

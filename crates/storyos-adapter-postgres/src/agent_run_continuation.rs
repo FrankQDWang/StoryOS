@@ -247,13 +247,12 @@ pub(crate) async fn load_prior_binding(
     conversation_id: &str,
 ) -> Result<Option<LoadedPrior>, CompleteAgentRunError> {
     // The facts of the candidates newest first: the bound Attempts of the Run of the request, and
-    // the Attempts of the last RunStep of the Run directly before it on the path, when that Run
-    // completed in its Conversation (ADR 0137). After another Run, the request sends the earlier
-    // turns, so the model gets each one. Core selects (ADR 0102).
+    // the Attempts of the last RunStep of the nearest completed Run before it on the path, in
+    // its Conversation (ADR 0137). Core selects (ADR 0102).
     let rows = client
         .query(
             concat!(
-                "WITH completed_before AS (
+                "WITH latest_completed AS (
                SELECT run.run_id, run.active_decision_position
                  FROM ",
                 crate::agent_run_path::run_path_rows!(
@@ -265,8 +264,9 @@ pub(crate) async fn load_prior_binding(
                  JOIN storyos.agent_runs AS run
                    ON (run.owner_user_id, run.project_id, run.run_id) =
                       ($1::text::uuid, $2::text::uuid, path.run_id)
-                WHERE path.depth = 1 AND path.conversation_id = $3::text::uuid
-                  AND run.status = 'completed')
+                WHERE path.depth > 0 AND path.conversation_id = $3::text::uuid
+                  AND run.status = 'completed'
+                ORDER BY path.depth LIMIT 1)
              SELECT attempt.attempt_role,
                     attempt.continuation_binding_id IS NOT NULL
                     AND attempt.dispatch_state = 'settled'
@@ -296,7 +296,7 @@ pub(crate) async fn load_prior_binding(
                       AND attempt.continuation_binding_id IS NOT NULL
                       AND attempt.dispatch_state = 'settled')
                      OR (run.run_id, attempt.decision_position) IN (
-                          SELECT run_id, active_decision_position FROM completed_before))
+                          SELECT run_id, active_decision_position FROM latest_completed))
               ORDER BY run.run_id DESC, attempt.decision_position DESC,
                        attempt.attempt_role = 'successor' DESC"
             ),

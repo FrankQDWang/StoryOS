@@ -91,7 +91,10 @@ impl ProjectCommand for SteerAgentRunInput {
         let active = (run.active_decision_position.parse::<u64>()).map_err(unavailable)?;
         // The input is after the active RunStep and after each earlier input.
         let input_position = active.max(reads.last_position) + 1;
-        let outcome = classify_steer_agent_run(run.lifecycle, SteeringReader::at(input_position));
+        let outcome = classify_steer_agent_run(
+            run.lifecycle,
+            SteeringReader::at(input_position, run.newer_run),
+        );
         let mut classification = Classification {
             outcome: outcome.map_applied(|applied| match applied {}),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),

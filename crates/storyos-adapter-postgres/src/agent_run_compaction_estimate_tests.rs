@@ -16,7 +16,9 @@ use storyos_core::{
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of, tool_loop_run};
-use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, queued, steering};
+use crate::shared_tests::agent_run_steering::{
+    AuthorAction, AuthorAt, Moment, cancellation, queued, steering,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::memory_capture::{project, run_capture, start};
@@ -92,7 +94,7 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, 
             // chain the facts of the full check: both send the full input.
             let input = match (chain.as_ref(), run.disclosure_request.as_ref()) {
                 (Some(chain), _) if !run.later_request => {
-                    let facts = super::request_facts(&run, chain, &targets, false);
+                    let facts = super::request_facts(claim, &run, chain, &targets, false);
                     facts.estimate().map(|estimate| estimate.input)
                 }
                 (_, Some(record)) => {
@@ -354,6 +356,29 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
         actual.push((name, pairs));
     }
+    // After a stopped turn, the first request continues the response of the completed Run and holds
+    // the stopped turn. The request after it holds no earlier turn.
+    {
+        let (scope, chapter_id, first) = queued(&store, "0a8").await;
+        complete(&store, &admin, &scope, &first).await;
+        let admit = |message, prefix| {
+            Admission {
+                message,
+                conversation: conversation_of("0a8"),
+                ..Default::default()
+            }
+            .admit(&store, &scope, &chapter_id, prefix)
+        };
+        let stopped = admit("Name the inn.", "0a9").await;
+        let cancel = cancellation(&store, &scope, 0x0fa0, &stopped).await;
+        store
+            .cancel_agent_run(&cancel.envelope, &cancel.input)
+            .await
+            .unwrap();
+        let run_id = admit("SCRIPT:read_chapter 1", "0aa").await;
+        let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
+        actual.push(("after a stopped turn", pairs));
+    }
 
     let sentence = Item::HostSentence(storyos_core::NO_FUNCTION_CALL_INPUT);
     assert_eq!(
@@ -430,6 +455,13 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
             (
                 "after a response with no reference",
                 vec![agree(vec![CURRENT])]
+            ),
+            (
+                "after a stopped turn",
+                vec![
+                    agree(vec![CURRENT, Item::CallOutput(0)]),
+                    agree(vec![Item::CallOutput(0)]),
+                ]
             ),
         ]
     );

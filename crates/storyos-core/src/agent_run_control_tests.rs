@@ -32,3 +32,14 @@ fn steering_of_a_terminal_run_conflicts() {
         );
     }
 }
+
+#[test]
+fn no_run_step_reads_an_input_of_a_run_beside_a_newer_run() {
+    assert_eq!(
+        [false, true].map(|newer_run| SteeringReader::at(1, newer_run)),
+        [
+            SteeringReader::OrdinaryRunStep,
+            SteeringReader::NoOrdinaryRunStep
+        ]
+    );
+}

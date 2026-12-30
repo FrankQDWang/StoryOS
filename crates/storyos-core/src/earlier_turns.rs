@@ -1,5 +1,5 @@
-//! The earlier turns of a Project Conversation that a decision request with a full input and no
-//! prior response sends from the Host records (ADR 0102).
+//! The earlier turns of a Project Conversation that a decision request sends from the Host records:
+//! each turn that its prior response does not have (ADR 0102).
 
 use serde::{Deserialize, Serialize};
 
@@ -175,11 +175,56 @@ pub fn is_earlier_turn(record: &CurrentPassageAssemblyRecord, item: &SelectedPro
         .any(|source| source.message_id == item.source_version)
 }
 
-/// The earlier turns that `record` selected, oldest first, or `None` when it selected none.
-pub fn earlier_turns_of(record: &CurrentPassageAssemblyRecord) -> Option<EarlierTurns> {
+/// The earlier turns that the prior response of a request has.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeldTurns<'a> {
+    /// The request has no prior response.
+    None,
+    /// The prior response is a response of the Run of the request.
+    All,
+    /// The prior response is the last response of this earlier completed Run.
+    Through(&'a str),
+}
+
+impl<'a> HeldTurns<'a> {
+    /// The turns that a response of `response_run` has for a request of `request_run`.
+    pub fn of_response(response_run: &'a str, request_run: &str) -> Self {
+        match response_run == request_run {
+            true => Self::All,
+            false => Self::Through(response_run),
+        }
+    }
+}
+
+/// The source of each message of the earlier turns of `record` that the prior response does not
+/// have. The limit takes the newest turns, so when it left out the Run of the response, each
+/// selected turn is after that Run.
+pub(crate) fn missing_sources<'r>(
+    record: &'r CurrentPassageAssemblyRecord,
+    held: HeldTurns<'_>,
+) -> &'r [EarlierTurnSource] {
+    let sources = (record.operation_requirement.earlier_turns.as_ref())
+        .map_or(&[][..], |earlier| &earlier.sources);
+    let first_missing = match held {
+        HeldTurns::None => 0,
+        HeldTurns::All => sources.len(),
+        HeldTurns::Through(run_id) => (sources.iter())
+            .rposition(|source| source.run_id == run_id)
+            .map_or(0, |last_held| last_held + 1),
+    };
+    &sources[first_missing..]
+}
+
+/// The earlier turns that `record` selected and that the prior response does not have, oldest
+/// first, or `None` when there is none.
+pub fn earlier_turns_of(
+    record: &CurrentPassageAssemblyRecord,
+    held: HeldTurns<'_>,
+) -> Option<EarlierTurns> {
     let earlier = record.operation_requirement.earlier_turns.as_ref()?;
+    let missing = missing_sources(record, held);
     let mut turns: Vec<EarlierTurn> = Vec::new();
-    for source in &earlier.sources {
+    for source in missing {
         let text = (record.selected.iter())
             .find(|item| is_earlier_turn(record, item) && item.source_version == source.message_id)?
             .content
@@ -200,15 +245,25 @@ pub fn earlier_turns_of(record: &CurrentPassageAssemblyRecord) -> Option<Earlier
             }),
         }
     }
-    Some(EarlierTurns {
+    let older_turns_left_out =
+        earlier.older_turns_left_out && missing.len() == earlier.sources.len();
+    (!turns.is_empty()).then_some(EarlierTurns {
         turns,
-        older_turns_left_out: earlier.older_turns_left_out,
+        older_turns_left_out,
     })
 }
 
-/// Removes the earlier turns from `record`. After a compaction of the Run is installed, the
-/// summary and the earlier author messages are in their place (ADR 0093).
-pub fn remove_earlier_turns(record: &mut CurrentPassageAssemblyRecord) {
+/// Keeps only the earlier turns of `record` that the compacted response does not have. The
+/// summary and the earlier author messages are in the place of the others (ADR 0093).
+pub(crate) fn keep_missing_turns(record: &mut CurrentPassageAssemblyRecord, held: HeldTurns<'_>) {
+    let missing = earlier_turns_of(record, held);
+    remove_earlier_turns(record);
+    if let Some(missing) = missing {
+        assemble_earlier_turns(record, &missing);
+    }
+}
+
+fn remove_earlier_turns(record: &mut CurrentPassageAssemblyRecord) {
     let Some(earlier) = record.operation_requirement.earlier_turns.take() else {
         return;
     };
