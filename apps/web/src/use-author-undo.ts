@@ -317,7 +317,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       const { editor: { current: editor } } = latest.current;
       const end = shows ? editor?.moves(move, step, pressed, step.candidate || isLast() ? entry.text!.places[0] : undefined) : "hidden";
       if (end === "moved") queue.dropUndo(key, "gone");
-      else if (end === "away") {
+      else if (end === "away" && move === "redo" && history.edits.waitsForDecision) {
+        // The 接受 before the press did not apply, so the step waits for the next one.
+        history.edits.took("undo", step);
+        queue.dropUndo(key, "gone");
+      } else if (end === "away") {
         if (move === "undo" && step.candidate && editor?.hasCard(step) === false) history.edits.toServer(step);
         else history.edits.drop(step);
         await goesOn("gone");

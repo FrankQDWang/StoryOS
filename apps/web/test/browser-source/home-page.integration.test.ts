@@ -248,11 +248,11 @@ const homeSentence = (root: HTMLElement) => root.querySelector(".project-create 
 // Issue 2576: a request with no answer ends the wait, as a failed one does.
 it.each([["an open", OPEN], ["a create", CREATE]])("ends %s that gets no answer", async (name, request) => {
   shortLimits();
-  const { root, sent } = await openHome(false, { request, gate: new Promise<void>(() => {}) });
+  const { root, sent, unexpected } = await openHome(false, { request, gate: new Promise<void>(() => {}) });
   press(root, name);
   await expect.poll(() => name === "an open" ? root.querySelector("h1")?.textContent : homeSentence(root))
     .toBe(name === "an open" ? "StoryOS 无法打开项目" : FAILED);
-  expect(sent.filter((item) => item === request)).toEqual([request, request]);
+  expect({ sent: sent.filter((item) => item === request), unexpected }).toEqual({ sent: [request, request], unexpected: [] });
 });
 
 // ADR 0123: one sentence below the create form from the click until the open or the create ends.

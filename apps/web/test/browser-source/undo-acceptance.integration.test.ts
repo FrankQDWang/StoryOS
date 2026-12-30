@@ -347,6 +347,32 @@ it("keeps the sentence for ⇧⌘Z when the second 接受 fails, and the author 
   await expect.poll(() => body(workspace)).toBe("First new. Rain fell.\nSecond\nThird");
 });
 
+it.each<[string, (init?: RequestInit) => Promise<Response> | Response]>([["gets no answer", lostAnswer],
+  ["is refused", () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request", message: "No." }, 422)],
+  ["conflicts", async (init) => jsonResponse(await acceptanceAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL,
+    { kind: "conflicted", reason: "changed_head" }))]])(
+  "keeps both sentences for ⇧⌘Z when ⇧⌘Z ⇧⌘Z came during the second 接受, which %s", async (_name, fails) => {
+    const workspace = await sentencesTakenBack();
+    let refuses = true;
+    reroute(workspace.server, ROUTES.accept, (before, init) => refuses ? fails(init) : before(init));
+    workspace.server.hold(ROUTES.accept);
+    await click("[data-proposal-accept]");
+    await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
+    await redo();
+    await redo();
+    workspace.server.release(ROUTES.accept);
+    await expect.poll(() => [body(workspace), buttons(), cards()], { timeout: 8000 }).toEqual([OLD, READY, PART]);
+    await frames(5);
+    refuses = false;
+    await accepted(workspace);
+    for (const text of ["First new. Rain fell.\nSecond\nThird", "First new. Rain fell.\n\nSecond\nThird"]) {
+      await redo();
+      await expect.poll(() => body(workspace)).toBe(text);
+    }
+    await undo();
+    await expect.poll(() => body(workspace)).toBe("First new. Rain fell.\nSecond\nThird");
+  });
+
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   ["a letter", async (workspace) => { await end(2); await userEvent.keyboard("x"); await rests(workspace); }, `${NEW}x`],
   ["a new small heading", async (workspace) => {
