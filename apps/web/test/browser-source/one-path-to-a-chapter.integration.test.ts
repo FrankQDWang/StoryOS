@@ -117,6 +117,31 @@ it("goes to the present card of a change that has a later version", async () => 
   expect([page.shown().title, page.shown().alert]).toEqual(["Chapter C", undefined]);
 });
 
+it.each([["the first jump", undefined], ["a jump back during the command to another Chapter", SWITCH],
+  ["a jump back after another Chapter opened", "open"]] as const)(
+  "tells at %s that a change is not open when the list has its Proposal and the read of it has the decision", async (_name, during) => {
+    const page = await start("the location of a change");
+    const row = target(page, "the location of a change");
+    if (during !== undefined) {
+      row.click();
+      await expect.poll(() => card()?.contains(getSelection()!.anchorNode)).toBe(true);
+      if (during === SWITCH) page.server.holdAnswer(SWITCH);
+      page.button(CHAPTER_B).click();
+      if (during === "open") await page.opened("Chapter B");
+      else await expect.poll(() => page.server.isHeld(during)).toBe(true);
+    }
+    const read = `GET ${P}/proposals/${JUMP_PROPOSAL}`;
+    const answers = page.server.routes.get(read)!;
+    page.server.routes.set(read, async (init) => {
+      const body = await (await answers(init)).json() as { proposal: { operations: object[] } };
+      for (const operation of body.proposal.operations) Object.assign(operation, { resolution: "rejected", reservation_state: "resolved" });
+      return jsonResponse(body);
+    });
+    await userEvent.click(row);
+    page.server.releaseAll();
+    await expect.poll(() => [page.shown().title, page.shown().alert, card()]).toEqual(["Chapter C", GONE, null]);
+  });
+
 it("goes to a change whose read fails at first, and tells that its text did not come", async () => {
   const page = await start("the location of a change");
   const read = `GET ${P}/proposals/${JUMP_PROPOSAL}`;

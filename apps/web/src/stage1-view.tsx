@@ -1551,7 +1551,8 @@ function ProjectEditorView({
             : selectedChapter.chapter.current_revision.revision_id}
           focusProposal={proposalFocus}
           onFocusSettled={(found) => {
-            if (focusSettled.current === proposalFocus) return;
+            // The part below an Arriving Chapter goes away, and it can have the Chapter from before.
+            if (focusSettled.current === proposalFocus || arrivals.now() !== undefined) return;
             focusSettled.current = proposalFocus;
             if (!found && !jumpEnded(proposalFocus)) showUntilAct("候选位置已变化，请检查本次结果。");
           }}
