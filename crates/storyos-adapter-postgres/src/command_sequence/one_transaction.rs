@@ -28,7 +28,7 @@ enum Claimed<T> {
 /// Settles one command in one transaction, or replays the Receipt of its key. The snapshot of the
 /// transaction comes before the locks of its reads, so a transaction that waited for another
 /// command, or for another request with its key, can fail to serialize. It then runs one more time
-/// and sees the committed state. `CommandSpec::contention_refusal` has no use here.
+/// and sees the committed state.
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),

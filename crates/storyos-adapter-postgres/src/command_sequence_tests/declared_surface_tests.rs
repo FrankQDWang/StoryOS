@@ -37,7 +37,6 @@ impl ProjectCommand for DeclaredRename {
         activity_kind: "project_updated",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: DECLARED_PAYLOAD,
     };
     type Error = ProjectCommandError;

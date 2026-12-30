@@ -62,7 +62,7 @@ impl<C: ProjectCommand> Failing<C> {
 }
 
 impl<C: ProjectCommand> ProjectCommand for Failing<C> {
-    const SPEC: CommandSpec<C::Error> = C::SPEC;
+    const SPEC: CommandSpec = C::SPEC;
     type Error = C::Error;
     type Profile = C::Profile;
     type Plan = C::Plan;

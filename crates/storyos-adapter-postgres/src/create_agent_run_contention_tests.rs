@@ -72,20 +72,6 @@ async fn run_start_after_other_write(
     tokio::join!(create(&run_start_store, call), other_commits_after_the_wait).0
 }
 
-/// Asserts that the Run start of `binding` left its key with no row and wrote no Run.
-async fn assert_nothing_written(admin: &Client, project: &str, binding: &ProjectCommandBinding) {
-    let rows = admin
-        .query_one(
-            "SELECT (SELECT count(*) FROM storyos.command_idempotency
-                      WHERE idempotency_key = $1::text::uuid),
-                    (SELECT count(*) FROM storyos.agent_runs WHERE project_id = $2::text::uuid)",
-            &[&binding.idempotency_key, &project],
-        )
-        .await
-        .unwrap();
-    assert_eq!((rows.get::<_, i64>(0), rows.get::<_, i64>(1)), (0, 0));
-}
-
 /// A repeat with the same key waits for the Project lock of the first request, which is still at
 /// its write of the counters. Its claim then cannot serialize, so it runs one more time and gives
 /// the answer of the first request, not a refusal.
@@ -139,10 +125,11 @@ async fn a_repeat_during_the_first_request_gives_the_answer_of_the_first_request
 }
 
 /// The other transaction writes the current Project Instruction Revision. The Run start reads
-/// that row first when it binds the Project Instruction, and PostgreSQL cancels it there.
+/// that row first when it binds the Project Instruction, and PostgreSQL cancels it there. It then
+/// runs again and gives its Run.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_serialization_failure_at_the_instruction_read_takes_the_contention_refusal() {
+async fn a_run_start_with_a_serialization_failure_at_the_instruction_read_runs_again() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     const PROJECT: &str = "018f0000-0000-7001-8000-000000000cb4";
     const CHAPTER: &str = "018f0000-0000-7001-8000-000000000cbd";
@@ -182,6 +169,14 @@ async fn a_serialization_failure_at_the_instruction_read_takes_the_contention_re
     )
     .await;
 
-    assert_eq!(refused(result), CreateAgentRunRefusal::ConversationBusy);
-    assert_nothing_written(&admin, PROJECT, &run_start).await;
+    let run_id = admitted(&result.unwrap()).run_id;
+    let runs = admin
+        .query_one(
+            "SELECT array_agg(run_id::text) FROM storyos.agent_runs
+              WHERE project_id = $1::text::uuid",
+            &[&PROJECT],
+        )
+        .await
+        .unwrap();
+    assert_eq!(runs.get::<_, Vec<String>>(/*idx*/ 0), [run_id]);
 }

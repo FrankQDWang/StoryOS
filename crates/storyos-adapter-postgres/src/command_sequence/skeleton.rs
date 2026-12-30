@@ -28,9 +28,6 @@ pub(super) trait FirstUse: Sync {
     type Error: CommandError;
     /// The answers of the reads that go with the claim.
     type Reads: Send;
-    /// The refusal of a serialization failure, a unique violation, or a deadlock from the first
-    /// write of the command to the commit. `None` keeps such a failure a store fault.
-    const REFUSAL_ON_CONTENTION: Option<fn() -> Self::Error> = None;
 
     fn read(
         &self,
@@ -66,7 +63,8 @@ const MOST_RUNS: usize = 3;
 ///
 /// The snapshot of the transaction comes before its locks, so a command that waited for another one
 /// can fail to serialize. Its rollback leaves the key with no effect, and it then runs again in a
-/// new transaction that sees the committed state (#1484).
+/// new transaction that sees the committed state (#1484). A command that loses each run is a store
+/// fault.
 pub(super) async fn use_key<F: FirstUse>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
@@ -116,7 +114,6 @@ async fn use_key_once<F: FirstUse>(
             Err(error)
         }
     }
-    .map_err(refused_on_contention::<F>)
 }
 
 /// Begins the transaction of one command, locks its Project, claims its key, and reads the facts of
@@ -158,15 +155,6 @@ async fn claim<F: FirstUse>(
             transaction.rollback().await.map_err(unavailable)?;
             Err(error)
         }
-    }
-}
-
-/// The contention refusal of `F` when `error` is a serialization failure, a unique violation, or
-/// a deadlock, and `error` in each other case.
-fn refused_on_contention<F: FirstUse>(error: F::Error) -> F::Error {
-    match F::REFUSAL_ON_CONTENTION {
-        Some(refusal) if error.sequence_error().is_some_and(contended) => refusal(),
-        Some(_) | None => error,
     }
 }
 

@@ -39,7 +39,7 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for CreateChapterInput {
-    const SPEC: CommandSpec<CreateStructureError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::CreateChapter,
         applied: &[AppliedVariant::Forward(ForwardCommand::Structure(
             StructureCommand::CreateChapter,
@@ -47,7 +47,6 @@ impl ProjectCommand for CreateChapterInput {
         activity_kind: "chapter_created",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         // `applied_receipt` gives the order payload.
         receipt_payload: "{}",
     };

@@ -67,7 +67,6 @@ impl ProjectCommand for UpdateChapterInput {
         activity_kind: "chapter_updated",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

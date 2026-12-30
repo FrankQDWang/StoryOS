@@ -36,13 +36,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for SteerAgentRunInput {
-    const SPEC: CommandSpec<SteerAgentRunError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::SteerAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: ACTIVITY_KIND,
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = SteerAgentRunError;

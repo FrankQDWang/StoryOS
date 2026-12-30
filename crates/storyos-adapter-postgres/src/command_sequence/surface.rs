@@ -17,18 +17,14 @@ use super::{
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
-/// The declared facts of one command that the sequence reads. `E` is the settlement
-/// error of the command.
-pub(crate) struct CommandSpec<E = ProjectCommandError> {
+/// The declared facts of one command that the sequence reads.
+pub(crate) struct CommandSpec {
     pub(crate) kind: storyos_contracts::CommandKind,
     /// The closed set of applied variants. A command of one variant names only it.
     pub(crate) applied: &'static [AppliedVariant],
     pub(crate) activity_kind: &'static str,
     pub(crate) replay_effect: ReplayEffect,
     pub(crate) response: CommandResponse,
-    /// The refusal of a serialization failure, a unique violation, or a deadlock of the first-use
-    /// transaction, including its commit. `None` keeps such a failure a store fault.
-    pub(crate) contention_refusal: Option<fn() -> E>,
     /// The Domain Receipt payload of an applied outcome that the default `applied_receipt` gives.
     pub(crate) receipt_payload: &'static str,
 }
@@ -168,7 +164,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 /// A command settles in three round trips: its reads go with the claim of its key, its writes go in
 /// one group, and the `COMMIT` goes alone (ADR 0165). Some commands have more.
 pub(crate) trait ProjectCommand: Sync {
-    const SPEC: CommandSpec<Self::Error>;
+    const SPEC: CommandSpec;
     /// The settlement error. A command that refuses before its Admission declares
     /// `RefusableCommandError` with its refusal type. The other commands declare
     /// `ProjectCommandError`.

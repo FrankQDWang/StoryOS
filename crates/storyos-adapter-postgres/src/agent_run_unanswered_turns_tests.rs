@@ -15,6 +15,7 @@ use storyos_core::{
 
 use super::tests::{Refusing, next_run, sent, status, turns};
 use crate::PostgresProjectReader;
+use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_retrieval::{complete_plan, input_text, plan, plan_run};
 use crate::shared_tests::agent_run_steering::{
@@ -575,6 +576,72 @@ async fn only_a_run_that_a_command_paused_holds_its_conversation() {
             busy
         )
     );
+}
+
+/// The author sends right after a stop, and the Worker settles the late response of the stopped Run
+/// while the command waits for its Project. The command loses that race. It then runs again and
+/// gives the Run: the next message, and a new version of the stopped turn.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_message_that_loses_a_race_with_the_settlement_of_a_stopped_run_gets_its_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (_, gate) = stores().await;
+    let gate_pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
+    let gate_pid = gate_pid.unwrap().get(/*idx*/ 0);
+    let name = "storyos_message_after_a_stop";
+    let sending = named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name);
+    for (case, message, [first, stopped, next], suffix) in [
+        ("the next message", NEXT, ["044", "045", "046"], 0x0410),
+        ("a new version", "", ["047", "048", "04a"], 0x0411),
+    ] {
+        let (scope, chapter_id, first_run) = queued(&store, first).await;
+        complete(&store, &admin, &scope, &first_run).await;
+        let project = (&scope, chapter_id.as_str());
+        let stopped_run = admit(&store, project, (first, stopped), "Name the inn.").await;
+        let stop = cancellation(&store, &scope, suffix, &stopped_run).await;
+        let stop = AuthorAction::Cancel(Box::new(stop));
+        let author = AuthorAt::new(&store, Moment::DuringRequest(1), stop);
+        settle_stopped(&author, &admin, &scope, &stopped_run).await;
+        let run_id = stopped_run.clone();
+        let place = match message {
+            NEXT => RunPlace::After { run_id },
+            _ => RunPlace::VersionOf { run_id },
+        };
+        let admission = Admission {
+            message,
+            conversation: conversation_of(first),
+            place,
+            ..Default::default()
+        };
+        let call = admission.issued(&store, &scope, &chapter_id, next).await;
+        // The lock stops the command, and not the writes of the Worker.
+        let lock = format!(
+            "BEGIN; SELECT 1 FROM storyos.projects WHERE project_id = '{}' FOR NO KEY UPDATE",
+            scope.project_id.as_ref()
+        );
+        gate.batch_execute(&lock).await.unwrap();
+        let (sent, ()) = tokio::join!(
+            sending.create_agent_run(&call.envelope, &call.input),
+            async {
+                wait_for_row_lock_of(&admin, name, gate_pid, "storyos.projects").await;
+                late_response(&store, &admin, &scope, &stopped_run).await;
+                gate.batch_execute("ROLLBACK").await.unwrap();
+            },
+        );
+
+        let late = left(&admin, &stopped_run).await[1].clone();
+        assert_eq!(
+            (sent.map(|_| ()).map_err(|error| format!("{error:?}")), late),
+            (Ok(()), json!(true)),
+            "{case}"
+        );
+        assert_eq!(
+            status(&store, &scope, &call.input.run_id).await,
+            AgentRunStatus::Queued,
+            "{case}"
+        );
+    }
 }
 
 /// The answer of the route that refuses a request with `status` and the error `code`.

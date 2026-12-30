@@ -28,13 +28,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for PauseAgentRunInput {
-    const SPEC: CommandSpec<PauseAgentRunError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::PauseAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_paused",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = PauseAgentRunError;

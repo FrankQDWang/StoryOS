@@ -41,13 +41,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for UpdateMemoryEntryInput {
-    const SPEC: CommandSpec<UpdateMemoryEntryError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::UpdateMemoryEntry,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "memory_entry_changed",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = UpdateMemoryEntryError;

@@ -180,7 +180,6 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
         Result<C::Reads, C::Error>,
         Result<CommitCounters, ProjectCommandError>,
     );
-    const REFUSAL_ON_CONTENTION: Option<fn() -> C::Error> = C::SPEC.contention_refusal;
 
     async fn read(&self, client: &Client, envelope: &ProjectCommandEnvelope) -> Self::Reads {
         tokio::join!(
