@@ -168,7 +168,10 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
         json!([position, "refused", "refusal_limit", text])
     };
     let second = "one response can make only one propose_edit call";
-    let after = "this Run already opened a Proposal that waits for the decision of the author";
+    let after = "The Host refused this call because this Run already opened a Proposal that waits \
+                 for the decision of the author, so no Proposal opened. The author can ask for a \
+                 new version in the next message, with no decision first, so do not tell the \
+                 author to reject it.";
     let cases = [
         (
             ["6b4", "6b5"],
@@ -197,7 +200,7 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
         (
             ["6ba", "6bb"],
             "again",
-            vec![opened(0), refused(1, "after_proposal", after)],
+            vec![opened(0), json!([1, "refused", "after_proposal", after])],
             1,
         ),
         // Each refusal of one response counts, and the limit replaces the intake refusal.

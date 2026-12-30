@@ -346,7 +346,7 @@ export async function askNewVersion({ server }: Workspace) {
     const decision = "018f0000-0000-7001-8000-000000264103";
     const locations = [{ ...LOCATION, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
       outcome: { ...LOCATION.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
-      current: { revision_id: revision, generation: "1", validation: "valid", closure: "open", resolution: "pending",
+      current: { revision_id: revision, generation: "ready", validation: "valid", closure: "open", resolution: "pending",
         reservation_state: "unresolved" } }];
     server.run = { ...server.run!, status: "completed",
       results: [{ kind: "proposal", decision_id: decision, proposal_id: PROPOSAL, locations }],

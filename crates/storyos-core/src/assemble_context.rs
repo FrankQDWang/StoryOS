@@ -168,6 +168,7 @@ pub struct OperationRequirementRecord {
     pub chapter_revision_id: Option<String>,
     pub proposal_target_block_ids: Option<Vec<String>>,
     pub passage_targets: Option<Vec<PassageContextTarget>>,
+    /// Only a record from before the mapping `v24` has it.
     pub candidate_target: Option<super::ProposalCandidateTarget>,
     pub selection_references: Option<Vec<super::AdmittedSelection>>,
     /// The open suggestions that the request gives the model (ADR 0117): each one of a Chapter of

@@ -23,6 +23,7 @@ fn shown(chapter_id: &str, revision_id: &str) -> ShownChapter {
         chapter_id: chapter_id.to_owned(),
         revision_id: revision_id.to_owned(),
         open_candidates: None,
+        read_blocks: None,
     }
 }
 
@@ -158,6 +159,56 @@ fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
                 open_candidates: vec![suggestion("a", "a2", "Mist.")],
             }
         )])
+    );
+}
+
+/// The newest read of a Block gives its suggestion. A later read of another part of the Chapter does
+/// not tell it, and a later read of the Block after a decision gives no suggestion for it.
+#[test]
+fn the_newest_read_of_each_block_gives_its_open_suggestion() {
+    let read = |call_position, blocks: &[&str], open: Vec<OpenCandidate>| GotChapters::ToolResult {
+        decision_position: 0,
+        call_position,
+        chapters: vec![ShownChapter {
+            open_candidates: Some(open),
+            read_blocks: Some(blocks.iter().map(|block| (*block).to_owned()).collect()),
+            ..shown("a", "r1")
+        }],
+    };
+    let open = |block: &str, text: &str| suggestion("a", block, text);
+    let texts = |facts| -> Vec<(String, String)> {
+        (last_got_chapters(facts)
+            .remove("a")
+            .unwrap()
+            .open_candidates
+            .into_iter())
+        .map(|candidate| (candidate.manuscript_block_id, candidate.candidate_text))
+        .collect()
+    };
+    let pair = |block: &str, text: &str| (block.to_owned(), text.to_owned());
+    let first = read(
+        0,
+        &["a1", "a2"],
+        vec![open("a1", "Fog."), open("a2", "Rain.")],
+    );
+
+    assert_eq!(
+        [
+            texts(vec![
+                first.clone(),
+                read(1, &["a3"], vec![open("a3", "Wind.")])
+            ]),
+            texts(vec![
+                first.clone(),
+                read(1, &["a2"], vec![open("a2", "Hail.")])
+            ]),
+            texts(vec![first, read(1, &["a2"], Vec::new())]),
+        ],
+        [
+            vec![pair("a1", "Fog."), pair("a2", "Rain."), pair("a3", "Wind.")],
+            vec![pair("a1", "Fog."), pair("a2", "Hail.")],
+            vec![pair("a1", "Fog.")],
+        ]
     );
 }
 

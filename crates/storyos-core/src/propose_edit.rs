@@ -206,10 +206,15 @@ impl ProposeEditRefusal {
                  with read_chapter first, and then name its blocks.",
                 self.parts().1
             ),
+            Self::AfterProposal => format!(
+                "The Host refused this call because {}, so no Proposal opened. The author can ask \
+                 for a new version in the next message, with no decision first, so do not tell \
+                 the author to reject it.",
+                self.parts().1
+            ),
             Self::Validation(_)
             | Self::NulCharacter
             | Self::SecondInResponse
-            | Self::AfterProposal
             | Self::NotOpened
             | Self::StaleCandidate
             | Self::ChangedHead => format!(

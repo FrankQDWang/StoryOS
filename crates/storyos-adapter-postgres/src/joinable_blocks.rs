@@ -1,25 +1,7 @@
 //! The Chapter blocks that can join the Proposal of the referenced candidate (ADR 0071).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, DeclaredTarget};
-use storyos_core::{CurrentPassageAssemblyRecord, DeclaredTargetKind, OpenCandidate};
-
-/// A referenced open suggestion of the one Proposal that a growth of the Run of `record` can change:
-/// `None` when the references name no candidate, or candidates of more than one Proposal.
-pub(crate) fn referenced_proposal(record: &CurrentPassageAssemblyRecord) -> Option<&OpenCandidate> {
-    let requirement = &record.operation_requirement;
-    let references = requirement.selection_references.iter().flatten();
-    let mut named = references.filter_map(|admitted| {
-        let (target, _) = admitted.candidate()?;
-        (requirement.open_candidates.iter().flatten()).find(|candidate| {
-            candidate.proposal_id == target.proposal_id
-                && candidate.operation_id == target.operation_id
-        })
-    });
-    let first = named.next()?;
-    named
-        .all(|candidate| candidate.proposal_id == first.proposal_id)
-        .then_some(first)
-}
+use storyos_core::{CurrentPassageAssemblyRecord, DeclaredTargetKind};
 
 /// Mark each declared Chapter block that can join the Proposal of the referenced candidates. All of
 /// them are candidates of one Proposal. A Chapter text reference covers a joinable block, and the
@@ -31,7 +13,8 @@ pub(crate) async fn mark(
     record: &CurrentPassageAssemblyRecord,
     declared: &mut [DeclaredTarget],
 ) -> Result<(), CompleteAgentRunError> {
-    let Some(target) = referenced_proposal(record) else {
+    let referenced = storyos_core::referenced_suggestions(record);
+    let Some(target) = referenced.first() else {
         return Ok(());
     };
     let chapter_id = target.chapter_id.as_str();

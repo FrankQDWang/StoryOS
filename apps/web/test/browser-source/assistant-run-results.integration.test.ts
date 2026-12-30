@@ -1004,7 +1004,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
 it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
   "starts a jump only from a location whose Proposal is %s", async (closure, links, closed) => {
     const location = { ...changeLocation, current: { revision_id: changeLocation.outcome.revision_id,
-      generation: "1", validation: "valid", closure, resolution: "pending", reservation_state: "unresolved" } };
+      generation: "ready", validation: "valid", closure, resolution: "pending", reservation_state: "unresolved" } };
     const run = { ...completedRun("018f0000-0000-7001-8000-000000000d71", [{ ...proposal, locations: [location] }]),
       decision: { ...completedRun("018f0000-0000-7001-8000-000000000d71", []).decision, locations: [location] } };
     await inActEnvironment(async () => {

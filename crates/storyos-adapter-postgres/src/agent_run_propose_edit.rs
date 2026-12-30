@@ -232,7 +232,7 @@ async fn open(
 }
 
 /// Applies each change of `candidates`: a change of an open suggestion revises its Proposal, a
-/// joinable Block joins the referenced Proposal that the call revises (ADR 0071), and each other
+/// joinable Block joins the Proposal of a referenced suggestion that the call changes (ADR 0071), and each other
 /// change opens in a new Proposal. It gives the locations in the order of the open set `open`.
 async fn apply(
     client: &crate::statement_cache::Client,
@@ -275,10 +275,9 @@ async fn apply(
         false => crate::admitted_proposal_target::active_record(client, claim)
             .await?
             .and_then(|record| {
-                let proposal = crate::joinable_blocks::referenced_proposal(&record)?;
-                Some(proposal.proposal_id.clone())
-            })
-            .filter(|proposal_id| revised.contains_key(proposal_id.as_str())),
+                let changed: Vec<_> = revised.values().flatten().map(|(_, read)| *read).collect();
+                storyos_core::growing_proposal(&record, &changed).map(str::to_owned)
+            }),
     };
     let joins = |change: &ProseChangeCandidate| {
         growing.is_some()

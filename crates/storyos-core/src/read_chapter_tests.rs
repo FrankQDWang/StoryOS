@@ -145,6 +145,7 @@ fn read_result(text: &str, title: &str) -> ToolResultText {
             chapter_id: format!("chapter-{title}"),
             revision_id: format!("revision-{title}"),
             open_candidates: Some(Vec::new()),
+            read_blocks: None,
         }],
         ..host_tool_result(text)
     }
@@ -214,6 +215,53 @@ fn a_block_with_an_open_suggestion_has_its_text_after_the_text_of_the_block() {
              [block 3] [block_id: b3]\nEnd.",
             Some(candidates)
         )
+    );
+}
+
+/// A read of a range, or a read that the limit cuts, keeps only the suggestions of the Blocks that
+/// its text has, with those Blocks.
+#[test]
+fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
+    let suggestion = |block_id: &str| crate::OpenCandidate {
+        chapter_id: "chapter-Harbor".to_owned(),
+        manuscript_block_id: block_id.to_owned(),
+        base_authoritative_revision_id: "revision-earlier".to_owned(),
+        proposal_id: "proposal".to_owned(),
+        operation_id: format!("operation-{block_id}"),
+        revision_id: "proposal-revision".to_owned(),
+        candidate_text: "Fog fell.".to_owned(),
+    };
+    let long = "word ".repeat(5_000);
+    let kept = |texts: &[&str], first, last| {
+        let candidates = ["b1", "b2", "b3"].map(suggestion).to_vec();
+        let chapters = [chapter("Harbor", texts)];
+        let read = admit_chapter_read(&chapters, 1, range(first, last), candidates, "call-1");
+        let shown = read.unwrap().shown_chapters.remove(0);
+        let blocks = |candidates: Vec<crate::OpenCandidate>| -> Vec<String> {
+            (candidates.into_iter())
+                .map(|candidate| candidate.manuscript_block_id)
+                .collect()
+        };
+        (blocks(shown.open_candidates.unwrap()), shown.read_blocks)
+    };
+    let short = ["One.", "Two.", "Three."];
+    let owned = |blocks: &[&str]| -> Vec<String> {
+        blocks.iter().map(|block| (*block).to_owned()).collect()
+    };
+
+    assert_eq!(
+        [
+            kept(&short, None, None),
+            kept(&short, Some(2), Some(2)),
+            kept(&[&long, &long, "Three."], None, None),
+            kept(&[&long.repeat(2)], None, None),
+        ],
+        [
+            (owned(&["b1", "b2", "b3"]), None),
+            (owned(&["b2"]), Some(owned(&["b2"]))),
+            (owned(&["b1"]), Some(owned(&["b1"]))),
+            (owned(&[]), Some(owned(&[]))),
+        ]
     );
 }
 

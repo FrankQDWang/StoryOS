@@ -319,6 +319,44 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
     );
 }
 
+/// A read of a range tells only the suggestions of its Blocks. A suggestion that no read showed is a
+/// held Block, and a read of another range does not make an earlier read of a suggestion new.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "399", 0x39f0).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = |reads: &str, script: &str| {
+        format!("SCRIPT:read_chapter {reads}\nSCRIPT:{script} {}", fog[1])
+    };
+    let first = (fixture.run(&store, "39b", &message("2", "propose_block"))).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let unseen = (fixture.run(&store, "39c", &message("2:1-1", "propose_block"))).await;
+    complete(&store, &admin, &fixture.scope, &unseen).await;
+    let other = (fixture.run(&store, "39d", &message("2:2-2", "remove_block"))).await;
+    let stale = (fixture.run(&store, "39e", &message("2:2-2;2:1-1", "propose_block"))).await;
+    (fixture.complete_with(&store, &admin, &stale, 2, &other)).await;
+
+    assert_eq!(
+        (
+            propose_edit_calls(&admin, &unseen).await,
+            propose_edit_calls(&admin, &other).await,
+            propose_edit_calls(&admin, &stale).await,
+        ),
+        (
+            vec![refused(1, "not_opened", HELD)],
+            vec![opened(1)],
+            vec![refused(
+                2,
+                "stale_candidate",
+                "the open suggestion changed after this request read it"
+            )],
+        )
+    );
+}
+
 /// Issue 2641: a read of a Chapter gives its open suggestions with their present text, and a later
 /// call gives a new version of one of them in its place.
 #[tokio::test]
