@@ -119,6 +119,25 @@ it("shows only 保存中 for a decision with no text that waits for its answer, 
   await expect.poll(() => runs(workspace)).toBe(1);
 });
 
+it("tells at once that a message waits for the save when the text already waits for 5 s, also behind a decision", async () => {
+  const workspace = await openDecision(ONE, all);
+  workspace.server.hold(ROUTES.reject);
+  await click("[data-proposal-reject]");
+  await expect.poll(() => workspace.server.isHeld(ROUTES.reject)).toBe(true);
+  await workspace.typeAtEnd("a");
+  await passes(5_000);
+  await send("为什么？");
+  await expect.poll(() => line()?.textContent).toBe(WAITS);
+  const seen = texts(() => line()?.textContent);
+  await frames(3);
+  seen.end();
+  const before = runs(workspace);
+  workspace.server.release(ROUTES.reject);
+  await expect.poll(() => runs(workspace)).toBe(1);
+
+  expect([seen.seen, before, workspace.server.texts[CHAPTER]!.body]).toEqual([[WAITS], 0, "Base\nSecond\nThirda"]);
+});
+
 it("shows 需要处理, and not the sentence, when the browser does not take the text", async () => {
   const workspace = await open();
   noSaves(workspace);
