@@ -87,6 +87,11 @@ export function ProcessingLine({ startedAt }: { startedAt: string | undefined })
   return <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} startedAt={startedAt} /></p>;
 }
 
+/** In the place of `ProcessingLine`: the send waits for the save of a text (issue 2634). */
+export function SendWaitsLine() {
+  return <p className="work-live" data-assistant-run-status="">正文还没保存好，保存后会自动发出。</p>;
+}
+
 function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: string; open: boolean; onToggle: () => void }) {
   const list = useId();
   return <li className="work-step-opens" data-tool-use-state="done">

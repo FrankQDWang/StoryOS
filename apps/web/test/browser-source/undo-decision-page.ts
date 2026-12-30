@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHAPTER_B, CHAPTER_C, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, LOCATION, UNDO, openWorkspace, seedSourceRun } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, cards, click, suggest, type Inspect, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
@@ -113,15 +113,9 @@ export const proposals = () => [...document.querySelectorAll(".block-proposal")]
 
 /** The candidate came from a Run of this page, so an editor part takes no input until it read the Proposal. */
 export const fromRun = (server: Workspace["server"]) => {
-  const { outcome } = RETURN_C;
-  seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, candidate_text: FIRST_PART.candidate_text,
+  const { outcome } = LOCATION;
+  seedSourceRun(server, CHAPTER, [{ ...LOCATION, chapter_id: CHAPTER, candidate_text: FIRST_PART.candidate_text,
     outcome: { ...outcome, operation_id: FIRST_PART.operation_id } }]);
-  // The Run is the source of the Proposal.
-  const source = "018f0000-0000-7001-8000-000000000472";
-  for (const key of Object.keys(sessionStorage)) {
-    sessionStorage.setItem(key, sessionStorage.getItem(key)!.replaceAll(RUN, source));
-  }
-  server.run = { ...server.run!, run_id: source };
 };
 
 export const UNCHANGED = "这次没有撤销，请稍后再试。";

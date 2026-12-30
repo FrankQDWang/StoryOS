@@ -985,7 +985,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
       snapshotId: "018f0000-0000-7001-8000-000000000d7c", runId: run.run_id });
     try {
       const current = () => panel.host.querySelector("[data-assistant-current-run]");
-      await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+      await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();
       const texts = (selector: string) => [...current()!.querySelectorAll(selector)].map((row) => row.textContent);
 
       expect({ sentence: texts("p").filter((text) => text?.startsWith("这次修改涉及")),
@@ -1013,7 +1013,7 @@ it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
         snapshotId: "018f0000-0000-7001-8000-000000000d74", runId: run.run_id });
       try {
         const current = () => panel.host.querySelector("[data-assistant-current-run]");
-        await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+        await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();
         expect({ links: current()?.querySelectorAll("button[data-proposal-location]").length,
           closed: current()?.querySelectorAll("[data-proposal-location-closed]").length,
           text: current()?.querySelector("[data-proposal-location], [data-proposal-location-closed]")?.textContent })

@@ -7,7 +7,7 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawPr
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_C, P, PROPOSAL, RETURN_C, openWorkspace, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, LOCATION, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -344,8 +344,8 @@ export async function askNewVersion({ server }: Workspace) {
     const { operation_id, manuscript_block_id, candidate_text } = FIRST_PART;
     const { head, revision } = await server.editCandidateElsewhere(operation_id, text, candidate_text);
     const decision = "018f0000-0000-7001-8000-000000264103";
-    const locations = [{ ...RETURN_C, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
-      outcome: { ...RETURN_C.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
+    const locations = [{ ...LOCATION, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
+      outcome: { ...LOCATION.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
       current: { revision_id: revision, generation: "1", validation: "valid", closure: "open", resolution: "pending",
         reservation_state: "unresolved" } }];
     server.run = { ...server.run!, status: "completed",
@@ -385,13 +385,3 @@ export async function takesInput(workspace: Workspace, block = 2) {
   await expect.poll(workspace.saveState).toBe("saved");
   expect(workspace.shown().body.split("\n")[block]).toMatch(/w$/);
 }
-
-/** The candidate comes from a Run whose result has a return to Chapter C. */
-export const withReturn = (server: Server, chapterId = CHAPTER_C, locations: object[] = [RETURN_C]) => {
-  seedRun(server, chapterId, locations);
-  const run = "018f0000-0000-7001-8000-000000000472";
-  for (const [key, value] of Object.entries({ ...sessionStorage })) {
-    sessionStorage.setItem(key, String(value).replaceAll(server.run!.run_id, run));
-  }
-  server.run = { ...server.run!, run_id: run };
-};

@@ -1357,13 +1357,15 @@ export function createAssistantRequestRecord({
     },
     newConversation() {
       const { reference } = state;
-      if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
+      if (closed || exitsLocked(state) || state.sending || state.opening !== undefined
+        || held === undefined && reference === undefined) return;
       addressTaken = true;
       const returned = takeHeld();
       // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
       // from the memory and the storage, and the state is the state of a reload with no record (#2177). So does a
       // branch view, which can have no Run read (ADR 0140).
-      if (unresolved(state) || reference.conversationChoice === "branch") {
+      if (reference === undefined) change({ status: "", shownSend: undefined });
+      else if (unresolved(state) || reference.conversationChoice === "branch") {
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
       } else {
         const { branchedFrom: _branch, ...kept } = reference;

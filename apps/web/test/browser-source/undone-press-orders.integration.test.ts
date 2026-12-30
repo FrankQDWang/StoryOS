@@ -4,11 +4,11 @@ import { userEvent } from "vitest/browser";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, seedRun } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, JUMP, SWITCH, UNDO, openProposals, suggestFromRun } from "./chapter-arrival-harness.ts";
 import { THIRD_PART, TWO, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, P2, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
+import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
   nextUndo, noCardOnce, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: a press that shows stays until the Server did it, or it goes back with one sentence that stays. What
@@ -289,13 +289,11 @@ it("refuses a switch when the save of the last press has no answer", async () =>
 
 it("opens a candidate of another Chapter after the last press", async () => {
   const workspace = await decided(["reject", "reject"], "", (server) => {
-    seedRun(server, CHAPTER_C, [RETURN_C]);
-    server.run = JSON.parse(JSON.stringify(server.run).replaceAll(PROPOSAL, P2)) as typeof server.run;
-    server.routes.set(`GET ${P}/proposals/${P2}`, () => jsonResponse(PROBLEM, 404));
+    suggestFromRun(server);
   });
   const from = workspace.server.answered.length;
   await pressed(workspace, 2);
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await frames(5);
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.release(UNDO);
