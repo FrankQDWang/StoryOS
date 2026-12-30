@@ -269,11 +269,15 @@ export function arrivalServer() {
     },
     /** The page will not know the Revision after `head`, so an edit of `head` gets a conflict and is no unexpected request. */
     leavesHead(head: string) { earlierHeads.add(head); },
-    /** Another tab puts `text` before the text of a candidate. An edit of the Revision from before it then conflicts. */
-    async editCandidateElsewhere(operationId: string, text: string) {
-      const { head, revise } = await server.candidateEdit!(operationId, [{ kind: "replace_selection", from: 0, to: 0, text } as Primitive]);
+    /**
+     * Another tab puts `text` before the text of a candidate, or a Run puts it in the place of `replaced`. An edit of the
+     * Revision from before it then conflicts.
+     */
+    async editCandidateElsewhere(operationId: string, text: string, replaced = "") {
+      const { head, revise } = await server.candidateEdit!(operationId,
+        [{ kind: "replace_selection", from: 0, to: replaced.length, text } as Primitive]);
       earlierHeads.add(head);
-      revise();
+      return { head, revision: revise().revision };
     },
     /**
      * An Author Action that is no edit of the Chapter, over the text `prior` of the Current Chapter. `back` is its undo.

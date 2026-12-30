@@ -341,12 +341,8 @@ export async function askNewVersion({ server }: Workspace) {
   await click(".composer button.send-button");
   await expect.poll(() => server.watch.open).toBe(1);
   return async (text: string) => {
-    const { operation_id, manuscript_block_id } = FIRST_PART;
-    const { before, head } = await server.candidateEdit!(operation_id, []);
-    const { revise } = await server.candidateEdit!(operation_id,
-      [{ kind: "replace_selection", from: 0, to: before.length, text }] as unknown as Parameters<NonNullable<Server["candidateEdit"]>>[1]);
-    server.leavesHead(head);
-    const { revision } = revise();
+    const { operation_id, manuscript_block_id, candidate_text } = FIRST_PART;
+    const { head, revision } = await server.editCandidateElsewhere(operation_id, text, candidate_text);
     const decision = "018f0000-0000-7001-8000-000000264103";
     const locations = [{ ...RETURN_C, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
       outcome: { ...RETURN_C.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
