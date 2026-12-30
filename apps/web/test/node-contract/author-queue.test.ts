@@ -177,17 +177,17 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
 
   // A decision is an entry with no title, so the acts of the tree do not see it. Each one has one end.
   it.each([
-    { name: "with a result, and one with none", drops: false, view: true, log: ["one after 1 with a B", "one false", "text of one",
-      "two after 1 with a B", "two true", "text of two"] },
-    { name: "with no result that ends the ones that wait", drops: true, view: true, log: ["one after 1 with a B", "two false", "text of two",
-      "shows two", "one false", "text of one"] },
-    { name: "with no view", drops: false, view: false, log: ["one false", "text of one", "two false", "text of two"] },
+    { name: "with a result, and one with none", drops: false, view: true, log: ["one after 1 with a B", "one not_saved", "text of one",
+      "two after 1 with a B", "two saved", "text of two"] },
+    { name: "with no result that ends the ones that wait", drops: true, view: true, log: ["one after 1 with a B", "two not_saved", "text of two",
+      "shows two", "one not_saved", "text of one"] },
+    { name: "with no view", drops: false, view: false, log: ["one not_saved", "text of one", "two not_saved", "text of two"] },
   ])("does decisions between two commands of the tree $name", async ({ drops, view, log: expected }) => {
     const at = page({ answers: ["refused"] });
     const log: string[] = [];
     const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
       target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
-    { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (applied) => { log.push(`${name} ${applied}`); });
+    { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
     const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
       run: async ({ act, key }) => {
         log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
@@ -204,6 +204,30 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     await at.rest();
     expect({ log, sent: at.sent, ends: at.ends }).toEqual({ log: expected, sent: ["k1 a=A at 3", "k4 b=B at 3"],
       ends: { A: "refused", B: "applied 41" } });
+  });
+
+  // The decision on an Arriving Chapter waits for the display of its open, and the entries behind it wait with it.
+  it.each([
+    { name: "the open", drops: false, log: ["one runs", "one not_saved", "text of one", "two runs", "two not_saved", "text of two"] },
+    { name: "⌘Z", drops: true, log: ["one gone", "text of one", "two runs", "two not_saved", "text of two"] },
+  ])("holds a decision on an Arriving Chapter until $name", async ({ drops, log: expected }) => {
+    const at = page();
+    const log: string[] = [];
+    const view = { dropped: () => {}, run: async ({ act }: { act: { chapterId: string } }) => { log.push(`${act.chapterId} runs`); } };
+    at.queue.deciding({ ...view, arriving: "one" });
+    for (const name of ["one", "two"]) {
+      at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [], target: { proposalId: "p", operationId: "o", revisionId: "r" },
+        proposal: proposalFixture.proposal as BlockProposalInspect },
+      { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
+    }
+    // Each draw gives a new view.
+    at.queue.deciding({ ...view, arriving: "one" });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect([log, at.queue.snapshot().entries.length]).toEqual([[], 2]);
+    if (drops) at.queue.dropDecision(at.queue.snapshot().entries[0]!.key, "gone");
+    else at.queue.deciding(view);
+    await at.rest();
+    expect(log).toEqual(expected);
   });
 
   it.each([["applied", ["run 41", "saved"]], ["refused", ["not_saved"]], ["no_effect", ["not_saved"]]] as const)(
