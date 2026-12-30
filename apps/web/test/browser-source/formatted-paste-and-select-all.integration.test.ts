@@ -97,6 +97,73 @@ it.each<{ name: string; texts: string[]; from: [number, number]; to?: [number, n
   await expect.poll(() => blocks(workspace)).toEqual(after);
 });
 
+/** Each paragraph: the first line of its own, when it has one, and its text. */
+const firstLines = (workspace: Workspace) => [...workspace.editor().querySelectorAll<HTMLElement>(":scope > :is(p, h1)")]
+  .map((block) => `${block.dataset.firstLine ?? ""}|${block.textContent}`);
+
+// Issue 2658: the page shows and exports the indent of a paragraph, so the characters of the source for it go.
+it.each<{ name: string; texts: string[]; from: [number, number]; to?: [number, number]; text: string; after: string[] }>([
+  { name: "each paragraph of a book", texts: [""], from: [0, 0], text: "　　甲\n　　乙\n丙", after: ["|甲", "|乙", "|丙"] },
+  { name: "the last paragraph before the rest of the line", texts: ["一二"], from: [0, 1], text: "甲\n　　乙", after: ["|一甲", "|乙二"] },
+  { name: "no text in a line", texts: ["一二"], from: [0, 1], text: "　　甲", after: ["|一　　甲二"] },
+  { name: "one paragraph at its start", texts: ["一二"], from: [0, 0], text: "　　甲", after: ["|甲一二"] },
+  { name: "over two paragraphs", texts: ["一二", "三四"], from: [0, 0], to: [1, 1], text: "　　甲\n　　乙", after: ["|甲", "|乙四"] },
+  { name: "a line with only the characters", texts: ["一"], from: [0, 1], text: "甲\n　　\n　　乙", after: ["|一甲", "|", "|乙"] },
+  { name: "no text of only the characters", texts: ["一"], from: [0, 0], text: "　　", after: ["|　　一"] },
+  { name: "no single character", texts: ["一"], from: [0, 1], text: "甲\n　乙", after: ["|一甲", "|　乙"] },
+])("takes the full-width spaces of the first line away at a paste: $name", async ({ texts, from, to, text, after }) => {
+  const workspace = await openWith(texts);
+  await select(workspace, from, to);
+  await put(workspace, { "text/plain": text });
+  expect(firstLines(workspace)).toEqual(after);
+  // The next letter goes to the end of the pasted text.
+  await userEvent.keyboard("x");
+  const typed = firstLines(workspace);
+  expect(typed.join("\n").replace("x", "")).toBe(after.join("\n"));
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  await workspace.reload();
+  await expect.poll(() => firstLines(workspace)).toEqual(typed);
+});
+
+it.each(["copy", "cut"] as const)("keeps the full-width spaces that the author typed at a %s and a paste of the manuscript", async (kind) => {
+  await updateClipboardPermission({ action: "grant" });
+  const workspace = await openWith(["一", "二"]);
+  await select(workspace, [0, 0]);
+  await applyTrustedInput({ operation: "insert_text", text: "　　" });
+  await expect.poll(() => blocks(workspace)).toEqual(["　　一", "二"]);
+  await select(workspace, [0, 0], [0, 3]);
+  const data = new DataTransfer();
+  workspace.editor().dispatchEvent(new ClipboardEvent(kind, { bubbles: true, cancelable: true, clipboardData: data }));
+  await select(workspace, [1, 0]);
+  workspace.editor().dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+  await expect.poll(() => firstLines(workspace)).toEqual([kind === "copy" ? "|　　一" : "|", "|　　一二"]);
+});
+
+it("keeps the full-width spaces that the author typed at a drag of two paragraphs", async () => {
+  const workspace = await openWith(["一", "二", "三"]);
+  await select(workspace, [1, 0]);
+  await applyTrustedInput({ operation: "insert_text", text: "　　" });
+  await select(workspace, [0, 0], [1, 3]);
+  const [editor, dataTransfer, end] = [workspace.editor(), new DataTransfer(), document.createRange()];
+  const paragraphs = editor.querySelectorAll(":scope > p");
+  paragraphs[0]!.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
+  end.selectNodeContents(paragraphs[2]!);
+  const { right, top, height } = end.getBoundingClientRect();
+  editor.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer, clientX: right - 1, clientY: top + height / 2 }));
+  await expect.poll(() => firstLines(workspace)).toEqual(["|一", "|　　二", "|三一", "|　　二"]);
+});
+
+it("takes a paste with full-width spaces back with one ⌘Z, and keeps the ones that the author types", async () => {
+  const workspace = await openWith(["一"]);
+  await select(workspace, [0, 1]);
+  await put(workspace, { "text/plain": "甲\n　　乙" });
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => blocks(workspace)).toEqual(["一"]);
+  await select(workspace, [0, 0]);
+  await applyTrustedInput({ operation: "insert_text", text: "　　" });
+  await expect.poll(() => blocks(workspace)).toEqual(["　　一"]);
+});
+
 it("copies three paragraphs of the manuscript, one of them empty, and pastes the same three", async () => {
   await updateClipboardPermission({ action: "grant" });
   const workspace = await openWith(["一", "", "二"]);

@@ -43,7 +43,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await page.locator('input[name="volume-title"]').press('Enter');
     const chapters: string[] = [];
     for (const [title, lines] of [
-      ["Chapter A", ["Keep the narrator voice in this passage.", "Keep the second block voice in this passage."]],
+      ["Chapter A", ["Keep the narrator voice in this passage.", "The second passage has another voice."]],
       ["Chapter B", ["A different boat reached the shore."]],
     ] as const) {
       await page.locator('[data-add-chapter]').click();

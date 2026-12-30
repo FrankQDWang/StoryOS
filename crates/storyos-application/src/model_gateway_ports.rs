@@ -401,6 +401,8 @@ impl DeclaredTarget {
             block_id: self.block_id.clone(),
             base_revision_id: self.base_revision_id.clone(),
             kind: self.kind,
+            block_text: (self.kind != storyos_core::DeclaredTargetKind::PendingCandidate)
+                .then(|| self.block_text.clone()),
         }
     }
 }

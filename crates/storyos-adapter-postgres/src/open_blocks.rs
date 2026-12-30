@@ -69,15 +69,27 @@ pub(crate) async fn open_set(
         .unzip();
     let rows = client
         .query(
-            "SELECT member.manuscript_object_id::text, member.revision_id::text,
-                    array_agg(member.manuscript_block_id::text ORDER BY member.block_order)
-               FROM storyos.manuscript_revision_members AS member
-              WHERE member.owner_user_id = $1::text::uuid AND member.project_id = $2::text::uuid
-                AND (member.manuscript_object_id, member.revision_id) IN (
+            "SELECT revision.manuscript_object_id::text, revision.revision_id::text,
+                    membership.block_ids, convert_from(payload.canonical_bytes, 'UTF8')
+               FROM storyos.authoritative_revisions AS revision
+               JOIN storyos.authoritative_payloads AS payload
+                 ON (payload.owner_user_id, payload.project_id, payload.payload_id) =
+                    (revision.owner_user_id, revision.project_id, revision.payload_id)
+              CROSS JOIN LATERAL (
+                SELECT array_agg(member.manuscript_block_id::text
+                                 ORDER BY member.block_order) AS block_ids
+                  FROM storyos.manuscript_revision_members AS member
+                 WHERE (member.owner_user_id, member.project_id, member.manuscript_object_id,
+                        member.revision_id) =
+                       (revision.owner_user_id, revision.project_id,
+                        revision.manuscript_object_id, revision.revision_id)
+              ) AS membership
+              WHERE revision.owner_user_id = $1::text::uuid AND revision.project_id = $2::text::uuid
+                AND (revision.manuscript_object_id, revision.revision_id) IN (
                       SELECT got.chapter_id::uuid, got.revision_id::uuid
                         FROM unnest($3::text[], $4::text[]) AS got(chapter_id, revision_id))
-              GROUP BY member.manuscript_object_id, member.revision_id
-              ORDER BY member.manuscript_object_id",
+                AND membership.block_ids IS NOT NULL
+              ORDER BY revision.manuscript_object_id",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -88,10 +100,17 @@ pub(crate) async fn open_set(
         .await
         .map_err(complete_unavailable)?;
     let blocks: Vec<GotChapterBlocks> = (rows.iter())
-        .map(|row| GotChapterBlocks {
-            chapter_id: row.get(/*idx*/ 0),
-            revision_id: row.get(/*idx*/ 1),
-            block_ids: row.get(/*idx*/ 2),
+        .map(|row| {
+            let ids: Vec<String> = row.get(/*idx*/ 2);
+            let stored: String = row.get(/*idx*/ 3);
+            let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
+            GotChapterBlocks {
+                chapter_id: row.get(/*idx*/ 0),
+                revision_id: row.get(/*idx*/ 1),
+                blocks: (blocks.into_iter())
+                    .map(|block| (block.manuscript_block_id, block.text))
+                    .collect(),
+            }
         })
         .collect();
     Ok(OpenSet {

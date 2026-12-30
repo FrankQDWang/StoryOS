@@ -180,7 +180,7 @@ it("refuses Enter from the selection of the page in a paragraph with an open can
 it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
   const current = openWithPageSelectionOutside();
   const mod = /Mac|iP(hone|[oa]d)/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
-  const handled = [{ key: "ArrowDown", ...mod }, { key: "1", altKey: true, ...mod }].map((init) => handleKey(current, init));
+  const handled = [{ key: "ArrowDown", altKey: true, shiftKey: true }, { key: "1", altKey: true, ...mod }].map((init) => handleKey(current, init));
 
   expect(handled).toEqual([true, true]);
   expect(readManuscriptParagraphs(current.state.doc)).toEqual(IDS.map((id, index) => ({ manuscript_block_id: id,

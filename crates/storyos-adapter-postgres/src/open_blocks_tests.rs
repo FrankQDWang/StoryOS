@@ -25,8 +25,18 @@ struct Fixture {
 
 impl Fixture {
     async fn new(store: &PostgresProjectReader, admin: &Client, lead: &str, suffix: u16) -> Self {
-        let (scope, chapter_a, fog, session) =
-            project(store, admin, lead, suffix, &["Rain.", "Wind."]).await;
+        Self::with(store, admin, lead, suffix, &["Rain.", "Wind."]).await
+    }
+
+    /// The Project with the Blocks `sentences` in Chapter A.
+    async fn with(
+        store: &PostgresProjectReader,
+        admin: &Client,
+        lead: &str,
+        suffix: u16,
+        sentences: &[&str],
+    ) -> Self {
+        let (scope, chapter_a, fog, session) = project(store, admin, lead, suffix, sentences).await;
         let writer = EditorSessionId::new(session.as_str());
         let call = select(
             store,
@@ -717,5 +727,52 @@ async fn a_message_that_names_paragraphs_keeps_each_block_of_the_current_chapter
             ]),
             json!([target(&fixture.chapter_a, &a_head, &a)]),
         )
+    );
+}
+
+/// Issue 2651: a change that gives a Block the text that it has opens no suggestion. The result names it, and a call with
+/// no other change gets the refusal of a call with no change.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_change_with_the_text_of_its_block_opens_no_suggestion() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let sentences = [storyos_core::PROSE_CHANGE_TEXT, "Wind."];
+    let fixture = Fixture::with(&store, &admin, "db7", 0xdb80, &sentences).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let mut calls = Vec::new();
+    for (prefix, blocks) in [("c05", a[0].clone()), ("c14", format!("{} {}", a[0], a[1]))] {
+        let message = format!("SCRIPT:propose_block {blocks}");
+        let run_id = fixture.run(&store, prefix, &message).await;
+        complete(&store, &admin, &fixture.scope, &run_id).await;
+        let opened: Vec<Value> = (opened_operations(&admin, &run_id).await.iter())
+            .map(|operation| operation[2].clone())
+            .collect();
+        calls.push((propose_edit_calls(&admin, &run_id).await, opened));
+    }
+
+    assert_eq!(
+        calls,
+        [
+            (
+                vec![refused(
+                    0,
+                    "same_text",
+                    "each change gives its block the text that the block has now"
+                )],
+                vec![]
+            ),
+            (
+                vec![json!([
+                    0,
+                    "settled",
+                    null,
+                    "StoryOS opened the Proposal of change 2 of this call, and it waits for the decision of the author. \
+                     StoryOS did not open the other changes, and the author has no suggestion for them: change 1 because \
+                     it is the same text."
+                ])],
+                vec![json!(a[1])]
+            ),
+        ]
     );
 }

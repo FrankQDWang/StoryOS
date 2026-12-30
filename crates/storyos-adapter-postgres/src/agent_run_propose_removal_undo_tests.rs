@@ -58,6 +58,8 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
     let mut readers = Vec::new();
     let mut decided = Vec::new();
     let mut reversed = Vec::new();
+    // The Chapter has the texts of the first Run, so the second Run removes its Blocks.
+    let removes = format!("{REVISE} SCRIPT:remove_locations");
     for (lead, script, case, suffix) in [
         (0x520, REMOVE_LAST, "own", 0x3130),
         (0x528, " SCRIPT:remove_locations", "all", 0x3138),
@@ -176,11 +178,11 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                 );
                 run_without_foreign_keys(&admin, &closed).await;
                 if case == "derived_reserved" {
-                    fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
+                    fixture.run(&store, &admin, 2, &removes, Vec::new()).await;
                 }
             }
             "reserved" => {
-                fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
+                fixture.run(&store, &admin, 2, &removes, Vec::new()).await;
             }
             "member_missing" | "other_member_missing" | "members_reordered" => {
                 // The prior Revision keeps its payload, but its member rows do not agree with it:
@@ -354,7 +356,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             all.clone(),
             json!([
                 edit("open", json!([[r, a], [r, a], [r, a], [x, a]])),
-                edit("open", json!([[r, p], [r, p], [r, p]]))
+                edit("open", json!([[x, p], [x, p], [x, p]]))
             ]),
         ),
         ("main", applied, all.clone(), reopened.clone()),
@@ -397,7 +399,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             all,
             json!([
                 edit("withdrawn", json!([[r, a], [r, a], [r, a], [x, a]])),
-                edit("open", json!([[r, p], [r, p], [r, p]]))
+                edit("open", json!([[x, p], [x, p], [x, p]]))
             ]),
         ),
         (

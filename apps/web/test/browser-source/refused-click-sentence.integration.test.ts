@@ -197,7 +197,9 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
       runId: item.source.run_id, decisionId: item.source.decision_id })), transport.fetchImpl,
     async (settled) => { calls.push(`onAccepted ${settled}`); },
     (writing) => Object.defineProperties({ onSuggestionsChange: () => { calls.push("onSuggestionsChange"); },
-      onSuggestionReads: (part: SuggestionReadPart) => { transport.report(part); } },
+      onSuggestionReads: (part: SuggestionReadPart, state: "reads" | "answered" | "failed") => {
+        if (state !== "reads") transport.report(part);
+      } },
     Object.getOwnPropertyDescriptors(more(writing))));
     try {
       await expect.poll(() => page(tab.host).controls.length).toBeGreaterThan(0);
