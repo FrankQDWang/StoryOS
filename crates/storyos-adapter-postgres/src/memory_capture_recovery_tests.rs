@@ -18,7 +18,7 @@ use crate::shared_tests::agent_run_tool_recovery::{Fault, FaultAt};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::replace_text;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::memory_capture::{project, run_capture, start};
+use crate::shared_tests::memory_capture::{needs_a_claim, project, run_capture, start};
 use crate::shared_tests::memory_capture_loop::{record, script, settlement};
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
 
@@ -300,12 +300,13 @@ async fn an_unknown_result_recovers_and_a_rejected_request_fails_the_capture() {
             fault,
             recovered: vec![output_call(&json!([item]))],
         };
-        for _ in 0..=storyos_core::MEMORY_CAPTURE_MAX_RUN_STEPS {
+        let start = std::time::Instant::now();
+        loop {
             let claim = claim_run(&admin, scope.clone(), started.run_id.clone()).await;
             complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim)
                 .await
                 .unwrap();
-            if settlement(&admin, &started.run_id).await[0] != "queued" {
+            if !needs_a_claim(&admin, &started.run_id, start).await {
                 break;
             }
         }

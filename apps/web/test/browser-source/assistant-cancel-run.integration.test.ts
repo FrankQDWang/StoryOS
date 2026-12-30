@@ -83,6 +83,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     open: host.querySelector(".composer-actions")?.getAttribute("data-open") ?? null,
     fieldFocus: document.activeElement === host.querySelector("textarea"),
     status: host.querySelector("[role=status]")?.textContent ?? null,
+    line: host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
     dispatch: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch") ?? null,
     retainedIntent: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) !== null,
   });
@@ -115,12 +116,12 @@ it.each([
   const result = await cancelFrom(state);
 
   expect(result.before).toEqual({ control: "停止", send: false, open: "true", fieldFocus: false, status: null,
-    dispatch: state, retainedIntent: false });
+    line: "正在处理…", dispatch: state, retainedIntent: false });
   expect(result.commands).toHaveLength(1);
   const [command] = result.commands;
   expect(command!.path).toBe(CANCEL_ROUTE);
   expect(command!.body.command_schema).toBe("storyos.command.cancel-agent-run.request.v1");
-  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: true, status: "任务已取消。",
+  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: true, status: "任务已取消。", line: null,
     dispatch: "cancelled", retainedIntent: false });
 });
 
@@ -128,13 +129,13 @@ it("sends the same cancellation again after a lost acknowledgement and a reload"
   const result = await cancelFrom("claimed", "lost");
 
   // While the stop request has no answer, the place of the send button is empty.
-  expect(result.unacknowledged).toEqual({ control: null, send: false, open: "true", fieldFocus: true, status: "正在确认任务操作…",
-    dispatch: "claimed", retainedIntent: true });
+  expect(result.unacknowledged).toEqual({ control: null, send: false, open: "true", fieldFocus: true, status: null,
+    line: "正在停止…", dispatch: "claimed", retainedIntent: true });
   // The resend has the idempotency key and the body of the first request, so the Server gives its one Receipt.
   expect(result.commands).toHaveLength(2);
   expect(result.commands[1]).toEqual(result.commands[0]);
   // The reload starts a new page, so no element has the focus.
-  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: false, status: "任务已取消。",
+  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: false, status: "任务已取消。", line: null,
     dispatch: "cancelled", retainedIntent: false });
 });
 

@@ -32,7 +32,6 @@ const P1 = "无法确认请求结果，请稍后检查。";
 const P2 = "登录状态已过期，请重新加载页面。";
 const P3 = "请求结果暂不可读取，请重新加载页面。";
 // The sentence of a run control while it waits for its Run read.
-const CHECKING = "正在确认任务操作…";
 /** The sentence of a run control whose Run read failed. */
 const CONTROL_FAILED = "操作已确认，任务状态暂不可读取。请稍后检查。";
 
@@ -222,6 +221,7 @@ async function render(server: Server, panel: ReturnType<typeof openPanelHost>, r
       canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl, cryptoImpl: crypto },
     requestedConversationId: requested }));
   });
+  const line = () => panel.host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null;
   const state = () => ({
     working: panel.host.querySelector("[data-assistant-run-status]") !== null,
     result: panel.host.querySelector("[data-assistant-current-run] .assistant-result")?.textContent ?? null,
@@ -230,9 +230,10 @@ async function render(server: Server, panel: ReturnType<typeof openPanelHost>, r
   const click = (selector: string) => act(async () => { panel.host.querySelector<HTMLButtonElement>(selector)!.click(); });
   return {
     panel,
+    line,
     state,
-    /** The shown Run: its first result line, `working` for a request with no result, or `none`. */
-    shown: () => state().result ?? (state().working ? "working" : "none"),
+    /** The shown Run: `stopping` after 停止, its first result line, `working` for a request with no result, or `none`. */
+    shown: () => line() === "正在停止…" ? "stopping" : state().result ?? (state().working ? "working" : "none"),
     close: async () => {
       panels.splice(panels.indexOf(panel), 1);
       await panel.close();
@@ -504,7 +505,7 @@ it.each([["passes", ok(SOURCE)], ["fails", problem(503, "project_store_unavailab
   await until(() => server.watch.open === 1);
   await send(server, REVISED);
   await cancel();
-  await until(() => server.letters() === "RWQXR" && !state().status.includes(CHECKING));
+  await until(() => server.letters() === "RWQXR" && state().status.length > 0);
   const failed = state().status;
 
   source.give(proposal);
@@ -657,18 +658,18 @@ it("sends a 停止 with no answer again until its answer, with one key", async (
     return offline();
   };
   const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(runRead("cancelled"))], [CANCEL]: [lost, lost] });
-  const { panel, state, cancel } = await mount(server);
+  const { panel, state, line, cancel } = await mount(server);
   await until(() => server.watch.open === 1);
   await cancel();
   await after(() => server.letters() === "RWX");
-  const pressed = { stop: panel.host.querySelector("[data-cancel-agent-run]"), status: state().status };
+  const pressed = { stop: panel.host.querySelector("[data-cancel-agent-run]"), status: state().status, line: line() };
   await advance(250);
   await after(() => server.letters() === "RWXX");
   await advance(500);
   await until(() => server.letters() === "RWXXXR" && !state().working);
 
   expect({ pressed, sameKey: keys[0] === keys[1], stored: sessionStorage.getItem(CONTROL), unexpected: server.unexpected })
-    .toEqual({ pressed: { stop: null, status: [CHECKING] }, sameKey: true, stored: null, unexpected: [] });
+    .toEqual({ pressed: { stop: null, status: [], line: "正在停止…" }, sameKey: true, stored: null, unexpected: [] });
 });
 
 it("tells after 30 seconds that a steering input has no answer, and 停止 keeps its text and cancels the Run", async () => {
@@ -685,7 +686,7 @@ it("tells after 30 seconds that a steering input has no answer, and 停止 keeps
   await advance(29_000);
   const early = state().status;
   await advance(1_000);
-  await until(() => !state().status.includes(CHECKING));
+  await until(() => state().status.length > 0);
   const line = panel.host.querySelector("[role=status]")!;
   const late = { status: state().status, muted: line.className, shimmer: line.querySelector(".work-text") };
   await cancel();
@@ -694,7 +695,7 @@ it("tells after 30 seconds that a steering input has no answer, and 停止 keeps
   await advance(60_000);
 
   expect({ early, late, text: field().value, stored: sessionStorage.getItem(CONTROL), again: server.letters() === sent,
-    unexpected: server.unexpected }).toEqual({ early: [CHECKING], late: { status: ["暂时连不上，连上后会自动发出。"],
+    unexpected: server.unexpected }).toEqual({ early: [], late: { status: ["暂时连不上，连上后会自动发出。"],
     muted: "work-live", shimmer: null }, text: "Shorter.", stored: null, again: true, unexpected: [] });
 });
 
@@ -742,7 +743,7 @@ it.each([
 
 // Each step of the follow and each arrival that can come in it: the requests, the status line, the shown Run, and the
 // open Run Watches. The pull request body gives the reason for each other step and arrival. A `foreign` answer is of
-// another Run. `control` is the cancel of the Run, and a run control waits for its Run read with `CHECKING`.
+// another Run. `control` is the cancel of the Run, and a run control waits for its Run read with `正在停止…`.
 it.each([
   ["read", "works", "RWRW", "", SEARCHED, 1],
   ["read", "settled", "RWR", "", ANSWER, 0],
@@ -752,7 +753,7 @@ it.each([
   ["read", "401", "RWR", P2, "working", 0],
   ["read", "404", "RWR", P3, "working", 0],
   ["read", "300", "RWR", P3, "working", 0],
-  ["read", "control", "RWRXR", CHECKING, "working", 0],
+  ["read", "control", "RWRXR", "", "stopping", 0],
   ["read", "page", "RWRR", "", "working", 0],
   ["read", "late", "RWRR", "", "working", 0],
   ["open", "works", "RW", "", SEARCHED, 1],
@@ -763,7 +764,7 @@ it.each([
   ["open", "404", "RW", P3, "working", 0],
   ["open", "300", "RW", P3, "working", 0],
   ["open", "end", "RW", P1, "working", 0],
-  ["open", "control", "RWXR", CHECKING, "working", 0],
+  ["open", "control", "RWXR", "", "stopping", 0],
   ["open", "page", "RWR", "", "working", 0],
   ["open", "late", "RWR", "", "working", 0],
   ["watch", "works", "RW", "", SEARCHED, 1],
@@ -772,14 +773,14 @@ it.each([
   ["watch", "conversation", "RW", "", SEARCHED, 1],
   ["watch", "no answer", "RWR", "", "working", 0],
   ["watch", "end", "RWR", "", "working", 0],
-  ["watch", "control", "RWXR", CHECKING, "working", 0],
+  ["watch", "control", "RWXR", "", "stopping", 0],
   ["watch", "page", "RWR", "", "working", 0],
-  ["watch", "hidden control", "RWXR", CHECKING, "working", 0],
+  ["watch", "hidden control", "RWXR", "", "stopping", 0],
   ["watch", "hidden cancel", "RWXR", "", ANSWER, 0],
-  ["watch", "lost control", "RWX", CHECKING, SEARCHED, 1],
-  ["wait", "control", "RWXR", P1, "working", 0],
+  ["watch", "lost control", "RWX", "", "stopping", 1],
+  ["wait", "control", "RWXR", P1, "stopping", 0],
   ["wait", "page", "RWR", P1, "working", 0],
-  ["stop", "control", "RWX", P3, "working", 0],
+  ["stop", "control", "RWX", P3, "stopping", 0],
   ["stop", "page", "RW", P3, "working", 0],
   ["settled", "page", "R", "", ANSWER, 0],
   // The close of the panel in each step: the follow sends no request after it, and no Run Watch stays open.

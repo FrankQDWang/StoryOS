@@ -1430,6 +1430,56 @@ describe("a send with no answer", () => {
       }
     });
 
+  /** The record while the Run of 停止 works. */
+  async function stoppedRun(server: Server) {
+    server.serve(RUN_READ, WORKING);
+    server.watched();
+    const record = begin(server, { record: STORED });
+    await until(() => server.watch.watches.length === 1);
+    record.module.runStopped(RUN);
+    return record;
+  }
+
+  it("lets a message wait only while the Run works after 停止", async () => {
+    const server = fakeServer();
+    server.serve(RUN_READ, WORKING);
+    server.watched();
+    const record = begin(server, { record: STORED });
+    await until(() => server.watch.watches.length === 1);
+    const waits = () => {
+      const release = record.hold();
+      release?.();
+      return { stopping: record.module.snapshot().stopping, waits: release !== undefined, sends: record.send() };
+    };
+    const works = waits();
+    record.module.runStopped(RUN);
+    const stops = waits();
+    record.module.runStopped(undefined);
+
+    expect({ works, stops, refused: waits(), unexpected: server.unexpected }).toEqual({
+      works: { stopping: false, waits: false, sends: false }, stops: { stopping: true, waits: true, sends: false },
+      refused: { stopping: false, waits: false, sends: false }, unexpected: [] });
+  });
+
+  it.each<[string, (record: Handle) => void]>([["`新对话`", (record) => record.module.newConversation()],
+    ["`历史对话`", (record) => record.module.select(OTHER)]])(
+    "gives the suggestion of a stopped Run to the editor when %s left it before its end", async (_, leave) => {
+      const server = fakeServer();
+      const record = await stoppedRun(server);
+      const control = record.module.runControl(RUN);
+      server.hold(OPEN(OTHER));
+      server.serve(RUN_READ, { ...REVISED, status: "cancelled" });
+      server.serve(PROPOSAL_READ, SOURCE);
+      const returned: string[] = [];
+      record.hold({ onReturned: () => { returned.push("back"); } });
+      leave(record);
+      await control.refresh();
+      await until(() => record.located.length > 0);
+
+      expect({ returned, located: record.located, unexpected: server.unexpected }).toEqual({ returned: ["back"],
+        located: [PROPOSAL], unexpected: [] });
+    });
+
   // The author stops a live Run and sends the next message at once. Its first copy gets no answer.
   it("sends the message after a stopped Run again with the same place after that Run, and shows its Run", async () => {
     const server = fakeServer();

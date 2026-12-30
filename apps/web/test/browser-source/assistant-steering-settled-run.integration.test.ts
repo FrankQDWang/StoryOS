@@ -234,7 +234,7 @@ it("sends the same steering input again and no AgentRun when its answer is lost"
 
   expect({ routes: [...new Set(result.commands.map((command) => command.route))], status: result.status,
     composer: result.composer, retainedIntent: result.retainedIntent }).toEqual({ routes: ["steering-inputs"],
-    status: "正在确认任务操作…", composer: MESSAGE, retainedIntent: true });
+    status: null, composer: MESSAGE, retainedIntent: true });
 });
 
 const UNSENT = "上次的消息未发送，已放回输入框。请检查后重新发送。";
