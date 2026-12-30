@@ -1,10 +1,12 @@
 use super::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, HeldTurns, NoAnswer, assemble_earlier_turns, earlier_turns_of,
-    select_earlier_turns,
+    EarlierTurnSource, EarlierTurns, EndedRunFacts, HeldTurns, NoAnswer, assemble_earlier_turns,
+    earlier_turns_of, select_earlier_turns,
 };
 use crate::shared_tests::passage_assembly;
-use crate::{ContextSourceClass, assemble_current_passage_context, count_context_item_tokens};
+use crate::{
+    AgentRunStatus, ContextSourceClass, assemble_current_passage_context, count_context_item_tokens,
+};
 
 fn turn(run_id: &str, messages: &[(EarlierMessageKind, String)]) -> EarlierTurn {
     EarlierTurn {
@@ -274,5 +276,107 @@ fn a_request_sends_the_turns_that_its_prior_response_does_not_have() {
             sent(&[&stopped], false),
             vec!["Who?"]
         )
+    );
+}
+
+fn turn_is_sent(status: AgentRunStatus, capability: Option<&str>, rejection: Option<&str>) -> bool {
+    EndedRunFacts {
+        status,
+        capability,
+        rejection,
+    }
+    .turn_is_sent()
+}
+
+#[test]
+fn a_completed_turn_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Completed,
+        /*capability*/ None,
+        /*rejection*/ None
+    ));
+}
+
+#[test]
+fn a_stopped_turn_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Cancelled,
+        /*capability*/ None,
+        /*rejection*/ None
+    ));
+}
+
+#[test]
+fn a_waiting_turn_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Waiting,
+        /*capability*/ None,
+        /*rejection*/ None
+    ));
+}
+
+#[test]
+fn a_turn_with_a_paused_recovery_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Paused,
+        /*capability*/ None,
+        /*rejection*/ None
+    ));
+}
+
+#[test]
+fn a_turn_that_storyos_refused_before_the_dispatch_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Refused,
+        Some("disclosure_outside_grant"),
+        /*rejection*/ None
+    ));
+}
+
+#[test]
+fn a_turn_that_was_too_long_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Refused,
+        Some("conversation_too_long"),
+        Some("http_400:InvalidParameter")
+    ));
+}
+
+#[test]
+fn a_turn_that_the_destination_refused_with_another_status_is_sent() {
+    assert!(turn_is_sent(
+        AgentRunStatus::Refused,
+        Some("destination_refused"),
+        Some("http_429:RateLimitExceeded")
+    ));
+}
+
+#[test]
+fn a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
+    assert!(!turn_is_sent(
+        AgentRunStatus::Refused,
+        Some("destination_refused"),
+        Some("http_400:InputTextSensitiveContentDetected")
+    ));
+}
+
+#[test]
+fn only_a_cancelled_run_is_a_turn_that_the_author_stopped() {
+    assert_eq!(
+        [
+            AgentRunStatus::Cancelled,
+            AgentRunStatus::Refused,
+            AgentRunStatus::Waiting,
+            AgentRunStatus::Paused,
+            AgentRunStatus::Completed,
+        ]
+        .map(NoAnswer::of),
+        [
+            NoAnswer::Stopped,
+            NoAnswer::NotReceived,
+            NoAnswer::NotReceived,
+            NoAnswer::NotReceived,
+            NoAnswer::NotReceived,
+        ]
     );
 }

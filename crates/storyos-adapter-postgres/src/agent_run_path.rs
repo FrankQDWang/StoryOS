@@ -42,8 +42,10 @@ macro_rules! run_before {
 pub(crate) use run_before;
 
 /// Whether the author Run with the alias `$run` is in work, so that its Conversation admits no other
-/// Run. Nothing starts a Run again that stopped with an unknown outcome or after a paused
-/// successor (ADR 0088). The index `agent_runs_one_live_conversation` has the same rule.
+/// Run. A waiting Run stopped with an unknown outcome, and a Run that its recovery paused stopped
+/// too: nothing starts them again (ADR 0088). A Run that a command paused is in work. The page
+/// (`settledRun`), the Run watch (`works_no_more`), and the index
+/// `agent_runs_one_live_conversation` have the same rule.
 macro_rules! live_run {
     ($run:literal) => {
         concat!(
@@ -52,10 +54,10 @@ macro_rules! live_run {
             ".status IN ('queued', 'claimed')
               OR (",
             $run,
-            ".status IN ('waiting', 'paused')
+            ".status = 'paused'
                   AND COALESCE(",
             $run,
-            ".settlement->>'kind', '') NOT IN ('outcome_unknown', 'unknown_create_successor')))"
+            ".settlement->>'kind', '') <> 'unknown_create_successor'))"
         )
     };
 }

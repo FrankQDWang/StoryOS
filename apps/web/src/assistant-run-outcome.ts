@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ProjectConversationRun,
+  AgentRunResultInspect, GetAgentRunResponse, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
@@ -134,31 +134,29 @@ export function researchArtifactLines(artifact: ResearchArtifactInspect): { clai
 }
 
 /**
- * A request that stopped without a result: an unknown outcome that waits, a paused successor, or
- * a completed Run with no result, for example a `finish` call with an empty answer (ADR 0111).
- * Nothing changes it later.
+ * A Run that changes no more by itself: it ended, it waits with an unknown outcome, or its recovery paused. The Server
+ * has the same rule for the watch (`works_no_more`) and for the next message (`live_run`). A Decision of an earlier step
+ * of the Run does not change it.
  */
-export function stoppedWithoutResult(run: ShownRun): boolean {
-  if (run.decision.kind !== "absent") return false;
+export function settledRun(run: Pick<ShownRun, "status" | "unknown_create_successor">): boolean {
   switch (run.status) {
-    case "waiting":
+    case "completed": case "refused": case "cancelled": case "waiting":
       return true;
     case "paused":
-      return run.unknown_create_successor.kind === "present";
-    case "completed":
-      return true;
-    case "queued":
-    case "claimed":
-    case "refused":
-    case "cancelled":
+      return run.unknown_create_successor.kind === "present" && (run.unknown_create_successor.pause_reason ?? "") !== "";
+    case "queued": case "claimed":
       return false;
   }
 }
 
-/** A Run that changes no more by itself. */
-export function settledRun(run: ShownRun): boolean {
-  return run.status === "completed" || run.status === "refused" || run.status === "cancelled"
-    || stoppedWithoutResult(run);
+/**
+ * A settled Run with no answer: one that stopped by itself with no Decision or with Tool calls as its last Decision, or
+ * a completed Run with no result, for example a `finish` call with an empty answer (ADR 0111). A Run that opened a
+ * suggestion or answered before it stopped keeps that result.
+ */
+export function stoppedWithoutResult(run: ShownRun): boolean {
+  if (!settledRun(run) || run.status === "refused" || run.status === "cancelled") return false;
+  return run.decision.kind === "absent" || (run.decision.kind === "tool_request" && run.status !== "completed");
 }
 
 /**
@@ -167,14 +165,6 @@ export function settledRun(run: ShownRun): boolean {
  */
 export function refusesAgain(run: Pick<ShownRun, "decision">): boolean {
   return run.decision.kind === "execution_refused" && run.decision.capability === "conversation_too_long";
-}
-
-/** True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result. */
-export function rowRunWorks(status: AgentRunStatus): boolean {
-  switch (status) {
-    case "queued": case "claimed": case "paused": return true;
-    case "waiting": case "completed": case "refused": case "cancelled": return false;
-  }
 }
 
 /**

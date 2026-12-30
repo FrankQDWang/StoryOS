@@ -3192,7 +3192,7 @@ describe("the versions of a turn", () => {
 
   // The Server refuses a version of the turn of a Run in work (`conversation_busy`), but not of a Run that stopped with no
   // result (#2656).
-  const SUCCESSOR = { kind: "present", recovery_id: id("120"), disposition: "dispatched",
+  const SUCCESSOR = { kind: "present", recovery_id: id("120"), disposition: "paused", pause_reason: "budget_insufficient",
     predecessor_model_attempt_id: id("121"), model_invocation_id: id("122"), predecessor_fenced: true,
     allowance_consumed: true, predecessor_usage_kind: "reported", predecessor_reservation_released: true,
     successor_settles_predecessor: false, supplies_tool_call: false, advances_predecessor_continuation: false,

@@ -28,7 +28,7 @@ const successor = (disposition: string) => ({
 it.each([
   ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, true],
   ["a paused successor", { status: "paused", original_result_retrieval: retrieval,
-    unknown_create_successor: successor("paused") }, NO_RESULT, true],
+    unknown_create_successor: { ...successor("paused"), pause_reason: "budget_insufficient" } }, NO_RESULT, true],
   // A continuation whose ToolCall effect is unknown pauses before its fence (ADR 0088).
   ["a paused continuation successor", { status: "paused", original_result_retrieval: retrieval,
     unknown_create_successor: { ...successor("paused"), pause_reason: "unresolved_effect",

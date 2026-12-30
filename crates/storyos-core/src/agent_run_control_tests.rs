@@ -1,6 +1,6 @@
 use super::{
-    AgentRunStatus, SteerAgentRunConflict, SteerAgentRunNoEffect, SteeringReader,
-    classify_steer_agent_run,
+    AgentRunStatus, ConversationPlace, PauseAgentRunConflict, SteerAgentRunConflict,
+    SteerAgentRunNoEffect, SteeringReader, classify_pause_agent_run, classify_steer_agent_run,
 };
 use crate::TransitionOutcome;
 
@@ -36,10 +36,23 @@ fn steering_of_a_terminal_run_conflicts() {
 #[test]
 fn no_run_step_reads_an_input_of_a_run_beside_a_newer_run() {
     assert_eq!(
-        [false, true].map(|newer_run| SteeringReader::at(1, newer_run)),
+        [ConversationPlace::Newest, ConversationPlace::BeforeNewerRun]
+            .map(|place| SteeringReader::at(1, place)),
         [
             SteeringReader::OrdinaryRunStep,
             SteeringReader::NoOrdinaryRunStep
+        ]
+    );
+}
+
+#[test]
+fn a_waiting_run_beside_a_newer_run_is_not_paused() {
+    assert_eq!(
+        [ConversationPlace::Newest, ConversationPlace::BeforeNewerRun]
+            .map(|place| classify_pause_agent_run(AgentRunStatus::Waiting, place)),
+        [
+            TransitionOutcome::Applied(()),
+            TransitionOutcome::Conflicted(PauseAgentRunConflict::TerminalRun),
         ]
     );
 }

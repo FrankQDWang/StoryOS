@@ -60,7 +60,7 @@ impl ProjectCommand for PauseAgentRunInput {
         _project: &LockedProject,
         run: LockedAgentRun,
     ) -> Result<Classification<Self>, PauseAgentRunError> {
-        let outcome = classify_pause_agent_run(run.lifecycle);
+        let outcome = classify_pause_agent_run(run.lifecycle, run.place);
         Ok(Classification {
             outcome: outcome.map_applied(|()| ((), run.next_fence)),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),

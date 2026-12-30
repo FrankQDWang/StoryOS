@@ -5,12 +5,12 @@
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunReadSelection, NoContractFaults, ProjectScope, RunPlace, SteerAgentRunInput,
-    complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, NoContractFaults, PauseAgentRunInput,
+    ProjectScope, RefusableCommandError, RunPlace, SteerAgentRunInput, complete_agent_run,
 };
 use storyos_core::{
-    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, SteerAgentRunConflict,
-    TransitionOutcome,
+    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, CreateAgentRunRefusal,
+    ReceiptResult, SteerAgentRunConflict, TransitionOutcome,
 };
 
 use super::tests::{Refusing, next_run, sent, status, turns};
@@ -22,7 +22,8 @@ use crate::shared_tests::agent_run_steering::{
 };
 use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::{CommandCall, stores};
+use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
+use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock};
 use crate::statement_cache::Client;
@@ -441,6 +442,137 @@ async fn a_steering_input_does_not_resume_a_paused_run_beside_a_newer_run() {
         (
             (ended.clone(), json!(["paused", "queued"])),
             (ended, json!(["paused", "completed"]))
+        )
+    );
+}
+
+/// A stopped Run holds its Conversation only as the Run read tells it: a Run that waits with an
+/// unknown outcome does not, also after it opened a Proposal, and a recovery that paused does not.
+/// A Run that a command paused does, after a steering input started it again or after it waited. No
+/// command pauses a waiting Run beside a newer Run.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn only_a_run_that_a_command_paused_holds_its_conversation() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    // The status, the kind of the Decision, and the reason of the paused recovery.
+    let read = async |scope: &ProjectScope, run_id: &str| {
+        let run = store
+            .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        let proposes = matches!(run.decision, AgentRunDecisionInspect::ProseChange { .. });
+        let paused = (run.unknown_create_successor).and_then(|successor| successor.pause_reason);
+        (run.status, proposes, paused)
+    };
+    let next = async |(scope, chapter_id): (&ProjectScope, &str), first, prefix| {
+        let admission = Admission {
+            message: NEXT,
+            conversation: conversation_of(first),
+            ..Default::default()
+        };
+        let call = admission.issued(&store, scope, chapter_id, prefix).await;
+        match store.create_agent_run(&call.envelope, &call.input).await {
+            Ok(_) => Ok(call.input.run_id),
+            Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => Err(refusal),
+            Err(error) => panic!("{error:?}"),
+        }
+    };
+    let pause = async |scope: &ProjectScope, suffix, run_id: &str| {
+        let run_id = run_id.to_owned();
+        let input = PauseAgentRunInput { run_id };
+        let call = issued(&store, scope, suffix, &PAUSE_AGENT_RUN, input).await;
+        let answer = store.pause_agent_run(&call.envelope, &call.input).await;
+        answer.unwrap().outcome.receipt_result()
+    };
+    let busy = Err(CreateAgentRunRefusal::ConversationBusy);
+
+    // A Run opened a Proposal, and the outcome of its second request is not known.
+    let (scope, chapter_id, first) = queued(&store, "001").await;
+    complete(&store, &admin, &scope, &first).await;
+    let project = (&scope, chapter_id.as_str());
+    let two_steps = "Revise this passage: keep the voice. SCRIPT:propose_alone";
+    let proposed = admit(&store, project, ("001", "002"), two_steps).await;
+    let stop = cancellation(&store, &scope, 0x0fa8, &proposed).await;
+    let author = AuthorAt::new(
+        &store,
+        Moment::BeforeRequest(2),
+        AuthorAction::Cancel(Box::new(stop)),
+    );
+    settle_stopped(&author, &admin, &scope, &proposed).await;
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs
+                SET status = 'waiting', settlement = '{\"kind\": \"outcome_unknown\"}'
+              WHERE run_id = $1::text::uuid",
+            &[&proposed],
+        )
+        .await
+        .unwrap();
+    let after_proposal = read(&scope, &proposed).await;
+    let newer = next(project, "001", "003").await;
+    let beside_newer = pause(&scope, 0x0fa9, &proposed).await;
+    assert_eq!(
+        (after_proposal, newer.is_ok(), beside_newer),
+        (
+            (AgentRunStatus::Waiting, true, None),
+            true,
+            ReceiptResult::Conflicted
+        )
+    );
+
+    // A recovery paused the Run. A steering input starts it again, and a command pauses it.
+    let (scope, chapter_id, first) = queued(&store, "004").await;
+    complete(&store, &admin, &scope, &first).await;
+    let project = (&scope, chapter_id.as_str());
+    let recovery = admit(&store, project, ("004", "005"), "SCRIPT:successor-budget").await;
+    complete(&store, &admin, &scope, &recovery).await;
+    let paused_recovery = read(&scope, &recovery).await;
+    // The Conversation has the identity of its first Run.
+    let mut input = steering(&store, &scope, 0x0faa, &first, "Keep the voice.", None).await;
+    input.input.run_id.clone_from(&recovery);
+    store
+        .steer_agent_run(&input.envelope, &input.input)
+        .await
+        .unwrap();
+    let paused = pause(&scope, 0x0fab, &recovery).await;
+    assert_eq!(
+        (
+            paused_recovery,
+            paused,
+            read(&scope, &recovery).await,
+            next(project, "004", "006").await
+        ),
+        (
+            (
+                AgentRunStatus::Paused,
+                false,
+                Some("budget_insufficient".to_owned())
+            ),
+            ReceiptResult::AuthoritativeApplied,
+            (AgentRunStatus::Paused, false, None),
+            busy.clone()
+        )
+    );
+
+    // A command pauses the newest Run, which waits with an unknown outcome.
+    let (scope, chapter_id, first) = queued(&store, "007").await;
+    complete(&store, &admin, &scope, &first).await;
+    let project = (&scope, chapter_id.as_str());
+    let waiting = admit(&store, project, ("007", "008"), "SCRIPT:retrieve-missing").await;
+    complete(&store, &admin, &scope, &waiting).await;
+    let paused = pause(&scope, 0x0fac, &waiting).await;
+    assert_eq!(
+        (
+            paused,
+            read(&scope, &waiting).await,
+            next(project, "007", "009").await
+        ),
+        (
+            ReceiptResult::AuthoritativeApplied,
+            (AgentRunStatus::Paused, false, None),
+            busy
         )
     );
 }
