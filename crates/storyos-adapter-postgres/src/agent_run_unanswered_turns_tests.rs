@@ -102,6 +102,7 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
         (
             "before the first request",
             ["030", "031", "032"],
+            0x0f40,
             NEXT,
             None,
             [json!([]), json!(false)],
@@ -109,6 +110,7 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
         (
             "during a request",
             ["033", "034", "035"],
+            0x0f50,
             NEXT,
             Some(Moment::DuringRequest(1)),
             [json!([]), json!(true)],
@@ -116,19 +118,17 @@ async fn after_a_stop_at_each_moment_the_next_run_sends_the_stopped_turn() {
         (
             "between two steps, after a Proposal opened",
             ["036", "037", "038"],
+            0x0f60,
             &two_steps,
             Some(Moment::BeforeRequest(2)),
             [json!(["open"]), json!(false)],
         ),
     ];
-    for (index, (case, [first, stopped, next], message, moment, expected)) in
-        cases.into_iter().enumerate()
-    {
+    for (case, [first, stopped, next], suffix, message, moment, expected) in cases {
         let (scope, chapter_id, first_run) = queued(&store, first).await;
         complete(&store, &admin, &scope, &first_run).await;
         let project = (&scope, chapter_id.as_str());
         let stopped_run = admit(&store, project, (first, stopped), message).await;
-        let suffix = 0x0f40 + index as u16 * 0x10;
         match moment {
             None => cancel(&store, &scope, suffix, &stopped_run).await,
             Some(moment) => {

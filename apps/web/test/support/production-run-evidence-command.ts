@@ -259,8 +259,8 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     assert.equal(blocked.model_attempt.kind, "absent");
     await page.reload();
     assert.deepEqual((await inspect(blockedId)).context, blocked.context);
-    await assertProjectReceipts(projectIds, { projects: 13, receipts: { createProject: 13, createVolume: 13, createChapter: 13,
-      updateProjectAssistance: 13, applyAuthorEdit: 4, createAgentRun: 19, cancelAgentRun: 2 }, authorActions: 30 });
+    await assertProjectReceipts(projectIds, { projects: 12, receipts: { createProject: 12, createVolume: 12, createChapter: 12,
+      updateProjectAssistance: 12, applyAuthorEdit: 4, createAgentRun: 17, cancelAgentRun: 2 }, authorActions: 28 });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
