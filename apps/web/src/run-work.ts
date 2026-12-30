@@ -184,7 +184,8 @@ export function workParts(run: ShownRun, skillName: (name: string) => string, as
       parts.push(part.kind === "input" ? part : { kind: "note", note: part });
       continue;
     }
-    items.push(settled && part.kind === "subrun" && part.subrun.state === "working"
+    // The end of the Run after 停止 stops its Subruns.
+    items.push(settled && !settledRun(run) && part.kind === "subrun" && part.subrun.state === "working"
       ? { ...part, subrun: { ...part.subrun, state: "stopped" } } : part);
   }
   close();
