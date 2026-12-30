@@ -215,7 +215,7 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
     give({ timeline: [chapter(0x51)] });
     await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
     await sendSteering(workspace, "短一点。");
-    // The sentence of the control in progress goes after the Run read, and the reply gives no other sentence.
+    // The page read the Run after the reply, and the reply gives no sentence.
     await expect.poll(() => document.querySelector("[data-writing-assistant] [role=status]")?.textContent ?? null).toBeNull();
     // The next event gives the Run read with the retained input.
     give({});
