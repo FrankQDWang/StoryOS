@@ -102,7 +102,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
-import { SaveStateText } from "./save-state-line.tsx";
+import { SaveStateText, useSaveWait } from "./save-state-line.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
@@ -191,6 +191,8 @@ interface ProjectEditorStatus {
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. A send then waits for it. */
   waitsForSave: boolean;
+  /** The author has a text that waits for its save for some time (`SaveWait`). */
+  textSavesSlowly: boolean;
   /** The Chapter whose text the editor part shows: the Arriving Chapter only when it has a copy, and its heading. */
   shown: { chapterId: string; title: string };
   /** The Server revision of the Chapter that the part has. */
@@ -303,7 +305,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ chapterId: state.chapter.chapter.chapter_id,
-    canSubmit: false, waitsForSave: false,
+    canSubmit: false, waitsForSave: false, textSavesSlowly: false,
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0168). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
@@ -455,6 +457,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         canSubmit: status.canSubmit && props.settingsControl.commands === "idle" && !actsRun,
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
           || (status.canSubmit && (props.settingsControl.commands === "waiting" || actsRun))),
+        textSavesSlowly: status.textSavesSlowly,
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
@@ -1551,11 +1554,15 @@ function ProjectEditorView({
   const listWrites = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().listWrites);
   // A read-only tab does not know the text of the tab that edits.
   const allSaved = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().waitsForOpen === false);
+  const textWaits = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().textWaits === true);
+  const onlyOnPage = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().onlyOnPage === true);
   const alert = shownSentence?.text;
   // The state line tells an Author Undo from its start to its end (ADR 0123).
   const undos = undosOf(entries);
   const undoing = useUndoing(histories.presses, arriving?.ofUndo === true ? undos.filter(({ closes }) => !closes) : undos);
   const shownSaveState = undos.length > 0 && saveState === "saved" ? "saving" : saveState;
+  const lineState = saveStateWith(arriving, decisionUnanswered && shownSaveState === "saved" ? "saving" : shownSaveState);
+  const saveWait = useSaveWait({ saving: lineState === "saving", textWaits, onlyOnPage, revision: authoritativeRevision, settlements });
   useEffect(() => {
     if (writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
@@ -1588,10 +1595,10 @@ function ProjectEditorView({
   const shownChapterId = shownText?.chapterId ?? selectedChapterId;
   const shownTitle = chapterNames.get(shownChapterId) ?? shownText?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
-    onStatus({ chapterId: partChapterId, canSubmit, waitsForSave,
+    onStatus({ chapterId: partChapterId, canSubmit, waitsForSave, textSavesSlowly: saveWait.slowText,
       shown: { chapterId: shownChapterId, title: shownTitle },
       revision: { chapterId: selectedChapter.chapter.chapter_id, id: authoritativeRevision } });
-  }, [partChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, selectedChapter.chapter.chapter_id,
+  }, [partChapterId, canSubmit, waitsForSave, saveWait.slowText, shownChapterId, shownTitle, selectedChapter.chapter.chapter_id,
     authoritativeRevision, onStatus]);
   const lastPlaceIn = (chapterId: string) => ({
     read: () => lastPlaceOf(state.project.project_scope, chapterId),
@@ -1767,8 +1774,7 @@ function ProjectEditorView({
         data-author-undo-frontier={pending?.author_undo_frontier_sequence ?? ""}
         data-arrival-no-open-suggestion={shownText === undefined ? "" : String(shownText.accepts())}
       >
-        <SaveStateText state={saveStateWith(arriving, decisionUnanswered && shownSaveState === "saved" ? "saving" : shownSaveState)}
-          revision={authoritativeRevision} settlements={settlements}
+        <SaveStateText state={lineState} wait={saveWait}
           opening={arriving?.selected === true && !arriving.accepts()}
           undoing={undoing} sendNow={sendNow} allSaved={allSaved} listWrites={listWrites ?? 0} />
       </small>
@@ -1922,6 +1928,8 @@ function EmptyProjectReadyView({
   const newTitle = arriving && (chapterName(changes.shown, arriving.chapterId) ?? arriving.title);
   useTabTitle(workspaceTabTitle(name.title, newTitle));
   const saveState = saveStateWith(arriving, textsView?.saveState ?? "saved");
+  const saveWait = useSaveWait({ saving: saveState === "saving", textWaits: textsView?.textWaits === true,
+    onlyOnPage: textsView?.onlyOnPage === true, revision: "", settlements: textsView?.ends ?? 0 });
   const failure = undo.sentence ?? addressNotice;
   // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, opensChapters: false,
@@ -1981,7 +1989,7 @@ function EmptyProjectReadyView({
           </ParagraphFirstLine.Provider>
           <div className="editor-status">
             <small data-save-state={saveState} data-editor-failure={arriving.failure() ?? ""}>
-              <SaveStateText state={saveState} revision="" settlements={0} opening={false}
+              <SaveStateText state={saveState} wait={saveWait} opening={false}
                 undoing={undo.undoing} sendNow={sendNow} allSaved={textsView?.waitsForOpen === false}
                 listWrites={textsView?.listWrites ?? 0} />
             </small>

@@ -16,8 +16,10 @@ interface EditorWritingSnapshot {
   readonly local: boolean;
   /** The Server has each text of the Chapter, so an act can go. The projection also waits for the text of another Chapter. */
   readonly chapterSaved: boolean;
-  /** Letters wait for the open of another Chapter (`TextsView`). */
+  /** The next three are the ones of `TextsView`. */
   readonly waitsForOpen: boolean;
+  readonly textWaits: boolean;
+  readonly onlyOnPage: boolean;
   /** Candidate texts keyed `proposal:operation`. */
   readonly candidates: ReadonlyMap<string, CandidateText>;
   /** The Editor Session, on the text of the Server that the page has. */
@@ -142,7 +144,7 @@ export function createEditorSessionWritingController({
   const listeners = new Set<() => void>();
   /** The part of the view that comes from the texts. */
   const textState = () => {
-    const { texts: own, blocks, candidates, ends, listWrites, onlyOnPage, saveState, waitsForOpen, session = workspace.session } = shownTexts;
+    const { texts: own, blocks, candidates, ends, listWrites, onlyOnPage, saveState, waitsForOpen, textWaits, session = workspace.session } = shownTexts;
     const proposals: Record<string, ReadonlySet<string>> = {};
     for (const { candidate } of own) {
       if (candidate !== undefined) {
@@ -159,7 +161,7 @@ export function createEditorSessionWritingController({
       authoritative_revision_id: session.base_snapshot.authoritative_head_revision_id,
       ...frontier ? { author_undo_frontier_sequence: frontier } : {} };
     return { projection, local: composed !== undefined || onlyOnPage,
-      chapterSaved: shownTexts.chapterSaved && composed === undefined && projection.save_state !== "needs_attention" && !earlierBase, waitsForOpen, candidates, session, settlements: ends, listWrites };
+      chapterSaved: shownTexts.chapterSaved && composed === undefined && projection.save_state !== "needs_attention" && !earlierBase, waitsForOpen, textWaits, onlyOnPage, candidates, session, settlements: ends, listWrites };
   };
   let state: EditorWritingSnapshot = { ...textState(), acts: 0, textsGiven: 0 };
   const isOver = () => stopped || failed || shownTexts.halted || inputEnded;
