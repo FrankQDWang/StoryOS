@@ -229,18 +229,16 @@ export function ManuscriptEditor({
   };
   const composingRef = useRef(false);
   const [cardShown, setCardShown] = useState(false);
-  const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
   const revealedRef = useRef<ManuscriptPlace | ProposalFocus | undefined>(undefined);
   // The place whose Block got the landing mark in this view. A view shows the mark one time for each place.
   const landedRef = useRef<ManuscriptPlace | undefined>(undefined);
-  // The jump to a Proposal that has its landing mark. Each jump is a new object, so a second click marks again.
-  const landedProposalRef = useRef<ProposalFocus | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The decision on the latest jump to a Proposal, at the first time that its candidate shows in this editor while it
-  // takes input (chapter-open-focus.ts). A jump that the editor does not show has no focused look.
-  const proposalJumpRef = useRef<{ focus: ProposalFocus; shown: boolean } | undefined>(undefined);
+  // takes input (chapter-open-focus.ts). A jump that the editor does not show has no focused look. Each click is a new
+  // jump, so it gives the caret (`placed`) and the landing mark (`marked`) again.
+  const proposalJumpRef = useRef<{ focus: ProposalFocus; shown: boolean; placed?: boolean; marked?: boolean } | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -703,16 +701,19 @@ export function ManuscriptEditor({
     const shown = jumpShown();
     showCards(undidCards && keptPlaceKey.getState(editor.state) === undefined);
     showKeptCaret();
-    if (!editable) { focusedProposalRef.current = undefined; return; }
+    const jump = proposalJumpRef.current;
+    if (!editable) {
+      if (jump !== undefined) jump.placed = false;
+      return;
+    }
     // A jump that landed keeps its mark, and the view follows its candidate until a later act of the author.
-    if (!shown || focusProposal === undefined || focusProposal === placedFocusRef.current
+    if (!shown || jump === undefined || focusProposal === undefined || focusProposal === placedFocusRef.current
       || jumpEnded(focusProposal)) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId
         || node.attrs.blockId !== focusProposal.blockId) return;
-      const identity = `${focusProposal.proposalId}:${focusProposal.operationId}`;
-      if (focusedProposalRef.current !== identity) {
+      if (jump.placed !== true) {
         // A removal card has no candidate text, so the caret goes to the start of its target Block.
         let target: number | undefined;
         if (node.attrs.removal === true) {
@@ -722,11 +723,11 @@ export function ManuscriptEditor({
         }
         editor.commands.setTextSelection(target ?? position + 1);
         editor.view.focus();
-        focusedProposalRef.current = identity;
+        jump.placed = true;
       }
-      if (marksLanding && landedProposalRef.current !== focusProposal) {
+      if (marksLanding && jump.marked !== true) {
         showLandingMark(editor.view, position);
-        landedProposalRef.current = focusProposal;
+        jump.marked = true;
       }
       reveal(editor.view, position);
     });

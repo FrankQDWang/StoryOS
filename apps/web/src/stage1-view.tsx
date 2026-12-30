@@ -96,7 +96,7 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
 import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
-import { chooseChapter, chooseJump, jumpEnded, chapterAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
+import { choiceFails, chooseChapter, chooseJump, jumpEnded, chapterAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
@@ -1052,7 +1052,7 @@ function ProjectEditorView({
       arrives(chapterId);
       return Promise.resolve(false);
     }
-    return switchTo({ chapterId, contents, place, editorSessionId: state.editor.session.editor_session.editor_session_id, writing });
+    return switchTo({ chapterId, contents, editorSessionId: state.editor.session.editor_session.editor_session_id, writing });
   };
   /** A selection waits for the decisions before it, and for the letters that wait for an act before them. */
   const decisionsHold = () => editorState.kind === "editor-ready"
@@ -1062,8 +1062,8 @@ function ProjectEditorView({
     copies.write(currentChapterId, { title: selectedChapter.chapter.title,
       revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
   };
-  const switchTo = ({ chapterId, contents, place, editorSessionId, writing }: { chapterId: string; contents: boolean;
-    place?: JumpPlace | undefined; editorSessionId: string; writing: EditorSessionWritingController }): Promise<boolean> => {
+  const switchTo = ({ chapterId, contents, editorSessionId, writing }: { chapterId: string; contents: boolean;
+    editorSessionId: string; writing: EditorSessionWritingController }): Promise<boolean> => {
     structureInFlightRef.current = true;
     const generation = switchGenerationRef.current + 1;
     switchGenerationRef.current = generation;
@@ -1087,6 +1087,8 @@ function ProjectEditorView({
     };
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
+    /** Its selection, for the next editor part. */
+    const selection = () => ({ chapterId: goal(), contents, place: placeRef.current?.chapterId === goal() ? placeRef.current : undefined });
     return (async () => {
       let reopened = false;
       // True when the switch gave a state to the workspace. Then the next editor part runs the waiting selection. A Project
@@ -1111,7 +1113,7 @@ function ProjectEditorView({
           // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one. A
           // later selection is already there.
           if (undoOpensRef.current !== undefined) {
-            waitingStore.current ??= { chapterId: goal(), contents, place };
+            waitingStore.current ??= selection();
             return;
           }
           keepsCopy(settled);
@@ -1254,8 +1256,7 @@ function ProjectEditorView({
           && generation === switchGenerationRef.current) {
           // A save found a later Revision. The tab catches up, and the next editor part runs the selection again.
           // It opens an Arriving Chapter by itself.
-          if (goal() !== arrivals.now()?.chapterId) waitingStore.current = { chapterId: goal(), contents,
-            place: placeRef.current?.chapterId === goal() ? placeRef.current : undefined };
+          if (goal() !== arrivals.now()?.chapterId) waitingStore.current = selection();
           handedOff = true;
           catchUp();
         } else if (quiet.kind === "refused" && generation === switchGenerationRef.current) {
@@ -1297,8 +1298,10 @@ function ProjectEditorView({
   const openFailed = async (missing: boolean) => {
     const shown = arrivals.now();
     if (missing || shown?.hasInput() !== true) {
-      // With no copy the earlier text showed, so the caret of the author in it stays.
-      if (shown !== undefined && shown.blocks() === undefined) caret.kept.current = historyControls.current?.caret?.();
+      choiceFails();
+      // With no copy the earlier text showed, and the author can have moved the caret in it.
+      const own = shown !== undefined && shown.blocks() === undefined ? historyControls.current?.caret?.() : undefined;
+      if (own?.focused === true) caret.kept.current = own;
       arrivals.leave(missing ? "deleted" : "left");
       return;
     }
@@ -1623,7 +1626,7 @@ function ProjectEditorView({
                 movedRef.current = goesAgain = true;
                 return;
               }
-              if (arrivals.now() === undefined) chapterAfterWait(pressed);
+              if (arrivals.now() === undefined && placeRef.current === undefined) chapterAfterWait(pressed);
               await shows(next);
             } finally {
               // A new editor part ended this one. When this part stays, it goes on with its base.
@@ -1639,8 +1642,8 @@ function ProjectEditorView({
           }}
           onUndoPress={() => { actBegins(); }}
           onUndoShows={(chapterId) => {
-            // A click after the press is the later choice.
-            if (copies.get(chapterId) === undefined || arrivals.now() !== undefined) return;
+            // A click after the press is the later choice. Each press ends the place of an earlier click.
+            if (copies.get(chapterId) === undefined || arrivals.now() !== undefined || placeRef.current !== undefined) return;
             chooseChapter(document.activeElement);
             arrives(chapterId, true);
           }}

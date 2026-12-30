@@ -70,6 +70,11 @@ export function jumpOpens(): void {
   if (pageChoice.latest !== undefined) pageChoice.latest.opened = true;
 }
 
+/** The Chapter of the latest choice did not open, so the Chapter from before opens at the last place of the author. */
+export function choiceFails(): void {
+  if (pageChoice.latest !== undefined) pageChoice.latest.chapter = true;
+}
+
 const opening = () => pageChoice.latest?.opened === true ? undefined : pageChoice.latest;
 
 /** True when a Chapter that opens now opens for a jump, also for one that a later act ended. */
