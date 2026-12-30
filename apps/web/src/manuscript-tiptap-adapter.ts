@@ -679,7 +679,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         const text = plainTextOf(event.clipboardData);
         if (text === "" || refusesInput(view, madeSelection(view), refuse)) return true;
         adoptPageSelection(view);
-        dispatchPlainTextReplacement(view, "paste", text);
+        dispatchPlainTextReplacement(view, "paste", text, event.clipboardData!.types.includes(MANUSCRIPT_CLIPBOARD_TYPE));
         return true;
       },
       drop: (view: EditorView, event: Event) => {
@@ -689,7 +689,8 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         const target = dropTarget(view, event);
         if (text === "" || target === undefined || refusesInput(view, { from: target, to: target }, refuse)) return true;
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)));
-        dispatchPlainTextReplacement(view, "drop", text);
+        // A drag of the text of this editor.
+        dispatchPlainTextReplacement(view, "drop", text, view.dragging !== null);
         return true;
       },
       beforeinput: (view: EditorView, event: Event) => {
@@ -753,6 +754,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         narrowToFirstOwner(view);
         const { from, to } = view.state.selection;
         event.clipboardData?.setData("text/plain", view.state.doc.textBetween(from, to, "\n"));
+        event.clipboardData?.setData(MANUSCRIPT_CLIPBOARD_TYPE, "1");
         dispatchPlainTextReplacement(view, "cut", "");
         return true;
       },
@@ -808,6 +810,8 @@ function endOfBlockAbove(view: EditorView, clientY: number): number | undefined 
   return end;
 }
 
+/** The clipboard type of a copy or a cut of the manuscript. Its full-width spaces are text of the author. */
+export const MANUSCRIPT_CLIPBOARD_TYPE = "application/x-storyos-manuscript";
 /** The full-width spaces at the start of a paragraph of another program. One of them alone is text of the author. */
 const PASTED_INDENT = /^\u3000{2,}/;
 
@@ -819,6 +823,7 @@ function dispatchPlainTextReplacement(
   view: EditorView,
   origin: "paste" | "cut" | "drop",
   data: string,
+  ofManuscript = false,
 ): void {
   // The Server refuses a save with U+0000, so the character does not come into the manuscript.
   const text = data.replaceAll("\0", "");
@@ -841,7 +846,9 @@ function dispatchPlainTextReplacement(
     return;
   }
   const pasted = text.split(/\r\n|\n|\r/);
-  const isIndented = pasted.map((line, index) => PASTED_INDENT.test(line)
+  // A text of only these spaces has no paragraph that they can indent.
+  const hasIndents = !ofManuscript && /[^\u3000]/.test(text);
+  const isIndented = pasted.map((line, index) => hasIndents && PASTED_INDENT.test(line)
     && (index > 0 || $from.parentOffset === 0 && $from.parent.type.name === "paragraph"));
   const lines = pasted.map((line, index) => isIndented[index] ? line.replace(PASTED_INDENT, "") : line);
   const startIndex = manuscriptIndex(view.state.doc, $from.index(0));

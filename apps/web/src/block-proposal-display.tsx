@@ -375,16 +375,16 @@ export function BlockProposalDisplay({
   const appliedHeld = ({ key, act, place }: DecisionEntry, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
     const { proposal_id: proposalId, selected_operation_ids: accepted } = response.receipt;
-    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place, decisionNames(act));
     const { revision_id: revisionId, blocks: after } = response.effect.authoritative_revision;
     const base = editorProps.writing?.snapshot().session.base_snapshot;
+    const text = base?.authoritative_head_revision_id !== response.receipt.prior_authoritative_revision_ids[0] ? undefined
+      : { before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) };
+    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place, decisionNames(act), text);
     const cards = act.cards.filter((item) => accepted.includes(item.operationId));
-    if (cards.length === accepted.length
-      && base?.authoritative_head_revision_id === response.receipt.prior_authoritative_revision_ids[0]) {
+    if (cards.length === accepted.length && text !== undefined) {
       const own = histories?.proposalChapters.get(proposalId);
       if (own !== undefined) {
-        histories!.of(own).decisions.set(response.effect.author_action_sequence, { cards: cards.map(undoneCard),
-          text: { before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) } });
+        histories!.of(own).decisions.set(response.effect.author_action_sequence, { cards: cards.map(undoneCard), text });
       }
     }
     decisions.change(key, { phase: "applied", accepted: { operationIds: accepted, revisionId, shownRevisionId: shownRevision.current } },

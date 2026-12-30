@@ -7,7 +7,7 @@ import { mountStage1View } from "../../src/stage1-view.tsx";
 import { recordPages } from "./at-click-support.ts";
 import { baseColour } from "./base-colour.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { jsonResponse } from "./scenario.ts";
+import { createBrowserScenario, jsonResponse } from "./scenario.ts";
 import { shortLimits } from "./undo-decision-page.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -56,15 +56,15 @@ function centre(element: Element): number {
  */
 async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void>; answer?: () => Response }, holdRename = false) {
   const unexpected: string[] = [];
-  /** The commands of the creates, and the number of the list reads. */
+  /** The commands of the creates. */
   const commands: { key: string | null; project: string; title: string }[] = [];
-  let listReads = 0;
+  const listed = new Map<string, string>(PROJECTS);
   const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
       correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
-      projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
+      projects: [...listed].map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
         title, revision: "1", open: { kind: "empty" }, archived: false })) })],
   ]);
   if (holdRename) {
@@ -81,7 +81,6 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
   }
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
-    if (request === "GET /api/v1/projects") listReads += 1;
     if (request === "POST /api/v1/projects") {
       const body = JSON.parse(String(init?.body)) as { prospective_project_id: string; create_project_input: { title: string } };
       commands.push({ key: new Headers(init?.headers).get("idempotency-key"), project: body.prospective_project_id,
@@ -97,7 +96,7 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
     locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl, cryptoImpl: crypto });
   mountStage1View(loaded.root, loaded);
   await expect.poll(() => loaded.root.querySelectorAll("button[data-project-id]").length).toBe(3);
-  return { root: loaded.root, unexpected, sent, commands, lists: () => listReads };
+  return { root: loaded.root, unexpected, sent, commands, routes, listed };
 }
 
 it("shows the Projects as rows in the look of the workspace, with no ready line", async () => {
@@ -274,29 +273,46 @@ it.each([
     .toEqual({ pages: [null, sentence, after], heading: name === "an open" ? "StoryOS 无法打开项目" : "StoryOS", unexpected: [] });
 });
 
-// Issue 2648: the page keeps the title, and Enter sends the same command, so a lost answer makes no second Project.
-it.each<{ name: string; answer: () => Response; title: string; same: boolean }>([
-  { name: "a lost answer", answer: () => { throw new TypeError("Failed to fetch"); }, title: "New Novel", same: true },
-  { name: "a create whose open fails",
-    answer: () => jsonResponse({ project_scope: { owner_user_id: OWNER, project_id: "018f0000-0000-7001-8000-000000199309" } }),
-    title: "New Novel", same: true },
-  { name: "a lost answer and a new title", answer: () => { throw new TypeError("Failed to fetch"); }, title: "Other Novel", same: false },
-  { name: "a refusal", answer: () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request", status: 422 }, 422),
-    title: "New Novel", same: false },
-])("keeps the home page and the title of a create after $name, and Enter creates again", async ({ answer, title, same }) => {
-  const { root, sent, commands, lists } = await openHome(false, { request: CREATE, gate: Promise.resolve(), answer });
-  const listed = lists();
+const CREATED = "018f0000-0000-7001-8000-000000199309";
+const loses = () => { throw new TypeError("Failed to fetch"); };
+const problem = (status: number, code: string) => jsonResponse({ schema_id: "storyos.problem.v1", code, message: "No." }, status);
+const creates = () => jsonResponse({ project_scope: { owner_user_id: OWNER, project_id: CREATED } });
+/**
+ * Issue 2648: the page keeps the title. Enter sends the same command when the Server can have the Project, so it makes no
+ * second one. `stores`: the Server has the Project after the create. `openFails`: this read of its open gets no answer.
+ */
+it.each<{ name: string; answer: () => Response; stores?: true; openFails?: string; sentence?: string; title?: string; same: boolean }>([
+  { name: "a lost answer", answer: loses, stores: true, same: true },
+  { name: "a create, when the read of its Project fails", answer: creates, stores: true, openFails: `GET /api/v1/projects/${CREATED}`, same: true },
+  { name: "a create, when the read of the protocol fails", answer: creates, stores: true, openFails: "GET /api/v1/protocol", same: true },
+  { name: "an answer that the Server cannot give again", answer: () => problem(409, "historical_acknowledgement_unavailable"), stores: true,
+    sentence: "原始回复无法恢复。请刷新后查看当前结果。", same: true },
+  { name: "a lost answer and a new title", answer: loses, title: "Other Novel", same: false },
+  { name: "a refusal", answer: () => problem(422, "invalid_request"), sentence: "本次请求未能执行。", same: false },
+])("keeps the home page and the title of a create after $name, and Enter creates again", async ({ answer, stores, openFails,
+  sentence = FAILED, title = "New Novel", same }) => {
+  const { root, sent, commands, unexpected, routes, listed } = await openHome(false, { request: CREATE, gate: Promise.resolve(),
+    answer: () => {
+      if (stores) listed.set(CREATED, "New Novel");
+      // The open reads the Project beside the protocol.
+      routes.set(`GET /api/v1/projects/${CREATED}`, () => jsonResponse(createBrowserScenario().project));
+      if (openFails !== undefined) routes.set(openFails, () => { failed.push(openFails); return loses(); });
+      return answer();
+    } });
+  const failed: string[] = [];
   await userEvent.click(titleField(root));
   await userEvent.keyboard("New Novel");
   await userEvent.click(root.querySelector(".project-create button")!);
   await expect.poll(() => [homeSentence(root), titleField(root).value, document.activeElement === titleField(root),
-    root.querySelector<HTMLButtonElement>(".project-create button")!.disabled]).toEqual([FAILED, "New Novel", true, false]);
-  await expect.poll(lists).toBeGreaterThan(listed);
+    root.querySelector<HTMLButtonElement>(".project-create button")!.disabled]).toEqual([sentence, "New Novel", true, false]);
+  // The page read the list after the create, so the author sees a Project that the Server has.
+  await expect.poll(() => root.querySelectorAll(`button[data-project-id="${CREATED}"]`).length).toBe(stores ? 1 : 0);
   const before = sent.length;
   await userEvent.clear(titleField(root));
   await userEvent.keyboard(`${title}{Enter}`);
-  await expect.poll(() => [sent.length > before, homeSentence(root)]).toEqual([true, FAILED]);
+  await expect.poll(() => [sent.length > before, homeSentence(root)]).toEqual([true, sentence]);
   const [first, last] = [commands[0], commands.at(-1)];
-  expect({ same: JSON.stringify(first) === JSON.stringify(last), title: last?.title, keys: first?.key === last?.key })
-    .toEqual({ same, title, keys: same });
+  expect({ same: JSON.stringify(first) === JSON.stringify(last), title: last?.title, keys: first?.key === last?.key,
+    failed: [...new Set(failed)], unexpected }).toEqual({ same, title, keys: same, failed: openFails === undefined ? [] : [openFails],
+    unexpected: [] });
 });

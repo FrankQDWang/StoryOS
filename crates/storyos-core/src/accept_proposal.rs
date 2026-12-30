@@ -291,7 +291,7 @@ pub fn accept_proposal(command: &AcceptProposal) -> AcceptProposalOutcome {
 mod tests;
 
 /// The parts of a candidate that an Acceptance makes Blocks of (ADR 0106).
-fn candidate_parts(candidate: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn candidate_parts(candidate: &str) -> impl Iterator<Item = &str> {
     candidate.split('\n').filter(|part| !part.is_empty())
 }
 

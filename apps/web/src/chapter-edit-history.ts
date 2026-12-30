@@ -180,8 +180,10 @@ export class ChapterEditHistory {
   /** The next step of a list is its last one: the latest act for an undo, and the act that went back last for a redo. */
   #steps: Record<HistoryMove, readonly HistoryStep[]> = { undo: [], redo: [] };
   #runs = false;
-  /** The names of the decisions that ⌘Z took back since the last end of the redo. */
+  /** The names of the decisions that ⌘Z took back, and that the author did not do again, since the last end of the redo. */
   #undone = new Set<string>();
+  /** The Blocks that each decision made, by its names. The Server gives them new identities when the author does it again. */
+  readonly #made = new Map<string, readonly string[]>();
   /** The end of the latest input. */
   #endedAt = 0;
   readonly #acts: ServerActs;
@@ -202,9 +204,31 @@ export class ChapterEditHistory {
     this.drop(step);
   }
 
-  /** The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. */
-  decided(action: string | null, place: number, decision?: readonly string[]): void {
+  /**
+   * The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. `text` has the
+   * Blocks of an Acceptance.
+   */
+  decided(action: string | null, place: number, decision: readonly string[] = [], text?: DecidedChange["text"]): void {
     if (action != null) this.#acts.add({ action: BigInt(action), place, chapterId: this.#chapterId, decision });
+    for (const name of decision) this.#undone.delete(name);
+    if (text === undefined) return;
+    const had = new Set(text.before.map((block) => block.manuscript_block_id));
+    const made = text.after.map((block) => block.manuscript_block_id).filter((id) => !had.has(id));
+    const earlier = this.#made.get(decision.join());
+    if (earlier?.length === made.length) this.#rename(new Map(earlier.map((id, at) => [id, made[at]!])));
+    this.#made.set(decision.join(), made);
+  }
+
+  /** Gives the steps the new identities of their Blocks. A redo that waits is in the list of the undo, with the same step. */
+  #rename(ids: ReadonlyMap<string, string>): void {
+    const named = (id: string) => ids.get(id) ?? id;
+    const blocks = (list: Blocks) => list.map((block) => ({ ...block, manuscript_block_id: named(block.manuscript_block_id) }));
+    const selected = (selection: Selected) => selection && { anchor: { ...selection.anchor, owner: named(selection.anchor.owner) },
+      head: { ...selection.head, owner: named(selection.head.owner) } };
+    for (const step of [...this.#steps.undo, ...this.#steps.redo]) {
+      Object.assign(step, { anchor: step.anchor && named(step.anchor), before: blocks(step.before), after: blocks(step.after),
+        selectedBefore: selected(step.selectedBefore), selectedAfter: selected(step.selectedAfter) });
+    }
   }
 
   /** The step that ⌘Z takes back with no other act after it, for a view that shows no act of the Server. */

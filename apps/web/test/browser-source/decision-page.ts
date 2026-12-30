@@ -11,6 +11,7 @@ import { AUTHOR_EDITS, LOCATION, P, PROPOSAL, openWorkspace, suggestBlockEdit, u
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 
 // A decision that a failed test held ends before the next test.
 let releaseAll = () => {};
@@ -230,12 +231,13 @@ export function suggest(server: Server, fields: object) {
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
     const { revision } = server.texts[CHAPTER]!;
-    // Each line of a candidate with text is a paragraph (`split_accepted_candidate`), and a removal has none.
+    // Each line of a candidate with text is a paragraph (`split_accepted_candidate`), and a removal has none. Each
+    // Acceptance gives its new paragraphs new identities.
     const next = prior.blocks!.flatMap((block) => {
       const operation = selected.find((item) => item.manuscript_block_id === block.manuscript_block_id);
       return operation === undefined ? [block] : operation.operation_kind === "removal" ? []
         : (operation.candidate_text.match(/[^\n]+/g) ?? [""]).map((text, at) => at === 0 ? { ...block, text }
-          : { manuscript_block_id: `018f0000-0000-7001-8000-00000025${7700 + at}`, text });
+          : { manuscript_block_id: uuidV7(crypto), text });
     });
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };

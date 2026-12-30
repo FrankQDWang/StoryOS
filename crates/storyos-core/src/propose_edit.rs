@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    CallValidationRefusal, DeclaredLocation, NativeStreamItem, ProseChangeCandidate,
-    ProseChangeRefusal, RefusedToolCall, RequestedToolCall, SnapshotTool, ToolCallBatch,
-    ToolIntake, prose_change_refusal,
+    CallValidationRefusal, DeclaredLocation, LocationRefusal, NativeStreamItem,
+    ProseChangeCandidate, ProseChangeRefusal, RefusedToolCall, RequestedToolCall, SnapshotTool,
+    ToolCallBatch, ToolIntake, prose_change_refusal,
 };
 
 /// The validation can refuse this many `propose_edit` calls of one Run. The Host refuses each
@@ -36,16 +36,22 @@ pub struct ProposedEdit {
     pub changes: Vec<BlockChange>,
 }
 
+/// The changes of one valid call.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValidatedEdit {
+    pub candidates: Vec<ProseChangeCandidate>,
+    /// The blocks of the changes that are no candidate, because the author has nothing to decide there.
+    pub refused: Vec<(String, LocationRefusal)>,
+}
+
 impl ProposedEdit {
     /// The prose changes of the call against the declared targets, when the prose change
     /// validation accepts them. A block that is not a target keeps an empty base, so the
-    /// validation refuses it. The candidates have no empty lines, and the arguments keep them. A
-    /// change that gives a block the text that it has is no candidate, because the author has
-    /// nothing to decide there.
+    /// validation refuses it. The candidates have no empty lines, and the arguments keep them.
     pub fn validate(
         &self,
         targets: &[DeclaredLocation],
-    ) -> Result<Vec<ProseChangeCandidate>, ProposeEditRefusal> {
+    ) -> Result<ValidatedEdit, ProposeEditRefusal> {
         let candidates: Vec<ProseChangeCandidate> = self
             .changes
             .iter()
@@ -87,16 +93,21 @@ impl ProposedEdit {
         let changes_nothing = |candidate: &ProseChangeCandidate| {
             targets.iter().any(|target| {
                 target.block_id == candidate.manuscript_block_id
-                    && target.has_text(&candidate.candidate_text)
+                    && target.stays_as_it_is(&candidate.candidate_text)
             })
         };
-        let changed: Vec<_> = (candidates.into_iter())
-            .filter(|candidate| !changes_nothing(candidate))
-            .collect();
-        if changed.is_empty() {
-            return Err(ProposeEditRefusal::Validation(ProseChangeRefusal::NoChange));
+        let (same, candidates): (Vec<_>, Vec<_>) =
+            candidates.into_iter().partition(changes_nothing);
+        if candidates.is_empty() {
+            return Err(ProposeEditRefusal::Validation(ProseChangeRefusal::SameText));
         }
-        Ok(changed)
+        let refused = (same.into_iter())
+            .map(|change| (change.manuscript_block_id, LocationRefusal::SameText))
+            .collect();
+        Ok(ValidatedEdit {
+            candidates,
+            refused,
+        })
     }
 
     pub fn arguments(&self) -> Value {
@@ -161,6 +172,10 @@ impl ProposeEditRefusal {
         use ProseChangeRefusal as Rule;
         match self {
             Self::Validation(Rule::NoChange) => ("no_change", "it has no block change"),
+            Self::Validation(Rule::SameText) => (
+                "same_text",
+                "each change gives its block the text that the block has now",
+            ),
             Self::Validation(Rule::Targets) => (
                 "targets",
                 "the targets of this request cannot take a change",

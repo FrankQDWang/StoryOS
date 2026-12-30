@@ -36,20 +36,23 @@ pub struct DeclaredLocation {
 }
 
 impl DeclaredLocation {
-    /// True when an Acceptance of `candidate` changes nothing. An empty text removes the block (ADR 0116), and a
-    /// line feed makes one more block (ADR 0106), so each of the two is a change of a block with the same text.
-    pub fn has_text(&self, candidate: &str) -> bool {
+    /// True when an Acceptance of `candidate` gives the block as it is (`split_accepted_candidate`). The empty text
+    /// removes the block (ADR 0116).
+    pub(crate) fn stays_as_it_is(&self, candidate: &str) -> bool {
+        let mut parts = crate::accept_proposal::candidate_parts(candidate);
         !candidate.is_empty()
-            && !candidate.contains('\n')
-            && self.block_text.as_deref() == Some(candidate)
+            && self.block_text.as_deref() == Some(parts.next().unwrap_or_default())
+            && parts.next().is_none()
     }
 }
 
 /// Why the prose change validation refuses a prose change result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProseChangeRefusal {
-    /// The result has no change, or each change gives the text that its block has.
+    /// The result has no change.
     NoChange,
+    /// Each change gives its block the text that it has.
+    SameText,
     /// The declared targets repeat a block.
     Targets,
     RepeatedBlock,
