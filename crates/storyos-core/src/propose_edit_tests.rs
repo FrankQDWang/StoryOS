@@ -7,6 +7,8 @@ fn declared(block: &str, kind: DeclaredTargetKind) -> DeclaredLocation {
         block_id: block.to_owned(),
         base_revision_id: "revision-1".to_owned(),
         kind,
+        block_text: (kind != DeclaredTargetKind::PendingCandidate)
+            .then(|| format!("Text of {block}.")),
     }
 }
 
@@ -189,5 +191,75 @@ fn a_block_that_the_run_did_not_get_tells_the_model_to_read_its_chapter() {
              read_chapter first, and then name its blocks."
                 .to_owned()
         )
+    );
+}
+
+/// Issue 2651: a change that gives a block the text that it has is a decision about nothing. The removal of an empty
+/// block and one more paragraph are changes, and a new version of an open suggestion stays with each text.
+#[test]
+fn a_change_with_the_text_of_its_block_is_no_candidate() {
+    let empty = DeclaredLocation {
+        block_text: Some(String::new()),
+        ..declared("empty", DeclaredTargetKind::ChapterBlock)
+    };
+    let lines = DeclaredLocation {
+        block_text: Some("Rain.\nWind.".to_owned()),
+        ..declared("lines", DeclaredTargetKind::ChapterBlock)
+    };
+    let targets = [
+        declared("block-1", DeclaredTargetKind::ChapterBlock),
+        declared("block-2", DeclaredTargetKind::ChapterBlock),
+        declared("below-1", DeclaredTargetKind::JoinableBlock { distance: 1 }),
+        declared("candidate", DeclaredTargetKind::PendingCandidate),
+        empty,
+        lines,
+    ];
+    let kept = |changes: &[(&str, &str)]| {
+        let edit = ProposedEdit {
+            summary: "Shorter.".to_owned(),
+            changes: (changes.iter())
+                .map(|(block, text)| BlockChange {
+                    block_id: (*block).to_owned(),
+                    candidate_text: (*text).to_owned(),
+                    explanation: "Shorter.".to_owned(),
+                })
+                .collect(),
+        };
+        edit.validate(&targets).map(|candidates| {
+            (candidates.into_iter())
+                .map(|candidate| candidate.manuscript_block_id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let refused = |rule| Err(ProposeEditRefusal::Validation(rule));
+
+    assert_eq!(
+        [
+            kept(&[("block-1", "Text of block-1.")]),
+            kept(&[("block-1", "\nText of block-1.\n")]),
+            kept(&[
+                ("block-1", "Text of block-1."),
+                ("block-2", "Rain."),
+                ("below-1", "Text of below-1.")
+            ]),
+            kept(&[("block-1", "Text of block-1. ")]),
+            kept(&[("block-1", "Text of block-1.\nRain.")]),
+            kept(&[("candidate", "Text of candidate.")]),
+            kept(&[("empty", "")]),
+            kept(&[("lines", "Rain.\nWind.")]),
+            // An invalid call stays invalid.
+            kept(&[("block-1", "Text of block-1."), ("block-9", "Rain.")]),
+        ],
+        [
+            refused(ProseChangeRefusal::NoChange),
+            refused(ProseChangeRefusal::NoChange),
+            Ok(vec!["block-2".to_owned()]),
+            Ok(vec!["block-1".to_owned()]),
+            Ok(vec!["block-1".to_owned()]),
+            Ok(vec!["candidate".to_owned()]),
+            Ok(vec!["empty".to_owned()]),
+            Ok(vec!["lines".to_owned()]),
+            refused(ProseChangeRefusal::UndeclaredBlock),
+        ]
     );
 }

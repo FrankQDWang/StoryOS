@@ -39,7 +39,9 @@ pub struct ProposedEdit {
 impl ProposedEdit {
     /// The prose changes of the call against the declared targets, when the prose change
     /// validation accepts them. A block that is not a target keeps an empty base, so the
-    /// validation refuses it. The candidates have no empty lines, and the arguments keep them.
+    /// validation refuses it. The candidates have no empty lines, and the arguments keep them. A
+    /// change that gives a block the text that it has is no candidate, because the author has
+    /// nothing to decide there.
     pub fn validate(
         &self,
         targets: &[DeclaredLocation],
@@ -79,10 +81,22 @@ impl ProposedEdit {
         {
             return Err(ProposeEditRefusal::NulCharacter);
         }
-        match prose_change_refusal(targets, &candidates) {
-            Some(refusal) => Err(ProposeEditRefusal::Validation(refusal)),
-            None => Ok(candidates),
+        if let Some(refusal) = prose_change_refusal(targets, &candidates) {
+            return Err(ProposeEditRefusal::Validation(refusal));
         }
+        let changes_nothing = |candidate: &ProseChangeCandidate| {
+            targets.iter().any(|target| {
+                target.block_id == candidate.manuscript_block_id
+                    && target.has_text(&candidate.candidate_text)
+            })
+        };
+        let changed: Vec<_> = (candidates.into_iter())
+            .filter(|candidate| !changes_nothing(candidate))
+            .collect();
+        if changed.is_empty() {
+            return Err(ProposeEditRefusal::Validation(ProseChangeRefusal::NoChange));
+        }
+        Ok(changed)
     }
 
     pub fn arguments(&self) -> Value {

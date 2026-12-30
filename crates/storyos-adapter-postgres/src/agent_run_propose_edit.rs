@@ -196,6 +196,10 @@ async fn open(
         }));
     };
     let refusal_of = |block_id: &str| {
+        let is_candidate = (candidates.iter()).any(|change| change.manuscript_block_id == block_id);
+        if !is_candidate {
+            return Some(LocationRefusal::SameText);
+        }
         (locations.iter())
             .find(|location| location.manuscript_block_id == block_id)
             .and_then(|location| match &location.outcome {
