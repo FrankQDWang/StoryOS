@@ -295,7 +295,8 @@ it("opens a candidate of another Chapter after the last press", async () => {
   await pressed(workspace, 2);
   await click(JUMP);
   await frames(5);
-  expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  // The page has no copy of Chapter C, so the text of the press shows until the read of the switch, with no card.
+  expect(seen(workspace)).toEqual([OLD, []]);
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().alert]).toEqual(["Chapter C", false, undefined]);
   expect(workspace.server.answered.slice(from).filter((name) => [UNDO, SWITCH].includes(name))).toEqual([UNDO, UNDO, SWITCH]);

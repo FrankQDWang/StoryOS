@@ -134,18 +134,15 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     const openChapter = (chapterId: string) =>
       page.locator(`nav[aria-label="稿件目录"] button[data-chapter-id="${chapterId}"]`).click();
     const proposalRoute = (url: URL) => url.pathname.endsWith(`/proposals/${proposalId}`);
+    await openChapter(chapters[1]!);
+    await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
+    // The Chapter of the change opens in each case, and a sentence tells that the change is not there or did not come.
     for (const fault of ['decided', 'deleted', 'wrong_scope']) {
       phase = fault;
       let observedFault = false;
-      let switched = false;
-      const currentRoute = (url: URL) => url.pathname.endsWith('/current-chapter');
-      if (fault === 'decided') await page.route(currentRoute, async route => {
-        const response = await route.fetch(); switched = true; await route.fulfill({ response });
-      });
       await page.route(proposalRoute, async route => {
         const response = await route.fetch();
         const body = await response.json();
-        if (fault === 'decided' && !switched) return route.fulfill({ response });
         // A later Revision with the part still pending is a good target, so the fault is a part that is decided.
         if (fault === 'decided') for (const operation of body.proposal.operations) {
           Object.assign(operation, { resolution: 'rejected', reservation_state: 'resolved' });
@@ -155,12 +152,11 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
         observedFault = true;
       });
       await page.locator(`[data-proposal-location="${firstOutcome.operation_id}"]`).click();
-      await expect(page.locator('.editor-panel [role="alert"]')).toBeVisible();
+      await expect(page.locator(fault === 'decided' ? '.editor-panel [role="alert"]' : `[data-proposal-unavailable="${proposalId}"]`)).toBeVisible();
       await expect.poll(() => observedFault).toBe(true);
-      await expect(page.locator('.editor-panel h2')).toHaveText(fault === 'decided' ? 'Chapter A' : 'Chapter B');
+      await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
       await expect(page.locator('[data-manuscript-editor]')).toHaveAttribute('contenteditable', 'true');
       await page.unroute(proposalRoute);
-      if (fault === 'decided') await page.unroute(currentRoute);
       await openChapter(chapters[1]!);
       await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
       await expect(page.locator('.editor-panel [role="alert"]')).toHaveCount(0);
@@ -169,25 +165,25 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     let observedHeld!: () => void;
     const held = new Promise<void>(resolve => { releaseHeld = resolve; });
     const observed = new Promise<void>(resolve => { observedHeld = resolve; });
-    let navigationReads = 0;
-    // Hold read 1, the Proposal read of the first navigation, so it switches no Chapter before the next click. Read 2
-    // is the reread of the Proposal display after read 1, and the first navigation does not wait for it (#1910).
-    await page.route(proposalRoute, async route => {
+    // Hold the answer of the command to Chapter A. The second click comes during that wait.
+    const currentRoute = (url: URL) => url.pathname.endsWith('/current-chapter');
+    let commands = 0;
+    await page.route(currentRoute, async route => {
       const response = await route.fetch();
-      if (++navigationReads === 1) { observedHeld(); await held; }
+      if (++commands === 1) { observedHeld(); await held; }
       await route.fulfill({ response });
     });
     await page.locator(`[data-proposal-location="${firstOutcome.operation_id}"]`).click();
     await observed;
     assert.ok(locations[2]!.outcome.kind !== 'refused');
-    // The second click stops the first navigation before it shows Chapter A, so the heading stays Chapter B and
-    // gives no wait. The focus comes after the switch of the second navigation and one more open (#1892).
+    // The switch goes on to Chapter B with a second command (#1892).
     const switchedToB = page.waitForResponse((response) => response.request().method() === 'PUT'
       && new URL(response.url()).pathname.endsWith('/current-chapter')
       && response.request().postDataJSON().set_current_chapter_input.chapter_id === chapters[1]);
     await page.locator(`[data-proposal-location="${locations[2]!.outcome.operation_id}"]`).click();
-    releaseHeld(); await page.unroute(proposalRoute, undefined);
+    releaseHeld();
     assert.ok((await switchedToB).ok());
+    await page.unroute(currentRoute);
     await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
     await expect(page.locator(`[data-proposal-operation-id="${locations[2]!.outcome.operation_id}"]`)).toHaveAttribute('data-proposal-focused', 'true');
     phase = "candidate-edit";

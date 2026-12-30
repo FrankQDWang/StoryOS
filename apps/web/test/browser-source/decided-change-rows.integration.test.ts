@@ -206,9 +206,8 @@ it.each(["before", "after"])("tells until the next letter that a change went %s 
     gone = true;
     page.server.release(SWITCH);
   }
-  const [title, chapter] = when === "before" ? ["Chapter B", CHAPTER_B] : ["Chapter A", CHAPTER];
-  await expect.poll(() => [page.shown().alert, page.shown().title, page.shown().editable]).toEqual(["候选位置已变化，请检查本次结果。", title, true]);
-  await page.typeAtEnd("x", chapter);
+  await expect.poll(() => [page.shown().alert, page.shown().title, page.shown().editable]).toEqual(["候选位置已变化，请检查本次结果。", "Chapter A", true]);
+  await page.typeAtEnd("x", CHAPTER);
   await expect.poll(() => page.shown().alert).toBeUndefined();
 });
 

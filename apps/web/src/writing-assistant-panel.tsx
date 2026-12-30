@@ -35,7 +35,7 @@ import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import { ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
-import type { ProposalDestination } from "./proposal-navigation.ts";
+import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
 import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
@@ -70,6 +70,8 @@ export type AssistantContext = {
   /** The changes that the author decided on this page, `proposalId:operationId`. */
   decided?: ReadonlySet<string>;
   suggestions?: OpenSuggestions;
+  /** The pointer came onto (`inside`) or left the row of a change in the Chapter. */
+  onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
   canSubmit: boolean;
   /** True when only the automatic save in progress blocks a send. The composer then waits for it. */
   waitsForSave?: boolean;
@@ -170,7 +172,7 @@ export function WritingAssistantPanel({
   onOpener?: ((open: ConversationOpener | undefined) => void) | undefined;
   /** The Conversation that the workspace address names. The panel opens it one time, when it first gets it. */
   requestedConversationId?: string | undefined;
-  onNavigateProposal?: ((destination: ProposalDestination) => void) | undefined;
+  onNavigateProposal?: ((destination: ProposalFocus) => void) | undefined;
   collapsed: boolean;
   context?: AssistantContext | undefined;
   /** Each Run read reports each Proposal of the Run again, with the Proposal state of its change location. */
@@ -642,7 +644,7 @@ export function WritingAssistantPanel({
                     : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />}
+                      suggestions={suggestionsOf(exchange.runId)} onPointer={context?.onChapterPointer} onNavigate={onNavigateProposal} />}
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
@@ -704,7 +706,7 @@ export function WritingAssistantPanel({
                   {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      onNavigate={onNavigateProposal} />}
+                      onPointer={context?.onChapterPointer} onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}

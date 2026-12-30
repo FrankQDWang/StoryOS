@@ -352,15 +352,14 @@ describe("a jump to another Chapter with no answer", () => {
     await expect.poll(() => at(workspace)).toEqual(["Chapter C", false, true]);
     expect(count(workspace, SWITCH)).toBe(request === SWITCH ? 2 : 1);
   });
-  // The Server did a switch whose answers were lost. A selection in the contents then reads the Project, and a jump keeps the
-  // end of a result that is not known: no input until the next selection.
-  it.each([[...rows[0]!, "Chapter A", true], [...rows[1]!, "Chapter C", true], [...rows[2]!, "Chapter A", true], [...rows[3]!, "Chapter A", false]] as const)(
-    "ends a jump by %s with a silent %s, and the next click opens the Chapter", async (_name, request, jump, title, editable) => {
+  // The Server did a switch whose answers were lost. The page then reads the Project.
+  it.each(rows)(
+    "ends a jump by %s with a silent %s, and the next click opens the Chapter", async (_name, request, jump) => {
       const workspace = await opened();
       workspace.server.silent = (name) => name === request;
       await jump(workspace);
       await expect.poll(() => count(workspace, request)).toBe(2);
-      await expect.poll(() => at(workspace)).toEqual([title, false, editable]);
+      await expect.poll(() => at(workspace)).toEqual([request === SWITCH ? "Chapter C" : "Chapter A", false, true]);
       workspace.server.silent = undefined;
       await userEvent.click(workspace.button(CHAPTER_C));
       await expect.poll(() => at(workspace)).toEqual(["Chapter C", false, true]);
