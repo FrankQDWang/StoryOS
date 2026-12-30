@@ -438,8 +438,8 @@ export function BlockProposalDisplay({
       releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open");
     }
   }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
-  const earlyLocators = listComplete ? locators.filter((locator) =>
-    (reportedAt?.get(locator.proposalId) ?? -1) > (listAnsweredKey ?? -1)) : locators;
+  const earlyLocators = listComplete && listAnsweredKey !== undefined ? locators.filter((locator) =>
+    (reportedAt?.get(locator.proposalId) ?? -1) > listAnsweredKey) : locators;
   const listLocators = openList.kind === "listed" ? openList.locators : [];
   const effectiveLocators = [...new Set([...earlyLocators, ...listLocators].map((item) => item.proposalId))]
     .map((proposalId) => [...locators, ...listLocators].find((item) => item.proposalId === proposalId)!);
@@ -698,7 +698,8 @@ export function BlockProposalDisplay({
   });
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
-    if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
+    // The list of the copy can be from before a Proposal that a Run reported.
+    if (listedIds !== undefined && listAnsweredKey !== undefined && !listedIds.has(locator.proposalId)) continue;
     const anchored = proposal !== undefined
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
@@ -793,8 +794,8 @@ export function BlockProposalDisplay({
     if (!saved && kind !== "withdraw") {
       return { sentence: editorProps.writing?.chapterTextWaits() ? CHAPTER_NOT_SAVED_SENTENCE : "请先保存候选文字。" };
     }
-    // A new editor part can have no read yet. A save of the earlier part can have changed the Proposal, so this one reads it.
-    const shown = shownRead(target.proposalId);
+    // A new editor part has only the copy at first. A save of the earlier part can have changed the Proposal, so this one reads it.
+    const shown = endedReadStart === 0 ? undefined : shownRead(target.proposalId);
     const current = shown !== undefined && revisionsAtClick(target.proposalId, target.revisionId).every((head) => currentRead(shown, head))
       && shown.proposal.operations.every((operation) => {
         const { proposal_id: id, revision_id: revision } = shown.proposal;

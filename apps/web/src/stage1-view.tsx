@@ -1298,7 +1298,7 @@ function ProjectEditorView({
     return act && pressNewChapter(act, toField);
   };
   const openWaitsRef = useRef(false);
-  // The failed opens of an Arriving Chapter with a waiting decision. It has as many tries as a command (`tryCommand`).
+  // The failed opens of an Arriving Chapter with a waiting decision. A command has the same number of tries (`tryCommand`).
   const failedOpensRef = useRef<{ of: ArrivingChapter; count: number }>(undefined);
   const decisionNotSent = () => setShownSentence((current) => current?.text.endsWith(NOT_SENT_SENTENCE) === true ? current
     : { text: `${current?.text ?? chapterSwitchRecoveryMessage("unavailable")}${NOT_SENT_SENTENCE}`, untilAct: current?.untilAct ?? true });
