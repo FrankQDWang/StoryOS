@@ -42,7 +42,7 @@ it("marks the candidate of each jump one time, on its text, and not again after 
   const first = candidateOf(BLOCK_IDS[0]!, "新的第一段");
   const second = { ...candidateOf(BLOCK_IDS[1]!, "新的第二段"), proposalId: OTHER, operationId: OTHER, revisionId: OTHER };
   const view = await showEditor(blocks("第一段", "第二段"), { proposals: [first, second] });
-  const jump = { proposalId: first.proposalId, operationId: first.operationId,
+  const jump = { chapterId: CHAPTER, proposalId: first.proposalId, operationId: first.operationId,
     blockId: first.blockId };
   // Each new mark, as the candidate and the name of its animation.
   const marks: string[] = [];
@@ -81,7 +81,7 @@ it("shows no mark and no focused look for a second jump to the same candidate wh
   // The display gives the candidate of the jump its focused look.
   const first = { ...candidateOf(BLOCK_IDS[0]!, "新的第一段"), focused: true };
   const view = await showEditor(blocks("第一段", "第二段"), { proposals: [first] });
-  const jump = { proposalId: first.proposalId, operationId: first.operationId,
+  const jump = { chapterId: CHAPTER, proposalId: first.proposalId, operationId: first.operationId,
     blockId: first.blockId };
   const card = () => view.editor.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${first.proposalId}"]`)!;
   const marks: string[] = [];

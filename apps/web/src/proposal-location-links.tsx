@@ -5,7 +5,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { isOpenChange } from "./assistant-run-outcome.ts";
 import type { ChapterCopies } from "./chapter-copies.ts";
-import type { ProposalDestination } from "./proposal-navigation.ts";
+import type { ProposalFocus } from "./proposal-focus.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 
@@ -25,14 +25,16 @@ const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
 /**
  * The change locations of one Proposal. A location that StoryOS refused has a row with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
  */
-export function ProposalLocationLinks({ locations, tree, decided, suggestions, onNavigate }: {
+export function ProposalLocationLinks({ locations, tree, decided, suggestions, onPointer, onNavigate }: {
   locations: readonly ProseChangeLocationInspect[];
   tree?: GetManuscriptTreeResponse | undefined;
   /** The changes that the author decided on this page, `proposalId:operationId`: `locations` has an earlier state. */
   decided?: ReadonlySet<string> | undefined;
   /** For a turn from before the load, whose `locations` can have an earlier state: its Proposal can be closed since. */
   suggestions?: OpenSuggestions | undefined;
-  onNavigate?: ((destination: ProposalDestination) => void) | undefined;
+  /** The pointer came onto (`inside`) or left the row of a change. */
+  onPointer?: ChapterCopies["pointer"] | undefined;
+  onNavigate?: ((destination: ProposalFocus) => void) | undefined;
 }) {
   const readOnly = useReadOnlyTab();
   useSyncExternalStore(suggestions?.subscribe ?? ignoreChanges, () => suggestions?.version());
@@ -58,10 +60,10 @@ export function ProposalLocationLinks({ locations, tree, decided, suggestions, o
       }
       return <p key={outcome.operation_id}><button type="button" className="proposal-location" disabled={readOnly}
         data-proposal-location={outcome.operation_id}
-        onClick={() => onNavigate?.({ chapterId: location.chapter_id, focus: {
-          proposalId: outcome.proposal_id, operationId: outcome.operation_id,
-          blockId: location.manuscript_block_id,
-        } })}><span className="location-title">{title}<OpenSymbol /></span>
+        onPointerEnter={() => onPointer?.(location.chapter_id, true)}
+        onPointerLeave={() => onPointer?.(location.chapter_id, false)}
+        onClick={() => onNavigate?.({ chapterId: location.chapter_id,
+          proposalId: outcome.proposal_id, operationId: outcome.operation_id, blockId: location.manuscript_block_id })}><span className="location-title">{title}<OpenSymbol /></span>
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}
   </div>;

@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { ManuscriptEditor, type ManuscriptPlace } from "../../src/manuscript-editor.tsx";
-import type { ProposalFocus } from "../../src/proposal-navigation.ts";
+import type { ProposalFocus } from "../../src/proposal-focus.ts";
 import { baseColour } from "./base-colour.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
+import { CHAPTER } from "./scenario.ts";
 
 const BLOCKS = ["018f0000-0000-7001-8000-000000209221", "018f0000-0000-7001-8000-000000209222",
   "018f0000-0000-7001-8000-000000209223"];
@@ -38,7 +39,7 @@ it("keeps the match of a search result in view when the Proposal focus of an ear
     const candidate: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
       blockId: BLOCKS[0]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "开头，改写。", eligible: true,
       candidateEditable: true };
-    const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL,
+    const focus: ProposalFocus = { chapterId: CHAPTER, proposalId: PROPOSAL, operationId: PROPOSAL,
       blockId: BLOCKS[0]! };
     const place: ManuscriptPlace = { blockId: BLOCKS[2]!, start: 2, end: 4, text: "星辰" };
     const host = document.createElement("div");
@@ -116,7 +117,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   const replacement: BlockProposalProjection = { ...removal, proposalId: BLOCKS[2]!, operationId: BLOCKS[2]!,
     revisionId: BLOCKS[2]!, text: "Two, again.", candidateEditable: true, removal: false, explanation: "",
     focused: false };
-  const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[1]! };
+  const focus: ProposalFocus = { chapterId: CHAPTER, proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[1]! };
   const observed = [];
   let muted = "";
   try {
@@ -162,7 +163,7 @@ it("keeps the caret of the earlier editor part after an earlier location link, a
   const replacement: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Three, again.", eligible: true,
     candidateEditable: true };
-  const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[2]! };
+  const earlier: ProposalFocus = { chapterId: CHAPTER, proposalId: PROPOSAL, operationId: PROPOSAL, blockId: BLOCKS[2]! };
   const end = { owner: BLOCKS[0]!, offset: 4 };
   const keptCaret = { current: { selected: { anchor: end, head: end }, blocks, focused: true } };
   const host = document.createElement("div");

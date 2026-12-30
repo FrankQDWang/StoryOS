@@ -5,8 +5,8 @@ import "../support/short-poll.ts";
 import { CHAPTER_C, READ_C, JUMP, SWITCH, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
-// From a click that opens another Chapter to its end, the editor takes no letter: no save could go, and the letter would go
-// into 本地恢复内容 (#2689). A click in the contents shows the other Chapter at once (`chapter-arrival.integration.test.ts`).
+// From a click that opens a Chapter with no copy, the earlier text takes no letter: no save could go, and the letter would go
+// into 本地恢复内容 (#2689).
 useArrivalWorkspace();
 
 const LINKS = { "a match of the search": "[data-search-match]", "a candidate": JUMP };
@@ -35,7 +35,7 @@ it.each((Object.keys(LINKS) as (keyof typeof LINKS)[]).flatMap((link) => [[link,
     server.release(READ_C);
     if (opens) {
       await expect.poll(() => server.isHeld(step)).toBe(true);
-      expect(workspace.shown()).toMatchObject({ title: "Chapter A", editable: false });
+      expect(workspace.shown()).toMatchObject({ title: "Chapter C", editable: false });
       server.release(step);
     }
     const [title, body] = opens ? ["Chapter C", "Gamma"] : ["Chapter A", "Base!"];

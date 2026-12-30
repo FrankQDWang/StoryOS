@@ -10,7 +10,7 @@ import { AnswerText, answerPace } from "./answer-text.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
-import type { ProposalDestination } from "./proposal-navigation.ts";
+import type { ProposalFocus } from "./proposal-focus.ts";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
@@ -65,7 +65,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
   history: boolean;
   tree: GetManuscriptTreeResponse | undefined;
   suggestions?: OpenSuggestions | undefined;
-  onNavigate: ((destination: ProposalDestination) => void) | undefined;
+  onNavigate: ((destination: ProposalFocus) => void) | undefined;
 }) {
   const settled = settledRun(run);
   const shown = results.filter((result): result is ShownResult => !memoryResult(result));
@@ -89,7 +89,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
     {result.kind === "research_artifact" && context !== undefined
       ? <ResearchTurn context={context} run={run} artifactId={result.research_artifact_id} /> : null}
     {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree} decided={context?.decided} suggestions={suggestions}
-      onNavigate={onNavigate} /> : null}
+      onPointer={context?.onChapterPointer} onNavigate={onNavigate} /> : null}
   </Fragment>)}
   {callLines === undefined ? null
     : <p className="assistant-result" data-assistant-result={history ? undefined : ""}>{callLines}</p>}

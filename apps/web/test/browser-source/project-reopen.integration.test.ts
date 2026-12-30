@@ -83,7 +83,7 @@ const OTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-000000000894"
   revision_id: "018f0000-0000-7001-8000-000000000895", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-000000000896" })) };
 const OTHER_READ = `GET ${P}/proposals/${OTHER.proposal_id}`;
-// A third open Proposal of Chapter A, with `another`. With `runSource`, `PROPOSAL` comes from the Conversation Run.
+// A third open Proposal of Chapter A, with `another`.
 const ANOTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008a4",
   revision_id: "018f0000-0000-7001-8000-0000000008a5", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-0000000008a6" })) };
@@ -157,7 +157,7 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
  */
 function fakeServer({ reads, commands = [], proposals = false, acceptance = "refused", switchAfterAcceptance = false,
   assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
-  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false, runSource = false,
+  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false,
   ownParagraphs = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106). */
@@ -169,7 +169,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   statistics?: boolean;
   assistant?: "available" | "unavailable"; unavailable?: string[]; lost?: string[];
   rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; locationB?: boolean;
-  third?: boolean; another?: boolean; runSource?: boolean;
+  third?: boolean; another?: boolean;
   /** `other` and `another` each have their own paragraph of Chapter A, and its last paragraph has no Proposal. */
   ownParagraphs?: boolean;
 }) {
@@ -215,7 +215,9 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
   const current = () => ({ ...state.revised ? REVISED_PROPOSAL : PROPOSAL,
-    ...runSource ? { source: { ...PROPOSAL.source, run_id: RUN } } : {} });
+    // The Run opened the Proposal of its result.
+    ...proposalResult ? { source: { ...PROPOSAL.source, run_id: RUN } } : {} });
+  const proposalB = { ...PROPOSAL_B, source: { ...PROPOSAL_B.source, run_id: RUN } };
   const session = (): GetEditorSessionResponse => {
     const base = state.current === CHAPTER ? { ...scenario.session.base_snapshot,
       authoritative_head_revision_id: revisionA().revision_id, materialized_revision: revisionA(),
@@ -335,11 +337,11 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     if (locationB && name === openProposalsRead(CHAPTER_B)) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000008f7", project_scope: scope, chapter_id: CHAPTER_B,
-        completeness: "complete", proposals: [PROPOSAL_B].map(({ proposal_id, revision_id, kind, source }) =>
+        completeness: "complete", proposals: [proposalB].map(({ proposal_id, revision_id, kind, source }) =>
           ({ proposal_id, revision_id, kind, source })) });
     }
     if (locationB && name === PROPOSAL_B_READ) {
-      return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: PROPOSAL_B });
+      return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: proposalB });
     }
     if (name === `GET ${P}/chapters/${state.current}/open-proposals`) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
@@ -954,7 +956,7 @@ it.each([
 it.each([
   { read: "the Chapter read", failed: chapterRead(CHAPTER_B) },
   { read: "the Project read", failed: PROJECT_READ },
-])("shows the Project as unavailable when $read of the reopen after a switch fails", async ({ failed }) => {
+])("keeps the workspace when $read of the reopen after a switch fails", async ({ failed }) => {
   const server = fakeServer({ reads: SWITCH_READS, commands: [SESSION_CREATE, SWITCH] });
   const workspace = await openWorkspace(server);
   await expect.poll(() => chapterB(workspace.root)?.disabled).toBe(false);
@@ -968,8 +970,8 @@ it.each([
   server.release();
 
   await expect.poll(() => ({ boot: workspace.root.dataset.bootState, inFlight: server.inFlight(),
-    heading: workspace.root.querySelector("[role=alert] h1")?.textContent }))
-    .toEqual({ boot: "project-blocked", inFlight: [], heading: "StoryOS 无法打开项目" });
+    title: workspace.shown().title, alert: workspace.root.querySelector(".editor-panel [role=alert]")?.textContent }))
+    .toEqual({ boot: "project-ready", inFlight: [], title: "Chapter A", alert: "无法打开这一章。" });
   // The reopen closes each Journal connection that it opened.
   await expect.poll(() => [...openDatabases].filter((database) => !connections.has(database)
     && !closedDatabases.has(database)).length).toBe(0);
@@ -1350,12 +1352,11 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
   expect({ ...screen(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 });
 
-// A navigation to a Proposal reports it, as the assistant panel does: the editor reads the list and that Proposal only
-// (#2105). The Chapter read of the navigation waits, so the editor part of the click stays.
-it("reads the list and only the Proposal of a location click, and no other of the three open Proposals", async () => {
+// The page has the card of a location in the open Chapter.
+it("reads nothing at a location click in the open Chapter, whose card the page has", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
     CONVERSATION_READ, RUN_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
-  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
+  proposalResult: true, proposals: true, other: true, another: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
@@ -1365,20 +1366,14 @@ it("reads the list and only the Proposal of a location click, and no other of th
     .toEqual([false, "eligible", "eligible", "eligible"]);
   await expect.poll(server.inFlight).toEqual([]);
   const before = server.log.started.length;
-  server.hold([chapterRead(CHAPTER)]);
 
   link()!.click();
 
-  // The read of the navigation, then the Chapter read of the navigation, and the reads of the editor after the report.
-  const expected = [PROPOSAL_READ, chapterRead(CHAPTER), openProposalsRead(CHAPTER), PROPOSAL_READ].sort();
-  await expect.poll(() => sorted(server.log.started.slice(before))).toEqual(expected);
-  await expect.poll(server.inFlight).toEqual([chapterRead(CHAPTER)]);
-  const requests = sorted(server.log.started.slice(before));
-  server.release();
-  // The navigation then ends in Chapter A.
-  await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
-    .toEqual({ title: "Chapter A", save: "saved", failure: "", inFlight: [] });
-  expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
+  await expect.poll(() => workspace.root.querySelector<HTMLElement>("[data-proposal-focused='true']")?.dataset.proposalId)
+    .toBe(PROPOSAL.proposal_id);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  expect({ requests: server.log.started.slice(before), ...workspace.shown(), unexpected: server.log.unexpected })
+    .toEqual({ requests: [], title: "Chapter A", save: "saved", failure: "", unexpected: [] });
 });
 
 it("ends a jump to a Proposal at a later press of the author, so a later editor of its Chapter goes to its last place and not to the candidate",
@@ -1509,7 +1504,7 @@ it("gives the caret of the candidate to the editor after a real press on its loc
 it("marks the candidate of a location click one time", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
     CONVERSATION_READ, RUN_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
-  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
+  proposalResult: true, proposals: true, other: true, another: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
@@ -2331,10 +2326,9 @@ it("shows no card of a resolved rejection between the rejection response and the
     .toEqual({ between: { card: false, shown: [] }, shownAfter: [], ...expected, unexpected: [] });
 });
 
-// #1911: a location click in Chapter A switches the Chapter and opens the Project again, but a second location click in
-// Chapter B stops it before it shows Chapter A. The Journal then has the base of the first switch, and the editor on the
-// screen is read-only.
-it("navigates at a second location click after the first navigation switched the Chapter, and checks a new editor",
+// #1911: a second location click comes after the command of the first one and before its open. The switch goes on to the Chapter
+// of the second click, from the base of the first command.
+it("goes to a second location click after the first one switched the Chapter, and waits for a text with no save",
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
@@ -2355,8 +2349,6 @@ it("navigates at a second location click after the first navigation switched the
     const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
       .map((card) => card.dataset.proposalId);
     const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-    const composition = (type: "compositionstart" | "compositionend") => editor()
-      .dispatchEvent(new CompositionEvent(type, { bubbles: true, data: "" }));
     const navigated = (switches: number) => expect.poll(() => ({ ...workspace.shown(), alert: alert(),
       focused: focused(), switches: server.count(SWITCH), inFlight: server.inFlight() })).toEqual({ title: "Chapter B",
       save: "saved", failure: "", alert: undefined, focused: [PROPOSAL_B.proposal_id], switches, inFlight: [] });
@@ -2368,31 +2360,15 @@ it("navigates at a second location click after the first navigation switched the
       inFlight: server.inFlight() })).toEqual({ title: "Chapter B", save: "saved", failure: "", arrival: "",
       inFlight: [] });
 
-    // X switches to Chapter A, opens the Project again, and waits at its read of the Proposal. Y has no input, so it
-    // navigates.
-    server.holdAfter(SWITCH, [PROPOSAL_READ]);
+    // The open after the first command waits.
+    server.holdAfter(SWITCH, [PROJECT_READ]);
     link(PROPOSAL)!.click();
     await expect.poll(server.held).toBe(1);
     link(PROPOSAL_B)!.click();
     server.release();
     await navigated(3);
 
-    // In a second held window, an IME composition in the editor of Y, for example one that started after the quiet
-    // check of the second X, is input that is not complete, so the second Y refuses until its end.
-    server.holdAfter(SWITCH, [PROPOSAL_READ]);
-    link(PROPOSAL)!.click();
-    await expect.poll(server.held).toBe(1);
-    composition("compositionstart");
-    link(PROPOSAL_B)!.click();
-    server.release();
-    await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), inFlight: server.inFlight() }))
-      .toEqual({ alert: "请先完成当前输入。", switches: 4, inFlight: [] });
-    composition("compositionend");
-    link(PROPOSAL_B)!.click();
-    await navigated(5);
-
-    // The editor of the second Y has a new writing controller, so a navigation does the full quiet check. Its typed
-    // input is in the Journal and goes out at the flush of the check, but the Author Edit has no known result. The new
+    // The Author Edit of the typed input has no known result, so the next jump does not leave the Chapter. The new
     // editor opens for input after the checks of its view, which can end after the last request (#2039).
     const writable = () => workspace.root.querySelector<HTMLElement>(".editor-panel [contenteditable='true']");
     await expect.poll(writable).not.toBeNull();
@@ -2402,7 +2378,7 @@ it("navigates at a second location click after the first navigation switched the
     expect(server.count(AUTHOR_EDITS)).toBe(0);
     link(PROPOSAL)!.click();
     await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), authorEdits: server.count(AUTHOR_EDITS),
-      inFlight: server.inFlight() })).toEqual({ alert: "请先完成当前输入。", switches: 5, authorEdits: 1, inFlight: [] });
+      inFlight: server.inFlight() })).toEqual({ alert: "无法切换章节：请先完成当前输入。", switches: 3, authorEdits: 1, inFlight: [] });
     expect(server.log.unexpected).toEqual([]);
   });
 

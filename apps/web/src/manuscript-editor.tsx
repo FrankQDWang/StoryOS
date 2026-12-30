@@ -44,7 +44,7 @@ import {
 } from "./block-proposal-decoration.ts";
 
 import { keptPlaces, placeIn, positionOf, selectedPlaces, type KeptCaret, type Selected } from "./kept-caret.ts";
-import type { ProposalFocus } from "./proposal-navigation.ts";
+import type { ProposalFocus } from "./proposal-focus.ts";
 import { dropHeldKey, jumpEnded, jumpOpens, onAuthorAct, showsJump } from "./chapter-open-focus.ts";
 import { showStart, useLastPlace } from "./last-place.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
@@ -69,13 +69,19 @@ export interface ManuscriptPlace {
   text: string;
 }
 
+/** Moves the node at `position` into view. */
+function reveal(view: EditorView, position: number): void {
+  const node = view.nodeDOM(position);
+  if (node instanceof HTMLElement) node.scrollIntoView({ block: "nearest" });
+}
+
 export interface ManuscriptEditorProps {
   focusProposal?: ProposalFocus | undefined;
   /**
    * Each new place is one go to it, when the editor accepts input: the editor selects the place and moves it into view.
    * When the Block no longer has the text at the place, the editor only moves the Block into view.
    */
-  focusPlace?: ManuscriptPlace | undefined;
+  focusPlace?: ManuscriptPlace | ProposalFocus | undefined;
   /**
    * False for the view of an arrival: it goes to the place with no landing mark, and the editor that takes its place
    * shows the mark.
@@ -225,7 +231,7 @@ export function ManuscriptEditor({
   const [cardShown, setCardShown] = useState(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
-  const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  const revealedRef = useRef<ManuscriptPlace | ProposalFocus | undefined>(undefined);
   // The place whose Block got the landing mark in this view. A view shows the mark one time for each place.
   const landedRef = useRef<ManuscriptPlace | undefined>(undefined);
   // The jump to a Proposal that has its landing mark. Each jump is a new object, so a second click marks again.
@@ -722,10 +728,7 @@ export function ManuscriptEditor({
         showLandingMark(editor.view, position);
         landedProposalRef.current = focusProposal;
       }
-      const candidate = editor.view.nodeDOM(position);
-      if (candidate instanceof HTMLElement) {
-        candidate.scrollIntoView({ block: "nearest" });
-      }
+      reveal(editor.view, position);
     });
   }, [editor, proposals, focusProposal, editable, marksLanding, refusedCards, refusedCompositions]);
 
@@ -740,6 +743,15 @@ export function ManuscriptEditor({
 
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
+    // The paragraph of a candidate comes into view before its card shows. The card takes the caret and the mark.
+    if ("proposalId" in focusPlace) {
+      if (revealedRef.current === focusPlace || jumpShown() || !showsJump(focusPlace)) return;
+      revealedRef.current = focusPlace;
+      editor.state.doc.forEach((node, offset) => {
+        if (node.type.name !== "blockProposal" && node.attrs.id === focusPlace.blockId) reveal(editor.view, offset);
+      });
+      return;
+    }
     // An editor that accepts no input moves the Block of the place into view one time, and it selects the place when
     // it accepts input.
     if (!editable && revealedRef.current === focusPlace) return;
@@ -767,8 +779,7 @@ export function ManuscriptEditor({
         // An earlier selection does not stay, so the editor selects nothing.
         const { state } = editor;
         if (editable) editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
-        const block = editor.view.nodeDOM(offset);
-        if (block instanceof HTMLElement) block.scrollIntoView({ block: "nearest" });
+        reveal(editor.view, offset);
         return;
       }
       // The view scrolls to a selection only when the selection of the page is in the view.

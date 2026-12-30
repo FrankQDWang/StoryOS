@@ -382,14 +382,13 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     await expect.poll(() => [server.isHeld(SWITCH), shown().title]).toEqual([true, "Chapter B!"]);
     focused().blur();
   } },
-  // The editor of the earlier Chapter takes no letter during the switch of a search result (#2689).
   { step: "the switch of a search result runs", name: SWITCH, title: "Chapter B", enter: async ({ server, shown }) => {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
     await click('[data-search-query="Beta"] [data-search-match]');
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
-    expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
+    await expect.poll(() => shown().title).toBe("Chapter B!");
     focused().blur();
   } },
   { step: "the page opens the Chapter of a result", name: READ_C, title: "Chapter C",
@@ -426,12 +425,12 @@ it.each([
     await click(JUMP);
     await expect.poll(() => element('.editor-panel [role="alert"]')).not.toBeNull();
   }],
-  // The read of Chapter C has no answer here.
   ["ends by the choice of another Chapter", async ({ server, button, shown, ready }) => {
     server.hold(READ_C);
     await click(JUMP);
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
     await userEvent.click(button(CHAPTER_B));
+    server.release(READ_C);
     await expect.poll(() => [shown().title, shown().editable, "arriving" in ready()]).toEqual(["Chapter B!", true, false]);
   }],
 ] satisfies [string, Place][])("starts one Author Undo after the opening of the Chapter of a result %s", async (
@@ -440,7 +439,6 @@ it.each([
   await end(workspace);
   await pageBody(workspace);
   await undoesOnce(workspace);
-  workspace.server.release(READ_C);
 });
 
 it("does a press one time after the opening of the Chapter of a result that fails again", async () => {
@@ -448,7 +446,7 @@ it("does a press one time after the opening of the Chapter of a result that fail
   // The second failure shows the sentence of the first one, so it changes no state of the page.
   workspace.server.refuse.add(READ_C);
   await click(JUMP);
-  await expect.poll(() => workspace.shown().alert).toBe("无法打开候选位置。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法打开这一章：快照已过期。");
   workspace.server.refuse.delete(READ_C);
   workspace.server.hold(READ_C);
   await click(JUMP);
@@ -461,17 +459,18 @@ it("does a press one time after the opening of the Chapter of a result that fail
 
 it("shows only why the editor stopped when a press waited for an opening with no answer", async () => {
   const workspace = await typed((server) => { suggestFromRun(server); server.lostSwitch = 2; });
+  workspace.server.refuse.add(`GET ${P}`);
   workspace.server.hold(SWITCH);
   await click(JUMP);
   await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   expect(await undo()).toEqual({ cancelled: true, undoing: true });
   workspace.server.release(SWITCH);
   await expect.poll(() => [workspace.shown().alert, workspace.shown().editable, undoing()])
-    .toEqual(["无法打开写作会话。", false, false]);
+    .toEqual(["无法打开这一章。", false, false]);
   // It is the reason of the stop, so a later act does not end it.
   await undo();
   await expect.poll(undoing).toBe(false);
-  expect(workspace.shown().alert).toBe("无法打开写作会话。");
+  expect(workspace.shown().alert).toBe("无法打开这一章。");
 });
 
 it("tells at a press in another Chapter that 撤回 is the latest act, and sends no Undo", async () => {

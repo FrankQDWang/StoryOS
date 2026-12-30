@@ -92,7 +92,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onSuggestionsChange, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, arriving,
+  installs, onAccepted, pageLeft, checkText, onSuggestionsChange, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, onFocusSettled, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -152,6 +152,8 @@ export function BlockProposalDisplay({
   arriving?: ArrivingView | undefined;
   /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
   onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
+  /** The page shows the card of `focusProposal`, or it read all open candidates of the Chapter and that one is gone. */
+  onFocusSettled?: ((found: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
   onFailure: (error: unknown) => void;
   baseUrl: string;
@@ -497,6 +499,15 @@ export function BlockProposalDisplay({
     const timer = setTimeout(() => { setSettlementRefresh((value) => value + 1); }, listWaits.current.next());
     return () => { clearTimeout(timer); };
   }, [suggestionList]);
+  const focus = editorProps.focusProposal?.chapterId === chapterId ? editorProps.focusProposal : undefined;
+  // The candidate of a jump can be later than the last list, so only a list from after the jump tells that it is gone.
+  const focusAfter = useRef(0);
+  /** The page has the open candidate of the jump, also while it draws no card. */
+  const hasFocus = useRef(false);
+  useEffect(() => {
+    focusAfter.current = listReadStarts.current;
+    if (focus !== undefined && focusAfter.current > 0 && !hasFocus.current) setSettlementRefresh((value) => value + 1);
+  }, [focus]);
   useEffect(() => {
     let active = true;
     const record = startSuggestionReadRef.current?.();
@@ -767,6 +778,13 @@ export function BlockProposalDisplay({
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
+  hasFocus.current = focus !== undefined && blockCounts.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
+    && openCandidates.some((item) => item.proposalId === focus.proposalId && item.operationId === focus.operationId);
+  useEffect(() => {
+    if (focus === undefined) return;
+    if (projections.some((card) => card.focused)) onFocusSettled?.(true);
+    else if (!hasFocus.current && candidatesRest() && listReadStarts.current > focusAfter.current) onFocusSettled?.(false);
+  });
   // The Undo of an Acceptance puts the caret at the change. The one of a Rejection changes no text.
   const givenBack = undos.at(-1) === textUndo ? undefined : undos.at(-1)?.change?.cards.at(-1)?.operationId;
   useEffect(() => {
