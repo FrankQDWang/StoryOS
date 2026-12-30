@@ -1,16 +1,23 @@
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { isRecord } from "./browser-record.ts";
 
 /**
- * Keeps the caret that a key moved before the browser tells it (`selectionchange`): `adopt` takes the selection of the page.
+ * Keeps the caret that a key moved before the browser tells it (`selectionchange`): `read` gives the selection of the page.
  * ProseMirror puts its own caret back for a caret at the start of the text less than 200 ms after a focus, and in a timer of
  * 20 ms after it. At a blur it reads none.
  */
-export function keyAfterFocus(adopt: (view: EditorView) => void): Plugin {
+export function keyAfterFocus(read: (view: EditorView) => TextSelection | undefined): Plugin {
   let keyed = false;
-  const take = (view: EditorView) => { if (keyed && !view.isDestroyed && !view.composing) adopt(view); };
+  const settle = (view: EditorView, puts: boolean) => {
+    const { selection } = view.state;
+    if (view.isDestroyed || view.composing || !(selection instanceof TextSelection)) return;
+    const page = read(view);
+    if (page?.eq(selection) === true) return;
+    if (keyed && page !== undefined) view.dispatch(view.state.tr.setSelection(page));
+    else if (puts && view.hasFocus()) view.focus();
+  };
   return new Plugin({ props: { handleDOMEvents: {
     // The key of a card button comes here too. The next focus of the text ends its mark.
     keydown: (view) => {
@@ -21,9 +28,10 @@ export function keyAfterFocus(adopt: (view: EditorView) => void): Plugin {
     },
     focus: (view) => {
       keyed = false;
-      // This handler comes before the one of ProseMirror, and so does its timer.
-      setTimeout(take, 20, view);
+      // The library starts no timer for a focus that it has. A key can come between two timers, so this one does the work of both.
+      if ("focused" in view) view.focused = true;
+      setTimeout(settle, 20, view, true);
     },
-    blur: take,
+    blur: (view) => { settle(view, false); },
   } } });
 }

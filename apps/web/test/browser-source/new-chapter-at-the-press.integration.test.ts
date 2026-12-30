@@ -66,6 +66,8 @@ const confirms = (text: string) => applyTrustedInput({ operation: "insert_text",
 const caretMoved = () => expect.poll(() => ({ offset: document.getSelection()?.anchorOffset,
   inText: document.activeElement === element("[data-manuscript-editor]"), window: document.hasFocus() }))
   .toEqual({ offset: 1, inText: true, window: true });
+/** The browser moved the caret and did not tell it yet. */
+const late = (event: Event) => { event.stopImmediatePropagation(); };
 const lastRow = () => element("li[data-chapter-id]:last-child")!.getAttribute("data-chapter-id")!;
 const deletes = async (chapterId: string) => {
   for (const row of [`[data-chapter-menu="${chapterId}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
@@ -356,7 +358,6 @@ it("keeps the caret of an arrow key when the editor of the new Chapter changes b
   const workspace = await open();
   await creates(workspace);
   await userEvent.keyboard("ac");
-  const late = (event: Event) => { event.stopImmediatePropagation(); };
   window.addEventListener("selectionchange", late, true);
   onTestFinished(() => { window.removeEventListener("selectionchange", late, true); });
   await userEvent.keyboard("{ArrowLeft}");
@@ -366,6 +367,27 @@ it("keeps the caret of an arrow key when the editor of the new Chapter changes b
   window.removeEventListener("selectionchange", late, true);
   await userEvent.keyboard("b");
   await opens(workspace, "abc");
+});
+
+// Each step of 20 ms after the focus is a task of its own, so a key can come between two of them.
+it.each([0, 1])("keeps the caret of an arrow key that comes after %i of the steps after the focus of the text", async (count) => {
+  const workspace = await open();
+  const steps: (() => void)[] = [];
+  const own = window.setTimeout;
+  window.setTimeout = ((run: () => void, time?: number, ...values: []) => time === 20 && window.event?.type === "focus"
+    ? steps.push(() => { run(...values); }) : own(run, time, ...values)) as typeof window.setTimeout;
+  onTestFinished(() => { window.setTimeout = own; });
+  await creates(workspace);
+  await userEvent.keyboard("ac");
+  window.addEventListener("selectionchange", late, true);
+  onTestFinished(() => { window.removeEventListener("selectionchange", late, true); });
+  for (const step of steps.splice(0, count)) step();
+  await userEvent.keyboard("{ArrowLeft}");
+  await caretMoved();
+  for (const step of steps.splice(0)) step();
+  window.removeEventListener("selectionchange", late, true);
+  await userEvent.keyboard("b");
+  expect(seen(workspace)).toEqual(["New", "abc", true, true]);
 });
 
 // The keys from the end of "ac", and then the ones from the end of "bac".
