@@ -589,16 +589,17 @@ async fn a_message_that_loses_a_race_with_the_settlement_of_a_stopped_run_gets_i
     let (_, gate) = stores().await;
     let gate_pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
     let gate_pid = gate_pid.unwrap().get(/*idx*/ 0);
+    const STOPPED: &str = "Name the inn.";
     let name = "storyos_message_after_a_stop";
     let sending = named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name);
     for (case, message, [first, stopped, next], suffix) in [
         ("the next message", NEXT, ["044", "045", "046"], 0x0410),
-        ("a new version", "", ["047", "048", "04a"], 0x0411),
+        ("a new version", STOPPED, ["047", "048", "04a"], 0x0411),
     ] {
         let (scope, chapter_id, first_run) = queued(&store, first).await;
         complete(&store, &admin, &scope, &first_run).await;
         let project = (&scope, chapter_id.as_str());
-        let stopped_run = admit(&store, project, (first, stopped), "Name the inn.").await;
+        let stopped_run = admit(&store, project, (first, stopped), STOPPED).await;
         let stop = cancellation(&store, &scope, suffix, &stopped_run).await;
         let stop = AuthorAction::Cancel(Box::new(stop));
         let author = AuthorAt::new(&store, Moment::DuringRequest(1), stop);
