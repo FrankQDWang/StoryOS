@@ -10,9 +10,8 @@ pub const REPLACED_INPUT_LABEL: &str = "\
 The input of this author request changed after your last step. This input replaces the earlier \
 input of this author request: read the working text, the references, and the target blocks only \
 from this input. A suggestion that you made for this request has the mark (open suggestion) in the \
-target blocks. When the text under \"Author \
-request\" is the same as in the earlier input, the author sent no new message and made no new \
-selection.";
+target blocks. When the text under \"Author request\" is the same as in the earlier input, the \
+author sent no new message and made no new selection.";
 
 /// Where the native function call of one Tool output is. The response that the prior binding of
 /// the request names decides it, not a RunStep position.
