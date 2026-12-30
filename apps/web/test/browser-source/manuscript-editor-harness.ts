@@ -6,7 +6,7 @@ import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { OpenCandidate } from "../../src/candidate-input-rule.ts";
 import type { CapturedManuscriptEdit, ManuscriptParagraph } from "../../src/manuscript-doc.ts";
-import type { ProposalFocus } from "../../src/proposal-navigation.ts";
+import type { ProposalFocus } from "../../src/proposal-focus.ts";
 import { ManuscriptEditor, ParagraphFirstLine } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";

@@ -94,7 +94,7 @@ export interface ManuscriptSearch {
  * focus to the manuscript. Esc and the cross close the search. When the author comes back to the matches (the focus in
  * the field, or the pointer over the list) after a save, the search reads them again one time.
  */
-export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch,
+export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch, onChapterPointer,
   timers }: {
   projectId: string;
   baseUrl: string;
@@ -104,6 +104,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   /** The Server revision of each part of the manuscript that the page knows now, by its name. A new one is a save. */
   saved: Readonly<Record<string, string | undefined>>;
   onSelectMatch?: (place: SearchPlace) => void;
+  /** The pointer came onto (`inside`) or left a match of the Chapter. */
+  onChapterPointer?: (chapterId: string, inside: boolean) => void;
   timers?: PageTimers | undefined;
 }): ManuscriptSearch {
   const later = timers?.setTimeoutImpl ?? ((callback: () => void, timeout: number) => setTimeout(callback, timeout));
@@ -309,7 +311,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
           {group.matches.map((match) => {
             const index = rows.indexOf(match);
             return <MatchRow key={matchKey(match)} match={match} query={outcome.query} index={index}
-              active={index === activeIndex} onChoose={() => choose(match)} />;
+              active={index === activeIndex} onChoose={() => choose(match)}
+              onPointer={(inside) => { onChapterPointer?.(match.chapter_id, inside); }} />;
           })}
         </div>)}
       </div>}
@@ -319,8 +322,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   return { open, showsMatches, start, toggle, field, matches };
 }
 
-function MatchRow({ match, query, index, active, onChoose }: {
-  match: Match; query: string; index: number; active: boolean; onChoose: () => void;
+function MatchRow({ match, query, index, active, onChoose, onPointer }: {
+  match: Match; query: string; index: number; active: boolean; onChoose: () => void; onPointer: (inside: boolean) => void;
 }) {
   const letters = [...match.before_text];
   const before = { text: letters.slice(-BEFORE_SHOWN).join(""),
@@ -329,6 +332,7 @@ function MatchRow({ match, query, index, active, onChoose }: {
   return <div role="option" id={matchId(index)} aria-selected={active}
     data-search-match="" data-chapter-id={match.chapter_id} data-block-id={match.manuscript_block_id}
     data-range-start={match.start} data-range-end={match.end}
+    onPointerEnter={() => onPointer(true)} onPointerLeave={() => onPointer(false)}
     onMouseDown={(event) => event.preventDefault()} onClick={onChoose}>
     <span data-search-text="">
       {before.cut ? "…" : ""}{before.text}<mark>{query}</mark>{match.after_text}

@@ -18,8 +18,12 @@ export function useReplacedVersions(source: ReplacedVersionsSource | undefined):
 export const hidesProposal = (hidden: readonly string[] | undefined, runId: string, reversal: boolean): boolean =>
   !reversal && hidden?.includes(runId) === true;
 
-/** True when a 重新生成 hides the candidates of `proposal`: an open Block edit of a hidden version (ADR 0139). */
+/**
+ * True when a 重新生成 hides the candidate of `operation`: a hidden version opened its Block edit, which closes, or
+ * gave its text, and then its earlier text comes back (ADR 0139).
+ */
 export function replacedAway(hidden: readonly string[] | undefined,
-  proposal: { kind: string; closure: string; source: { run_id: string } }): boolean {
-  return proposal.closure === "open" && hidesProposal(hidden, proposal.source.run_id, proposal.kind !== "block_edit");
+  proposal: { kind: string; closure: string; source: { run_id: string } }, operation: { text_run_id?: string }): boolean {
+  return proposal.closure === "open" && proposal.kind === "block_edit" && [proposal.source.run_id, operation.text_run_id]
+    .some((runId) => runId !== undefined && hidden?.includes(runId) === true);
 }

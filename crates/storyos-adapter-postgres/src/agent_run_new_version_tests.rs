@@ -6,14 +6,14 @@ use storyos_application::{RejectProposalOperationsInput, RejectionNote, RunPlace
 use storyos_core::{AuthorEditPrimitive, PROSE_CHANGE_TEXT, TransitionOutcome};
 
 use super::removal_tests::{
-    Selection, TOOL_LOOP, accept, chapter, chapter_head, decision_input, proposal_of, texts,
+    Selection, TOOL_LOOP, accept, chapter, chapter_head, decision_input, proposal_of, read, texts,
 };
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, Fixture, SENTENCES};
 use crate::shared_tests::agent_run_steering::{
-    AuthorAction, AuthorAt, Moment, cancellation, settle,
+    AuthorAction, AuthorAt, Moment, cancellation, settle, steering,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, advance_chapter_head};
@@ -457,31 +457,8 @@ async fn the_decisions_and_the_undo_of_the_author_work_on_the_new_version() {
     let mut observed = Vec::new();
     for (decision, suffix, undo_suffix) in [("accept", 0x2a70, 0x2a90), ("reject", 0x2aa0, 0x2ab0)]
     {
-        let each = Selection::Each;
-        let action = decide(
-            &store,
-            &admin,
-            &fixture,
-            (decision, suffix),
-            &proposal_id,
-            each,
-        )
-        .await;
-        match action {
-            AuthorAction::Accept(call) => {
-                store
-                    .accept_proposal(&call.envelope, &call.input)
-                    .await
-                    .unwrap();
-            }
-            AuthorAction::Reject(call) => {
-                store
-                    .reject_proposal_operations(&call.envelope, &call.input)
-                    .await
-                    .unwrap();
-            }
-            _ => unreachable!("a decision"),
-        }
+        let (decided_by, each) = ((decision, suffix), Selection::Each);
+        settle_decision(&store, &admin, &fixture, decided_by, &proposal_id, each).await;
         let decided = chapter(&store, &fixture).await;
         let head = chapter_head(&admin, &fixture.chapter_id).await;
         let scope = &fixture.scope;
@@ -565,121 +542,61 @@ async fn a_change_of_a_block_of_a_reversal_proposal_is_refused() {
     );
 }
 
-/// 重新生成 of an answer that gave a new version of an earlier suggestion: that suggestion stays
-/// open, and the new answer gives a new version of it.
+/// 重新生成 of an answer that changed two referenced suggestions in one call, and of one that changed
+/// a suggestion in two calls: each text goes back, so each reference keeps its range.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_version_of_an_answer_that_changed_an_earlier_suggestion_changes_it_again() {
+async fn a_reference_of_a_version_keeps_its_range_in_the_suggestion_that_goes_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
+    let mut turn = Turn::new(&store, &admin, 0xe9f, &[1, 2]).await;
     let mut observed = Vec::new();
-    for (lead, referenced) in [(0xbd9, false), (0xc91, true)] {
-        let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
-        fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1]).await;
-        let references = fixture.candidates(&admin).await;
-        let (message, references) = match referenced {
-            true => (REVISE.to_owned(), Some(references)),
-            false => (change(&fixture, "propose_block", &[1]), None),
-        };
-        let mut place = RunPlace::AfterNewest;
-        for offset in [2, 3] {
-            let run_id = Admission {
-                message: &message,
-                conversation: conversation_of(&lead_prefix(lead, 1)),
-                references: references.clone(),
-                place,
-                ..Default::default()
-            }
-            .admit(
-                &store,
-                &fixture.scope,
-                &fixture.chapter_id,
-                &lead_prefix(lead, offset),
-            )
-            .await;
-            crate::shared_tests::agent_run_propose_edit::complete(
-                &store,
-                &admin,
-                &fixture.scope,
-                &run_id,
-            )
-            .await;
-            place = RunPlace::VersionOf { run_id };
-        }
-        observed.push(suggestions(&admin, &fixture).await);
-    }
-
-    let version = format!("{PROSE_CHANGE_TEXT}{AGAIN}{AGAIN}");
-    assert_eq!(observed, vec![json!([[3, [waits(1, &version)]]]); 2]);
-}
-
-/// 重新生成 of an answer that changed the suggestions A and B of one Proposal, or one of them: a
-/// reference covers all of a text that the answer changed, and it keeps its range in the other one.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_reference_of_a_version_covers_the_new_text_of_each_suggestion_that_the_answer_changed() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut observed = Vec::new();
-    // The answer changes A and B, only B, or only A. The calmer text is shorter.
-    for (lead, message, order) in [
+    for (offset, message, order) in [
         (
-            0xe9f,
-            "calmer SCRIPT:propose_two_candidates",
+            2,
+            "Make these passages calmer SCRIPT:propose_two_candidates",
             [0, 1].as_slice(),
         ),
-        (0xee9, "calmer", &[1]),
-        (0x070, "", &[1]),
+        (4, REVISE, &[1]),
     ] {
-        let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
-        fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2]).await;
-        let candidates = fixture.candidates(&admin).await;
-        let only_a = message.is_empty();
+        let candidates = turn.fixture.candidates(&admin).await;
         let references: Vec<storyos_core::SelectionReference> = (order.iter())
             .map(|index| {
                 let mut reference = json!(candidates[*index]);
-                if only_a {
-                    reference["end_offset"] = json!(5);
-                }
+                reference["end_offset"] = json!(5);
                 serde_json::from_value(reference).unwrap()
             })
             .collect();
-        let message = match only_a {
-            true => change(&fixture, "propose_block", &[1]),
-            false => format!("Make these passages {message}"),
-        };
-        let mut place = RunPlace::AfterNewest;
-        let mut run_id = String::new();
-        for offset in [2, 3] {
-            run_id = Admission {
-                message: &message,
-                conversation: conversation_of(&lead_prefix(lead, 1)),
-                references: Some(references.clone()),
-                place,
-                ..Default::default()
-            }
-            .admit(
-                &store,
-                &fixture.scope,
-                &fixture.chapter_id,
-                &lead_prefix(lead, offset),
-            )
-            .await;
-            if offset == 2 {
-                crate::shared_tests::agent_run_propose_edit::complete(
-                    &store,
-                    &admin,
-                    &fixture.scope,
-                    &run_id,
-                )
+        let before = suggestions(&admin, &turn.fixture).await[0].clone();
+        if offset == 4 {
+            // In a new Conversation, the call after a steering input changes the text of the first
+            // call.
+            turn.newest = (turn.fixture)
+                .admit(&store, offset, message, references.clone())
                 .await;
-            }
-            place = RunPlace::VersionOf {
-                run_id: run_id.clone(),
-            };
+            turn.first = offset;
+            let again = "Revise it again. SCRIPT:propose_again";
+            let scope = &turn.fixture.scope;
+            let input = steering(&store, scope, 0x2ac8, &turn.newest, again, None).await;
+            let steer = AuthorAction::Steer(vec![input]);
+            let author = AuthorAt::new(&store, Moment::DuringRequest(1), steer);
+            settle(&store, &admin, scope, &turn.newest, &author)
+                .await
+                .unwrap();
+        } else {
+            let (next, references) = (RunPlace::AfterNewest, Some(references.clone()));
+            (turn.admit(&store, offset, message, references, next)).await;
+            turn.complete(&store, &admin).await;
         }
-        let steps = crate::shared_tests::agent_run_steering::step_references(&admin, &run_id).await;
-        let current = fixture.candidates(&admin).await;
+        let changed = suggestions(&admin, &turn.fixture).await[0].clone();
+        (turn.replace(&store, offset + 1, message, Some(references))).await;
+        let back = suggestions(&admin, &turn.fixture).await[0].clone();
+        assert_ne!(changed[1], before[1]);
+        assert_eq!(back[1], before[1]);
+        let count = |state: &Value| state[0].as_u64().unwrap();
+        let steps =
+            crate::shared_tests::agent_run_steering::step_references(&admin, &turn.newest).await;
+        let current = turn.fixture.candidates(&admin).await;
         let ranges: Vec<Value> = (steps[0][1].as_array().unwrap().iter())
             .zip(order)
             .map(|(reference, index)| {
@@ -690,16 +607,20 @@ async fn a_reference_of_a_version_covers_the_new_text_of_each_suggestion_that_th
                 json!([reference["start_offset"], reference["end_offset"]])
             })
             .collect();
-        observed.push(ranges);
+        observed.push((
+            count(&changed) - count(&before),
+            count(&back) - count(&changed),
+            ranges,
+        ));
+        turn.complete(&store, &admin).await;
     }
 
-    let calm = json!([0, "Keep the narrator calm in this passage.".len()]);
+    let range = json!([0, 5]);
     assert_eq!(
         observed,
         [
-            vec![calm.clone(), calm.clone()],
-            vec![calm],
-            vec![json!([0, 5])]
+            (1, 1, vec![range.clone(), range.clone()]),
+            (2, 1, vec![range])
         ]
     );
 }
@@ -825,4 +746,358 @@ async fn the_open_suggestions_keep_their_order_after_a_change_of_one() {
     ordered.sort_unstable();
     assert_eq!(ordered.len(), 3);
     assert_eq!(observed, [ordered.clone(), ordered]);
+}
+
+/// The texts of the open suggestions that the first request of the Run `run_id` gave the model.
+async fn given(admin: &Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_path_query_array(payload,
+                  '$.operation_requirement.open_candidates[*].candidate_text')::text
+           FROM storyos.operation_requirements
+          WHERE run_id = $1::text::uuid AND decision_position = 0",
+        &[&run_id],
+    )
+    .await
+}
+
+/// The case of the instance: an answer changed earlier suggestions, and the author pressed
+/// 重新生成. Each version starts from the state of before the first answer, with the kind and the edit
+/// of the author of that time (ADR 0139). A version that did not run yet leaves that state.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_version_of_a_turn_starts_from_the_suggestions_of_before_the_replaced_answer() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut turn = Turn::new(&store, &admin, 0xbd9, &[1, 2, 3]).await;
+    let removal = propose(&store, &admin, &turn.fixture, 2, "remove_block", &[2]).await;
+    (turn.edit(&store, &admin, 2, 2)).await;
+    let first = PROSE_CHANGE_TEXT;
+    let still = format!("Still, {first}");
+    let before = json!([
+        waits(1, first),
+        [2, "removal", "", "pending"],
+        waits(3, &still)
+    ]);
+    let message = change(&turn.fixture, "propose_block", &[2, 3]);
+    turn.answer(&store, &admin, 3, &message).await;
+    let mut observed = vec![suggestions(&admin, &turn.fixture).await];
+    let opened = Some(turn.fixture.source_run.clone());
+    let answer = Some(turn.newest.clone());
+    let given_by = vec![opened.clone(), answer.clone(), answer];
+    assert_eq!(turn.text_runs(&store, &admin).await, given_by);
+    for offset in [4, 5] {
+        turn.replace(&store, offset, &message, None).await;
+        // The author edited the last one before the answer.
+        let given_by = vec![opened.clone(), Some(removal.clone()), None];
+        assert_eq!(turn.text_runs(&store, &admin).await, given_by);
+        observed.push(suggestions(&admin, &turn.fixture).await);
+        turn.complete(&store, &admin).await;
+        assert_eq!(given(&admin, &turn.newest).await, json!([first, "", still]));
+        observed.push(suggestions(&admin, &turn.fixture).await);
+    }
+
+    let changed = json!([
+        waits(1, first),
+        waits(2, first),
+        waits(3, &format!("{still}{AGAIN}"))
+    ]);
+    let expected: Vec<Value> = (4..)
+        .zip([&changed, &before, &changed, &before, &changed])
+        .map(|(revisions, state)| json!([[revisions, state]]))
+        .collect();
+    assert_eq!(observed, expected);
+}
+
+/// What the author edited or decided after the answer stays, and so does the change of a later answer
+/// of another turn. A decision that ⌘Z took back leaves the text of the answer, which goes back as the
+/// other suggestions of the same Proposal Revision do.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_version_of_a_turn_keeps_each_later_change_and_decision() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut turn = Turn::new(&store, &admin, 0xee9, &[0, 1, 2, 3]).await;
+    let message = change(&turn.fixture, "propose_block", &[0, 1, 2, 3]);
+    turn.answer(&store, &admin, 2, &message).await;
+    turn.edit(&store, &admin, 0, 2).await;
+    turn.decide(&store, &admin, ("reject", 0x2ac1), 1).await;
+    turn.decide(&store, &admin, ("accept", 0x2ac2), 2).await;
+    turn.undo(&store, &admin, 0x2ac3).await;
+    turn.replace(&store, 3, &message, None).await;
+    let mut observed = vec![suggestions(&admin, &turn.fixture).await];
+    turn.complete(&store, &admin).await;
+
+    let message = change(&turn.fixture, "propose_block", &[0, 2, 3]);
+    turn.answer(&store, &admin, 4, &message).await;
+    // An answer of another Conversation changes the first suggestion again.
+    propose(&store, &admin, &turn.fixture, 6, "propose_block", &[0]).await;
+    turn.decide(&store, &admin, ("reject", 0x2ac4), 3).await;
+    turn.undo(&store, &admin, 0x2ac5).await;
+    turn.replace(&store, 5, &message, None).await;
+    observed.push(suggestions(&admin, &turn.fixture).await);
+
+    let first = PROSE_CHANGE_TEXT;
+    let text = |count: usize| format!("{first}{}", AGAIN.repeat(count));
+    let still = |count: usize| format!("Still, {}", text(count));
+    let rejected = json!([1, "replacement", text(1), "rejected"]);
+    let states: Vec<&Value> = observed.iter().map(|state| &state[0][1]).collect();
+    assert_eq!(
+        states,
+        [
+            &json!([
+                waits(0, &still(1)),
+                rejected,
+                waits(2, first),
+                waits(3, first)
+            ]),
+            &json!([
+                waits(0, &still(4)),
+                rejected,
+                waits(2, &text(1)),
+                waits(3, &text(1))
+            ]),
+        ]
+    );
+}
+
+/// 重新生成 of an answer that grew a Proposal: the joined Block goes out of it and is free again, the
+/// bundle policy goes back, and the author can decide one part. The new answer can join the Block
+/// again. When the author changed the joined text, that part stays (ADR 0071, ADR 0139).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut turn = Turn::new(&store, &admin, 0x070, &[1, 2]).await;
+    let proposal_id = proposal_of(&admin, &turn.fixture.source_run).await;
+    let references = vec![
+        turn.fixture.candidates(&admin).await.remove(1),
+        turn.fixture.chapter_text(3, 3),
+    ];
+    let message = change(&turn.fixture, "propose_block", &[2, 3]);
+    let next = RunPlace::AfterNewest;
+    (turn.admit(&store, 2, &message, Some(references.clone()), next)).await;
+    turn.complete(&store, &admin).await;
+    let state = async |turn: &Turn| {
+        let (policy, open) = read(&store, &turn.fixture, &proposal_id).await;
+        let texts: Vec<_> = (open.into_iter())
+            .map(|(_, block, text, resolution)| json!([block, text, resolution]))
+            .collect();
+        json!([policy, texts])
+    };
+    let mut observed = vec![state(&turn).await];
+    (turn.replace(&store, 3, &message, Some(references.clone()))).await;
+    observed.push(state(&turn).await);
+    turn.decide(&store, &admin, ("reject", 0x2ac6), 0).await;
+    turn.complete(&store, &admin).await;
+    observed.push(state(&turn).await);
+    turn.edit(&store, &admin, 2, 2).await;
+    turn.replace(&store, 4, &message, Some(references)).await;
+    observed.push(state(&turn).await);
+    let rest = Selection::Undecided;
+    assert!(accept(&store, &admin, &turn.fixture, &proposal_id, rest, 0x2ac7).await);
+
+    let first = PROSE_CHANGE_TEXT;
+    let again = format!("{first}{AGAIN}");
+    let still = format!("Still, {first}");
+    assert_eq!(
+        observed,
+        [
+            json!([
+                "atomic",
+                [
+                    [1, first, "pending"],
+                    [2, again, "pending"],
+                    [3, first, "pending"]
+                ]
+            ]),
+            json!(["none", [[1, first, "pending"], [2, first, "pending"]]]),
+            json!([
+                "atomic",
+                [
+                    [1, first, "rejected"],
+                    [2, again, "pending"],
+                    [3, first, "pending"]
+                ]
+            ]),
+            json!([
+                "atomic",
+                [
+                    [1, first, "rejected"],
+                    [2, first, "pending"],
+                    [3, still, "pending"]
+                ]
+            ]),
+        ]
+    );
+}
+
+/// A Project with one Conversation. Its first turn opened the suggestions of one Proposal.
+struct Turn {
+    fixture: Fixture,
+    /// The offset of the first Run of the Conversation.
+    first: u16,
+    newest: String,
+}
+
+impl Turn {
+    async fn new(
+        store: &PostgresProjectReader,
+        admin: &Client,
+        lead: u16,
+        blocks: &[usize],
+    ) -> Self {
+        let mut fixture = Fixture::chapter(store, admin, lead, TOOL_LOOP).await;
+        fixture.source_run = propose(store, admin, &fixture, 1, "propose_block", blocks).await;
+        let newest = fixture.source_run.clone();
+        Self {
+            fixture,
+            first: 1,
+            newest,
+        }
+    }
+
+    async fn admit(
+        &mut self,
+        store: &PostgresProjectReader,
+        offset: u16,
+        message: &str,
+        references: Option<Vec<storyos_core::SelectionReference>>,
+        place: RunPlace,
+    ) {
+        let lead = self.fixture.lead();
+        self.newest = Admission {
+            message,
+            conversation: conversation_of(&lead_prefix(lead, self.first)),
+            destination: TOOL_LOOP,
+            references,
+            place,
+            ..Default::default()
+        }
+        .admit(
+            store,
+            &self.fixture.scope,
+            &self.fixture.chapter_id,
+            &lead_prefix(lead, offset),
+        )
+        .await;
+    }
+
+    async fn complete(&self, store: &PostgresProjectReader, admin: &Client) {
+        let scope = &self.fixture.scope;
+        crate::shared_tests::agent_run_propose_edit::complete(store, admin, scope, &self.newest)
+            .await;
+    }
+
+    /// The answer to the next message of the Conversation.
+    async fn answer(
+        &mut self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+        offset: u16,
+        message: &str,
+    ) {
+        (self.admit(store, offset, message, None, RunPlace::AfterNewest)).await;
+        self.complete(store, admin).await;
+    }
+
+    /// The admission of a 重新生成 of the newest answer.
+    async fn replace(
+        &mut self,
+        store: &PostgresProjectReader,
+        offset: u16,
+        message: &str,
+        references: Option<Vec<storyos_core::SelectionReference>>,
+    ) {
+        let run_id = self.newest.clone();
+        let place = RunPlace::VersionOf { run_id };
+        self.admit(store, offset, message, references, place).await;
+    }
+
+    /// The Run that gave the text of each suggestion, in Block order, in the public read.
+    async fn text_runs(
+        &self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+    ) -> Vec<Option<String>> {
+        let proposal_id = proposal_of(admin, &self.fixture.source_run).await;
+        let read = store.open_proposal(&self.fixture.scope, &proposal_id).await;
+        let mut operations = read.unwrap().unwrap().operations;
+        operations.sort_by_key(|operation| {
+            super::removal_tests::index(&self.fixture, &operation.manuscript_block_id)
+        });
+        (operations.into_iter())
+            .map(|operation| operation.text_run_id)
+            .collect()
+    }
+
+    /// The author writes "Still, " before the text of the suggestion `index`.
+    async fn edit(
+        &self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+        index: usize,
+        sequence: u64,
+    ) {
+        let reference = &self.fixture.candidates(admin).await[index];
+        let prefix = CandidateChange::Prefix("Still, ");
+        let edit = (self.fixture)
+            .candidate_edit(store, admin, reference, sequence, prefix)
+            .await;
+        store.apply_author_edit(&edit).await.unwrap();
+    }
+
+    /// The author decides the suggestion `index`.
+    async fn decide(
+        &self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+        decision: (&str, u16),
+        index: usize,
+    ) {
+        let proposal_id = proposal_of(admin, &self.fixture.source_run).await;
+        let one = Selection::One(index);
+        settle_decision(store, admin, &self.fixture, decision, &proposal_id, one).await;
+    }
+
+    /// ⌘Z of the last action of the author.
+    async fn undo(&self, store: &PostgresProjectReader, admin: &Client, suffix: u16) {
+        let head = chapter_head(admin, &self.fixture.chapter_id).await;
+        let session = self.fixture.writer().0;
+        let scope = &self.fixture.scope;
+        let call = undo_call(store, admin, scope, session.as_ref(), &head, suffix).await;
+        let undone = undo(store, &call).await.unwrap().outcome;
+        assert!(matches!(undone, TransitionOutcome::Applied(_)));
+    }
+}
+
+/// The author decides the Operations of `selection` of `proposal_id` now.
+async fn settle_decision(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    fixture: &Fixture,
+    decision: (&str, u16),
+    proposal_id: &str,
+    selection: Selection,
+) {
+    match decide(store, admin, fixture, decision, proposal_id, selection).await {
+        AuthorAction::Accept(call) => {
+            let settled = store.accept_proposal(&call.envelope, &call.input).await;
+            assert!(matches!(
+                settled.unwrap().outcome,
+                TransitionOutcome::Applied(_)
+            ));
+        }
+        AuthorAction::Reject(call) => {
+            let settled = store
+                .reject_proposal_operations(&call.envelope, &call.input)
+                .await;
+            assert!(matches!(
+                settled.unwrap().outcome,
+                TransitionOutcome::Applied(_)
+            ));
+        }
+        _ => unreachable!("a decision"),
+    }
 }

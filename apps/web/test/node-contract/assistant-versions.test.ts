@@ -36,8 +36,11 @@ it.each([
 it("hides only an open Block edit candidate of a hidden version", () => {
   const proposal = (kind: string, closure: string, run_id: string) => ({ kind, closure, source: { run_id } });
   expect([proposal("block_edit", "open", R1), proposal("reversal", "open", R1), proposal("block_edit", "superseded", R1),
-    proposal("block_edit", "open", R2)].map((item) => replacedAway([R1], item))).toEqual([true, false, false, false]);
-  expect(replacedAway(undefined, proposal("block_edit", "open", R1))).toBe(false);
+    proposal("block_edit", "open", R2)].map((item) => replacedAway([R1], item, {}))).toEqual([true, false, false, false]);
+  // The candidate of an earlier answer whose text a hidden version gave.
+  expect([R1, R2].map((text_run_id) => replacedAway([R1], proposal("block_edit", "open", R2), { text_run_id })))
+    .toEqual([true, false]);
+  expect(replacedAway(undefined, proposal("block_edit", "open", R1), {})).toBe(false);
 });
 
 // The order of the outcome: the record after the outcome, and the versions that the 重新生成 hid.

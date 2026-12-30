@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { ColumnDividers } from "./column-dividers.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
-import type { ProposalDestination } from "./proposal-navigation.ts";
+import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import type { AssistantRequestRecord } from "./assistant-request-record.ts";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -38,7 +38,7 @@ export function WritingWorkspace({
   tree: ReactNode;
   editor: ReactNode;
   assistant?: AssistantContext;
-  onNavigateProposal?: (destination: ProposalDestination) => void;
+  onNavigateProposal?: (destination: ProposalFocus) => void;
   onOpenedProposal?: (locator: ProposalLocator, state: string) => void;
   /** True while the workspace opens the Chapter of its address. The Conversation of the address waits for that open. */
   holdAddressConversation?: boolean;

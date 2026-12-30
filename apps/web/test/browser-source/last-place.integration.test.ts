@@ -292,15 +292,11 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
   await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
   await writesAt(page);
   await opens(page, CHAPTER_B, "Chapter B");
-  // The page reads the Proposal before it shows the Chapter, and the editor of the Chapter reads it again.
   page.server.hold(SWITCH);
   await click("[data-proposal-location]");
-  for (const [held, next] of [[SWITCH, READ], [READ, READ]] as const) {
-    await expect.poll(() => page.server.isHeld(held)).toBe(true);
-    page.server.hold(next);
-    if (held === READ) page.server.hold(LIST);
-    page.server.release(held);
-  }
+  await expect.poll(() => page.server.isHeld(SWITCH)).toBe(true);
+  for (const held of [READ, LIST]) page.server.hold(held);
+  page.server.release(SWITCH);
   await expect.poll(() => [page.shown().title, page.shown().editable, page.server.isHeld(READ)]).toEqual(["Chapter A", true, true]);
   await frames(5);
   const early = [document.querySelector(".block-proposal-text") !== null, inText(page), targetShows(page)];
@@ -309,7 +305,8 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
   await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
   await frames(10);
   expect({ early, inText: inText(page), shows: targetShows(page), sent: page.server.editRequests.length })
-    .toEqual({ early: [false, false, false], inText: key === "no key", shows: key === "no key", sent: 0 });
+    // The paragraph of the candidate came into view at the click.
+    .toEqual({ early: [false, false, true], inText: key === "no key", shows: true, sent: 0 });
 });
 
 it("leaves the view of a new Chapter at its open when the author typed more than one screen", async () => {
@@ -472,7 +469,7 @@ it("ends the sentence of a jump that failed at a click on the open Chapter, whic
   const page = await start((server) => { suggestFromRun(server); server.refuse.add(READ_C); });
   const left = await writesAt(page);
   await click(JUMP);
-  await expect.poll(() => page.shown().alert).toBe("无法打开候选位置。");
+  await expect.poll(() => page.shown().alert).toBe("无法打开这一章：快照已过期。");
   await expect.poll(() => page.shown().editable).toBe(true);
   await frames(3);
   const requests = page.server.requests.length;

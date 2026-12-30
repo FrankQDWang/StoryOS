@@ -2,7 +2,7 @@
 
 重新生成 asks for a second answer to the last turn, and a message can name the Run that it comes after (#2403). Both are forms of `createAgentRun`. The Server reads the message, the Working Target, and the Skills of a version from the stored request of the first version of the turn, so the page keeps no request, and a page that lost it can still make a version.
 
-A version continues the response that the first version continued, or none. So it does not get the answer that it replaces. One exception: when that answer changed the suggestion of an earlier answer, the suggestion stays open with its present text, and the new answer reads that text and changes it again.
+A version continues the response that the first version continued, or none. So it does not get the answer that it replaces, and a suggestion of an earlier answer that the replaced answer changed has its earlier text again ([ADR 0139](0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)).
 
 ## Considered options
 

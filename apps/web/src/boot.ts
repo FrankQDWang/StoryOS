@@ -140,8 +140,6 @@ const settle = <Value,>(promise: Promise<Value>): Promise<ReadResult<Value>> => 
 export async function openControlledProject(options: ProjectOpenOptions & {
   /** The first open of the page also reads for the assistant panel, which reads only at its mount. */
   panels?: boolean;
-  /** `false` for an open whose state no view shows, for example the first open of a Proposal navigation. */
-  viewReads?: boolean;
 }): Promise<ControlledProjectState> {
   const asked = askToEdit(options.projectId);
   const opened = await openAskedProject(options, asked);
@@ -152,7 +150,7 @@ export async function openControlledProject(options: ProjectOpenOptions & {
 
 async function openAskedProject(options: Parameters<typeof openControlledProject>[0], asked: Promise<boolean>)
   : Promise<ControlledProjectState> {
-  const { baseUrl, projectId, fetchImpl = globalThis.fetch, panels = false, viewReads = true } = options;
+  const { baseUrl, projectId, fetchImpl = globalThis.fetch, panels = false } = options;
   const queryOptions = readOptions({ baseUrl, fetchImpl });
   // The protocol profile, the Project, and the list of Projects are independent reads.
   const booted = bootProtectedWebClient({ baseUrl, fetchImpl });
@@ -164,7 +162,7 @@ async function openAskedProject(options: Parameters<typeof openControlledProject
   if (read.value === undefined) return projectUnavailable();
   await asked;
   // The reads of the Project start with the Chapter read. The open suggestions wait for the Editor Session (#1937).
-  const reads = viewReads && read.value.project.project.open.kind === "current_chapter"
+  const reads = read.value.project.project.open.kind === "current_chapter"
     ? startProjectReads({ baseUrl, projectId, fetchImpl }, { panels }) : undefined;
   return await openProjectWorkspace({ ...options, reads }, boot.profile, read.value.project, read.value.revision);
 }

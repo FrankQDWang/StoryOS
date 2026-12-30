@@ -39,4 +39,7 @@ pub struct ProposalOperationRecord {
     /// The explanation of the latest settled Decision that records this Operation, by the order of
     /// the Proposal Revisions. `open_proposal` gives none for a Reversal Proposal.
     pub explanation: String,
+    /// The Run that gave the candidate text of an open suggestion, when the author did not edit it
+    /// since. A version of the turn of that Run can put the earlier text back (ADR 0139).
+    pub text_run_id: Option<String>,
 }

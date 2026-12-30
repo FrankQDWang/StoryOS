@@ -170,7 +170,7 @@ async fn open(
 ) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, ProposeEditRefusal>, CompleteAgentRunError>
 {
     use storyos_contracts::ProseChangeLocationOutcome as Outcome;
-    let locations = apply(client, claim, run, decision_id, candidates, open).await?;
+    let (locations, replaced) = apply(client, claim, run, decision_id, candidates, open).await?;
     // The new Proposal of the call, or else the first one that it revised.
     let proposal = |opened: bool| {
         locations
@@ -212,6 +212,7 @@ async fn open(
         "producer_input": storyos_core::canonical_json(&serde_json::json!(candidates)),
         "proposal_id": proposal_id,
         "locations": locations,
+        "replaced": replaced,
     });
     client
         .execute(
@@ -233,7 +234,8 @@ async fn open(
 
 /// Applies each change of `candidates`: a change of an open suggestion revises its Proposal, a
 /// joinable Block joins the Proposal of a referenced suggestion that the call changes (ADR 0071), and each other
-/// change opens in a new Proposal. It gives the locations in the order of the open set `open`.
+/// change opens in a new Proposal. It gives the locations in the order of the open set `open`, and the
+/// state that each change of an open suggestion replaced.
 async fn apply(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -241,7 +243,13 @@ async fn apply(
     decision_id: &str,
     candidates: &[ProseChangeCandidate],
     open: &crate::open_blocks::OpenSet,
-) -> Result<Vec<storyos_contracts::ProseChangeLocationInspect>, CompleteAgentRunError> {
+) -> Result<
+    (
+        Vec<storyos_contracts::ProseChangeLocationInspect>,
+        Vec<storyos_core::ReplacedState>,
+    ),
+    CompleteAgentRunError,
+> {
     let ordered = storyos_core::in_open_set_order(candidates, &open.locations);
     let kind = |change: &ProseChangeCandidate| {
         (open.locations.iter())
@@ -285,12 +293,14 @@ async fn apply(
                 if storyos_core::joins_with_no_gap(distance, &distances))
     };
     let mut locations = Vec::with_capacity(ordered.len());
+    let mut replaced = Vec::new();
     for (proposal_id, changes) in &revised {
         let joined: Vec<&ProseChangeCandidate> = (ordered.iter().copied())
             .filter(|change| growing.as_deref() == Some(*proposal_id) && joins(change))
             .collect();
-        locations
-            .extend(crate::revise_open_candidates::apply(client, claim, changes, &joined).await?);
+        let applied = crate::revise_open_candidates::apply(client, claim, changes, &joined).await?;
+        locations.extend(applied.0);
+        replaced.extend(applied.1);
     }
     let targets: Vec<AdmittedTarget> = (ordered.iter())
         .filter(|change| kind(change) != Some(DeclaredTargetKind::PendingCandidate))
@@ -312,7 +322,7 @@ async fn apply(
         (ordered.iter())
             .position(|change| change.manuscript_block_id == location.manuscript_block_id)
     });
-    Ok(locations)
+    Ok((locations, replaced))
 }
 
 /// The row of the record of the last `propose_edit` call of the Run `run_id` that made a
