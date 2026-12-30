@@ -305,8 +305,7 @@ it.each([["of five", ["Base", "Second", "", "Fourth", "Third"]], ["of 300", ["Ba
     await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
     await userEvent.keyboard("{Backspace}");
     await applyTrustedInput({ operation: "click_block_end", block: 2 });
-    // The first Backspace takes the first line away.
-    await userEvent.keyboard("{Backspace}{Backspace}");
+    await userEvent.keyboard("{Backspace}");
     await expect.poll(() => workspace.shown().body).toBe(after);
     await expect.poll(asksToStay).toBe(false);
     server.refuse.delete(AUTHOR_EDITS);
