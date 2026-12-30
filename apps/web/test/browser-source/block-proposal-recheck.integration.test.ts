@@ -35,6 +35,9 @@ async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, 
     decisionId: proposal.source.decision_id };
   const failures: unknown[] = [];
   const decisions = decisionQueue();
+  // One jump. Each new object is a new jump, which takes the caret.
+  const focusProposal = { chapterId: proposal.chapter_id, proposalId: proposal.proposal_id, operationId: proposal.operation_id,
+    blockId: proposal.manuscript_block_id };
   const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   function View() {
@@ -42,8 +45,7 @@ async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, 
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
       decisions, locators: [locator], refreshKey: 0, safeToProject: true, onAccepted: async () => {},
-      focusProposal: { chapterId: proposal.chapter_id, proposalId: proposal.proposal_id, operationId: proposal.operation_id,
-        blockId: proposal.manuscript_block_id },
+      focusProposal,
       blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); } });
   }
