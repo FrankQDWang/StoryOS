@@ -6,7 +6,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -63,7 +62,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
   if (stored !== undefined) {
     sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
       message: stored.message, chapterId: CHAPTER, correlationId: id("f80"),
-      idempotencyKey: id("f81"), snapshotId: id("f82"), runId: stored.runId, conversationId: stored.conversationId,
+      idempotencyKey: id("f81"), runId: stored.runId, conversationId: stored.conversationId,
       history: earlier.map((run, at) => ({ requestId: id(`f8${at + 3}`), chapterId: CHAPTER,
         conversationId: run.conversationId, runId: run.runId, run: runRead(run), message: run.message,
         status: "completed", result: answer(run) })) }));
@@ -96,8 +95,6 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
       skillReads += 1;
       return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     }
-    if (route === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (route === "GET /conversations") return jsonResponse({ ...listFixture, project_scope: scope, completeness: "complete",
       conversations: [{ conversation_id: A, label: "A first", first_run_created_at: "2026-11-29T09:00:00.000Z",
         newest_run_created_at: "2026-11-29T09:30:00.000Z", newest_run_status: "completed" }] });
@@ -268,16 +265,16 @@ it("shows the author message at the bottom after a send, and follows the result 
 // ADR 0123: the sent message shows at the click, so the panel goes to the bottom then, and the store of the record
 // keeps a place that the author took after the click.
 it("shows the sent message at the bottom at the click, and keeps the place that the author took while the send "
-  + "waited for its tree read", async () => {
-  const tree = "GET /manuscript/tree";
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [tree, NEW_READ] });
+  + "waited for its answer", async () => {
+  const create = "POST /agent-runs";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [create, NEW_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.send("A fifth");
-  await expect.poll(() => panel.reached(tree)).toBe(true);
+  await expect.poll(() => panel.reached(create)).toBe(true);
   await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
   const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
   await panel.scroll(0);
-  panel.release(tree);
+  panel.release(create);
   await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
   const recorded = panel.view().scrollTop;
   panel.release(NEW_READ);
@@ -403,17 +400,17 @@ it("opens the menu of `历史对话` in the window and keeps the place of the co
 // bottom again.
 it("shows a message that waits for the save at the bottom at the click, and keeps the place that the author took "
   + "during the wait, at the send, at the store, and when the result arrives", async () => {
-  const tree = "GET /manuscript/tree";
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [tree, NEW_READ], saving: true });
+  const create = "POST /agent-runs";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [create, NEW_READ], saving: true });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.send("A fifth");
   await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
   const held = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
   await panel.scroll(0);
   await panel.saved();
-  await expect.poll(() => panel.reached(tree)).toBe(true);
+  await expect.poll(() => panel.reached(create)).toBe(true);
   const sent = panel.view().scrollTop;
-  panel.release(tree);
+  panel.release(create);
   await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
   const recorded = panel.view().scrollTop;
   panel.release(NEW_READ);

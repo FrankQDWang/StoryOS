@@ -7,7 +7,6 @@ import createFixture from "../../../../generated/golden-wire/storyos-public-rele
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest, SkillCatalogEntry, SkillUseInspect, SteerAgentRunRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -23,6 +22,8 @@ import { authorCanSend } from "./send-control.ts";
 
 // ADR 0089: the author selects Skills with the $ or / picker, Enter sends
 // the message, and no view shows a digest.
+const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+  message: "No." }, status);
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
 const RUN_IN_PROGRESS = "018f0000-0000-7001-8000-000000000c81";
@@ -69,7 +70,7 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdTree?: boolean;
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean;
   conversation?: "held" | "failed"; settled?: boolean } = {}) {
   // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
@@ -79,25 +80,23 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
       correlationId: "018f0000-0000-7001-8000-000000000c88", idempotencyKey: "018f0000-0000-7001-8000-000000000c89",
-      snapshotId: "018f0000-0000-7001-8000-000000000c8a", runId: RUNS[1], conversationId: CONVERSATION });
+      runId: RUNS[1], conversationId: CONVERSATION });
   }
   if (setup.claimed === true) {
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
       correlationId: "018f0000-0000-7001-8000-000000000c84", idempotencyKey: "018f0000-0000-7001-8000-000000000c85",
-      snapshotId: "018f0000-0000-7001-8000-000000000c86", runId: RUN_IN_PROGRESS, conversationId: CONVERSATION });
+      runId: RUN_IN_PROGRESS, conversationId: CONVERSATION });
   }
   const posts: Post[] = [];
   const replies = [...setup.create ?? []];
   let skillReads = 0;
   let assistanceReads = 0;
   let created = 0;
-  // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdTree` the answer of
-  // the first tree read, which comes before the command of a message.
+  // `holdCreate` holds the answer of the first createAgentRun until `release`.
   let release = () => {};
-  const held = setup.holdCreate === true || setup.holdTree === true
+  const held = setup.holdCreate === true
     ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
-  let trees = 0;
   // `conversation` makes the read of the Conversation `CONVERSATION` fail, at once or after `answerConversation`.
   let answerConversation = () => {};
   const conversationHeld = new Promise<void>((resolve) => { answerConversation = resolve; });
@@ -128,12 +127,6 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       if (setup.conversation === "held") await conversationHeld;
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, 503);
     }
-    if (route === `GET ${project}/manuscript/tree`) {
-      trees += 1;
-      if (setup.holdTree === true && trees === 1) await held;
-      return jsonResponse({ ...treeFixture, project_scope: scope,
-        snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    }
     if (runIds.some((id) => route === `GET ${project}/agent-runs/${id}/watch`)) return watch.answer(init);
     const readRun = runIds.find((id) => route === `GET ${project}/agent-runs/${id}`);
     if (readRun !== undefined) {
@@ -156,8 +149,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     // Only the createAgentRun route is left.
     if (setup.holdCreate === true && created === 0) await held;
     const reply = replies.shift();
-    if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
-    if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
+    if (reply === "unavailable") return problem("skill_selection_unavailable", 422);
+    if (reply === "refused") return problem("invalid_request_shape", 422);
     const runId = RUNS[created++]!;
     return jsonResponse({ ...createFixture, project_scope: scope, effect: { ...createFixture.effect, run_id: runId } }, 202);
   };
@@ -189,7 +182,6 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const panel = {
     posts,
     /** The number of tree reads, which the messages start. */
-    trees: () => trees,
     release: () => release(),
     answerConversation: () => act(async () => { answerConversation(); }),
     skillReads: () => skillReads,
@@ -760,7 +752,7 @@ it("gives the message, its references, and its Skills back with no sentence when
 
 it("selects no Skill while a message waits for the save or goes to the Server, and takes its Skills at the click",
   async () => {
-    const panel = await openPanel({ saving: true, holdTree: true });
+    const panel = await openPanel({ saving: true, holdCreate: true });
     await panel.type("Help $dia");
     await panel.key("Enter");
     await panel.type("now.");
@@ -768,8 +760,7 @@ it("selects no Skill while a message waits for the save or goes to the Server, a
     await panel.type(" $");
     const waiting = { picker: panel.view().picker, posts: panel.posts.length };
     await panel.saved();
-    // The command of the message goes only after the tree read, which the fake holds.
-    await expect.poll(panel.trees).toBe(1);
+    await expect.poll(() => creates(panel.posts).length).toBe(1);
     await panel.type(" $");
     const admitting = panel.view().picker;
     panel.release();

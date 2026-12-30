@@ -151,7 +151,7 @@ it.each([
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "Check the tides and revise the passage.",
       correlationId: "018f0000-0000-7001-8000-000000000d11", idempotencyKey: "018f0000-0000-7001-8000-000000000d12",
-      snapshotId: "018f0000-0000-7001-8000-000000000d13", runId: run.run_id });
+      runId: run.run_id });
     try {
       await expect.poll(() => ({ results: shownResults(panel.host.querySelector("[data-assistant-current-run]")),
         opened: [...panel.opened] })).toEqual({ results: expected, opened: [PROPOSAL] });
@@ -170,7 +170,7 @@ it.each([
   await inActEnvironment(async () => {
     const panel = await renderPanel([earlier, current], { message: "Use this in the story.",
       correlationId: "018f0000-0000-7001-8000-000000000d14", idempotencyKey: "018f0000-0000-7001-8000-000000000d15",
-      snapshotId: "018f0000-0000-7001-8000-000000000d16", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d17", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: earlier.run_id, run: earlier, message: "Check the tides and revise the passage.", status: "completed",
         result: PROPOSAL_SENTENCE }] });
@@ -196,7 +196,7 @@ it("counts only the locations with a Proposal in the sentence of a stored record
   await inActEnvironment(async () => {
     const panel = await renderPanel([earlier, current], { message: "Revise the passage.",
       correlationId: "018f0000-0000-7001-8000-000000000d83", idempotencyKey: "018f0000-0000-7001-8000-000000000d84",
-      snapshotId: "018f0000-0000-7001-8000-000000000d85", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d86", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: earlier.run_id, run: earlier, message: "Revise the passage.", status: "completed",
         result: "这次修改涉及 1 个章节、2 处文字，具体建议在下方。" }] });
@@ -219,7 +219,7 @@ it("shows the line of a search by meaning with no error, in the current turn and
   await inActEnvironment(async () => {
     const panel = await renderPanel([earlier, current], { message: "钟声从哪里来？",
       correlationId: "018f0000-0000-7001-8000-000000000d1c", idempotencyKey: "018f0000-0000-7001-8000-000000000d1d",
-      snapshotId: "018f0000-0000-7001-8000-000000000d1e", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d1f", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: earlier.run_id, run: earlier, message: "钟声从哪里来？", status: "completed", result: ANSWER }] });
     try {
@@ -247,7 +247,7 @@ it("shows the Memory write of a Run with no other result as its memory line, als
     await inActEnvironment(async () => {
       const panel = await renderPanel([earlier, current], { message: "记住铜铃。",
         correlationId: "018f0000-0000-7001-8000-000000000d18", idempotencyKey: "018f0000-0000-7001-8000-000000000d19",
-        snapshotId: "018f0000-0000-7001-8000-000000000d1a", runId: current.run_id,
+        runId: current.run_id,
         history: [{ requestId: "018f0000-0000-7001-8000-000000000d1b", chapterId: CHAPTER, conversationId: CONVERSATION,
           runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: "cancelled" }] }, () => undefined);
       try {
@@ -329,7 +329,7 @@ it.each([
     const targets: object[] = [];
     const panel = await renderPanel([run], { message: "记住。",
       correlationId: "018f0000-0000-7001-8000-000000000d47", idempotencyKey: "018f0000-0000-7001-8000-000000000d48",
-      snapshotId: "018f0000-0000-7001-8000-000000000d49", runId: run.run_id },
+      runId: run.run_id },
     (_link, target) => { targets.push(target); });
     try {
       const turn = () => panel.host.querySelector("[data-assistant-current-run]")!;
@@ -374,7 +374,7 @@ it.each([
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "记住。",
       correlationId: "018f0000-0000-7001-8000-000000000d4b", idempotencyKey: "018f0000-0000-7001-8000-000000000d4c",
-      snapshotId: "018f0000-0000-7001-8000-000000000d4d", runId: run.run_id }, () => undefined);
+      runId: run.run_id }, () => undefined);
     try {
       const turn = () => panel.host.querySelector("[data-assistant-current-run]");
       await expect.poll(() => [...turn()?.querySelectorAll(".assistant-result, .memory-line-sum") ?? []]
@@ -395,7 +395,7 @@ it("reads an earlier Run of a stored record from before the entry identity from 
   await inActEnvironment(async () => {
     const panel = await renderPanel([served, current], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d56", idempotencyKey: "018f0000-0000-7001-8000-000000000d57",
-      snapshotId: "018f0000-0000-7001-8000-000000000d58", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d59", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: stored.run_id, run: stored, message: "记住铜铃。", status: "completed", result: ANSWER }] },
     () => undefined);
@@ -430,7 +430,7 @@ it("reads an earlier Run of a stored record from before the Run Timeline from th
   await inActEnvironment(async () => {
     const panel = await renderPanel([served, current], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
-      snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
     () => undefined, { runId: stored.run_id, released });
@@ -474,7 +474,7 @@ it("keeps the Steering Inputs of a stored record from before the Run Timeline af
   await inActEnvironment(async () => {
     const panel = await renderPanel([current, completedRun(later.run_id, [answer])], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d65", idempotencyKey: "018f0000-0000-7001-8000-000000000d66",
-      snapshotId: "018f0000-0000-7001-8000-000000000d67", runId: current.run_id,
+      runId: current.run_id,
       history: [exchange(stored, "018f0000-0000-7001-8000-000000000d68"),
         exchange(later, "018f0000-0000-7001-8000-000000000d6a")] },
     () => undefined, { runId: later.run_id, released }, failing);
@@ -520,7 +520,7 @@ async function renderTurns(earlier: { run_id: string; status: string }, current:
   const at = (time: string | undefined) => time === undefined ? {} : { sentAt: time };
   const panel = await renderPanel([earlier, current], { message: "Check the tides and revise the passage.",
     correlationId: "018f0000-0000-7001-8000-000000000d51", idempotencyKey: "018f0000-0000-7001-8000-000000000d52",
-    snapshotId: "018f0000-0000-7001-8000-000000000d53", runId: current.run_id, ...at(times[1]),
+    runId: current.run_id, ...at(times[1]),
     history: [{ requestId: "018f0000-0000-7001-8000-000000000d54", chapterId: CHAPTER, conversationId: CONVERSATION,
       runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: earlier.status, ...at(times[0]),
       ...(result === undefined ? {} : { result }) }] }, () => undefined);
@@ -544,7 +544,7 @@ it("shows the failure sentence and the memory line of a failed Run in a history 
   await inActEnvironment(async () => {
     const panel = await renderPanel([earlier, current], { message: "再试一次。",
       correlationId: "018f0000-0000-7001-8000-000000000d5c", idempotencyKey: "018f0000-0000-7001-8000-000000000d5d",
-      snapshotId: "018f0000-0000-7001-8000-000000000d5e", runId: current.run_id,
+      runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d5f", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: earlier.run_id, run: earlier, message: "记住铜铃。", status: "refused", result: REFUSED_SENTENCE }] },
     () => undefined);
@@ -697,7 +697,7 @@ it("folds no step line of a read of an entry that the answer used", async () => 
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "铜铃响了几次？",
       correlationId: "018f0000-0000-7001-8000-000000000d6b", idempotencyKey: "018f0000-0000-7001-8000-000000000d6c",
-      snapshotId: "018f0000-0000-7001-8000-000000000d6d", runId: run.run_id }, () => undefined);
+      runId: run.run_id }, () => undefined);
     try {
       const turn = () => panel.host.querySelector("[data-assistant-current-run]");
       await expect.poll(() => turn()?.querySelector("[data-memory-line]")).not.toBeNull();
@@ -982,7 +982,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "Revise the passage.",
       correlationId: "018f0000-0000-7001-8000-000000000d7a", idempotencyKey: "018f0000-0000-7001-8000-000000000d7b",
-      snapshotId: "018f0000-0000-7001-8000-000000000d7c", runId: run.run_id });
+      runId: run.run_id });
     try {
       const current = () => panel.host.querySelector("[data-assistant-current-run]");
       await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();
@@ -1010,7 +1010,7 @@ it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
     await inActEnvironment(async () => {
       const panel = await renderPanel([run], { message: "Revise the passage.",
         correlationId: "018f0000-0000-7001-8000-000000000d72", idempotencyKey: "018f0000-0000-7001-8000-000000000d73",
-        snapshotId: "018f0000-0000-7001-8000-000000000d74", runId: run.run_id });
+        runId: run.run_id });
       try {
         const current = () => panel.host.querySelector("[data-assistant-current-run]");
         await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();

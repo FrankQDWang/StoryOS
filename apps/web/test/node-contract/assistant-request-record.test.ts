@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   GetAgentRunResponse, SelectionReference,
@@ -19,8 +19,8 @@ const fixture = <Value>(name: string): Value => JSON.parse(readFileSync(
 const agentRun = fixture<GetAgentRunResponse>("get-agent-run.json");
 const conversation = fixture<{ runs: object[] }>("get-project-conversation.json");
 const created = fixture<{ effect: object }>("create-agent-run.json");
-const tree = fixture<{ snapshot: { snapshot_id: string } }>("get-manuscript-tree.json");
 const proposal = fixture<{ proposal: object }>("get-proposal.json");
+const cancelFixture = fixture<{ effect: object }>("cancel-agent-run.json");
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000215${suffix}`;
 const scope = { owner_user_id: id("001"), project_id: id("002") };
@@ -32,10 +32,6 @@ const PROPOSAL = id("301");
 const P = `/api/v1/projects/${scope.project_id}`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
-/** The search of the Activity of a Snapshot for the Run ID of a record. */
-const activityOf = (snapshotId: string) =>
-  `GET ${P}/activity?snapshot_id=${snapshotId}&protocol_release=storyos.public.release.1`;
-const TREE = `GET ${P}/manuscript/tree`;
 const CREATE = `POST ${P}/agent-runs`;
 const NEW_RUN_READ = `GET ${P}/agent-runs/${NEW_RUN}`;
 const OPEN = (conversationId: string) => `GET ${P}/conversations/${conversationId}`;
@@ -74,14 +70,9 @@ const conversationRead = (conversationId: string, runId: string, working = false
     ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }] });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
-const treeRead = { ...tree, project_scope: scope, snapshot: { ...tree.snapshot, project_scope: scope } };
 const admitted = { ...created, project_scope: scope, conversation_id: CONVERSATION,
   effect: { ...created.effect, run_id: NEW_RUN, conversation_id: CONVERSATION } };
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." };
-/** The Activity of a Snapshot with the creation of the Run `runId` for the record `correlationId`. */
-const activity = (correlationId: string, runId: string) => `data: ${JSON.stringify({ event_kind: "agent_run_created",
-  correlation_id: correlationId, project_scope: scope, payload: { run_id: runId } })}\n\n`;
-
 type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;
 const accepted: Answer = () => json(admitted, 202);
 /** A JSON body, or the text of an event stream. */
@@ -192,11 +183,16 @@ const quiet = async () => {
   for (let count = 0; count < 30; count += 1) await turn();
 };
 
-/** A stored record whose admission answer was lost: the module searches the Activity for its Run ID. */
-const SEARCH: RequestReference = { scope, message: "Help.", chapterId: CHAPTER, correlationId: id("131"),
-  idempotencyKey: id("132"), snapshotId: id("133") };
-const SEARCH_READ = activityOf(SEARCH.snapshotId!);
-const STORED: RequestReference = { ...SEARCH, runId: RUN, conversationId: CONVERSATION };
+const NEW_KEY = (key: string) => `POST ${P}/agent-run-outcomes/${key}/close`;
+/** The record of a send with no answer, as a reload finds it. */
+const UNANSWERED: RequestReference = { scope, message: "Help.", chapterId: CHAPTER, correlationId: id("131"),
+  idempotencyKey: id("132"), request: { command_schema: "storyos.command.create-agent-run.request.v2",
+    create_agent_run_input: { conversation: { kind: "new" }, author_message: { text: "Help." },
+      working_target: { kind: "current_chapter", chapter_id: CHAPTER }, instruction: { kind: "absent" },
+      cause: { kind: "author_request" }, client_contract_revision: "web", security_policy_revision: "policy",
+      correlation_id: id("131") } } };
+const STORED: RequestReference = { scope, message: "Help.", chapterId: CHAPTER, correlationId: id("131"),
+  idempotencyKey: id("132"), runId: RUN, conversationId: CONVERSATION };
 const opened: { close: () => void; reported: unknown[]; closing: { served: number | undefined } }[] = [];
 const openedHandles = () => opened;
 afterEach(() => { for (const record of opened.splice(0)) record.close(); });
@@ -213,8 +209,9 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
   const located: string[] = [];
   const cleared: (readonly string[])[] = [];
   const reported: unknown[] = [];
-  // Each message that a late refusal gives back to the composer of this module.
+  // Each message of an earlier page view that goes back to the composer of this module, and its Skills.
   const messagesBack: string[] = [];
+  const skillsBack: string[] = [];
   const module = createAssistantRequestRecord({ scope, baseUrl: "http://storyos.test", fetchImpl: server.fetchImpl,
     cryptoImpl: crypto, timers, page: { sessionStorage: storage, addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events) },
@@ -229,15 +226,18 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       hooks.clearDraft?.();
     },
     onRefused: async (error, cause) => { await hooks.onRefused?.(error, cause); },
-    onMessageBack: (message) => messagesBack.push(message),
+    onMessageBack: (message, skills) => {
+      messagesBack.push(message);
+      skillsBack.push(...skills.map((skill) => skill.name));
+    },
     reportError: (error) => reported.push(error) });
   if (start) module.start();
   // The number of the requests that went before the first `close()`.
   const closing = { served: undefined as number | undefined };
   const handle = {
-    module, storage, timers, located, cleared, reported, messagesBack, hooks,
+    module, storage, timers, located, cleared, reported, messagesBack, skillsBack, hooks,
     closing,
-    page: (event: "pagehide" | "pageshow") => events.dispatchEvent(new Event(event)),
+    page: (event: "pagehide" | "pageshow" | "online") => events.dispatchEvent(new Event(event)),
     close: () => {
       closing.served ??= server.served.length;
       module.close();
@@ -275,19 +275,6 @@ const UNSETTLED: { [name: string]: (server: Server) => Promise<Unsettled> } = {
     return { record, give: () => held.give(DONE), aborted: () => held.state.aborted, runId: RUN, answered: [],
       again: { serve: () => server.serve(RUN_READ, DONE), reads: [RUN_READ] } };
   },
-  // The Run read after the search stays in the queue while the module applies no answer of the search.
-  "the search of the Run ID": async (server) => {
-    const held = server.hold(SEARCH_READ);
-    const record = begin(server, { record: SEARCH });
-    await until(() => held.state.asked);
-    return { record, aborted: () => held.state.aborted, runId: RUN, answered: [RUN_READ],
-      give: () => {
-        server.serve(RUN_READ, DONE);
-        held.give(activity(SEARCH.correlationId, RUN));
-      },
-      again: { serve: () => server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN)),
-        reads: [SEARCH_READ, RUN_READ] } };
-  },
   "an event of the Run Watch": async (server) => {
     server.serve(RUN_READ, WORKING);
     server.watched();
@@ -298,7 +285,6 @@ const UNSETTLED: { [name: string]: (server: Server) => Promise<Unsettled> } = {
       again: { serve: () => server.serve(RUN_READ, DONE), reads: [RUN_READ] } };
   },
   "a send after its admission": async (server) => {
-    server.serve(TREE, treeRead);
     server.serve(CREATE, accepted);
     const held = server.hold(NEW_RUN_READ);
     const record = begin(server);
@@ -580,37 +566,15 @@ describe("the open of a Conversation", () => {
 });
 
 describe("a send", () => {
-  it.each(["before its record", "after its record"])(
-    "refuses a Conversation selection, `新对话`, and a new send %s", async (step) => {
-      const server = fakeServer();
-      const record = await settled(server);
-      if (step === "after its record") server.serve(TREE, treeRead);
-      const held = server.hold(step === "before its record" ? TREE : CREATE);
-      record.send();
-      await until(() => held.state.asked);
-      const before = { view: record.view(), served: [...server.served] };
-
-      record.module.select(OTHER);
-      record.module.newConversation();
-      const sent = record.send();
-
-      expect({ view: record.view(), served: server.served, sent, unexpected: server.unexpected }).toEqual({
-        view: { ...before.view, status: OPEN_FAILED }, served: before.served, sent: false, unexpected: [] });
-    });
-
-  it.each([["the tree read", TREE], ["the command", CREATE]])(
-    "reads the Run of a send only at `pageshow` when `pagehide` comes before %s answers", async (_, late) => {
+  it("reads the Run of a send only at `pageshow` when `pagehide` comes before the command answers", async () => {
       const server = fakeServer();
       const record = begin(server);
-      const held = server.hold(late!);
-      if (late === CREATE) server.serve(TREE, treeRead);
-      else server.serve(CREATE, accepted);
+      const held = server.hold(CREATE);
       record.send();
       await until(() => held.state.asked);
 
       record.page("pagehide");
-      if (late === TREE) held.give(treeRead);
-      else held.give(admitted, 202);
+      held.give(admitted, 202);
       await until(() => stored(record.storage)?.runId === NEW_RUN);
       await quiet();
       const hidden = { view: record.view(), stored: stored(record.storage)?.runId, served: [...server.served] };
@@ -620,26 +584,22 @@ describe("a send", () => {
 
       expect({ hidden, view: record.view(), unexpected: server.unexpected }).toEqual({
         hidden: { view: { runId: NEW_RUN, conversationId: CONVERSATION, run: undefined, status: "", sending: true,
-          opening: undefined }, stored: NEW_RUN, served: [TREE, CREATE] },
+          opening: undefined }, stored: NEW_RUN, served: [CREATE] },
         view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
           opening: undefined },
         unexpected: [] });
     });
 
-  it.each([["the tree read", TREE], ["the command", CREATE]])(
-    "opens one Run Watch after the Run read at `pageshow` for a working Run of a send when `pagehide` comes before %s "
-    + "answers", async (_, late) => {
+  it("opens one Run Watch after the Run read at `pageshow` for a working Run of a send when `pagehide` comes before the "
+    + "command answers", async () => {
       const server = fakeServer();
       const record = begin(server);
-      const held = server.hold(late!);
-      if (late === CREATE) server.serve(TREE, treeRead);
-      else server.serve(CREATE, accepted);
+      const held = server.hold(CREATE);
       record.send();
       await until(() => held.state.asked);
 
       record.page("pagehide");
-      if (late === TREE) held.give(treeRead);
-      else held.give(admitted, 202);
+      held.give(admitted, 202);
       await until(() => stored(record.storage)?.runId === NEW_RUN);
       await quiet();
       const hidden = { served: server.served.length, open: server.watch.open };
@@ -651,25 +611,19 @@ describe("a send", () => {
 
       expect({ hidden, again: server.served.slice(hidden.served), open: server.watch.open,
         status: record.module.snapshot().status, unexpected: server.unexpected }).toEqual({
-        hidden: { served: 2, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
+        hidden: { served: 1, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
         unexpected: [] });
     });
 
-  it("sends no command when the tree read answers after the end of the module", async () => {
+  it("sends no command when the module ends at the click", async () => {
     const server = fakeServer();
     const record = begin(server);
-    const held = server.hold(TREE);
     record.send();
-    await until(() => held.state.asked);
-    await quiet();
-
     record.close();
-    held.give(treeRead);
-    await until(() => held.state.answered);
     await quiet();
 
     expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
-      .toEqual({ served: [TREE], stored: null, unexpected: [] });
+      .toEqual({ served: [], stored: null, unexpected: [] });
   });
 
   // ADR 0123: the exchange shows at the click, and the record is stored later, at the same moment as before.
@@ -679,7 +633,6 @@ describe("a send", () => {
     const storage = fakeStorage();
     const record = await settled(server, storage, { onNewExchange: () => seen.push({
       shown: record.module.snapshot().shownSend?.message, stored: stored(storage)?.message }) });
-    server.serve(TREE, treeRead);
     const held = server.hold(CREATE);
     record.send();
     await until(() => held.state.asked);
@@ -698,29 +651,14 @@ const SKILL_SELECTION = { references: [{ name: "dialogue-style-guide", package_d
   unavailable: () => {} };
 const commandProblem = (code: string, status: number) => () => json({ schema_id: "storyos.problem.v1", code,
   message: "No." }, status);
-const lostAnswer = () => { throw new TypeError("Failed to fetch"); };
-
 // Each end of a send with no admission, its answers, and the status that the module shows after it.
 const RETURNS: [string, (server: Server) => void, Partial<SendInput>, string][] = [
-  ["a failed tree read", (server) => {
-    server.serve(TREE, lostAnswer);
-  }, {}, SEND_FAILED],
   ["a refusal of the command", (server) => {
-    server.serve(TREE, treeRead);
     server.serve(CREATE, commandProblem("conversation_busy", 422));
   }, {}, REFUSED],
   ["a refusal of the Skills", (server) => {
-    server.serve(TREE, treeRead);
     server.serve(CREATE, commandProblem("skill_selection_unavailable", 422));
   }, { selected: SKILL_SELECTION }, "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。"],
-  ["no answer of the command", (server) => {
-    server.serve(TREE, treeRead);
-    server.serve(CREATE, lostAnswer);
-  }, {}, "无法确认请求结果，请稍后检查。"],
-  ["the sentence of an acknowledgement that cannot come again", (server) => {
-    server.serve(TREE, treeRead);
-    server.serve(CREATE, commandProblem("historical_acknowledgement_unavailable", 409));
-  }, {}, "原始回复无法恢复。请刷新后查看当前结果。"],
 ];
 
 describe("the end of a send for the composer (ADR 0123)", () => {
@@ -739,27 +677,9 @@ describe("the end of a send for the composer (ADR 0123)", () => {
         unexpected: server.unexpected }).toEqual({ ends: ["returned"], status, shown: undefined, unexpected: [] });
     });
 
-  it("keeps the record of a send with the sentence of a `409` acknowledgement, and gives the message back", async () => {
-    const server = fakeServer();
-    const record = await settled(server);
-    RETURNS[4]![1](server);
-    const end = ends();
-
-    record.send(end.fields);
-    await until(() => !record.view().sending);
-    await quiet();
-
-    expect({ ends: end.seen, view: record.view(), message: record.module.snapshot().reference?.message,
-      stored: stored(record.storage)?.message, served: server.served, unexpected: server.unexpected }).toEqual({
-      ends: ["returned"], view: { runId: undefined, conversationId: CONVERSATION, run: undefined,
-        status: "原始回复无法恢复。请刷新后查看当前结果。", sending: false, opening: undefined },
-      message: "Next.", stored: "Next.", served: [RUN_READ, TREE, CREATE], unexpected: [] });
-  });
-
   it("calls `onAdmitted` one time and never `onReturned` after the admission of a send", async () => {
     const server = fakeServer();
     const record = await settled(server);
-    server.serve(TREE, treeRead);
     server.serve(CREATE, accepted);
     server.serve(NEW_RUN_READ, DONE_NEW);
     const end = ends();
@@ -770,37 +690,6 @@ describe("the end of a send for the composer (ADR 0123)", () => {
 
     expect({ ends: end.seen, unexpected: server.unexpected }).toEqual({ ends: ["admitted"], unexpected: [] });
   });
-
-  // The Run exists, so for the composer the send is admitted: the message does not go back before new text.
-  it("ends a send as an admission when its command gets no answer after the module applied an answer of its Run",
-    async () => {
-      const server = fakeServer();
-      const record = await settled(server);
-      server.serve(TREE, treeRead);
-      let fail = () => {};
-      const failed = new Promise<void>((resolve) => { fail = resolve; });
-      server.serve(CREATE, async () => {
-        await failed;
-        throw new TypeError("Failed to fetch");
-      });
-      const end = ends();
-      record.send(end.fields);
-      await until(() => server.served.includes(CREATE));
-      const sent = stored(record.storage)!;
-      server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
-      server.serve(NEW_RUN_READ, DONE_NEW);
-      // A Run read of the stored record while its command waits: the search finds the Run, and the read answers.
-      void record.module.runControl().refresh();
-      await until(() => record.view().run === "completed");
-
-      fail();
-      await until(() => !record.view().sending);
-      await quiet();
-
-      expect({ ends: end.seen, view: record.view(), unexpected: server.unexpected }).toEqual({
-        ends: ["admitted"], view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "",
-          sending: false, opening: undefined }, unexpected: [] });
-    });
 });
 
 describe("a message that waits for the automatic save (`hold`, ADR 0123)", () => {
@@ -829,7 +718,6 @@ describe("a message that waits for the automatic save (`hold`, ADR 0123)", () =>
     async () => {
       const server = fakeServer();
       const { record, calls, onReturned } = await holding(server);
-      server.serve(TREE, treeRead);
       const command = server.hold(CREATE);
       const release = record.hold({ onReturned });
 
@@ -873,12 +761,12 @@ describe("a message that waits for the automatic save (`hold`, ADR 0123)", () =>
 
   it.each([["an empty message", async (server: Server) => (await settled(server)), { message: "" }],
     ["a record that is not settled", async (server: Server) => {
-      server.hold(SEARCH_READ);
-      return begin(server, { record: SEARCH });
+      server.hold(RUN_READ);
+      return begin(server, { record: STORED });
     }, {}],
     ["a send", async (server: Server) => {
       const record = await settled(server);
-      server.hold(TREE);
+      server.hold(CREATE);
       record.send();
       return record;
     }, {}],
@@ -899,1468 +787,344 @@ describe("a message that waits for the automatic save (`hold`, ADR 0123)", () =>
   });
 });
 
-describe("a send whose command answers after the end of the module", () => {
-  /** A module on a settled record sends, and ends while its command waits. Its storage holds the record of the send. */
-  async function ended(server: Server, { fresh = false } = {}) {
-    const storage = fakeStorage();
-    const first = await settled(server, storage);
-    if (fresh) first.module.newConversation();
-    server.serve(TREE, treeRead);
-    const command = server.hold(CREATE);
-    // The callbacks of the send, and of the open module of `reopened`, in the order of their calls.
-    const calls: string[] = [];
-    first.hooks.onRefused = async (_, cause) => { calls.push(`onRefused ${cause}`); };
-    first.send({ onAdmitted: () => calls.push("onAdmitted"), onRecorded: () => calls.push("onRecorded"),
-      selected: { references: [{
-        name: "dialogue-style-guide", package_digest: `sha256:${"a".repeat(64)}` }],
-      unavailable: () => calls.push("unavailable") } });
-    await until(() => command.state.asked);
-    first.close();
-    return { first, storage, command, sent: stored(storage)!, calls };
+/** The steps of a send with no answer: the page sends the same request again, and the author can stop it. */
+describe("a send with no answer", () => {
+  const CANCEL = `POST ${P}/agent-runs/${NEW_RUN}/cancel`;
+  const CANCELLED = { ...DONE_NEW, status: "cancelled", decision: { kind: "absent" } };
+  const outcome = (fields: object) => ({ schema_id: "storyos.command.close-agent-run-key.response.v1",
+    correlation_id: id("501"), project_scope: scope, outcome: fields });
+  const CLOSED = outcome({ outcome_kind: "closed" });
+  const COMMITTED = outcome({ outcome_kind: "committed", run_id: NEW_RUN, conversation_id: CONVERSATION });
+  const cancelled = { ...cancelFixture, project_scope: scope,
+    effect: { ...cancelFixture.effect, run_id: NEW_RUN } };
+  const offline: Answer = () => { throw new TypeError("Failed to fetch"); };
+  type Copy = { key: string | null; body: string };
+  /** Serves answers to the message, and gives the key and the body of each copy. */
+  function copies(server: Server, ...answers: Answer[]) {
+    const sent: Copy[] = [];
+    server.serve(CREATE, ...answers.map((answer): Answer => (init) => {
+      sent.push({ key: new Headers(init?.headers).get("idempotency-key"), body: String(init?.body) });
+      return answer(init);
+    }));
+    return sent;
   }
-  /** A later module of the Project on the same storage finds the admitted Run of the send. */
-  async function later(server: Server, storage: Storage, sent: RequestReference) {
-    server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
-    server.serve(NEW_RUN_READ, DONE_NEW);
-    const module = begin(server, { storage });
-    await until(() => module.view().run === "completed");
-    return module;
+  const inputOf = (copy: Copy | undefined) =>
+    (JSON.parse(copy!.body) as { create_agent_run_input: Record<string, unknown> }).create_agent_run_input;
+  /** Waits for the pause between two tries, ends it, and gives its length. */
+  async function pause(record: Handle) {
+    await until(() => record.timers.pending.size === 1);
+    const [[timer, { callback, timeout }]] = [...record.timers.pending] as [[number, { callback: () => void; timeout: number }]];
+    record.timers.pending.delete(timer);
+    callback();
+    return timeout;
   }
-  // What a later module did with the stored record before the answer, and the stored record after the answer.
-  const LATER: [string, (server: Server, storage: Storage, sent: RequestReference) => Promise<void>,
-    (sent: RequestReference, before: RequestReference) => RequestReference][] = [
-    ["no change by a later module", async () => {},
-      (sent) => ({ ...sent, runId: NEW_RUN, conversationId: CONVERSATION })],
-    ["`新对话` of a later module that found the Run", async (server, storage, sent) => {
-      (await later(server, storage, sent)).module.newConversation();
-    }, (_, before) => before],
-    ["the open of another Conversation by a later module that found the Run", async (server, storage, sent) => {
-      const module = await later(server, storage, sent);
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OTHER_RUN_READ, otherRun);
-      module.module.select(OTHER);
-      await until(() => module.view().conversationId === OTHER);
-    }, (_, before) => before],
-  ];
-  // The ended module clears the draft of the send after it applied the admission. Each applied Run answer clears it too.
-  it.each(LATER)("stores the admitted Run only into the record of the send after %s, and reads no Run",
-    async (_, act, after) => {
-      const server = fakeServer();
-      const { first, storage, command, sent } = await ended(server);
-      await act(server, storage, sent);
-      const before = { stored: stored(storage)!, served: [...server.served], cleared: first.cleared.length };
-
-      command.give(admitted, 202);
-      await until(() => first.cleared.length > before.cleared);
-
-      expect({ stored: stored(storage), served: server.served, unexpected: server.unexpected }).toEqual({
-        stored: after(sent, before.stored), served: before.served, unexpected: [] });
-    });
-
-  it("restores the earlier record when the Server refuses the command after the end of the module", async () => {
-    const server = fakeServer();
-    const { storage, command } = await ended(server);
-
-    command.give({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422);
-    await until(() => stored(storage)?.correlationId === STORED.correlationId);
-
-    expect({ stored: stored(storage), unexpected: server.unexpected }).toEqual({ stored: STORED, unexpected: [] });
-  });
-
-  // #2155: the late answer of a send of an ended module goes to the open module of the Project when that module shows
-  // the record of the send. Else it changes only the stored record.
-  const problem = (code: string) => ({ schema_id: "storyos.problem.v1", code, message: "No." });
-  const PENDING = "请求结果仍待确认。你可以重新加载页面，或开始新对话。";
   const facts = (record: Handle) => {
-    const { reference, run, status, unresolved, sending } = record.module.snapshot();
-    return { message: reference?.message, runId: reference?.runId, conversationId: reference?.conversationId,
-      run: run?.status, status, unresolved, sending };
+    const { reference, shownSend, stoppable, exitsLocked } = record.module.snapshot();
+    return { ...record.view(), message: (shownSend ?? reference)?.message, stoppable, exitsLocked };
   };
-  const SENT = { message: "Next.", runId: undefined, conversationId: CONVERSATION, run: undefined, status: PENDING,
-    unresolved: true, sending: false };
-  const EARLIER = (status: string) => ({ message: "Help.", runId: RUN, conversationId: CONVERSATION, run: "completed",
-    status, unresolved: false, sending: false });
-  const WORKING_NEW = { ...DONE_NEW, status: "claimed", decision: { kind: "absent" } };
-  const conversationOf = (body: unknown) =>
-    (body as { create_agent_run_input: { conversation: unknown } } | undefined)?.create_agent_run_input.conversation;
-  /** Serves a send of `open` after its record, and gives the Conversation of the command. */
-  async function sendAgain(server: Server, open: Handle) {
-    server.serve(TREE, treeRead);
-    let body: unknown;
-    server.serve(CREATE, (init: RequestInit | undefined) => {
-      body = JSON.parse(String(init?.body));
-      return json(admitted, 202);
-    });
-    server.serve(NEW_RUN_READ, DONE_NEW);
-    const sent = open.send();
-    if (sent) await until(() => open.view().run === "completed" && open.view().runId === NEW_RUN);
-    return { sent, conversation: conversationOf(body) };
-  }
-  /**
-   * Ends a module during its send, and starts the open module of the Project on the same storage. `search` is the
-   * answer of the search of the open module, or `"held"`. By default the search finds no Run.
-   */
-  async function reopened(server: Server, search: Answer | object | string = activity(id("199"), NEW_RUN)) {
-    const left = await ended(server);
-    const searched = search === "held" ? server.hold(activityOf(left.sent.snapshotId!))
-      : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
-    const open = begin(server, { storage: left.storage, hooks: {
-      onNewExchange: (cause) => left.calls.push(`open onNewExchange ${cause}`),
-      onAnswer: () => left.calls.push("open onAnswer"),
-      onRefused: async (_, cause) => { left.calls.push(`open onRefused ${cause}`); } } });
-    if (searched === undefined) await until(() => open.module.snapshot().status !== "" || open.view().run !== undefined);
-    else await until(() => searched.state.asked);
-    await quiet();
-    return { ...left, open, searched, before: server.served.length };
+  const TRYING = { runId: undefined, conversationId: CONVERSATION, run: undefined, status: "", sending: true,
+    opening: undefined, message: "Next.", stoppable: true, exitsLocked: false };
+  const EARLIER = { ...SETTLED_VIEW, message: "Help.", stoppable: false, exitsLocked: false };
+  const keyOf = (record: Handle) => NEW_KEY(stored(record.storage)!.idempotencyKey!);
+  const LEFT = `stopped_message:${scope.owner_user_id}:${scope.project_id}`;
+  /** A send on the settled record whose first copy gets no answer and whose pause runs. */
+  async function trying(server: Server, fields: Partial<SendInput> = {}, storage?: Storage) {
+    const record = await settled(server, storage);
+    copies(server, offline);
+    record.send(fields);
+    await until(() => record.timers.pending.size === 1);
+    return record;
   }
 
-  it.each([["the command", "conversation_busy", REFUSED], ["the Skills", "skill_selection_unavailable",
-    "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。"],
-  ["the assistance", "assistance_unavailable", "写作助手当前不可用。你仍可以直接写作。"]])(
-    "shows the earlier record in the open module after a late refusal of %s, and sends with its Conversation",
-    async (_, code, sentence) => {
-      const server = fakeServer();
-      const { open, command, storage, first, before, calls } = await reopened(server);
-      const shown = facts(open);
-      const cleared = first.cleared.length;
-
-      command.give(problem(code!), 422);
-      await until(() => command.state.answered);
-      await quiet();
-      const refused = { view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        cleared: [first.cleared.length - cleared, open.cleared.length], calls: [...calls] };
-      const again = await sendAgain(server, open);
-
-      expect({ shown, refused, ...again, unexpected: server.unexpected }).toEqual({
-        shown: SENT,
-        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0],
-          calls: ["onRecorded", `open onRefused ${code === "skill_selection_unavailable" ? "skills" : "command"}`] },
-        sent: true,
-        conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
-    });
-
-  it("reads and follows the Run of a late admission in the open module, with one Run read and one Run Watch",
-    async () => {
-      const server = fakeServer();
-      const { open, command, storage, sent, first, before, calls } = await reopened(server);
-      server.serve(NEW_RUN_READ, WORKING_NEW);
-      server.watched(`${NEW_RUN_READ}/watch`);
-      const cleared = first.cleared.length;
-
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ view: facts(open), stored: stored(storage), served: server.served,
-        cleared: [first.cleared.length - cleared, open.cleared.length], calls, unexpected: server.unexpected })
-        .toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
-        unresolved: true }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
-      served: [...server.served.slice(0, before), NEW_RUN_READ, `${NEW_RUN_READ}/watch`], cleared: [1, 1],
-      calls: ["onRecorded", "open onAnswer"],
-      unexpected: [] });
-    });
-
-  it("changes nothing in the open module whose own search found the Run when the admission comes late", async () => {
+  it.each<[string, Answer]>([
+    ["no network", offline],
+    ...[502, 503, 504, 429].map((status): [string, Answer] => [`the status ${status}`,
+      () => json({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, status)]),
+    ["a 403 page of a proxy", () => new Response("<html>", { status: 403 })],
+    ["an answer that is no JSON", () => new Response("<html>", { status: 202 })],
+    ["an admission of another Conversation", () => json({ ...admitted, conversation_id: OTHER }, 202)],
+  ])("sends the same request with the same key again after %s, and one admission ends it", async (_, answer) => {
     const server = fakeServer();
-    server.serve(NEW_RUN_READ, WORKING_NEW);
-    server.watched(`${NEW_RUN_READ}/watch`);
-    const left = await ended(server);
-    server.serve(activityOf(left.sent.snapshotId!), activity(left.sent.correlationId, NEW_RUN));
-    const open = begin(server, { storage: left.storage });
-    await until(() => server.watch.open === 1);
-    await quiet();
-    const before = { view: facts(open), served: [...server.served], snapshot: open.module.snapshot() };
-    let notified = 0;
-    open.module.subscribe(() => { notified += 1; });
-
-    left.command.give(admitted, 202);
-    await until(() => left.first.cleared.length === 1);
-    await quiet();
-
-    expect({ view: facts(open), served: server.served, open: server.watch.open, notified,
-      same: open.module.snapshot() === before.snapshot, unexpected: server.unexpected })
-      .toEqual({ view: before.view, served: before.served, open: 1, notified: 0, same: true, unexpected: [] });
-  });
-
-  // A send into a new Conversation gets the Conversation ID only from the admission or from the Run.
-  it.each([["the earlier Conversation", false], ["a new Conversation", true]])(
-    "leaves the retry of the Run read in control when the admission of a send into %s comes after the search found "
-    + "the Run", async (_, fresh) => {
-      const server = fakeServer();
-      server.serve(NEW_RUN_READ, () => json(problem("unavailable"), 503));
-      const left = await ended(server, { fresh: fresh as boolean });
-      server.serve(activityOf(left.sent.snapshotId!), activity(left.sent.correlationId, NEW_RUN));
-      const open = begin(server, { storage: left.storage });
-      await until(() => server.served.includes(NEW_RUN_READ));
-      await quiet();
-      const before = { view: facts(open), served: server.served.length };
-
-      left.command.give(admitted, 202);
-      await until(() => left.command.state.answered);
-      await quiet();
-      const admittedNow = { view: facts(open), served: server.served.slice(before.served) };
-      server.serve(NEW_RUN_READ, DONE_NEW);
-      const retries = [...open.timers.pending.entries()];
-      open.timers.pending.clear();
-      for (const [, timer] of retries) timer.callback();
-      await until(() => open.view().run === "completed");
-
-      expect({ admittedNow, retries: retries.length, served: server.served.slice(before.served),
-        unexpected: server.unexpected }).toEqual({
-        admittedNow: { view: { ...before.view, conversationId: CONVERSATION }, served: [] }, retries: 1,
-        served: [NEW_RUN_READ], unexpected: [] });
-  });
-
-  // The admission ends the search, so no answer of the search stops or delays the follow of the admitted Run.
-  it.each([["no Run of the send", "", 200], ["the Run of the send", "found", 200],
-    ["the status 404", problem("refused"), 404], ["the status 401", problem("refused"), 401],
-    ["the status 503", problem("unavailable"), 503]])(
-    "reads the Run one time when the admission comes during the search of the open module, and the search gives %s",
-    async (_, answer, status) => {
-    const server = fakeServer();
-    const { open, command, searched, sent, before } = await reopened(server, "held");
+    const record = await settled(server);
+    const sent = copies(server, answer, answer, accepted);
     server.serve(NEW_RUN_READ, DONE_NEW);
+    const end = ends();
 
-    command.give(admitted, 202);
-    await until(() => command.state.answered);
-    // The Run read starts while the search is still held.
-    await until(() => server.served.slice(before).includes(NEW_RUN_READ));
-    const held = !searched!.state.answered;
-    searched!.give(answer === "found" ? activity(sent.correlationId, NEW_RUN) : answer!, status as number);
-    await until(() => open.view().run === "completed");
-    await quiet();
+    record.send(end.fields);
+    await until(() => record.timers.pending.size === 1);
+    const during = { ...facts(record), ends: [...end.seen] };
+    const pauses = [await pause(record), await pause(record)];
+    await until(() => record.view().run === "completed" && !record.view().sending);
 
-    expect({ held, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected }).toEqual({
-      held: true, view: { ...SENT, runId: NEW_RUN, run: "completed", status: "", unresolved: false },
-      served: [NEW_RUN_READ], unexpected: [] });
+    expect({ during, pauses, same: sent.map((copy) => copy.key === sent[0]!.key && copy.body === sent[0]!.body),
+      view: record.view(), ends: end.seen, timers: record.timers.pending.size, unexpected: server.unexpected }).toEqual({
+      during: { ...TRYING, ends: [] }, pauses: [250, 500], same: [true, true, true],
+      view: { ...SETTLED_VIEW, runId: NEW_RUN }, ends: ["admitted"], timers: 0, unexpected: [] });
   });
 
-  it("reads the Run at once when the admission comes while a failed search waits for its retry", async () => {
+  it("ends a request with no answer after 10 seconds, and each later one after 60 seconds", async () => {
     const server = fakeServer();
-    const { open, command, before } = await reopened(server, () => json(problem("unavailable"), 503));
-    const waiting = open.timers.pending.size;
-    server.serve(NEW_RUN_READ, DONE_NEW);
-
-    command.give(admitted, 202);
-    await until(() => open.view().run === "completed");
-    await quiet();
-    const read = server.served.slice(before);
-    // The read of the admitted Run replaced the retry of the search, so a timer that is still there reads nothing.
-    const timers = [...open.timers.pending.values()];
-    open.timers.pending.clear();
-    for (const timer of timers) timer.callback();
-    await quiet();
-
-    expect({ waiting, read, served: server.served.slice(before), view: facts(open), unexpected: server.unexpected })
-      .toEqual({ waiting: 1, read: [NEW_RUN_READ], served: [NEW_RUN_READ], view: { ...SENT, runId: NEW_RUN,
-        run: "completed", status: "", unresolved: false }, unexpected: [] });
-  });
-
-  it("changes nothing and reads no second time when the admission comes during the Run read that the search found",
-    async () => {
-      const server = fakeServer();
-      const left = await ended(server);
-      server.serve(activityOf(left.sent.snapshotId!), activity(left.sent.correlationId, NEW_RUN));
-      const read = server.hold(NEW_RUN_READ);
-      const open = begin(server, { storage: left.storage });
-      await until(() => read.state.asked);
-      const before = { snapshot: open.module.snapshot(), served: server.served.length };
-
-      left.command.give(admitted, 202);
-      await until(() => left.command.state.answered);
-      await quiet();
-      const same = open.module.snapshot() === before.snapshot;
-      read.give(DONE_NEW);
-      await until(() => open.view().run === "completed");
-      await quiet();
-
-      expect({ same, served: server.served.slice(before.served), unexpected: server.unexpected })
-        .toEqual({ same: true, served: [], unexpected: [] });
-    });
-
-  // The Activity shows a Run of the send only after the Server admitted its command, so a refusal comes only while the
-  // record of the send has no Run ID: no Run read, no retry of a Run read, and no Run Watch of it can be in progress.
-  it.each([["idle after an empty search", undefined, false], ["a search in progress", "held", false],
-    ["a failed search that waits for its retry", 503, false], ["a follow that stopped on 401", 401, false],
-    ["a hidden page", undefined, true]])(
-    "shows the earlier record and reads nothing more after a late refusal when the open module has %s",
-    async (_, search, hidden) => {
-      const server = fakeServer();
-      const { open, command, searched, before } = await reopened(server, search === "held" ? "held"
-        : typeof search === "number" ? () => json(problem("refused"), search) : undefined);
-      if (hidden) open.page("pagehide");
-
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-      const refused = facts(open);
-      // Each later event of the earlier follow changes nothing.
-      searched?.give("");
-      if (hidden) open.page("pageshow");
-      const timers = [...open.timers.pending.values()];
-      open.timers.pending.clear();
-      for (const timer of timers) timer.callback();
-      await quiet();
-
-      expect({ refused, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected })
-        .toEqual({ refused: EARLIER(REFUSED), view: EARLIER(REFUSED), served: [], unexpected: [] });
-    });
-
-  it("reads the Run of a late admission in the open module only at `pageshow` when its page is hidden", async () => {
-    const server = fakeServer();
-    const { open, command, before } = await reopened(server);
-    open.page("pagehide");
-
-    command.give(admitted, 202);
-    await until(() => command.state.answered);
-    await quiet();
-    const hidden = { runId: open.view().runId, served: server.served.slice(before) };
-    server.serve(NEW_RUN_READ, DONE_NEW);
-    open.page("pageshow");
-    await quiet();
-
-    expect({ hidden, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected })
-      .toEqual({ hidden: { runId: NEW_RUN, served: [] }, view: { ...SENT, runId: NEW_RUN, run: "completed",
-        status: "", unresolved: false }, served: [NEW_RUN_READ], unexpected: [] });
-  });
-
-  it("shows the sentence of a late answer that cannot give the acknowledgement in the open module", async () => {
-    const server = fakeServer();
-    const { open, command, storage, sent, before } = await reopened(server);
-
-    command.give(problem("historical_acknowledgement_unavailable"), 409);
-    await until(() => command.state.answered);
-    await quiet();
-
-    expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
-      unexpected: server.unexpected }).toEqual({ view: { ...SENT,
-      status: "原始回复无法恢复。请刷新后查看当前结果。" }, stored: sent, served: [], unexpected: [] });
-  });
-
-  it("shows the sentence of a late answer that cannot give the acknowledgement over a failure of the search",
-    async () => {
-      const server = fakeServer();
-      const { open, command, before } = await reopened(server, () => json(problem("unavailable"), 503));
-      const failed = open.view().status;
-
-      command.give(problem("historical_acknowledgement_unavailable"), 409);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ failed: failed !== PENDING && failed !== "", status: open.view().status,
-        served: server.served.slice(before), unexpected: server.unexpected }).toEqual({ failed: true,
-        status: "原始回复无法恢复。请刷新后查看当前结果。", served: [], unexpected: [] });
-    });
-
-  // A search that stopped on a status other than 429 and 5xx ended the follow (ADR 0112).
-  it.each([[401, "登录状态已过期，请重新加载页面。"], [404, "请求结果暂不可读取，请重新加载页面。"]])(
-    "stores the Run ID of a late admission with no Run read after the search stopped on %s, and a reload reads the Run",
-    async (code, sentence) => {
-      const server = fakeServer();
-      const { open, command, storage, sent, before } = await reopened(server,
-        () => json(problem("refused"), code as number));
-      const failed = facts(open);
-      expect(failed.status).toBe(sentence);
-
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-
-      const answered = { view: facts(open), served: server.served.slice(before) };
-      // A reload reads the stored Run, with no search.
-      open.close();
-      server.serve(NEW_RUN_READ, DONE_NEW);
-      const reloaded = begin(server, { storage });
-      await until(() => reloaded.view().run === "completed");
-
-      expect({ answered, stored: stored(storage), reloaded: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ answered: { view: { ...failed, runId: NEW_RUN }, served: [] },
-        stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION }, reloaded: [NEW_RUN_READ], unexpected: [] });
-    });
-
-  // The open module does what the module of the send does: the earlier record has no Conversation for the next send.
-  it.each([["the first send", "first"], ["a send after `新对话`", "new"]])(
-    "sends into a new Conversation after a late refusal of %s", async (_, earlier) => {
-      const server = fakeServer();
-      const storage = fakeStorage();
-      const first = earlier === "first" ? begin(server, { storage }) : await settled(server, storage);
-      if (earlier === "new") first.module.newConversation();
-      server.serve(TREE, treeRead);
-      const command = server.hold(CREATE);
-      first.send();
-      await until(() => command.state.asked);
-      first.close();
-      const sent = stored(storage)!;
-      server.serve(activityOf(sent.snapshotId!), "");
-      const open = begin(server, { storage });
-      await until(() => open.view().status === PENDING);
-
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-      const refused = { message: open.module.snapshot().reference?.message,
-        choice: open.module.snapshot().reference?.conversationChoice };
-      const again = await sendAgain(server, open);
-
-      expect({ refused, ...again, unexpected: server.unexpected }).toEqual({
-        refused: earlier === "first" ? { message: undefined, choice: undefined } : { message: "Help.", choice: "new" },
-        sent: true, conversation: { kind: "new" }, unexpected: [] });
-    });
-
-  it("gives an error of `onRefused` of the open module to `reportError`", async () => {
-    const server = fakeServer();
-    const { open, command } = await reopened(server);
-    const failure = new Error("The read failed.");
-    open.hooks.onRefused = async () => { throw failure; };
-
-    command.give(problem("conversation_busy"), 422);
-    await until(() => open.reported.length === 1);
-
-    expect({ reported: open.reported, view: facts(open), unexpected: server.unexpected })
-      .toEqual({ reported: [failure], view: EARLIER(REFUSED), unexpected: [] });
-  });
-
-  it("calls no `onRefused` when a subscriber ends the open module at the earlier record of a late refusal",
-    async () => {
-      const server = fakeServer();
-      const { open, command, calls } = await reopened(server);
-      open.module.subscribe(() => open.close());
-
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ view: facts(open), calls, unexpected: server.unexpected })
-        .toEqual({ view: EARLIER(REFUSED), calls: ["onRecorded"], unexpected: [] });
-    });
-
-  it("accepts `新对话` and a selection in the open module after a late refusal", async () => {
-    const server = fakeServer();
-    const { open, command } = await reopened(server);
-    command.give(problem("conversation_busy"), 422);
-    await until(() => command.state.answered);
-    await quiet();
-
-    open.module.newConversation();
-    const choice = open.module.snapshot().reference?.conversationChoice;
-    server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-    server.serve(OTHER_RUN_READ, otherRun);
-    open.module.select(OTHER);
-    await until(() => open.view().conversationId === OTHER);
-
-    expect({ choice, unexpected: server.unexpected }).toEqual({ choice: "new", unexpected: [] });
-  });
-
-  it.each([["no answer", "", 503], ["an admission of another Conversation", { ...admitted, conversation_id: OTHER }, 202],
-    ["an admission of another Project", { ...admitted, project_scope: { ...scope, project_id: id("299") } }, 202],
-    ["an admission of another owner", { ...admitted, project_scope: { ...scope, owner_user_id: id("298") } }, 202]])(
-    "changes nothing in the open module after %s of the command", async (_, answer, status) => {
-      const server = fakeServer();
-      const { open, command, storage, sent, before } = await reopened(server);
-      const shown = facts(open);
-
-      command.give(answer!, status as number);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ view: shown, stored: sent, served: [], unexpected: [] });
-    });
-
-  it.each([["a refusal", problem("conversation_busy"), 422], ["an admission", admitted, 202]])(
-    "changes only the stored record at %s after the end of the open module", async (_, answer, status) => {
-      const server = fakeServer();
-      const { open, command, storage, sent, before, calls } = await reopened(server);
-      const shown = facts(open);
-      open.close();
-
-      command.give(answer!, status as number);
-      await until(() => stored(storage)?.correlationId !== sent.correlationId || stored(storage)?.runId === NEW_RUN);
-      await quiet();
-
-      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before), calls,
-        unexpected: server.unexpected }).toEqual({ view: shown, served: [], unexpected: [], calls: ["onRecorded"],
-        stored: status === 202 ? { ...sent, runId: NEW_RUN, conversationId: CONVERSATION } : STORED });
-    });
-
-  // The open module is made, and the late answer comes before its `start`.
-  describe("before the start of the open module", () => {
-    async function made(server: Server) {
-      const left = await ended(server);
-      const open = begin(server, { storage: left.storage, start: false });
-      return { ...left, open, before: server.served.length };
-    }
-
-    it("starts with the Run ID of a late admission, with one Run read and no search", async () => {
-      const server = fakeServer();
-      const { open, command, storage, sent, before } = await made(server);
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-      server.serve(NEW_RUN_READ, DONE_NEW);
-
-      open.module.start();
-      await until(() => open.view().run === "completed");
-      await quiet();
-
-      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "completed", status: "",
-        unresolved: false }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
-      served: [NEW_RUN_READ], unexpected: [] });
-    });
-
-    // The limit of the window: the refusal sentence is not in the storage, so it does not show.
-    it("starts with the earlier record after a late refusal, with no refusal sentence, and sends with its "
-      + "Conversation", async () => {
-      const server = fakeServer();
-      const { open, command, before } = await made(server);
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-      server.serve(RUN_READ, DONE);
-
-      open.module.start();
-      await until(() => open.view().run === "completed");
-      await quiet();
-      const shown = { view: facts(open), served: server.served.slice(before) };
-      const again = await sendAgain(server, open);
-
-      expect({ shown, ...again, unexpected: server.unexpected }).toEqual({
-        shown: { view: EARLIER(""), served: [RUN_READ] }, sent: true,
-        conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
-    });
-
-    it("starts the Run read of the stored record before a subscriber that ends the module gets it", async () => {
-      const server = fakeServer();
-      const { open, command, before } = await made(server);
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-      server.serve(NEW_RUN_READ, DONE_NEW);
-      // The record that the subscriber saw first, its Run, and whether the Run read went before it.
-      const seen: unknown[] = [];
-      open.module.subscribe(() => {
-        const { reference, run } = open.module.snapshot();
-        seen.push([reference?.runId, run?.status, server.served.includes(NEW_RUN_READ)]);
-        open.close();
-      });
-
-      open.module.start();
-      await quiet();
-
-      expect({ seen, served: server.served.slice(before), unexpected: server.unexpected })
-        .toEqual({ seen: [[NEW_RUN, undefined, true]], served: [NEW_RUN_READ], unexpected: [] });
-    });
-
-    // The start comes while the open of the address is in progress, or after it opened the Conversation.
-    it.each([["in progress", false], ["done", true]])(
-      "opens the Conversation of the address one time when the address comes before the start with no record, and "
-      + "the open is %s at the start", async (_, done) => {
-        const server = fakeServer();
-        const calls: string[] = [];
-        const open = begin(server, { start: false, hooks: { onNewExchange: (cause) => calls.push(cause) } });
-        server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-        server.serve(OTHER_RUN_READ, otherRun);
-
-        open.module.openAddressed(OTHER);
-        if (done) {
-          await until(() => open.view().conversationId === OTHER);
-          await quiet();
-        }
-        open.module.start();
-        await until(() => open.view().conversationId === OTHER);
-        await quiet();
-
-        expect({ served: server.served, calls, unexpected: server.unexpected })
-          .toEqual({ served: [OPEN(OTHER), OTHER_RUN_READ], calls: ["open"], unexpected: [] });
-      });
-
-    it("opens the Conversation of the address when a late refusal of the first send left no record", async () => {
-      const server = fakeServer();
-      const storage = fakeStorage();
-      const first = begin(server, { storage });
-      server.serve(TREE, treeRead);
-      const command = server.hold(CREATE);
-      first.send();
-      await until(() => command.state.asked);
-      first.close();
-      const open = begin(server, { storage, start: false });
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-      const before = server.served.length;
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OTHER_RUN_READ, otherRun);
-
-      open.module.start();
-      open.module.openAddressed(OTHER);
-      await until(() => open.view().conversationId === OTHER);
-
-      expect({ stored: stored(storage)?.conversationId, served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ stored: OTHER, served: [OPEN(OTHER), OTHER_RUN_READ], unexpected: [] });
-    });
-
-    it("keeps its memory and does not take the stored record when the memory changed before the start", async () => {
-      const server = fakeServer();
-      const { open, command, sent, before } = await made(server);
-      open.module.setStatus("Changed.");
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-      server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
-      server.serve(NEW_RUN_READ, DONE_NEW);
-
-      open.module.start();
-      await until(() => open.view().run === "completed");
-
-      expect({ served: server.served.slice(before), unexpected: server.unexpected })
-        .toEqual({ served: [activityOf(sent.snapshotId!), NEW_RUN_READ], unexpected: [] });
-    });
-  });
-
-  it.each([["Project", { ...scope, project_id: id("299") }], ["owner", { ...scope, owner_user_id: id("298") }]])(
-    "gives nothing to the open module of another %s on the same page", async (_, otherScope) => {
-    const server = fakeServer();
-    const left = await ended(server);
-    const other = begin(server, { storage: left.storage, scope: otherScope! });
-    const shown = facts(other);
-
-    left.command.give(problem("conversation_busy"), 422);
-    await until(() => stored(left.storage)?.correlationId === STORED.correlationId);
-    await quiet();
-
-    expect({ view: facts(other), unexpected: server.unexpected }).toEqual({ view: shown, unexpected: [] });
-  });
-
-  // #2177: a record with no Run that the search does not find, or whose search stopped, does not lock the exits:
-  // `新对话` and the selection of a Conversation. The send stays refused. A record whose Run works keeps each refusal.
-  describe("a record with no Run that the search does not find (#2177)", () => {
-    const NOT_FOUND_SENTENCE = PENDING;
-    const UNREADABLE = "请求结果暂不可读取，请重新加载页面。";
-    const SESSION_EXPIRED = "登录状态已过期，请重新加载页面。";
-    const UNCONFIRMED = "无法确认请求结果，请稍后检查。";
-    // An Activity with no Run of the record.
-    const EMPTY = activity(id("199"), NEW_RUN);
-    /** What the panel shows, whether the exits are locked, and the correlation ID of the stored record. */
-    const exits = (record: Handle) => ({ ...facts(record), exitsLocked: record.module.snapshot().exitsLocked,
-      stored: stored(record.storage)?.correlationId });
-    const EMPTY_PANEL = { message: undefined, runId: undefined, conversationId: undefined, run: undefined, status: "",
-      unresolved: false, sending: false, exitsLocked: false, stored: undefined };
-    const SHOWN = { message: "Help.", runId: undefined, conversationId: undefined, run: undefined, status: NOT_FOUND_SENTENCE,
-      unresolved: true, sending: false, exitsLocked: false, stored: SEARCH.correlationId };
-    const STOPPED = (status: number) => ({ ...SHOWN, status: status === 401 ? SESSION_EXPIRED : UNREADABLE });
-    /** A module on the stored record `SEARCH` whose search gives `search`. */
-    async function searched(server: Server, search: Answer | object | string = EMPTY) {
-      server.serve(SEARCH_READ, search);
-      const shown = begin(server, { record: SEARCH });
-      await until(() => shown.module.snapshot().status !== "");
-      await quiet();
-      return shown;
-    }
-    /** Tries `新对话`, the selection of `OTHER`, and a send, and gives what the panel shows after each refusal. */
-    async function refusals(server: Server, record: Handle) {
-      const before = server.served.length;
-      record.module.newConversation();
-      const choice = record.module.snapshot().reference?.conversationChoice;
-      record.module.select(OTHER);
-      const sent = record.send();
-      await quiet();
-      return { choice, status: record.view().status, sent, served: server.served.slice(before) };
-    }
-    const REFUSALS = { choice: undefined, status: OPEN_FAILED, sent: false, served: [] };
-    const stops = [400, 401, 403, 404, 405, 409];
-
-    it("shows the record after an empty search with the exits open and the send refused", async () => {
-      const server = fakeServer();
-      const shown = await searched(server);
-
-      expect({ view: exits(shown), sent: shown.send(), served: server.served, unexpected: server.unexpected })
-        .toEqual({ view: SHOWN, sent: false, served: [SEARCH_READ], unexpected: [] });
-    });
-
-    // A stopped follow reads no more (#2081), so `pagehide` and `pageshow` send no request. A reload searches again.
-    it.each(stops)("shows the record after a search that stopped on %s with the exits open, the sentence of the "
-      + "status, and the send refused; `pagehide` and `pageshow` send no request", async (status) => {
-      const server = fakeServer();
-      const shown = await searched(server, () => json(problem("refused"), status));
-      const view = exits(shown);
-      const sent = shown.send();
-      shown.page("pagehide");
-      shown.page("pageshow");
-      await quiet();
-
-      expect({ view, sent, after: exits(shown), served: server.served, unexpected: server.unexpected }).toEqual({
-        view: STOPPED(status), sent: false, after: STOPPED(status), served: [SEARCH_READ], unexpected: [] });
-    });
-
-    const SEARCHES: [string, Answer | string][] = [["an empty search", EMPTY],
-      ...stops.map((status): [string, Answer] => [`a search that stopped on ${status}`,
-        () => json(problem("refused"), status)])];
-    it.each(SEARCHES)(
-      "removes the record from the memory and the storage at `新对话` after %s, and a reload shows an empty panel",
-      async (_, search) => {
-        const server = fakeServer();
-        const shown = await searched(server, search);
-        const before = server.served.length;
-        shown.module.newConversation();
-        const left = exits(shown);
-        const reload = begin(server, { storage: shown.storage });
-        await quiet();
-
-        expect({ left, reload: exits(reload), served: server.served.slice(before), unexpected: server.unexpected })
-          .toEqual({ left: EMPTY_PANEL, reload: EMPTY_PANEL, served: [], unexpected: [] });
-      });
-
-    // A send after `新对话` from a record that the search did not find goes into a new Conversation. A reload before
-    // that send changes nothing. A send with no answer then gives a record that refuses the exits again.
-    it.each([["in the same module", false], ["after a reload", true]])(
-      "sends into a new Conversation after `新对话` from a record that the search did not find, %s",
-      async (_, reloaded) => {
-        const server = fakeServer();
-        let shown = await searched(server);
-        shown.module.newConversation();
-        if (reloaded) shown = begin(server, { storage: shown.storage });
-        const again = await sendAgain(server, shown);
-
-        expect({ ...again, runId: shown.view().runId, unexpected: server.unexpected })
-          .toEqual({ sent: true, conversation: { kind: "new" }, runId: NEW_RUN, unexpected: [] });
-      });
-
-    it.each([["in the same module", false], ["after a reload", true]])(
-      "refuses the exits again for the record of a send with no answer after `新对话`, %s", async (_, reloaded) => {
-      const server = fakeServer();
-      const shown = await searched(server);
-      shown.module.newConversation();
-      const reload = reloaded ? begin(server, { storage: shown.storage }) : shown;
-      server.serve(TREE, treeRead);
-      server.serve(CREATE, () => json(problem("unavailable"), 503));
-      reload.send();
-      await until(() => !reload.view().sending);
-      await quiet();
-      const sent = exits(reload);
-
-      expect({ sent, refusals: await refusals(server, reload), unexpected: server.unexpected }).toEqual({
-        sent: { ...SHOWN, message: "Next.", status: UNCONFIRMED, exitsLocked: true,
-          stored: stored(reload.storage)!.correlationId },
-        refusals: { ...REFUSALS, status: OPEN_FAILED }, unexpected: [] });
-    });
-
-    // The whole exit: a send with no answer, a reload whose search finds nothing, `新对话`, and a second send.
-    it("lets the author leave a send with no answer and send the message again in a new Conversation", async () => {
-      const server = fakeServer();
-      const storage = fakeStorage();
-      const record = await settled(server, storage);
-      server.serve(TREE, treeRead);
-      server.serve(CREATE, () => { throw new TypeError("Failed to fetch"); });
+    const record = await settled(server);
+    const silent: Answer = () => new Promise(() => {});
+    const sent = copies(server, silent, silent, silent);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const waits: number[] = [];
       record.send();
-      await until(() => !record.view().sending);
-      await quiet();
-      const lost = stored(storage)!;
-      const noAnswer = exits(record);
-      record.close();
-      server.serve(activityOf(lost.snapshotId!), EMPTY);
-      const reload = begin(server, { storage });
-      await until(() => reload.view().status === NOT_FOUND_SENTENCE);
-      const notFound = exits(reload);
-      reload.module.newConversation();
-      const again = await sendAgain(server, reload);
-
-      expect({ noAnswer, notFound, ...again, served: server.served, unexpected: server.unexpected }).toEqual({
-        noAnswer: { message: "Next.", runId: undefined, conversationId: CONVERSATION, run: undefined,
-          status: UNCONFIRMED, unresolved: true, sending: false, exitsLocked: true, stored: lost.correlationId },
-        notFound: { message: "Next.", runId: undefined, conversationId: CONVERSATION, run: undefined,
-          status: NOT_FOUND_SENTENCE, unresolved: true, sending: false, exitsLocked: false, stored: lost.correlationId },
-        sent: true, conversation: { kind: "new" },
-        served: [RUN_READ, TREE, CREATE, activityOf(lost.snapshotId!), TREE, CREATE,
-          NEW_RUN_READ],
-        unexpected: [] });
-    });
-
-    it.each([["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]])(
-      "opens a selected Conversation from a record after %s", async (_, search) => {
-        const server = fakeServer();
-        const shown = await searched(server, search);
-        server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-        server.serve(OTHER_RUN_READ, otherRun);
-        shown.module.select(OTHER);
-        await until(() => shown.view().conversationId === OTHER);
-        await quiet();
-
-        expect({ view: shown.view(), stored: stored(shown.storage)?.conversationId,
-          exitsLocked: shown.module.snapshot().exitsLocked, unexpected: server.unexpected }).toEqual({
-          view: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
-            opening: undefined },
-          stored: OTHER, exitsLocked: false, unexpected: [] });
-      });
-
-    // The rule of a failed open (#1966): the record goes from the memory and the storage, and the next send starts a
-    // new Conversation.
-    it.each([["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]])(
-      "removes the record after a failed selection from a record after %s", async (_, search) => {
-      const server = fakeServer();
-      const shown = await searched(server, search);
-      server.serve(OPEN(OTHER), () => json(NOT_FOUND, 404));
-      shown.module.select(OTHER);
-      await until(() => shown.view().status === OPEN_FAILED);
-      await quiet();
-      const failed = { ...exits(shown), openFailed: shown.module.snapshot().openFailed };
-      const again = await sendAgain(server, shown);
-
-      expect({ failed, ...again, unexpected: server.unexpected }).toEqual({
-        failed: { ...EMPTY_PANEL, status: OPEN_FAILED, openFailed: true }, sent: true, conversation: { kind: "new" },
-        unexpected: [] });
-    });
-
-    // A failed open while the page is hidden changes nothing (#2046): the record, its status, and its open exits stay.
-    // The follow of the record applies again in its own state: after an empty search and after a stopped search it
-    // reads no more, and the follow of a settled Run has ended. `pageshow` sends no request for each (#2081). A reload
-    // reads again.
-    const HIDDEN: [string, RequestReference, Answer | object | string][] = [
-      ["an empty search", SEARCH, EMPTY],
-      ["a search that stopped on 404", SEARCH, () => json(problem("refused"), 404)],
-      ["a settled Run", STORED, DONE],
-    ];
-    it.each(HIDDEN)("lets the follow of the record apply again after a failed selection while the page is hidden, "
-      + "after %s", async (_, record, answer) => {
-      const server = fakeServer();
-      const first = record.runId === undefined ? SEARCH_READ : RUN_READ;
-      server.serve(first, answer);
-      const shown = begin(server, { record });
-      await until(() => shown.module.snapshot().status !== "" || shown.view().run !== undefined);
-      await quiet();
-      const before = exits(shown);
-      const opening = server.hold(OPEN(OTHER));
-      shown.module.select(OTHER);
-      await until(() => opening.state.asked);
-      shown.page("pagehide");
-      opening.give(NOT_FOUND, 404);
-      await until(() => opening.state.answered);
-      await quiet();
-      const hidden = exits(shown);
-      const asked = server.served.length;
-      shown.page("pageshow");
-      await quiet();
-      const pageshow = server.served.slice(asked);
-      const after = exits(shown);
-      server.serve(first, answer);
-      const reload = begin(server, { storage: shown.storage });
-      await until(() => reload.module.snapshot().status !== "" || reload.view().run !== undefined);
-      await quiet();
-
-      expect({ hidden, pageshow, after, reload: exits(reload), served: server.served.slice(asked),
-        unexpected: server.unexpected }).toEqual({ hidden: before, pageshow: [], after: before, reload: before,
-        served: [first], unexpected: [] });
-    });
-
-    // A `pagehide` that a subscriber sends in the notification of the empty result comes before the follow steps to
-    // idle (run-watch.ts:170-172 steps in the `.then` of the read), so the follow goes to hidden (run-watch.ts:218), and
-    // `pageshow` searches again. The page cannot give this order: only microtasks come between the notification and the
-    // step to idle, and the browser sends `pagehide` in a task. The search closes the exits while it runs, and its
-    // answer applies.
-    it("searches at `pageshow` after a `pagehide` of a subscriber in the notification of the empty result of the first "
-      + "search", async () => {
-        const server = fakeServer();
-        const ended = server.hold(SEARCH_READ);
-        const record = begin(server, { record: SEARCH });
-        await until(() => ended.state.asked);
-        let hid = false;
-        record.module.subscribe(() => {
-          if (hid || record.module.snapshot().status !== NOT_FOUND_SENTENCE) return;
-          hid = true;
-          record.page("pagehide");
-        });
-        ended.give(EMPTY);
-        await until(() => hid);
-        await quiet();
-        const hidden = exits(record);
-        const before = server.served.length;
-        const again = server.hold(SEARCH_READ);
-        record.page("pageshow");
-        await until(() => again.state.asked);
-        const during = { exitsLocked: record.module.snapshot().exitsLocked, status: record.module.snapshot().status };
-        again.give(EMPTY);
-        await until(() => record.module.snapshot().status === NOT_FOUND_SENTENCE);
-        await quiet();
-
-        expect({ hidden: { exitsLocked: hidden.exitsLocked, status: hidden.status }, requests:
-          server.served.slice(before), during, after: exits(record), unexpected: server.unexpected }).toEqual({
-          hidden: { exitsLocked: false, status: NOT_FOUND_SENTENCE }, requests: [SEARCH_READ],
-          during: { exitsLocked: true, status: "" }, after: hidden, unexpected: [] });
-      });
-
-    // A chain of selections: each later selection starts while the earlier one opens. The record keeps the status of
-    // before the first open of the chain, so a hidden failure of the last selection puts it back. An earlier selection
-    // changes nothing when it answers or fails after a later one started.
-    const THIRD = id("203");
-    const CHAIN_ENDS = ["the last fails while the page is hidden, before the first answers",
-      "the last fails while the page is hidden, and the first answers after it",
-      "the first fails while the page is hidden, and then the last fails while the page is hidden",
-      "three selections, and the last fails while the page is hidden"] as const;
-    const CHAIN_STARTS = [["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]] as
-      const;
-    it.each(CHAIN_STARTS.flatMap(([start, search]) => CHAIN_ENDS.map((end) => [start, end, search] as const)))(
-      "keeps the status of the record after %s for a chain of selections where %s", async (_, end, search) => {
-        const server = fakeServer();
-        const shown = await searched(server, search);
-        const before = exits(shown);
-        const chain = end.startsWith("three") ? [OTHER, CONVERSATION, THIRD] : [OTHER, THIRD];
-        const opens = chain.map((conversationId) => {
-          const opening = server.hold(OPEN(conversationId));
-          shown.module.select(conversationId);
-          return opening;
-        });
-        await until(() => opens.every((opening) => opening.state.asked));
-        shown.page("pagehide");
-        const [first, last] = [opens[0]!, opens.at(-1)!];
-        let between: unknown;
-        if (end.startsWith("the first fails")) {
-          first.give(NOT_FOUND, 404);
-          await until(() => first.state.answered);
-          await quiet();
-          between = shown.module.snapshot().opening?.conversationId;
-        }
-        last.give(NOT_FOUND, 404);
-        await until(() => last.state.answered);
-        await quiet();
-        const failed = exits(shown);
-        if (end.endsWith("answers after it")) {
-          first.give(conversationRead(OTHER, OTHER_RUN));
-          await until(() => first.state.answered);
-          await quiet();
-        }
-
-        expect({ between, failed, after: exits(shown), unexpected: server.unexpected }).toEqual({
-          between: end.startsWith("the first fails") ? THIRD : undefined, failed: before, after: before,
-          unexpected: [] });
-      });
-
-    // A reload of a record that the search did not find searches again, and shows the Run that the search finds.
-    it("searches again at a reload of a record that the search did not find, and shows the Run that it finds",
-      async () => {
-        const server = fakeServer();
-        const shown = await searched(server);
-        shown.close();
-        server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN));
-        server.serve(RUN_READ, DONE);
-        const reload = begin(server, { storage: shown.storage });
-        await until(() => reload.view().run === "completed");
-        await quiet();
-
-        expect({ view: exits(reload), served: server.served, unexpected: server.unexpected }).toEqual({
-          view: { message: "Help.", runId: RUN, conversationId: CONVERSATION, run: "completed", status: "",
-            unresolved: false, sending: false, exitsLocked: false, stored: SEARCH.correlationId },
-          served: [SEARCH_READ, SEARCH_READ, RUN_READ], unexpected: [] });
-      });
-
-    // A failed search is not an empty search: the follow tries again, and the exits stay locked.
-    it.each([["503", () => json(problem("unavailable"), 503)], ["429", () => json(problem("rate_limited"), 429)],
-      ["a network failure", () => { throw new TypeError("Failed to fetch"); }]])(
-      "keeps the exits locked after a search that failed with %s and waits for its retry", async (_, search) => {
-        const server = fakeServer();
-        const shown = await searched(server, search);
-        const view = exits(shown);
-
-        expect({ view, retries: shown.timers.pending.size, refusals: await refusals(server, shown),
-          unexpected: server.unexpected }).toEqual({
-          // The failure sentence of the follow shows in place of the sentence of a refusal.
-          view: { ...SHOWN, status: UNCONFIRMED, exitsLocked: true }, retries: 1,
-          refusals: { ...REFUSALS, status: UNCONFIRMED },
-          unexpected: [] });
-      });
-
-    it("keeps the exits locked while the first search of the module runs", async () => {
-      const server = fakeServer();
-      const search = server.hold(SEARCH_READ);
-      const shown = begin(server, { record: SEARCH });
-      await until(() => search.state.asked);
-
-      expect({ exitsLocked: shown.module.snapshot().exitsLocked, refusals: await refusals(server, shown),
-        unexpected: server.unexpected }).toEqual({ exitsLocked: true, refusals: REFUSALS, unexpected: [] });
-    });
-
-    it("keeps the exits locked while the Run of the record works", async () => {
-      const server = fakeServer();
-      server.serve(RUN_READ, WORKING);
-      server.watched();
-      const shown = begin(server, { record: STORED });
-      await until(() => shown.view().run === "claimed");
-
-      expect({ exitsLocked: shown.module.snapshot().exitsLocked, refusals: await refusals(server, shown),
-        unexpected: server.unexpected }).toEqual({ exitsLocked: true, refusals: REFUSALS, unexpected: [] });
-    });
-
-    // The late answers of #2155 in the open module that shows the record.
-    it("reads the Run of a late admission after an empty search, and the exits close until it settles", async () => {
-      const server = fakeServer();
-      const { open, command, before } = await reopened(server);
-      const shown = open.module.snapshot().exitsLocked;
-      const read = server.hold(NEW_RUN_READ);
-      command.give(admitted, 202);
-      await until(() => read.state.asked);
-      const reading = { exitsLocked: open.module.snapshot().exitsLocked, status: open.view().status };
-      read.give(DONE_NEW);
-      await until(() => open.view().run === "completed");
-
-      expect({ shown, reading, settled: open.module.snapshot().exitsLocked, served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ shown: false, reading: { exitsLocked: true, status: "" }, settled: false,
-        served: [NEW_RUN_READ],
-        unexpected: [] });
-    });
-
-    // A known limit: after a stop, a late admission gives the Run ID and starts no read (#2081), so the exits close
-    // until a reload reads the Run.
-    it("stores the Run ID of a late admission after a stopped search with no read, and the exits close", async () => {
-      const server = fakeServer();
-      const { open, command, before } = await reopened(server, () => json(problem("refused"), 404));
-      const shown = open.module.snapshot().exitsLocked;
-      command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
-
-      // The sentence of the stop names no action, so it stays.
-      expect({ shown, runId: open.view().runId, status: open.view().status, after: open.module.snapshot().exitsLocked,
-        served: server.served.slice(before), unexpected: server.unexpected }).toEqual({ shown: false, runId: NEW_RUN,
-        status: UNREADABLE, after: true, served: [], unexpected: [] });
-    });
-
-    it("shows the earlier record after a late refusal of a record that the search did not find", async () => {
-      const server = fakeServer();
-      const { open, command } = await reopened(server);
-      command.give(problem("conversation_busy"), 422);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ view: facts(open), exitsLocked: open.module.snapshot().exitsLocked, unexpected: server.unexpected })
-        .toEqual({ view: EARLIER(REFUSED), exitsLocked: false, unexpected: [] });
-    });
-
-    it("keeps the exits open after the late sentence of a record that the search did not find", async () => {
-      const server = fakeServer();
-      const { open, command } = await reopened(server);
-      command.give(problem("historical_acknowledgement_unavailable"), 409);
-      await until(() => command.state.answered);
-      await quiet();
-
-      expect({ status: open.view().status, exitsLocked: open.module.snapshot().exitsLocked,
-        unexpected: server.unexpected }).toEqual({ status: "原始回复无法恢复。请刷新后查看当前结果。",
-        exitsLocked: false, unexpected: [] });
-    });
-
-    // After the author left the record, the late answer of its send changes neither the shown record nor the storage.
-    // The Conversation of an admitted Run is in `历史对话`.
-    const LEFT: [string, (server: Server, open: Handle) => Promise<void>][] = [
-      ["`新对话`", async (_, open) => { open.module.newConversation(); }],
-      ["a selection", async (server, open) => {
-        server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-        server.serve(OTHER_RUN_READ, otherRun);
-        open.module.select(OTHER);
-        await until(() => open.view().conversationId === OTHER);
-      }],
-      ["a failed selection", async (server, open) => {
-        server.serve(OPEN(OTHER), () => json(NOT_FOUND, 404));
-        open.module.select(OTHER);
-        await until(() => open.view().status === OPEN_FAILED);
-      }],
-    ];
-    it.each(LEFT.flatMap(([name, leave]) => [["admission", name, leave] as const, ["refusal", name, leave] as const]))(
-      "changes nothing at a late %s after the author left the record with %s", async (kind, _, leave) => {
-        const server = fakeServer();
-        const { open, command, storage } = await reopened(server);
-        await leave(server, open);
-        await quiet();
-        const left = { view: exits(open), stored: stored(storage), served: server.served.length };
-        command.give(kind === "admission" ? admitted : problem("conversation_busy"), kind === "admission" ? 202 : 422);
-        await until(() => command.state.answered);
-        await quiet();
-
-        expect({ view: exits(open), stored: stored(storage), served: server.served.length,
-          unexpected: server.unexpected }).toEqual({ ...left, unexpected: [] });
-      });
-
-    it("refuses the exits during a send before its admission", async () => {
-      const server = fakeServer();
-      const record = begin(server);
-      server.serve(TREE, treeRead);
-      const command = server.hold(CREATE);
-      record.send();
-      await until(() => command.state.asked);
-
-      expect({ exitsLocked: record.module.snapshot().exitsLocked, refusals: await refusals(server, record),
-        unexpected: server.unexpected }).toEqual({ exitsLocked: true, refusals: REFUSALS, unexpected: [] });
-    });
-
-    it("searches again at a reload of a record whose search stopped, and shows it with the exits open", async () => {
-      const server = fakeServer();
-      const shown = await searched(server, () => json(problem("refused"), 404));
-      shown.close();
-      server.serve(SEARCH_READ, () => json(problem("refused"), 404));
-      const reload = begin(server, { storage: shown.storage });
-      await until(() => reload.module.snapshot().status !== "");
-      await quiet();
-
-      expect({ view: exits(reload), served: server.served, unexpected: server.unexpected }).toEqual({
-        view: STOPPED(404), served: [SEARCH_READ, SEARCH_READ], unexpected: [] });
-    });
-
-    it("keeps a record that the search did not find in the storage at the end of its module", async () => {
-      const server = fakeServer();
-      const shown = await searched(server);
-      shown.close();
-      shown.page("pageshow");
-      await quiet();
-
-      expect({ stored: stored(shown.storage)?.correlationId, served: server.served, unexpected: server.unexpected })
-        .toEqual({ stored: SEARCH.correlationId, served: [SEARCH_READ], unexpected: [] });
-    });
-
-    // `新对话` gives the state of a reload with no record.
-    it("gives the state of a reload with no record at `新对话`", async () => {
-      const server = fakeServer();
-      const record = await searched(server);
-      record.module.newConversation();
-      const reload = begin(server, { storage: record.storage });
-      await quiet();
-
-      expect({ left: record.module.snapshot(), unexpected: server.unexpected }).toEqual({
-        left: reload.module.snapshot(), unexpected: [] });
-    });
-
-    // The author left the record at the start of a selection, so a late answer of its send while the open runs changes
-    // nothing in the memory and the storage. The open then ends as it does with no late answer. After an open that
-    // fails while the page is hidden, the record stays with no Run ID, and a reload searches: it finds the Run of a late
-    // admission.
-    // A Skills refusal and a command refusal are one kind of late answer (`refused`); only the cause differs.
-    const LATE: [string, object, number][] = [["admission", admitted, 202],
-      ["refusal", problem("conversation_busy"), 422], ["Skills refusal", problem("skill_selection_unavailable"), 422],
-      ["sentence", problem("historical_acknowledgement_unavailable"), 409]];
-    const ENDS = ["opens", "fails", "fails while the page is hidden"] as const;
-    const STARTS = [["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]] as
-      const;
-    it.each(STARTS.flatMap(([start, search]) => LATE.flatMap(([kind, body, status]) =>
-      ENDS.map((end) => [kind, start, end, search, body, status] as const))))(
-      "changes nothing at a late %s of the send after %s while a selection opens, and the open %s",
-      async (kind, start, end, search, body, status) => {
-        const server = fakeServer();
-        const stopped = start !== "an empty search";
-        const { open, command, storage, sent } = await reopened(server, search);
-        const before = { view: exits(open), stored: stored(storage) };
-        const opening = server.hold(OPEN(OTHER));
-        open.module.select(OTHER);
-        await until(() => opening.state.asked);
-        command.give(body, status);
-        await until(() => command.state.answered);
-        await quiet();
-        const during = { view: exits(open), stored: stored(storage) };
-        if (end === "opens") server.serve(OTHER_RUN_READ, otherRun);
-        if (end === "fails while the page is hidden") open.page("pagehide");
-        if (end === "opens") opening.give(conversationRead(OTHER, OTHER_RUN));
-        else opening.give(NOT_FOUND, 404);
-        await until(() => opening.state.answered);
-        await quiet();
-        const ended = { view: open.view(), stored: stored(storage)?.conversationId };
-        let reloaded: unknown;
-        const asked = server.served.length;
-        if (end === "fails while the page is hidden") {
-          open.page("pageshow");
-          await quiet();
-          const pageshow = server.served.length - asked;
-          open.close();
-          const found = kind === "admission";
-          server.serve(activityOf(sent.snapshotId!), found ? activity(sent.correlationId, NEW_RUN) : EMPTY);
-          if (found) server.serve(NEW_RUN_READ, DONE_NEW);
-          const reload = begin(server, { storage });
-          await until(() => reload.module.snapshot().status !== "" || reload.view().run !== undefined);
-          await quiet();
-          reloaded = { view: reload.view(), pageshow, requests: server.served.length - asked };
-        }
-        // The stop sentence is the failure of the follow, so the open does not clear it.
-        const shown = stopped ? UNREADABLE : NOT_FOUND_SENTENCE;
-        const kept = { runId: undefined, conversationId: CONVERSATION, run: undefined, status: shown, sending: false,
-          opening: undefined };
-
-        expect({ during, ended, reloaded, unexpected: server.unexpected }).toEqual({
-          during: { view: { ...before.view, status: stopped ? UNREADABLE : "" }, stored: before.stored },
-          ended: end === "opens" ? { view: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "",
-            sending: false, opening: undefined }, stored: OTHER }
-            : end === "fails" ? { view: { runId: undefined, conversationId: undefined, run: undefined,
-              status: OPEN_FAILED, sending: false, opening: undefined }, stored: undefined }
-              : { view: kept, stored: CONVERSATION },
-          reloaded: end !== "fails while the page is hidden" ? undefined
-            : kind === "admission" ? { view: { ...kept, runId: NEW_RUN, run: "completed", status: "" }, pageshow: 0,
-              requests: 2 }
-              : { view: { ...kept, status: NOT_FOUND_SENTENCE }, pageshow: 0, requests: 1 },
-          unexpected: [] });
-      });
-
-    /** The search of the record of a send: the Snapshot of the tree read of the send. */
-    const SENT_SEARCH = activityOf(treeRead.snapshot.snapshot_id);
-    /** A send of `record` whose command waits. Gives the gate of the command and the search of its record. */
-    async function waiting(server: Server) {
-      const storage = fakeStorage();
-      const record = await settled(server, storage);
-      server.serve(TREE, treeRead);
-      const command = server.hold(CREATE);
-      record.send();
-      await until(() => command.state.asked);
-      const sent = stored(storage)!;
-      return { record, command, sent, search: activityOf(sent.snapshotId!) };
-    }
-    it("sends no request at `pageshow` after a send with no answer before its first search, and a reload searches",
-      async () => {
-        const server = fakeServer();
-        const { record, command, search } = await waiting(server);
-        command.give(problem("unavailable"), 503);
-        await until(() => !record.view().sending);
-        await quiet();
-        const before = server.served.length;
-        record.page("pagehide");
-        record.page("pageshow");
-        await quiet();
-        const pageshow = server.served.slice(before);
-        record.close();
-        server.serve(search, EMPTY);
-        const reload = begin(server, { storage: record.storage });
-        await until(() => reload.module.snapshot().status !== "");
-        await quiet();
-
-        expect({ pageshow, reloaded: server.served.slice(before), view: exits(reload).status,
-          unexpected: server.unexpected }).toEqual({ pageshow: [], reloaded: [search], view: NOT_FOUND_SENTENCE,
-          unexpected: [] });
-      });
-
-    // A subscriber that calls `新对话`, a selection, or the end of the module in each notification that #2177 adds or
-    // moves. `start` gives the record, the notification (`when`), the step that publishes it, and the answers that end
-    // the step.
-    // `held`: the request that the step keeps in progress, which the end of the module aborts.
-    type Moment = { record: Handle; id: string; when: () => boolean; trigger: () => void; finish: () => void;
-      held?: { state: { aborted: boolean } } };
-    type Outcome = { requests: string[]; shows: string | undefined; stored: string | undefined };
-    /** The result of an action of a subscriber at a notification of a record that stays. */
-    const stays = (action: string): Outcome => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
-      shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
-      stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" });
-    const MOMENTS: [string, (server: Server) => Promise<Moment>, (action: string) => Outcome][] = [
-      ["the result of an empty search", async (server) => {
-        const search = server.hold(SEARCH_READ);
-        const record = begin(server, { record: SEARCH });
-        await until(() => search.state.asked);
-        return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().status === NOT_FOUND_SENTENCE,
-          trigger: () => search.give(EMPTY), finish: () => {} };
-      }, stays],
-      ["the stop of a search", async (server) => {
-        const search = server.hold(SEARCH_READ);
-        const record = begin(server, { record: SEARCH });
-        await until(() => search.state.asked);
-        return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().status === UNREADABLE,
-          trigger: () => search.give(problem("refused"), 404), finish: () => {} };
-      }, stays],
-      ["the failed open while the page is hidden", async (server) => {
-        const record = await searched(server);
-        const opening = server.hold(OPEN(OTHER));
-        record.module.select(OTHER);
-        await until(() => opening.state.asked);
-        record.page("pagehide");
-        return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().opening === undefined,
-          trigger: () => opening.give(NOT_FOUND, 404), finish: () => record.page("pageshow") };
-      }, stays],
-      ["`新对话`", async (server) => {
-        const record = await searched(server);
-        return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().reference === undefined,
-          trigger: () => record.module.newConversation(), finish: () => {} };
-      }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
-        shows: action === "a selection" ? "opened" : undefined, stored: action === "a selection" ? "opened" : undefined })],
-      ["the Run ID of a late admission", async (server) => {
-        const { open, command, sent } = await reopened(server);
-        const read = server.hold(NEW_RUN_READ);
-        return { record: open, id: sent.correlationId, when: () => open.module.snapshot().reference?.runId === NEW_RUN,
-          trigger: () => command.give(admitted, 202),
-          finish: () => { if (!read.state.aborted) read.give(DONE_NEW); }, held: read };
-      }, () => ({ requests: [NEW_RUN_READ], shows: "record", stored: "record" })],
-    ];
-    const SUBSCRIBER_ACTIONS: [string, (record: Handle) => void][] = [
-      ["`新对话`", (record) => record.module.newConversation()],
-      ["a selection", (record) => record.module.select(OTHER)],
-      ["the end of the module", (record) => record.close()],
-    ];
-    it.each(MOMENTS.flatMap(([moment, start, result]) => SUBSCRIBER_ACTIONS.map(([action, act]) =>
-      [action, moment, start, act, result(action)] as const)))(
-      "gives the result of the table for %s of a subscriber at %s", async (action, _, start, act, result) => {
-        const server = fakeServer();
-        const { record, id: recordId, when, trigger, finish, held } = await start(server);
-        if (action === "a selection") {
-          server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-          server.serve(OTHER_RUN_READ, otherRun);
-        }
-        let acted = false;
-        record.module.subscribe(() => {
-          if (acted || !when()) return;
-          acted = true;
-          act(record);
-        });
-        const before = server.served.length;
-        trigger();
-        await quiet();
-        const beforeFinish = server.served.slice(before);
-        const aborted = held?.state.aborted;
-        finish();
-        await quiet();
-        const name = (reference: RequestReference | null | undefined) => reference === undefined || reference === null
-          ? undefined : reference.conversationId === OTHER ? "opened" : reference.correlationId === recordId ? "record"
-            : reference.correlationId;
-
-        // The end of the module aborts the held request.
-        expect({ acted, requests: server.served.slice(before), beforeFinish, aborted,
-          shows: name(record.module.snapshot().reference), stored: name(stored(record.storage)),
-          unexpected: server.unexpected }).toEqual({ acted: true, ...result, beforeFinish: result.requests,
-          aborted: held === undefined ? undefined : action === "the end of the module", unexpected: [] });
-      });
-
-    // A late admission after the author left the record changes no record, and the Run exists, so its sent references
-    // leave the composer (#2155).
-    it("takes the sent references from the composer at a late admission after the author left the record",
-      async () => {
-        const server = fakeServer();
-        const storage = fakeStorage();
-        const first = await settled(server, storage);
-        server.serve(TREE, treeRead);
-        const command = server.hold(CREATE);
-        first.send({ references: { references: [{ kind: "proposal_candidate_text", chapter_id: CHAPTER,
-          proposal_id: id("e01"), operation_id: id("e02"), revision_id: id("e03"),
-          coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 2 }],
-        labels: ["第一章"], keys: ["draft-1"] } });
-        await until(() => command.state.asked);
-        first.close();
-        const sent = stored(storage)!;
-        server.serve(activityOf(sent.snapshotId!), EMPTY);
-        const open = begin(server, { storage });
-        await until(() => open.module.snapshot().status !== "");
-        await quiet();
-        open.module.newConversation();
-        const cleared = first.cleared.length;
-        command.give(admitted, 202);
-        await until(() => command.state.answered);
-        await quiet();
-
-        expect({ cleared: [...first.cleared.slice(cleared), ...open.cleared], view: exits(open),
-          stored: stored(storage)?.correlationId, unexpected: server.unexpected }).toEqual({ cleared: [["draft-1"]],
-          view: EMPTY_PANEL, stored: undefined, unexpected: [] });
-      });
-
-    // The test of `c21a59e0` (case B of the facts of #2155) with the results of #2177.
-    it("#2155 case B: a stored record with no Run ID that the search cannot find", async () => {
-      const server = fakeServer();
-      const storage = fakeStorage();
-      server.serve(SEARCH_READ, EMPTY);
-      const record = begin(server, { record: SEARCH, storage });
-      await until(() => record.module.snapshot().status !== "");
-      await quiet();
-      const opened = exits(record);
-      const before = server.served.length;
-      const sent = record.send();
-      record.module.newConversation();
-      const choice = record.module.snapshot().reference?.conversationChoice;
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OTHER_RUN_READ, otherRun);
-      record.module.select(OTHER);
-      await until(() => record.view().conversationId === OTHER);
-      await quiet();
-      const actions = { sent, choice, after: record.view(), requests: server.served.slice(before) };
-      record.close();
-      server.serve(OTHER_RUN_READ, otherRun);
-      const reload = begin(server, { storage });
-      await until(() => reload.view().run === "completed");
-
-      expect({ opened, actions, reload: reload.view(), stored: stored(storage)?.conversationId,
-        unexpected: server.unexpected }).toEqual({ opened: { ...SHOWN, stored: SEARCH.correlationId },
-        actions: { sent: false, choice: undefined, after: { runId: OTHER_RUN, conversationId: OTHER, run: "completed",
-          status: "", sending: false, opening: undefined }, requests: [OPEN(OTHER), OTHER_RUN_READ] },
-        reload: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
-          opening: undefined }, stored: OTHER, unexpected: [] });
-    });
-
-    // #2226: after a stop of the follow, no event of the page starts it again, and a reload of the page reads the Run
-    // of the stored record. Each row stops the follow of the record of a send of an ended module in the open module of
-    // the Project, so that its command can still answer: a Run that works (the open of its Run Watch stops), a Run ID
-    // with no answer (its Run read stops), and no Run ID (its search stops).
-    describe("a reload after a stop of the follow (#2226)", () => {
-      const ROWS = ["a Run that works", "a Run ID and no answer", "no Run ID"] as const;
-      type Row = typeof ROWS[number];
-      const STATUSES = [401, 404] as const;
-      const NEW_WATCH = `${NEW_RUN_READ}/watch`;
-      const refusal = (status: number): Answer => () =>
-        json(status === 404 ? NOT_FOUND : problem("authentication_required"), status);
-      const sentenceOf = (status: number) => status === 401 ? SESSION_EXPIRED : UNREADABLE;
-      /** Stops the follow of `row` with `status`. */
-      async function stopped(server: Server, row: Row, status: number) {
-        const left = await ended(server);
-        server.serve(SENT_SEARCH, row === "no Run ID" ? refusal(status) : activity(left.sent.correlationId, NEW_RUN));
-        if (row === "a Run ID and no answer") server.serve(NEW_RUN_READ, refusal(status));
-        if (row === "a Run that works") {
-          server.serve(NEW_RUN_READ, WORKING_NEW);
-          server.serve(NEW_WATCH, refusal(status));
-        }
-        const record = begin(server, { storage: left.storage });
-        await until(() => record.module.snapshot().status === sentenceOf(status));
-        await quiet();
-        return { ...left, record, before: server.served.length };
+      for (const [copy, limit] of [[1, 10_000], [2, 60_000]] as const) {
+        for (let count = 0; count < 5 && sent.length < copy; count += 1) await turn();
+        await vi.advanceTimersByTimeAsync(limit - 1);
+        waits.push(record.timers.pending.size);
+        await vi.advanceTimersByTimeAsync(1);
+        await pause(record);
       }
-      type Stopped = Awaited<ReturnType<typeof stopped>>;
-      /** Serves the read of the reload: the search finds the Run, and the Run read gives it settled. */
-      const found = (server: Server, row: Row, { sent }: Stopped) => {
-        if (row === "no Run ID") server.serve(SENT_SEARCH, activity(sent.correlationId, NEW_RUN));
-        server.serve(NEW_RUN_READ, DONE_NEW);
-      };
-      const READ = (row: Row) => row === "no Run ID" ? [SENT_SEARCH, NEW_RUN_READ] : [NEW_RUN_READ];
-      const view = (record: Handle) => {
-        const { reference, run, status, exitsLocked, sending, opening } = record.module.snapshot();
-        return { runId: reference?.runId, run: run?.status, status, exitsLocked, sending,
-          opening: opening?.conversationId };
-      };
-      // A record with a Run ID whose Run is not settled keeps the exits locked (#2177).
-      const STOP = (row: Row, status: number) => ({ runId: row === "no Run ID" ? undefined : NEW_RUN,
-        run: row === "a Run that works" ? "claimed" : undefined, status: sentenceOf(status),
-        exitsLocked: row !== "no Run ID", sending: false, opening: undefined });
-      const READ_SETTLED = { runId: NEW_RUN, run: "completed", status: "", exitsLocked: false, sending: false,
-        opening: undefined };
+      await until(() => sent.length === 3);
 
-      it.each(ROWS.flatMap((row) => STATUSES.map((status) => [row, status] as const)))(
-        "reads the Run at a reload of the page after a stop of %s on %s, and shows it settled", async (row, status) => {
-          const server = fakeServer();
-          const at = await stopped(server, row, status);
-          const before = view(at.record);
-          at.record.close();
-          found(server, row, at);
-          const reload = begin(server, { storage: at.storage });
-          await until(() => reload.view().run === "completed");
-          await quiet();
+      expect({ waits, same: sent.every(({ key }) => key === sent[0]!.key) }).toEqual({ waits: [0, 0], same: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-          expect({ before, requests: server.served.slice(at.before), view: view(reload),
-            unexpected: server.unexpected }).toEqual({ before: STOP(row, status), requests: READ(row),
-            view: READ_SETTLED, unexpected: [] });
-        });
+  it("sends again at once when the network comes back", async () => {
+    const server = fakeServer();
+    const record = await trying(server);
+    copies(server, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
 
-      it.each(ROWS)("sends no request at `pageshow` and in 60 seconds on the fake clock after a stop of %s",
-        async (row) => {
-          const server = fakeServer();
-          const at = await stopped(server, row, 404);
-          at.record.page("pagehide");
-          at.record.page("pageshow");
-          // The fake clock: each timer that is due in the 60 seconds fires, in order.
-          let clock = 0;
-          for (;;) {
-            const due = [...at.record.timers.pending.entries()].sort(([, a], [, b]) => a.timeout - b.timeout)[0];
-            if (due === undefined || clock + due[1].timeout > 60_000) break;
-            clock += due[1].timeout;
-            at.record.timers.pending.delete(due[0]);
-            due[1].callback();
-            await quiet();
-          }
-          await quiet();
+    record.page("online");
+    await until(() => record.view().run === "completed");
 
-          expect({ requests: server.served.slice(at.before), view: view(at.record), unexpected: server.unexpected })
-            .toEqual({ requests: [], view: STOP(row, 404), unexpected: [] });
-        });
+    expect({ timers: record.timers.pending.size, unexpected: server.unexpected }).toEqual({ timers: 0, unexpected: [] });
+  });
+
+  it("gives the message back at 停止, closes its key, and sends the next message only after the close", async () => {
+    const server = fakeServer();
+    const end = ends();
+    const record = await trying(server, end.fields);
+    const first = stored(record.storage)!;
+    const close = server.hold(keyOf(record));
+
+    record.module.stop();
+    const atPress = { ...facts(record), ends: [...end.seen], stored: stored(record.storage)?.runId,
+      kept: record.storage.items.has(LEFT) };
+    const next = copies(server, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const sent = record.send();
+    await until(() => close.state.asked);
+    await quiet();
+    const waiting = { ...facts(record), copies: next.length };
+    close.give(CLOSED);
+    await until(() => record.view().run === "completed" && record.view().runId === NEW_RUN);
+
+    expect({ atPress, sent, waiting, otherKey: next[0]!.key !== first.idempotencyKey,
+      conversation: inputOf(next[0]).conversation, kept: record.storage.items.has(LEFT),
+      unexpected: server.unexpected }).toEqual({
+      atPress: { ...EARLIER, ends: ["returned"], stored: RUN, kept: true }, sent: true,
+      waiting: { ...TRYING, runId: RUN, run: "completed", copies: 0 }, otherKey: true,
+      conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, kept: false, unexpected: [] });
+  });
+
+  it.each([["the next message waits", true], ["the author only stopped", false]])(
+    "cancels the Run of a stopped message that the Server admitted, and shows it: %s", async (_, sends) => {
+      const server = fakeServer();
+      const record = await trying(server);
+      const close = server.hold(keyOf(record));
+      server.serve(CANCEL, cancelled);
+      server.serve(NEW_RUN_READ, CANCELLED);
+      record.module.stop();
+      const LATER_RUN = id("104");
+      const next = copies(server, () => json({ ...admitted, effect: { ...admitted.effect, run_id: LATER_RUN } }, 202));
+      server.serve(`GET ${P}/agent-runs/${LATER_RUN}`, { ...DONE, run_id: LATER_RUN });
+      if (sends) record.send({ message: "Later." });
+
+      close.give(COMMITTED);
+      await until(() => record.view().runId === (sends ? LATER_RUN : NEW_RUN) && record.view().run !== undefined);
+      const turns = record.module.snapshot().reference?.history?.map(({ runId, status }) => [runId, status]);
+
+      expect({ view: record.view(), turns, after: sends ? inputOf(next[0]).conversation : undefined,
+        cancels: server.served.filter((name) => name === CANCEL).length, unexpected: server.unexpected }).toEqual({
+        view: { ...SETTLED_VIEW, runId: sends ? LATER_RUN : NEW_RUN, run: sends ? "completed" : "cancelled" },
+        turns: sends ? [[RUN, "completed"], [NEW_RUN, "cancelled"]] : [[RUN, "completed"]],
+        after: sends ? { kind: "existing", conversation_id: CONVERSATION, after_run_id: NEW_RUN } : undefined,
+        cancels: 1, unexpected: [] });
     });
+
+  it.each<[string, (record: Handle) => void, object]>([
+    ["`新对话`", (record) => record.module.newConversation(), { conversationId: CONVERSATION, choice: "new" }],
+    ["the open of another Conversation", (record) => record.module.select(OTHER), { conversationId: OTHER,
+      choice: undefined }],
+  ])("works at %s as 停止, and shows there no Run of the message", async (_, act, expected) => {
+    const server = fakeServer();
+    const end = ends();
+    const record = await trying(server, end.fields);
+    server.serve(keyOf(record), COMMITTED);
+    server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED);
+    serveOther(server);
+
+    act(record);
+    const atPress = [...end.seen];
+    await until(() => server.served.includes(NEW_RUN_READ) && record.view().opening === undefined);
+    await quiet();
+    const { reference, exitsLocked } = record.module.snapshot();
+
+    expect({ atPress, conversationId: reference?.conversationId, choice: reference?.conversationChoice, exitsLocked,
+      kept: record.storage.items.has(LEFT) }).toEqual({ atPress: ["returned"], ...expected, exitsLocked: false,
+      kept: false });
+  });
+
+  it("closes no key at 停止 before the first copy of the message goes", async () => {
+    const server = fakeServer();
+    const record = await trying(server);
+    const close = server.hold(keyOf(record));
+    record.module.stop();
+    const end = ends();
+    record.send({ message: "Later.", ...end.fields });
+    await until(() => close.state.asked);
+
+    record.module.stop();
+    const atPress = { ...facts(record), ends: [...end.seen] };
+    close.give(CLOSED);
+    await quiet();
+
+    expect({ atPress, served: server.served.slice(2), unexpected: server.unexpected }).toEqual({
+      atPress: { ...EARLIER, ends: ["returned"] }, served: [expect.stringContaining("/close")], unexpected: [] });
+  });
+
+  it.each<[string, Answer[], number]>([
+    ["the first copy", [], 0], ["a later copy, because an earlier one can have a Run", [offline], 1],
+  ])("closes the key after a refusal only of %s", async (_, before, closes) => {
+    const server = fakeServer();
+    const record = await settled(server);
+    copies(server, ...before, commandProblem("conversation_busy", 422));
+    const end = ends();
+    record.send(end.fields);
+    await until(() => server.served.includes(CREATE));
+    server.serve(keyOf(record), CLOSED);
+    if (before.length > 0) await pause(record);
+    await until(() => !record.view().sending);
+    await quiet();
+
+    expect({ view: record.view(), ends: end.seen, unexpected: server.unexpected,
+      closes: server.served.filter((name) => name.endsWith("/close")).length }).toEqual({
+      view: { ...SETTLED_VIEW, status: REFUSED }, ends: ["returned"], unexpected: [], closes });
+  });
+
+  it("keeps the key of a stopped message after the end of the login, and closes it before the next message", async () => {
+    const server = fakeServer();
+    const record = await trying(server);
+    server.serve(keyOf(record), commandProblem("authentication_required", 401), CLOSED);
+    record.module.stop();
+    await until(() => server.served.some((name) => name.endsWith("/close")));
+    await quiet();
+    const kept = record.storage.items.has(LEFT);
+    copies(server, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    record.send();
+    await until(() => record.view().run === "completed" && record.view().runId === NEW_RUN);
+
+    expect({ kept, now: record.storage.items.has(LEFT), order: server.served.slice(-3).map((name) => name.split("/").at(-1)),
+      unexpected: server.unexpected }).toEqual({ kept: true, now: false, order: ["close", "agent-runs", NEW_RUN],
+      unexpected: [] });
+  });
+
+  it.each([["the first copy got no answer", offline, false], ["the first copy still waits", undefined, true]])(
+    "goes on after a reload with the same key and the same request: %s", async (_, answer, waits) => {
+      const server = fakeServer();
+      const first = await settled(server);
+      const held = gate();
+      const sent = copies(server, answer ?? held.answer, accepted);
+      server.serve(NEW_RUN_READ, DONE_NEW);
+      first.send();
+      await until(() => sent.length === 1 && (waits || first.timers.pending.size === 1));
+      first.close();
+      const again = begin(server, { storage: first.storage });
+      const atStart = facts(again);
+      held.give(admitted, 202);
+      await until(() => again.view().run === "completed" && !again.view().sending);
+
+      expect({ atStart, same: sent[0]!.key === sent[1]!.key && sent[0]!.body === sent[1]!.body, view: again.view(),
+        cleared: again.cleared.length, copies: sent.length, timers: first.timers.pending.size,
+        unexpected: server.unexpected }).toEqual({ atStart: TRYING, same: true, view: { ...SETTLED_VIEW, runId: NEW_RUN },
+        cleared: 1, copies: 2, timers: 0, unexpected: [] });
+    });
+
+  // Two tabs can have one record when the browser copies a tab. The key gives one Run to both.
+  it("sends one key from two pages with the same record", async () => {
+    const server = fakeServer();
+    const [left, right] = [fakeStorage(), fakeStorage()];
+    const sent = copies(server, accepted, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW, DONE_NEW);
+    const tabs = [left, right].map((storage) => begin(server, { storage, record: UNANSWERED }));
+    await until(() => tabs.every((tab) => tab.view().run === "completed"));
+
+    expect({ keys: sent.map(({ key }) => key), runs: tabs.map((tab) => tab.view().runId),
+      unexpected: server.unexpected }).toEqual({ keys: [id("132"), id("132")], runs: [NEW_RUN, NEW_RUN], unexpected: [] });
+  });
+
+  it.each<[string, Answer, string]>([["停止", offline, ""], ["a refusal", commandProblem("conversation_busy", 422), REFUSED]])(
+    "gives the message and its Skills back after a reload at %s, and opens its Conversation", async (_, answer, status) => {
+      const server = fakeServer();
+      const input = UNANSWERED.request!.create_agent_run_input;
+      const record = { ...UNANSWERED, conversationId: CONVERSATION, request: { ...UNANSWERED.request!,
+        create_agent_run_input: { ...input, skill_selections: SKILL_SELECTION.references } } };
+      copies(server, answer);
+      server.serve(NEW_KEY(id("132")), CLOSED);
+      server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
+      server.serve(RUN_READ, DONE);
+      const again = begin(server, { record });
+      if (status === "") {
+        await until(() => again.timers.pending.size === 1);
+        again.module.stop();
+      }
+      await until(() => again.view().run === "completed");
+
+      expect({ view: again.view(), back: again.messagesBack, skills: again.skillsBack, unexpected: server.unexpected })
+        .toEqual({ view: { ...SETTLED_VIEW, status }, back: ["Help."], skills: ["dialogue-style-guide"], unexpected: [] });
+    });
+
+  it("closes the key of a stopped message after a reload", async () => {
+    const server = fakeServer();
+    const first = await trying(server);
+    const close = keyOf(first);
+    server.serve(close, () => new Promise(() => {}), CLOSED);
+    first.module.stop();
+    await until(() => server.served.includes(close));
+    first.close();
+    server.serve(RUN_READ, DONE);
+    const again = begin(server, { storage: first.storage });
+    await until(() => !again.storage.items.has(LEFT) && again.view().run === "completed");
+
+    expect({ view: again.view(), unexpected: server.unexpected }).toEqual({ view: SETTLED_VIEW, unexpected: [] });
+  });
+
+  it("gives back the message of a record of an earlier release, which has no request to send again", async () => {
+    const server = fakeServer();
+    const { request: _, ...record } = UNANSWERED;
+    const again = begin(server, { record });
+    await quiet();
+
+    expect({ view: again.view(), back: again.messagesBack, stored: stored(again.storage), served: server.served })
+      .toEqual({ view: { ...SETTLED_VIEW, runId: undefined, conversationId: undefined, run: undefined },
+        back: ["Help."], stored: null, served: [] });
+  });
+
+  it("shows the earlier version again at 停止 of a 重新生成, with no message to give back", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    copies(server, offline);
+    record.send({ message: "", regenerate: true });
+    await until(() => record.timers.pending.size === 1);
+    server.serve(keyOf(record), CLOSED);
+    const hidden = replacedVersions(record.module.snapshot());
+
+    record.module.stop();
+    await quiet();
+
+    expect({ hidden, after: replacedVersions(record.module.snapshot()), view: facts(record), back: record.messagesBack,
+      stored: stored(record.storage), unexpected: server.unexpected }).toEqual({ hidden: [RUN], after: undefined,
+      view: EARLIER, back: [], stored: STORED, unexpected: [] });
   });
 });
 
@@ -2379,7 +1143,6 @@ describe("the read of a Proposal source", () => {
       return () => true;
     }, [PROPOSAL]],
     ["a new send", (record, server) => {
-      server.serve(TREE, treeRead);
       const held = server.hold(CREATE);
       record.send();
       return () => held.state.asked;
@@ -2439,7 +1202,6 @@ const outcome = (record: Handle, server: Server) => {
 /** A send on a settled record. The Server admits its Run, which is complete. */
 async function sendStep(server: Server, mode: Mode, place: string) {
   const record = await settled(server);
-  server.serve(TREE, treeRead);
   server.serve(CREATE, accepted);
   server.serve(NEW_RUN_READ, DONE_NEW);
   const act = acting(mode, () => record);
@@ -2450,7 +1212,8 @@ async function sendStep(server: Server, mode: Mode, place: string) {
   if (place === "clearDraft") record.hooks.clearDraft = act;
   record.send({ ...place === "onRecorded" ? { onRecorded: act } : {}, ...place === "onAdmitted" ? { onAdmitted: act }
     : {} });
-  await until(() => (mode !== "throws" && (place === "subscriber at the start" || place === "onNewExchange"))
+  await until(() => (mode !== "throws" && (place === "subscriber at the start" || place === "onNewExchange"
+    || (["subscriber at the record", "onRecorded"].includes(place) && server.served.includes(CREATE))))
     || (stored(record.storage)?.runId === NEW_RUN && (mode !== "throws" || record.view().run === "completed")));
   if (mode !== "throws") await quiet();
   return outcome(record, server);
@@ -2470,16 +1233,6 @@ async function answerStep(server: Server, mode: Mode, place: string) {
   await until(() => record.located.length > 0 || (record.view().run === "completed" && !place.startsWith("onOpened")));
   if (!opens) return outcome(record, server);
   return { ...outcome(record, server), seen };
-}
-/** The search of the Run ID of a stored record finds it. */
-async function searchStep(server: Server, mode: Mode) {
-  server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN));
-  server.serve(RUN_READ, DONE);
-  const record = begin(server, { record: SEARCH });
-  subscriber(record, acting(mode, () => record), (shown) => shown.reference?.runId === RUN);
-  await until(() => server.served.includes(RUN_READ) && (mode !== "throws" || record.view().run === "completed"));
-  if (mode !== "throws") await quiet();
-  return outcome(record, server);
 }
 /** The open of `OTHER` from a settled record. */
 async function openStep(server: Server, mode: Mode, place: string) {
@@ -2504,7 +1257,6 @@ async function openStep(server: Server, mode: Mode, place: string) {
 /** A send on a settled record. The Server refuses its command with `code`. */
 async function refusalStep(server: Server, mode: Mode, place: string, code: string) {
   const record = await settled(server);
-  server.serve(TREE, treeRead);
   server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code, message: "No." }, 422));
   const act = acting(mode, () => record);
   const refusals: string[] = [];
@@ -2558,7 +1310,7 @@ async function changeStep(server: Server, mode: Mode) {
     stored: stored(record.storage)?.conversationChoice };
 }
 
-const SENT = [RUN_READ, TREE, CREATE];
+const SENT = [RUN_READ, CREATE];
 const ADMITTED = { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", opening: undefined,
   stored: NEW_RUN, served: [...SENT, NEW_RUN_READ] };
 const ANSWERED = { ...SETTLED_VIEW, sending: undefined, opening: undefined, stored: RUN, served: [RUN_READ] };
@@ -2571,18 +1323,17 @@ const COMMAND = REFUSAL(REFUSED, "command");
 // Each place where the module calls a callback or a subscriber (rule 2 of #2150), the step, and what the module shows,
 // stores, and sends when the callback throws and when it ends the module. A callback comes after the result of its
 // step and after the requests that the step starts, so its error or the end of the module undoes none of them. After
-// the end, the memory stays, and only the stored record gets a late admission (rule 3).
-// The tree read of a send goes before its callback.
+// the end, the memory and the stored record stay, and the next module sends the request of a send again.
 const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, object, object][] = [
   ["a subscriber at the start of a send", (server, mode) => sendStep(server, mode, "subscriber at the start"),
-    ADMITTED, { ...ANSWERED, served: [RUN_READ, TREE] }],
+    ADMITTED, { ...ANSWERED, served: [RUN_READ] }],
   ["a subscriber at the record of a send", (server, mode) => sendStep(server, mode, "subscriber at the record"),
-    ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
+    ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, stored: undefined, served: SENT }],
   // The panel shows the exchange of a send at its start (ADR 0123).
   ["`onNewExchange` at the start of a send", (server, mode) => sendStep(server, mode, "onNewExchange"),
-    ADMITTED, { ...ANSWERED, served: [RUN_READ, TREE] }],
+    ADMITTED, { ...ANSWERED, served: [RUN_READ] }],
   ["`onRecorded`", (server, mode) => sendStep(server, mode, "onRecorded"),
-    ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
+    ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, stored: undefined, served: SENT }],
   ["a subscriber at the admission", (server, mode) => sendStep(server, mode, "subscriber at the admission"),
     ADMITTED, { ...ADMITTED, run: undefined }],
   ["`clearDraft` of the admission", (server, mode) => sendStep(server, mode, "clearDraft"),
@@ -2591,15 +1342,11 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
   ["a subscriber at a Run answer", (server, mode) => answerStep(server, mode, "subscriber at the answer"),
     ANSWERED, ANSWERED],
   ["`onAnswer`", (server, mode) => answerStep(server, mode, "onAnswer"), ANSWERED, ANSWERED],
-  ["`clearDraft` of a Run answer", (server, mode) => answerStep(server, mode, "clearDraft"), ANSWERED, ANSWERED],
   ["`onOpenedProposal`", (server, mode) => answerStep(server, mode, "onOpenedProposal"),
     { ...ANSWERED, served: [RUN_READ, PROPOSAL_READ] }, { ...ANSWERED, served: [RUN_READ, PROPOSAL_READ] }],
   ["`onOpenedProposal` of a Proposal with no source read, at a Run answer",
     (server, mode) => answerStep(server, mode, "onOpenedProposal with no read"),
     { ...ANSWERED, seen: ["completed"] }, { ...ANSWERED, seen: ["completed"] }],
-  ["a subscriber at the Run ID of a search", searchStep,
-    { ...ANSWERED, served: [SEARCH_READ, RUN_READ] }, { ...ANSWERED, conversationId: undefined, run: undefined,
-      served: [SEARCH_READ, RUN_READ] }],
   ["a subscriber at the start of an open", (server, mode) => openStep(server, mode, "subscriber at the start"),
     OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)] }],
   ["`onNewExchange` of an open", (server, mode) => openStep(server, mode, "onNewExchange"),
@@ -2624,15 +1371,13 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
     { choice: "new", stored: "new" }],
   // The message goes back into the composer after the result of the end of the send (ADR 0123).
   ...RETURNS.map(([place, , , status]): typeof CALLBACKS[number] => {
-    const lost = place === "no answer of the command" || place.startsWith("the sentence");
-    const result = { ...ANSWERED, status, returned: 1, served: place.startsWith("a failed ")
-      ? [RUN_READ, TREE] : SENT, ...lost ? { runId: undefined, run: undefined, stored: undefined } : {} };
+    const result = { ...ANSWERED, status, returned: 1, served: SENT };
     return [`\`onReturned\` of ${place}`, (server, mode) => returnStep(server, mode, place), result, result];
   }),
   ["`onNewExchange` of a held message", (server, mode) => holdStep(server, mode, "onNewExchange"),
     { ...ANSWERED, shown: "Next." }, { ...ANSWERED, shown: "Next." }],
   ["`onReturned` of a held message at an open", (server, mode) => holdStep(server, mode, "onReturned"),
-    { ...OPENED, shown: undefined }, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)], shown: undefined }],
+    { ...OPENED, shown: undefined }, { ...ANSWERED, shown: undefined }],
 ];
 
 describe("a callback or a subscriber", () => {
@@ -2698,31 +1443,16 @@ describe("the checks after a callback (rule 6)", () => {
     expect({ served: server.served, unexpected: server.unexpected }).toEqual({ served: [RUN_READ], unexpected: [] });
   });
 
-  it("calls `clearDraft` and no `onAnswer` after a subscriber ends the module at a Run answer", async () => {
-    const server = fakeServer();
-    server.serve(RUN_READ, DONE);
-    const hooks: Hooks = {};
-    const record = begin(server, { record: STORED, hooks });
-    let answers = 0;
-    hooks.onAnswer = () => { answers += 1; };
-    subscriber(record, acting("ends the module", () => record), (shown) => shown.run !== undefined);
-    await until(() => record.cleared.length === 1);
-    await quiet();
-
-    expect({ answers, unexpected: server.unexpected }).toEqual({ answers: 0, unexpected: [] });
-  });
-
   it("calls `onRecorded` and no later `onNewExchange` after a subscriber ends the module at the record of a send",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      server.serve(TREE, treeRead);
       server.serve(CREATE, accepted);
       const calls: string[] = [];
       record.hooks.onNewExchange = () => { calls.push("onNewExchange"); };
       subscriber(record, acting("ends the module", () => record), (shown) => shown.reference?.message === "Next.");
       record.send({ onRecorded: () => { calls.push("onRecorded"); } });
-      await until(() => stored(record.storage)?.runId === NEW_RUN);
+      await until(() => calls.length === 2);
       await quiet();
 
       expect({ calls, unexpected: server.unexpected }).toEqual({ calls: ["onNewExchange", "onRecorded"],
@@ -2758,7 +1488,6 @@ describe("a full browser storage", () => {
     async () => {
       const server = fakeServer();
       const record = begin(server, { storage: fakeStorage((written) => written.runId !== undefined) });
-      server.serve(TREE, treeRead);
       server.serve(CREATE, accepted);
       const held = server.hold(NEW_RUN_READ);
       let admittedCalls = 0;
@@ -2774,7 +1503,6 @@ describe("a full browser storage", () => {
   it("shows the earlier record after a refused send", async () => {
     const server = fakeServer();
     const record = await settled(server, fakeStorage((written) => written.correlationId === STORED.correlationId));
-    server.serve(TREE, treeRead);
     server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422));
     const refusals: string[] = [];
     record.hooks.onRefused = async (_, cause) => { refusals.push(cause); };
@@ -2802,12 +1530,11 @@ describe("a full browser storage", () => {
   it("sends no command and shows one sentence when the storage refuses the record before the command", async () => {
     const server = fakeServer();
     const record = await settled(server, fakeStorage((written) => written.correlationId !== STORED.correlationId));
-    server.serve(TREE, treeRead);
     record.send();
     await until(() => !record.view().sending);
 
     expect({ view: record.view(), served: server.served, unexpected: server.unexpected }).toEqual({
-      view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ, TREE], unexpected: [] });
+      view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ], unexpected: [] });
   });
 });
 
@@ -2862,25 +1589,16 @@ const ADDRESS_CASES: [string, (server: Server) => Promise<object>, object][] = [
     await quiet();
     return addressed(record, server);
   }, { conversationId: CONVERSATION, status: "请求结果暂不可读取，请重新加载页面。", served: [RUN_READ], unexpected: [] }],
-  ["the search of the Run ID finds the Run", async (server) => {
-    server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN));
-    server.serve(RUN_READ, DONE);
-    serveOther(server);
-    const record = begin(server, { record: SEARCH });
+  // The send of an earlier page view goes on in place of the address.
+  ["the stored record has no answer yet", async (server) => {
+    server.serve(CREATE, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const record = begin(server, { record: UNANSWERED });
     record.module.openAddressed(OTHER);
-    await until(() => record.view().conversationId === OTHER);
-    return addressed(record, server);
-  }, { ...OPENED_ADDRESS, served: [SEARCH_READ, RUN_READ, ...OPENS] }],
-  // A record with no Run that the search did not find does not refuse the open of a Conversation (#2177).
-  ["the search of the Run ID finds no Run while the page shows", async (server) => {
-    server.serve(SEARCH_READ, activity(id("199"), RUN));
-    serveOther(server);
-    const record = begin(server, { record: SEARCH });
-    record.module.openAddressed(OTHER);
-    await until(() => record.view().conversationId === OTHER);
+    await until(() => record.view().run === "completed");
     await quiet();
     return addressed(record, server);
-  }, { ...OPENED_ADDRESS, served: [SEARCH_READ, ...OPENS] }],
+  }, { conversationId: CONVERSATION, status: "", served: [CREATE, NEW_RUN_READ], unexpected: [] }],
   ["`pagehide` ends the first Run read and `pageshow` follows", async (server) => {
     const { record, hidden } = await hideFirstRead(server, "before");
     await show(record, server);
@@ -2945,7 +1663,6 @@ describe("the versions of a turn", () => {
   }
   /** Serves the steps of a command up to its answer, and gives the body of the command. */
   function command(server: Server, answer: Answer) {
-    server.serve(TREE, treeRead);
     const sent: { body?: { create_agent_run_input: Record<string, unknown> } } = {};
     server.serve(CREATE, (init: RequestInit | undefined) => {
       sent.body = JSON.parse(String(init?.body)) as { create_agent_run_input: Record<string, unknown> };
@@ -3054,142 +1771,6 @@ describe("the versions of a turn", () => {
         opening: undefined }, stored: STORED, unexpected: [] });
   });
 
-  it("reads the Conversation again and gives the message back when a late 409 comes to the module that opened "
-    + "again", async () => {
-    const server = fakeServer();
-    const first = await settled(server);
-    const held = server.hold(CREATE);
-    server.serve(TREE, treeRead);
-    first.send();
-    await until(() => held.state.asked);
-    first.close();
-    server.serve(activityOf(treeRead.snapshot.snapshot_id), "");
-    const again = begin(server, { storage: first.storage });
-    await until(() => again.view().status === "请求结果仍待确认。你可以重新加载页面，或开始新对话。");
-    server.serve(OPEN(CONVERSATION), pathRead([{ runId: OTHER_RUN }]));
-    server.serve(OTHER_RUN_READ, settledOther);
-
-    held.give(refusal("run_has_following_turn"), 409);
-    await until(() => again.view().runId === OTHER_RUN && again.view().run === "completed");
-
-    expect({ view: again.view(), messagesBack: again.messagesBack, unexpected: server.unexpected }).toEqual({
-      view: { runId: OTHER_RUN, conversationId: CONVERSATION, run: "completed",
-        status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。", sending: false, opening: undefined },
-      messagesBack: ["Next."], unexpected: [] });
-  });
-
-  it.each([
-    ["a failure of the network", () => { throw new TypeError("Failed to fetch"); }, true],
-    ["an answer 503", () => json({ schema_id: "storyos.problem.v1", code: "unavailable", message: "No." }, 503),
-      false],
-  ] as const)("searches the Run of a 重新生成 in the open page after %s, and shows the found version or the earlier "
-    + "one", async (_, answer, found) => {
-    const server = fakeServer();
-    const record = await settled(server);
-    command(server, answer);
-    server.serve(activityOf(treeRead.snapshot.snapshot_id), () => response(found
-      ? activity(record.module.snapshot().reference!.correlationId, NEW_RUN) : ""));
-    if (found) server.serve(NEW_RUN_READ, DONE_NEW);
-    else {
-      server.serve(THROUGH(RUN), pathRead([{ runId: RUN }]));
-      server.serve(RUN_READ, DONE);
-    }
-
-    regenerate(record);
-    await until(() => record.view().runId === (found ? NEW_RUN : RUN) && record.view().run === "completed"
-      && !record.view().sending && record.module.snapshot().opening === undefined);
-
-    expect({ view: record.view(), turn: turnOf(record.module.snapshot().reference), replaced: replacedOf(record),
-      unexpected: server.unexpected }).toEqual({
-      view: { runId: found ? NEW_RUN : RUN, conversationId: CONVERSATION, run: "completed",
-        status: found ? "" : "没能重新生成，请稍后再试。", sending: false, opening: undefined },
-      turn: found ? { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN }
-        : { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined },
-      replaced: undefined, unexpected: [] });
-  });
-
-  it.each([["finds", true], ["does not find", false]])(
-    "shows the found version, or the earlier one with its sentence, when the search of a reload %s the Run of a "
-    + "重新生成", async (_, found) => {
-      const server = fakeServer();
-      const lost: RequestReference = { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
-        versionOf: RUN };
-      server.serve(SEARCH_READ, found ? activity(lost.correlationId, NEW_RUN) : "");
-      if (found) server.serve(NEW_RUN_READ, DONE_NEW);
-      else {
-        server.serve(THROUGH(RUN), pathRead([{ runId: RUN }]));
-        server.serve(RUN_READ, DONE);
-      }
-
-      const record = begin(server, { record: lost });
-      const atStart = replacedOf(record);
-      await until(() => record.view().run === "completed" && record.module.snapshot().opening === undefined);
-
-      expect({ atStart, view: record.view(), turn: turnOf(record.module.snapshot().reference),
-        replaced: replacedOf(record), unexpected: server.unexpected }).toEqual({
-        atStart: [RUN],
-        view: { runId: found ? NEW_RUN : RUN, conversationId: CONVERSATION, run: "completed",
-          status: found ? "" : "没能重新生成，请稍后再试。", sending: false, opening: undefined },
-        turn: found ? { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN }
-          : { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined },
-        replaced: undefined, unexpected: [] });
-    });
-
-  it.each([
-    ["finds no Run", () => response("")],
-    ["stopped on 404", () => json({ schema_id: "storyos.problem.v1", code: "refused", message: "No." }, 404)],
-  ] as const)("shows the earlier version with its exits at once when the search of a 重新生成 %s, and keeps it with "
-    + "the sentence when the read of its path fails", async (_, search) => {
-    const server = fakeServer();
-    const lost: RequestReference = { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
-      versionOf: RUN };
-    server.serve(SEARCH_READ, search);
-    const path = server.hold(THROUGH(RUN));
-    server.serve(RUN_READ, DONE);
-
-    const record = begin(server, { record: lost });
-    await until(() => path.state.asked);
-    const { exitsLocked, regenerable } = record.module.snapshot();
-    const duringRead = { turn: turnOf(record.module.snapshot().reference), exitsLocked, regenerable,
-      replaced: replacedOf(record) };
-    path.give({ schema_id: "storyos.problem.v1", code: "unavailable", message: "No." }, 503);
-    await until(() => record.view().run === "completed");
-    const after = record.module.snapshot();
-
-    expect({ duringRead, view: record.view(), turn: turnOf(after.reference), exitsLocked: after.exitsLocked,
-      regenerable: after.regenerable, stored: turnOf(stored(record.storage) ?? undefined),
-      unexpected: server.unexpected }).toEqual({
-      duringRead: { turn: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined },
-        exitsLocked: false, regenerable: false, replaced: undefined },
-      view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "没能重新生成，请稍后再试。",
-        sending: false, opening: undefined },
-      turn: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined }, exitsLocked: false,
-      regenerable: true, stored: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined },
-      unexpected: [] });
-  });
-
-  it("shows the earlier version in the open page when the search after the lost command of a 重新生成 stops on 404",
-    async () => {
-      const server = fakeServer();
-      const record = await settled(server);
-      command(server, () => { throw new TypeError("Failed to fetch"); });
-      server.serve(activityOf(treeRead.snapshot.snapshot_id),
-        () => json({ schema_id: "storyos.problem.v1", code: "refused", message: "No." }, 404));
-      server.serve(THROUGH(RUN), pathRead([{ runId: RUN }]));
-      server.serve(RUN_READ, DONE);
-
-      regenerate(record);
-      await until(() => !record.view().sending && record.module.snapshot().opening === undefined
-        && record.view().run === "completed" && record.module.snapshot().reference?.versionOf === undefined);
-
-      expect({ view: record.view(), turn: turnOf(record.module.snapshot().reference),
-        regenerable: record.module.snapshot().regenerable, unexpected: server.unexpected }).toEqual({
-        view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "没能重新生成，请稍后再试。",
-          sending: false, opening: undefined },
-        turn: { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined }, regenerable: true,
-        unexpected: [] });
-    });
-
   // The Server refuses a version of the turn of a Run in work (`conversation_busy`), but not of a Run that stopped with no
   // result (#2656).
   const SUCCESSOR = { kind: "present", recovery_id: id("120"), disposition: "paused", pause_reason: "budget_insufficient",
@@ -3224,7 +1805,6 @@ describe("the versions of a turn", () => {
       server.serve(RUN_READ, run);
       const record = begin(server, { record: STORED });
       await until(() => server.served.includes(RUN_READ) && record.view().run === run.status);
-      server.serve(TREE, treeRead);
       let conversation: unknown;
       server.serve(CREATE, (init: RequestInit | undefined) => {
         const body = JSON.parse(String(init?.body)) as { create_agent_run_input: { conversation: unknown } };
@@ -3238,42 +1818,6 @@ describe("the versions of a turn", () => {
 
       expect({ sent, conversation, unexpected: server.unexpected }).toEqual({ sent: true,
         conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
-    });
-
-  // The earlier version of a 重新生成 with no Run has the time of its own message, in the page and in the stored record.
-  // A record of the version with no such time (stored before #2417) gives the earlier version no time.
-  const EARLIER_TIME = "2026-12-18T09:00:00.000Z";
-  it.each(["in the open page", "after a reload", "after a reload of a record with no earlier time",
-    "after a reload of a record whose earlier time is not a time"] as const)(
-    "gives the earlier version of a 重新生成 with no Run the time of its own message, %s", async (where) => {
-      const server = fakeServer();
-      const failedPath = () => json({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
-        message: "No." }, 503);
-      let record: Handle;
-      if (where === "in the open page") {
-        record = await settled(server, { ...STORED, sentAt: EARLIER_TIME });
-        command(server, () => { throw new TypeError("Failed to fetch"); });
-        server.serve(activityOf(treeRead.snapshot.snapshot_id), "");
-        server.serve(THROUGH(RUN), failedPath);
-        server.serve(RUN_READ, DONE);
-        regenerate(record);
-        await until(() => !record.view().sending && record.module.snapshot().reference?.versionOf === undefined
-          && record.module.snapshot().opening === undefined && record.view().run === "completed");
-      } else {
-        server.serve(SEARCH_READ, "");
-        server.serve(THROUGH(RUN), failedPath);
-        server.serve(RUN_READ, DONE);
-        record = begin(server, { record: { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
-          versionOf: RUN, sentAt: new Date().toISOString(),
-          ...where === "after a reload" ? { earlierSentAt: EARLIER_TIME }
-            : where === "after a reload of a record with no earlier time" ? {} : { earlierSentAt: "not a time" } } });
-        await until(() => record.view().run === "completed" && record.module.snapshot().opening === undefined);
-      }
-
-      const time = where === "in the open page" || where === "after a reload" ? EARLIER_TIME : undefined;
-      expect({ shown: record.module.snapshot().reference?.sentAt, stored: stored(record.storage)?.sentAt,
-        status: record.view().status, unexpected: server.unexpected }).toEqual({ shown: time, stored: time,
-        status: "没能重新生成，请稍后再试。", unexpected: [] });
     });
 
   it("shows the path through another version with the turns after it, and follows the Run of its last turn",
@@ -3375,17 +1919,17 @@ describe("a branch of a Conversation", () => {
   const STORED_BRANCH: RequestReference = { ...SHOWN, history: [FROM_ORIGIN, EARLIER],
     branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } };
   const read = (runId: string) => `GET ${P}/agent-runs/${runId}`;
-  // A record with no key and no Snapshot, as a branch view has.
-  const { idempotencyKey: _key, snapshotId: _snapshot, ...KEYLESS } = { ...SHOWN, correlationId: id("402") };
+  // A record with no key, as a branch view has.
+  const { idempotencyKey: _key, ...KEYLESS } = { ...SHOWN, correlationId: id("402") };
   const { runId: _run, ...RUNLESS } = KEYLESS;
   /** The facts of a record that the panel shows: its identity, its Run, its point, and the Runs of its earlier turns. */
   const shape = (reference: RequestReference | null | undefined) => reference == null ? undefined : {
     newIdentity: reference.correlationId !== STORED.correlationId, key: reference.idempotencyKey,
-    snapshot: reference.snapshotId, runId: reference.runId, conversationId: reference.conversationId,
+    runId: reference.runId, conversationId: reference.conversationId,
     choice: reference.conversationChoice, branchedFrom: reference.branchedFrom, shownRun: reference.shownRun?.run_id,
     turns: (reference.history ?? []).map((exchange) => `${exchange.runId}@${exchange.conversationId}`) };
   const viewAt = (runId: string, conversationId: string, turns: string[]) => ({ newIdentity: true, key: undefined,
-    snapshot: undefined, runId, conversationId, choice: "branch", branchedFrom: { conversationId, runId },
+    runId, conversationId, choice: "branch", branchedFrom: { conversationId, runId },
     shownRun: runId, turns });
   /** What the author can do in the view: leave it and send from it. */
   const exits = (record: Handle) => ({ exitsLocked: record.module.snapshot().exitsLocked,
@@ -3397,7 +1941,6 @@ describe("a branch of a Conversation", () => {
     effect: { ...admitted.effect, run_id: NEW_RUN, conversation_id: BRANCH } };
   /** Serves the steps of a command up to `reply`, and gives the body of the command. */
   function command(server: Server, reply: Answer) {
-    server.serve(TREE, treeRead);
     const sent: { input?: Record<string, unknown> } = {};
     server.serve(CREATE, (init: RequestInit | undefined) => {
       sent.input = (JSON.parse(String(init?.body)) as { create_agent_run_input: Record<string, unknown> })
@@ -3479,8 +2022,8 @@ describe("a branch of a Conversation", () => {
       requests: server.served.slice(before), shown: shape(record.module.snapshot().reference),
       unexpected: server.unexpected }).toEqual({
       started: true, conversation: { kind: "branch", run_id: PRIOR }, message: { text: "Next." },
-      requests: [TREE, CREATE, NEW_RUN_READ],
-      shown: { newIdentity: true, key: expect.stringMatching(/^[0-9a-f-]{36}$/), snapshot: treeRead.snapshot.snapshot_id,
+      requests: [CREATE, NEW_RUN_READ],
+      shown: { newIdentity: true, key: expect.stringMatching(/^[0-9a-f-]{36}$/),
         runId: NEW_RUN, conversationId: BRANCH, choice: undefined, shownRun: undefined,
         branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, turns: [`${PRIOR}@${CONVERSATION}`] },
       unexpected: [] });
@@ -3631,53 +2174,6 @@ describe("a branch of a Conversation", () => {
         failed: false, status: REFUSED, shown: viewAt(PRIOR, CONVERSATION, []), unexpected: [] });
     });
 
-  // A failure of the send before its command shows its own sentence too.
-  it("shows the sentence of a failed tree read of the first message of a view after its Run read failed",
-    async () => {
-      const server = fakeServer();
-      const record = await settled(server);
-      record.module.branch(PRIOR);
-      record.close();
-      server.serve(read(PRIOR), () => json(NOT_FOUND, 404));
-      const reloaded = begin(server, { storage: record.storage });
-      await until(() => reloaded.view().status !== "");
-      const failed = reloaded.view().status;
-      server.serve(TREE, UNAVAILABLE);
-
-      reloaded.send();
-      await until(() => !reloaded.view().sending);
-
-      expect({ failed: failed === SEND_FAILED, status: reloaded.view().status, unexpected: server.unexpected })
-        .toEqual({ failed: false, status: SEND_FAILED, unexpected: [] });
-    });
-
-  // A read that started before the command fails during the send: the sentence of the send shows.
-  it.each([["a refusal", "refused"], ["a failed tree read", "failed"]] as const)(
-    "shows the sentence of the first message of a view when its Run read fails during the send, with %s",
-    async (_, end) => {
-      const server = fakeServer();
-      const record = await settled(server);
-      record.module.branch(PRIOR);
-      record.close();
-      const reading = server.hold(read(PRIOR));
-      const reloaded = begin(server, { storage: record.storage });
-      await until(() => reading.state.asked);
-      const waiting = server.hold(TREE);
-      if (end === "refused") server.serve(CREATE, () => json(problem("run_not_completed"), 422));
-
-      reloaded.send();
-      await until(() => waiting.state.asked);
-      reading.give(NOT_FOUND, 404);
-      await until(() => server.served.includes(read(PRIOR)));
-      await quiet();
-      if (end === "refused") waiting.give(treeRead);
-      else waiting.give(problem("project_store_unavailable"), 503);
-      await until(() => !reloaded.view().sending);
-
-      expect({ status: reloaded.view().status, unexpected: server.unexpected })
-        .toEqual({ status: end === "refused" ? REFUSED : SEND_FAILED, unexpected: [] });
-    });
-
   // A stored view loads with a Conversation in the address of the page. The author chooses another record while the
   // read of the branch point waits: that record stays when the read ends.
   const ADDRESSED = id("205");
@@ -3711,7 +2207,7 @@ describe("a branch of a Conversation", () => {
 
   // A send of the author, also a message that waits for the save, is a choice of the author too: the read of the branch
   // point ends during its wait or after it, and the address does not open.
-  it.each(["a send that the Server admits", "a send whose tree read fails", "a message that waits for the save"] as const)(
+  it.each(["a send that the Server admits", "a message that waits for the save"] as const)(
     "opens no address after %s of the first message of a stored view before its Run read ended", async (order) => {
       const server = fakeServer();
       const record = await settled(server);
@@ -3721,7 +2217,6 @@ describe("a branch of a Conversation", () => {
       const reloaded = begin(server, { storage: record.storage });
       reloaded.module.openAddressed(ADDRESSED);
       await until(() => reading.state.asked);
-      const waiting = server.hold(TREE);
       if (order === "a send that the Server admits") {
         server.serve(CREATE, () => json(branchAdmitted, 202));
         server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
@@ -3730,23 +2225,12 @@ describe("a branch of a Conversation", () => {
 
       if (order === "a message that waits for the save") reloaded.hold();
       else reloaded.send();
-      if (order !== "a send whose tree read fails") {
-        if (order === "a send that the Server admits") await until(() => waiting.state.asked);
-        reading.give(answer(PRIOR, CONVERSATION));
-        await until(() => server.served.includes(read(PRIOR)));
-        await quiet();
-        if (order === "a send that the Server admits") {
-          waiting.give(treeRead);
-          await until(() => reloaded.view().runId === NEW_RUN && reloaded.view().run === "completed");
-        }
-      } else {
-        await until(() => waiting.state.asked);
-        waiting.give(problem("project_store_unavailable"), 503);
-        await until(() => !reloaded.view().sending);
-        reading.give(answer(PRIOR, CONVERSATION));
-        await until(() => server.served.includes(read(PRIOR)));
-        await quiet();
+      reading.give(answer(PRIOR, CONVERSATION));
+      await until(() => server.served.includes(read(PRIOR)));
+      if (order === "a send that the Server admits") {
+        await until(() => reloaded.view().runId === NEW_RUN && reloaded.view().run === "completed");
       }
+      await quiet();
 
       const now = reloaded.module.snapshot();
       expect({ runId: now.reference?.runId, view: shape(now.reference) === undefined ? undefined
@@ -3754,104 +2238,8 @@ describe("a branch of a Conversation", () => {
       status: reloaded.view().status, unexpected: server.unexpected }).toEqual(
         order === "a send that the Server admits"
           ? { runId: NEW_RUN, view: false, held: false, status: "", unexpected: [] }
-          : order === "a send whose tree read fails"
-            ? { runId: PRIOR, view: true, held: false, status: SEND_FAILED, unexpected: [] }
-            : { runId: PRIOR, view: true, held: true, status: "", unexpected: [] });
+          : { runId: PRIOR, view: true, held: true, status: "", unexpected: [] });
     });
-
-  // The read of the branch point after a reload answers while the first message waits for its tree read.
-  it.each([["refused", 422], ["admitted", 202]])(
-    "keeps the newest Run of the branch point that the page read when the first message is %s", async (_, code) => {
-      const server = fakeServer();
-      const record = await settled(server);
-      record.module.branch(PRIOR);
-      record.close();
-      const reading = server.hold(read(PRIOR));
-      const reloaded = begin(server, { storage: record.storage });
-      await until(() => reading.state.asked);
-      const waiting = server.hold(TREE);
-      server.serve(CREATE, () => code === 422 ? json(problem("run_not_completed"), 422) : json(branchAdmitted, 202));
-      if (code === 202) server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
-      const newer = answer(PRIOR, CONVERSATION, "Newer.");
-
-      reloaded.send();
-      await until(() => waiting.state.asked);
-      reading.give(newer);
-      await until(() => JSON.stringify(reloaded.module.snapshot().run?.results) === JSON.stringify(newer.results));
-      waiting.give(treeRead);
-      await until(() => !reloaded.view().sending && (code === 422 || reloaded.view().runId === NEW_RUN));
-
-      const saved = stored(reloaded.storage);
-      expect({ shown: code === 422 ? saved?.shownRun : saved?.history?.find((turn) => turn.runId === PRIOR)?.run,
-        unexpected: server.unexpected }).toEqual({ shown: newer, unexpected: [] });
-    });
-
-  it("gives the message back when a late refusal of the first message comes to the module that opened again",
-    async () => {
-      const server = fakeServer();
-      const first = await settled(server);
-      first.module.branch(RUN);
-      const held = server.hold(CREATE);
-      server.serve(TREE, treeRead);
-      first.send();
-      await until(() => held.state.asked);
-      first.close();
-      server.serve(activityOf(treeRead.snapshot.snapshot_id), "");
-      const again = begin(server, { storage: first.storage });
-      await until(() => again.view().status === "请求结果仍待确认。你可以重新加载页面，或开始新对话。");
-
-      held.give(problem("run_not_completed"), 422);
-      await until(() => again.messagesBack.length === 1);
-
-      expect({ shown: shape(again.module.snapshot().reference), status: again.view().status,
-        messagesBack: again.messagesBack, unexpected: server.unexpected }).toEqual({
-        shown: viewAt(RUN, CONVERSATION, [`${PRIOR}@${CONVERSATION}`]), status: REFUSED,
-        messagesBack: ["Next."], unexpected: [] });
-    });
-
-  it("follows the branch that the search finds after a reload, when the first message had no answer", async () => {
-    const server = fakeServer();
-    const record = await settled(server);
-    record.module.branch(RUN);
-    command(server, () => json({}, 503));
-    record.send();
-    await until(() => !record.view().sending);
-    const inPage = { status: record.view().status, exitsLocked: record.module.snapshot().exitsLocked,
-      branchOpen: record.module.snapshot().branchOpen };
-    record.close();
-    server.serve(activityOf(treeRead.snapshot.snapshot_id), activity(stored(record.storage)!.correlationId, NEW_RUN));
-    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
-    const reloaded = begin(server, { storage: record.storage });
-    await until(() => reloaded.view().run === "completed");
-
-    expect({ inPage, view: reloaded.view(), branchedFrom: reloaded.module.snapshot().reference?.branchedFrom,
-      unexpected: server.unexpected }).toEqual({
-      inPage: { status: "无法确认请求结果，请稍后检查。", exitsLocked: true, branchOpen: false },
-      view: { runId: NEW_RUN, conversationId: BRANCH, run: "completed", status: "", sending: false,
-        opening: undefined },
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, unexpected: [] });
-  });
-
-  it("starts no branch from a first message whose search after a reload found no Run", async () => {
-    const server = fakeServer();
-    const record = await settled(server);
-    record.module.branch(RUN);
-    command(server, () => json({}, 503));
-    record.send();
-    await until(() => !record.view().sending);
-    record.close();
-    server.serve(activityOf(treeRead.snapshot.snapshot_id), activity(id("199"), NEW_RUN));
-    const reloaded = begin(server, { storage: record.storage });
-    await until(() => reloaded.view().status === "请求结果仍待确认。你可以重新加载页面，或开始新对话。");
-    const pending = reloaded.module.snapshot().reference;
-
-    reloaded.module.branch(PRIOR);
-
-    expect({ same: reloaded.module.snapshot().reference === pending, message: pending?.message,
-      branchOpen: reloaded.module.snapshot().branchOpen, exitsLocked: reloaded.module.snapshot().exitsLocked,
-      unexpected: server.unexpected }).toEqual({ same: true, message: "Next.", branchOpen: false,
-      exitsLocked: false, unexpected: [] });
-  });
 
   it("starts no branch while a message waits for the save", async () => {
     const server = fakeServer();
@@ -3948,7 +2336,7 @@ describe("a branch of a Conversation", () => {
       await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
 
       expect({ shown: shape(record.module.snapshot().reference), unexpected: server.unexpected }).toEqual({
-        shown: { newIdentity: true, key: undefined, snapshot: undefined, runId: NEW_RUN, conversationId: BRANCH,
+        shown: { newIdentity: true, key: undefined, runId: NEW_RUN, conversationId: BRANCH,
           choice: undefined, branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: undefined,
           turns: [`${RUN}@${CONVERSATION}`] }, unexpected: [] });
     });

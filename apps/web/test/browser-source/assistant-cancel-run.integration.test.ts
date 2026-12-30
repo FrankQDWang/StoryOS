@@ -6,7 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
@@ -15,7 +15,6 @@ const RUN = "018f0000-0000-7001-8000-000000000c71";
 const CONVERSATION = agentRunFixture.conversation_id;
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 const CANCEL_ROUTE = `${PREFIX}/agent-runs/${RUN}/cancel`;
-const PENDING = "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 
 /** The status of the Run that the panel reads first. `unread` is a read that never answers. */
@@ -30,7 +29,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   seedProseRequest({
     scope, message: "Help with this passage.", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000000c72", idempotencyKey: "018f0000-0000-7001-8000-000000000c73",
-    snapshotId: "018f0000-0000-7001-8000-000000000c74", runId: RUN, conversationId: CONVERSATION,
+    runId: RUN, conversationId: CONVERSATION,
   });
   let cancelled = false;
   let lost = acknowledgement === "lost";
@@ -66,9 +65,6 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   };
   const panel = openPanelHost();
   const { host } = panel;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   const mount = async () => {
     await act(async () => {
       panel.root.render(createElement(WritingAssistantPanel, {
@@ -128,11 +124,11 @@ it.each([
     dispatch: "cancelled", retainedIntent: false });
 });
 
-it("sends the same cancellation one time again after a lost acknowledgement and a reload", async () => {
+it("sends the same cancellation again after a lost acknowledgement and a reload", async () => {
   const result = await cancelFrom("claimed", "lost");
 
   // While the stop request has no answer, the place of the send button is empty.
-  expect(result.unacknowledged).toEqual({ control: null, send: false, open: "true", fieldFocus: true, status: PENDING,
+  expect(result.unacknowledged).toEqual({ control: null, send: false, open: "true", fieldFocus: true, status: "正在确认任务操作…",
     dispatch: "claimed", retainedIntent: true });
   // The resend has the idempotency key and the body of the first request, so the Server gives its one Receipt.
   expect(result.commands).toHaveLength(2);

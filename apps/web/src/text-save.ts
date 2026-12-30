@@ -6,8 +6,8 @@ import { authorEditFits, authorEditUnitOf, candidateEditLimit, candidateUnit, ca
 import { canonicalValue } from "./canonical-value.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { contiguousUtf16Replace, flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
-import { isNoAnswer } from "./no-answer.ts";
-import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import { unanswered } from "./command-tries.ts";
+import { refusedByStoryOS } from "./refused-command.ts";
 import { unitsBetween } from "./text-difference.ts";
 import type { UnsavedText } from "./text-record.ts";
 
@@ -136,9 +136,6 @@ interface SendOptions {
 export type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
 const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
 
-/** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
-export const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
-  || commandRefusalCode(error) !== undefined && !refusedByStoryOS(error);
 const noAnswer = (error: unknown): SaveEnd => {
   if (unanswered(error)) return { kind: "no_answer" };
   throw error;

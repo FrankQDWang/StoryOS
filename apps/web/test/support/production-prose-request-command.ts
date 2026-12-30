@@ -101,8 +101,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(before.project_scope.owner_user_id, USER);
     const [firstBlock, secondBlock] = before.chapter.current_revision.blocks;
     assert.ok(firstBlock && secondBlock);
-    let posted = 0;
-    let delivery: "lost" | "historical" | "refused" = "lost";
+    // The keys of the messages that went to the Server. Each copy of one message has the same key.
+    const keys = new Set<string | undefined>();
+    let delivery: "lost" | "given" | "refused" = "lost";
     let admitted: CreateAgentRunResponse | undefined;
     await page.route((url) => url.pathname.endsWith("/agent-runs"), async (route) => {
       if (route.request().method() !== "POST") {
@@ -111,28 +112,28 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       }
       if (delivery === "refused") {
         await route.fulfill({ status: 404, contentType: "application/problem+json",
-          body: JSON.stringify({ code: "conversation_not_found" }) });
+          body: JSON.stringify({ schema_id: "storyos.problem.v1", code: "conversation_not_found", message: "No." }) });
         return;
       }
-      posted += 1;
+      keys.add(route.request().headers()["idempotency-key"]);
       const submitted = route.request().postDataJSON() as CreateAgentRunRequest;
       assert.deepEqual(submitted.create_agent_run_input.working_target,
         { kind: "current_chapter", chapter_id: chapterId });
       assert.deepEqual(submitted.create_agent_run_input.author_message,
-        { text: posted === 1 ? MESSAGE : CORRECTION });
+        { text: keys.size === 1 ? MESSAGE : CORRECTION });
       const response = await route.fetch();
       assert.equal(response.status(), 202);
       admitted = await response.json() as CreateAgentRunResponse;
       if (delivery === "lost") {
         await route.abort("failed");
       } else {
-        await route.fulfill({ status: 409, contentType: "application/problem+json",
-          body: JSON.stringify({ code: "historical_acknowledgement_unavailable" }) });
+        await route.fulfill({ response });
       }
     });
     await page.locator('[name="assistant-message"]').fill(MESSAGE);
     await page.locator(".composer button.send-button").click();
-    await page.locator('[data-assistant-dispatch="uncertain"]').waitFor();
+    await expect.poll(() => admitted?.effect.kind).toBe("admitted");
+    await page.locator('[data-assistant-dispatch="sending"]').waitFor();
     assert.ok(admitted !== undefined && admitted.effect.kind === "admitted");
     const runId = admitted.effect.run_id;
     const correlationId = admitted.correlation_id;
@@ -141,10 +142,11 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.ok(pendingRef);
     assert.equal(JSON.parse(pendingRef).correlationId, correlationId);
     assert.equal(await page.locator(".composer button.send-button").count(), 0);
+    delivery = "given";
     await page.reload();
     await page.locator('[data-assistant-run-id]').waitFor();
     await page.locator('[data-assistant-run-id="' + runId + '"]').waitFor();
-    assert.equal(posted, 1, "reload must not resubmit the request");
+    assert.equal(keys.size, 1, "a reload must send the same request");
     const queued = await getAgentRun({ ...options, runId });
     assert.equal(queued.run_id, runId);
     assert.equal(queued.conversation_id, admitted.conversation_id);
@@ -209,7 +211,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.reload();
     await page.locator('[data-assistant-dispatch="completed"]').waitFor();
     await page.locator(`[data-proposal-id="${firstProposalId}"]`).waitFor();
-    assert.equal(posted, 1);
+    assert.equal(keys.size, 1);
     const after = await getChapter({ ...options, chapterId });
     assert.deepEqual(after.chapter, before.chapter);
     assert.deepEqual(await page.locator("[data-manuscript-editor] > p").allTextContents(),
@@ -238,17 +240,20 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.locator(".composer button.send-button").click();
     await page.getByText("本次请求未被接收。请检查当前章节和写作助手状态。").waitFor();
     assert.equal(await page.locator("[data-assistant-run-id]").getAttribute("data-assistant-run-id"), runId);
-    assert.equal(posted, 1, "safe refusal must not admit duplicate work");
-    delivery = "historical";
+    assert.equal(keys.size, 1, "safe refusal must not admit duplicate work");
+    delivery = "lost";
+    admitted = undefined;
     await page.locator('[name="assistant-message"]').fill(CORRECTION);
     await page.locator(".composer button.send-button").click();
-    await page.getByText("原始回复无法恢复。请刷新后查看当前结果。").waitFor();
-    assert.ok(admitted !== undefined && admitted.effect.kind === "admitted");
-    const secondRunId = admitted.effect.run_id;
+    await expect.poll(() => admitted?.effect.kind).toBe("admitted");
+    const secondAnswer = admitted as CreateAgentRunResponse | undefined;
+    assert.ok(secondAnswer?.effect.kind === "admitted");
+    const secondRunId = secondAnswer.effect.run_id;
+    delivery = "given";
     assert.notEqual(secondRunId, runId);
     await page.reload();
     await page.locator('[data-assistant-run-id="' + secondRunId + '"]').waitFor();
-    assert.equal(posted, 2, "historical acknowledgement recovery must not resubmit");
+    assert.equal(keys.size, 2, "a reload must send the same request");
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const current = await getAgentRun({ ...options, runId: secondRunId });
       if (current.status === "completed") break;

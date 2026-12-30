@@ -25,7 +25,7 @@ it.each([
   seedProseRequest({
     scope, message: "Help with this passage.", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000000c72", idempotencyKey: "018f0000-0000-7001-8000-000000000c73",
-    snapshotId: "018f0000-0000-7001-8000-000000000c74", runId: RUN, conversationId: agentRunFixture.conversation_id,
+    runId: RUN, conversationId: agentRunFixture.conversation_id,
   });
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
