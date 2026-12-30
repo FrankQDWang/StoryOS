@@ -635,7 +635,7 @@ function ProjectEditorView({
   const setSwitchRecovery = (text: string | undefined) =>
     setShownSentence(text === undefined ? undefined : { text, untilAct: false });
   const showUntilAct = (text: string) => setShownSentence({ text, untilAct: true });
-  // An act of the author ends it: an Undo, input, another Chapter, a jump, a command of the tree, or a decision.
+  // An act of the author ends it: an Undo, input, a choice of a Chapter, a jump, a command of the tree, or a decision.
   const endUntilAct = () => setShownSentence((current) => current?.untilAct === true ? undefined : current);
   // The end of a step of the page takes each other sentence away.
   const keepUntilAct = () => setShownSentence((current) => current?.untilAct === true ? current : undefined);
@@ -1000,11 +1000,11 @@ function ProjectEditorView({
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
-    // The click ends the sentence of an earlier Undo. A selection that waited keeps the one of the Undo that it waited for.
-    if (!waited && chapterId !== selectedChapterIdRef.current) {
+    // A selection that waited keeps the sentence of the Undo that it waited for.
+    if (!waited) {
       endUntilAct();
       // A press takes nothing back in a Chapter that the author opens after it.
-      if (histories.presses.end()) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      if (chapterId !== selectedChapterIdRef.current && histories.presses.end()) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE);
     }
     // A selection waits until the reopen after an Author Undo, or after a change of the lock, ended.
     if (undoOpensRef.current !== undefined || readOnlyPart === editsProject(projectId)) {

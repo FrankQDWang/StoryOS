@@ -1,8 +1,8 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, LOCATION, RUN, SWITCH, VOLUME, openProposals, openWorkspace, searchMatch, seedRun,
-  useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, JUMP, P, PROPOSAL, READ_B, READ_C, LOCATION, RUN, SWITCH, VOLUME, openProposals, openWorkspace,
+  refusedSave, searchMatch, seedRun, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
@@ -466,4 +466,31 @@ it.each(["the Project", "a Chapter"] as const)("keeps the title field of %s with
   await userEvent.click(document.querySelector(".tree-footer")!, { position: { x: 1, y: 1 } });
   await frames(3);
   expect({ open, selection, inText: inText(page) }).toEqual({ open: true, selection: [2, 2], inText: false });
+});
+
+it("ends the sentence of a jump that failed at a click on the open Chapter, which reads nothing and moves no scroll", async () => {
+  const page = await start((server) => { suggestFromRun(server); server.refuse.add(READ_C); });
+  const left = await writesAt(page);
+  await click(JUMP);
+  await expect.poll(() => page.shown().alert).toBe("无法打开候选位置。");
+  await expect.poll(() => page.shown().editable).toBe(true);
+  await frames(3);
+  const requests = page.server.requests.length;
+  await userEvent.click(row(page, CHAPTER));
+  await expect.poll(() => page.shown().alert).toBeUndefined();
+  await frames(10);
+  expect([view(page), page.server.requests.slice(requests), page.server.switches]).toEqual([left.view, [], []]);
+});
+
+it("keeps 需要处理 and its reason at a click on the open Chapter", async () => {
+  const page = await start((server) => { server.saveAnswer = refusedSave; });
+  await writesAt(page);
+  await userEvent.keyboard("x");
+  await expect.poll(() => page.footer()).toBe("需要处理");
+  const failure = () => document.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
+  const shown = [page.footer(), failure(), page.shown()];
+  expect(failure()).toBeDefined();
+  await userEvent.click(row(page, CHAPTER));
+  await frames(10);
+  expect([page.footer(), failure(), page.shown()]).toEqual(shown);
 });

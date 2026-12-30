@@ -161,11 +161,6 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       await expect(page.locator('[data-manuscript-editor]')).toHaveAttribute('contenteditable', 'true');
       await page.unroute(proposalRoute);
       if (fault === 'decided') await page.unroute(currentRoute);
-      // The choice of another Chapter ends the sentence.
-      if (fault !== 'decided') {
-        await openChapter(chapters[0]!);
-        await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
-      }
       await openChapter(chapters[1]!);
       await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
       await expect(page.locator('.editor-panel [role="alert"]')).toHaveCount(0);
