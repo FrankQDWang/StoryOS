@@ -174,7 +174,7 @@ interface ProjectEditorHandle {
   showPlace: (place: JumpPlace) => void;
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
-  showRecovery: (sentence: string) => void;
+  showRecovery: (sentence: string | undefined) => void;
   /** An act of the author ends the sentence of an Author Undo, and an Undo whose command did not go out. */
   endUndo: (counted: boolean) => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
@@ -359,7 +359,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     else editor.current?.showRecovery(notApplied("恢复", act.item, end));
   };
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
-    begins: () => { actBegins({}); },
+    begins: (act) => {
+      actBegins({});
+      // The sentence of an earlier restore ends at the press of the next one.
+      if (act.kind === "restore") editor.current?.showRecovery(undefined);
+    },
     applied: (entry, action, open) => {
       const leaves = leavesOf(entry.act, currentChapterId);
       histories.acts.addCommand(entry, action, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
@@ -575,10 +579,13 @@ function ProjectEditorView({
   const deleteRunsRef = useRef(false);
   // The current Chapter changes.
   const structureInFlightRef = useRef(false);
-  // That, or a delete or a restore waits in the queue or runs.
+  // That, or a delete waits in the queue or runs.
   const removalWaits = (entries = authorQueue.snapshot().entries) => deleteRunsRef.current
-    || entries.some((entry) => isCommand(entry) && (entry.act.kind === "delete" || entry.act.kind === "restore"));
+    || entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
   const structureRuns = () => structureInFlightRef.current || removalWaits();
+  // The Server does not have the Chapter before the answer of its restore.
+  const restoreWaits = (chapterId: string, entries = authorQueue.snapshot().entries) =>
+    entries.some((entry) => isCommand(entry) && entry.act.kind === "restore" && entry.act.target === chapterId);
   // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen.
   const undoOpensRef = useRef<object>(undefined);
   useEffect(() => () => { undoOpensRef.current = undefined; }, []);
@@ -1033,7 +1040,7 @@ function ProjectEditorView({
     if (shown?.chapterId === chapterId) return waitFor({ chapterId, contents }, chapterId);
     // The save of its letters needs its Editor Session, so a later choice waits for that. So does one during an Undo.
     if (shown?.hasInput() === true || shown?.ofUndo === true) return waitFor({ chapterId, contents, place, press }, undefined);
-    if (press === undefined && removalWaits()) return waitFor({ chapterId, contents, place }, undefined);
+    if (press === undefined && (removalWaits() || restoreWaits(chapterId))) return waitFor({ chapterId, contents, place }, undefined);
     arrivals.leave();
     if (press !== undefined) {
       waitingStore.current = undefined;
@@ -1349,7 +1356,7 @@ function ProjectEditorView({
   // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
     if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureInFlightRef.current || removalWaits(entriesBeforeOpen())
-      || decisionsHold() || undoRuns(entriesBeforeOpen())
+      || restoreWaits(arriving.chapterId, entriesBeforeOpen()) || decisionsHold() || undoRuns(entriesBeforeOpen())
       || undoOpensRef.current !== undefined || catchUpRef.current !== undefined
       || state.editor.kind !== "editor-ready" || writing === undefined || !editsProject(projectId)) return;
     // The ⌘Z that showed it changed nothing, and the author typed nothing in it.

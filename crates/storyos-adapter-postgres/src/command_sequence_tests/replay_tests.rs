@@ -523,8 +523,9 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         &call.input.manuscript_object_id,
     );
     for (suffix, object_id, expected_tree_revision) in [
-        (0x5eab, chapter.as_str(), 4),
-        (0x5eac, chapter, 5),
+        (0x5eab, chapter.as_str(), 3),
+        (0x5eac, chapter, 4),
+        // A live Chapter is the goal of the command, also at the earlier tree revision.
         (0x5ead, chapter, 4),
         (0x5eae, MISSING_VOLUME, 5),
     ] {
@@ -620,9 +621,9 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::AcceptProposal, structural_applied),
             (CommandKind::AcceptProposal, refused),
             (CommandKind::AcceptProposal, structural_applied),
+            (CommandKind::RestoreManuscriptObject, conflicted),
             (CommandKind::RestoreManuscriptObject, structural_applied),
             (CommandKind::RestoreManuscriptObject, no_effect),
-            (CommandKind::RestoreManuscriptObject, conflicted),
             (CommandKind::RestoreManuscriptObject, refused),
         ]
     );

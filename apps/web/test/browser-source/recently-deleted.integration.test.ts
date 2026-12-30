@@ -250,6 +250,7 @@ it("gives an empty Volume back, and a Volume with its Chapter", async () => {
   await quiet();
   await click("[data-undo-delete]");
   await expect.poll(() => [volumes(), row(), expander()]).toEqual([["Volume A", "Volume B"], undefined, "最近删除 · 1"]);
+  expect(document.activeElement).toBe(element(`[data-volume-expand="${VOLUME_B}"]`));
   await quiet();
   expect([volumes(), titles()]).toEqual([["Volume A", "Volume B"], ["Chapter A", "Chapter B"]]);
 
@@ -293,11 +294,68 @@ it.each(["the restore of another tab", "another change of the tree", "a refusal"
   await expect.poll(() => [titles(), expander(), sentence()]).toEqual(isBack ? [NAMES, undefined, undefined]
     : [["Chapter A", "Chapter B"], "最近删除 · 1", "无法恢复章节。"]);
   if (before !== "another change of the tree") return;
-  // The page read the tree of now, so the next press applies.
+  // The page read the tree of now, so the next press applies. The sentence ends at that press.
   await quiet();
+  workspace.server.hold(restoreOf(CHAPTER_C));
   await restore(CHAPTER_C);
+  await expect.poll(() => [titles(), sentence()]).toEqual([NAMES, undefined]);
+  workspace.server.release(restoreOf(CHAPTER_C));
   await quiet();
-  expect(titles()).toEqual(NAMES);
+  expect([titles(), sentence()]).toEqual([NAMES, undefined]);
+});
+
+it("opens another Chapter at a click during a restore, and the restored one after the answer", async () => {
+  const workspace = await page();
+  await deletes(CHAPTER_C);
+  await quiet();
+  workspace.server.hold(restoreOf(CHAPTER_C));
+  await click("[data-undo-delete]");
+  await expect.poll(() => workspace.server.isHeld(restoreOf(CHAPTER_C))).toBe(true);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(workspace.ready).toMatchObject({ title: "Chapter B", body: "Beta", editable: true });
+  await userEvent.click(workspace.button(CHAPTER_C));
+  await frames(5);
+  expect([workspace.shown().title, workspace.server.isHeld(restoreOf(CHAPTER_C)), sentence()]).toEqual(["Chapter B", true, undefined]);
+  workspace.server.release(restoreOf(CHAPTER_C));
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
+  await quiet();
+  expect([titles(), sentence()]).toEqual([NAMES, undefined]);
+});
+
+it("reads the later text of another tab during a restore", async () => {
+  const workspace = await page((server) => { server.sessionBases = true; });
+  await deletes(CHAPTER_C);
+  await quiet();
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.hold(restoreOf(CHAPTER_C));
+  await workspace.typeAtEnd("!");
+  // The save of the letter goes before the restore, and it finds the later text.
+  await click("[data-undo-delete]");
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter A", body: "Base~", editable: true });
+  expect(workspace.server.isHeld(restoreOf(CHAPTER_C))).toBe(true);
+  workspace.server.release(restoreOf(CHAPTER_C));
+  await quiet();
+  expect([titles(), sentence()]).toEqual([NAMES, undefined]);
+});
+
+it.each(["撤销", "恢复"])("gives the focus to the row of the Chapter that %s gives back", async (name) => {
+  const workspace = await page();
+  await deletes(CHAPTER_B);
+  await deletes(CHAPTER_C);
+  await quiet();
+  const list = element(".tree-list")!;
+  if (name === "恢复") {
+    await expand();
+    list.style.maxHeight = "60px";
+    list.scrollTop = list.scrollHeight;
+    await restore(CHAPTER_B);
+  } else await click("[data-undo-delete]");
+  const back = workspace.button(name === "恢复" ? CHAPTER_B : CHAPTER_C);
+  expect(document.activeElement).toBe(back);
+  // The next 恢复 stays in view.
+  if (name === "恢复") expect(back.getBoundingClientRect().bottom).toBeLessThan(list.getBoundingClientRect().top);
+  await quiet();
+  expect([document.activeElement, workspace.shown().title]).toEqual([back, "Chapter A"]);
 });
 
 it("keeps the text of a late save in 本地恢复内容 after the Chapter came back", async () => {

@@ -67,8 +67,9 @@ reason_codes!(RestoreManuscriptObjectRefusal {
     InvalidObjectJoin => "invalid_object_join",
 });
 
-/// Classify one restore against the state of its target and the tree revision. The Current Chapter
-/// changes only in a Project with none.
+/// Classify one restore against the state of its target and the tree revision. A live target is the
+/// goal of the command, so it has no effect at each tree revision. The Current Chapter changes only
+/// in a Project with none.
 pub fn restore_manuscript_object(
     command: &RestoreManuscriptObject,
 ) -> RestoreManuscriptObjectResult {
@@ -77,14 +78,14 @@ pub fn restore_manuscript_object(
             RestoreManuscriptObjectRefusal::InvalidObjectJoin,
         );
     }
-    if command.expected_tree_revision != command.current_tree_revision {
-        return RestoreManuscriptObjectResult::Conflicted(
-            RestoreManuscriptObjectConflict::StaleTreeRevision,
-        );
-    }
     if command.target == RestoreTarget::Live {
         return RestoreManuscriptObjectResult::NoEffect(
             RestoreManuscriptObjectNoEffect::NotRemoved,
+        );
+    }
+    if command.expected_tree_revision != command.current_tree_revision {
+        return RestoreManuscriptObjectResult::Conflicted(
+            RestoreManuscriptObjectConflict::StaleTreeRevision,
         );
     }
     let opens = command.target == RestoreTarget::RemovedChapter && !command.has_current_chapter;

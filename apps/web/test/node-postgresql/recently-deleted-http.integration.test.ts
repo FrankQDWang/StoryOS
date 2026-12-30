@@ -51,12 +51,14 @@ test("a restored Chapter is in the statistics and the export as before its delet
   const input = async (): Promise<CommandInput<"restoreManuscriptObject">> => ({ path: { manuscriptObjectId: first }, request: {
     command_schema: "storyos.command.restore-manuscript-object.request.v1",
     restore_manuscript_object_input: { expected_tree_revision: await story.treeRevision(), ...story.binding() } } });
-  const restored = await story.send("restoreManuscriptObject", await input());
+  const request = await input();
+  const restored = await story.send("restoreManuscriptObject", request);
   assert.deepEqual(restored.response.effect, { kind: "authoritative_applied", manuscript_object_id: first, volume_id: story.volumeId,
     tree_revision: await story.treeRevision(), project_activity_position: (restored.response.effect as { project_activity_position: string })
       .project_activity_position });
   assert.deepEqual(await manuscript(), before);
   // The delete opened the second Chapter, and the restore keeps it open.
   assert.deepEqual(restored.response.project.open, { kind: "current_chapter", current_chapter_id: second });
-  assert.deepEqual((await story.send("restoreManuscriptObject", await input())).response.effect, { kind: "no_effect", reason: "not_removed" });
+  // Another tab restores it too. Its tree revision is the one from before the first restore.
+  assert.deepEqual((await story.send("restoreManuscriptObject", request)).response.effect, { kind: "no_effect", reason: "not_removed" });
 });

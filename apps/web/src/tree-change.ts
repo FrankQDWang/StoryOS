@@ -4,7 +4,7 @@ import type { ProjectOpenState } from "../../../generated/typescript/storyos-pub
 import { type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
-import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
+import { type AuthorAct, type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
 
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
@@ -50,7 +50,7 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
  */
 type TreeWork = { steps: QueueView["steps"]; applied: (entry: QueueEntry, action: string | null, open?: ProjectOpenState) => void } & (
   | { shown?: undefined }
-  | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void });
+  | { shown: Pick<ShownWork, "start">; read: () => void; begins: (act: AuthorAct) => void });
 
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
@@ -100,7 +100,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     lastDelete,
     add: (act, pressEnded, lost) => {
       if (refuses() || !queue.add(act, pressEnded, lost)) return false;
-      if (work.shown !== undefined) work.begins();
+      if (work.shown !== undefined) work.begins(act);
       startWorks();
       return true;
     },

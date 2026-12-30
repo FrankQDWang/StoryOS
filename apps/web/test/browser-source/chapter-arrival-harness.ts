@@ -317,7 +317,7 @@ export function arrivalServer() {
     /** Another tab does a command of the tree that the tree of this fake does not show. */
     treeElsewhere() { treeRevision += 1; server.act("tree"); },
     /** Another tab takes the latest action of the tree back. */
-    undoElsewhere() { actions.pop()!.back!(); },
+    undoElsewhere() { actions.pop()!.back!(); treeRevision += 1; },
     /** The base of the Editor Session `id` moves to its Chapter now, as at a command of that Session. */
     moveBase(id: string) {
       const base = bases.get(id);
@@ -956,11 +956,11 @@ export function arrivalServer() {
       const unchanged = (kind: "conflicted" | "no_effect", reason: string) => jsonResponse({ ...restoreFixture,
         project: { ...restoreFixture.project, open: open() }, effect: { kind, reason },
         receipt: { ...restoreFixture.receipt, result: kind, author_action_sequence: null } });
-      if (expectedTree() !== String(treeRevision)) return unchanged("conflicted", "stale_tree_revision");
       const isChapter = removed.has(restored);
       const volumeId = isChapter ? server.volumeOf[restored] ?? VOLUME : restored;
       const volume = removedVolumes.find(({ id }) => id === volumeId);
       if (isChapter ? texts[restored] !== undefined : volume === undefined) return unchanged("no_effect", "not_removed");
+      if (expectedTree() !== String(treeRevision)) return unchanged("conflicted", "stale_tree_revision");
       const [prior, wasEmpty] = [current, open().kind === "empty"];
       const author_action_sequence = treeAction(() => {
         if (isChapter) Reflect.deleteProperty(texts, restored);
