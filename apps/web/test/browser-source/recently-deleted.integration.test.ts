@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, VOLUME, openWorkspace, restoreOf } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, VOLUME, openWorkspace, restoreOf } from "./chapter-arrival-harness.ts";
 import { click, element, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
@@ -320,6 +320,32 @@ it("opens another Chapter at a click during a restore, and the restored one afte
   await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
   await quiet();
   expect([titles(), sentence()]).toEqual([NAMES, undefined]);
+});
+
+it("opens a new Chapter that came back only after the answer of its restore", async () => {
+  const workspace = await page();
+  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+  workspace.server.hold(create);
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(titles).toEqual([...NAMES, "New"]);
+  const id = all("[data-chapter-title]").at(-1)!.dataset.chapterId!;
+  await deletes(id);
+  workspace.server.hold(restoreOf(id));
+  await click("[data-undo-delete]");
+  // The page made the Chapter, so it shows it at the click.
+  await userEvent.click(workspace.button(id));
+  await expect.poll(() => workspace.shown().title).toBe("New");
+  const before = workspace.server.requests.filter((name) => name === SWITCH).length;
+  workspace.server.release(create);
+  await expect.poll(() => workspace.server.isHeld(restoreOf(id))).toBe(true);
+  await frames(5);
+  expect(workspace.server.requests.filter((name) => name === SWITCH).length).toBe(before);
+  workspace.server.release(restoreOf(id));
+  await expect.poll(workspace.ready).toMatchObject({ title: "New", editable: true });
+  await quiet();
+  expect([titles(), sentence()]).toEqual([[...NAMES, "New"], undefined]);
 });
 
 it("reads the later text of another tab during a restore", async () => {
