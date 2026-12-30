@@ -25,6 +25,8 @@ pub struct InputEstimateFacts<'a> {
     pub declared_target_texts: &'a [String],
     /// Whether the request names a prior response reference.
     pub names_prior_response: bool,
+    /// The earlier turns that the prior response has.
+    pub held_turns: crate::HeldTurns<'a>,
     /// The Decision of the prior response. A function output of one of its calls has the origin
     /// `PriorResponse`, and each other function output has the origin `EarlierStep`.
     pub prior_decision_id: Option<&'a str>,
@@ -52,6 +54,7 @@ impl<'a> InputEstimateFacts<'a> {
             record,
             declared_target_texts,
             names_prior_response: false,
+            held_turns: crate::HeldTurns::None,
             prior_decision_id: None,
             prior_input: PriorInput::Current,
             prior_response: PriorResponseCalls::Other,
@@ -69,17 +72,20 @@ struct RecordParts<'r> {
     current: Vec<&'r SelectedProjection>,
     /// The earlier author messages. The current input sends them with the author instruction.
     earlier_messages: Vec<&'r SelectedProjection>,
+    /// The messages of the earlier turns that the prior response does not have.
     earlier_turns: Vec<&'r SelectedProjection>,
     outputs: Vec<(&'r ToolResultSource, &'r SelectedProjection)>,
 }
 
 impl<'r> RecordParts<'r> {
-    fn of(record: &'r CurrentPassageAssemblyRecord) -> Self {
-        let (earlier_turns, others): (Vec<_>, Vec<_>) = (record.selected.iter())
+    fn of(record: &'r CurrentPassageAssemblyRecord, held_turns: crate::HeldTurns<'_>) -> Self {
+        let missing = message_ids(record, held_turns);
+        let (mut earlier_turns, others): (Vec<_>, Vec<_>) = (record.selected.iter())
             .filter(|item| !crate::is_function_output(record, item))
             .partition(|item| crate::is_earlier_turn(record, item));
         let (earlier_messages, current) =
             (others.into_iter()).partition(|item| crate::is_earlier_author_message(record, item));
+        earlier_turns.retain(|item| missing.contains(item.source_version.as_str()));
         Self {
             current,
             earlier_messages,
@@ -101,7 +107,7 @@ pub struct InputEstimate {
 
 /// The estimate of the input of the request of `facts`.
 pub fn estimate_input(facts: &InputEstimateFacts<'_>) -> InputEstimate {
-    let parts = RecordParts::of(facts.record);
+    let parts = RecordParts::of(facts.record, facts.held_turns);
     let input = value(facts, &parts);
     let tokens = sent_tokens(facts, &parts, &input);
     InputEstimate { input, tokens }
@@ -127,20 +133,26 @@ fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInpu
         context_full_input_only: (parts.current.iter())
             .map(|item| crate::is_conversation_skill(facts.record, item))
             .collect(),
-        earlier_turns: earlier_turns_selected(facts.record, parts),
+        earlier_turns: earlier_turns_selected(facts, parts),
         probe: false,
     })
 }
 
-/// Whether `record` has its earlier turns: a request sends them only when each source of the
-/// earlier turns is a selected item, as `earlier_turns_of` gives them.
-fn earlier_turns_selected(record: &CurrentPassageAssemblyRecord, parts: &RecordParts<'_>) -> bool {
-    let selected: std::collections::HashSet<&str> = (parts.earlier_turns.iter())
-        .map(|item| item.source_version.as_str())
-        .collect();
-    (record.operation_requirement.earlier_turns.as_ref()).is_some_and(|earlier| {
-        (earlier.sources.iter()).all(|source| selected.contains(source.message_id.as_str()))
-    })
+/// The identity of each message of the earlier turns that the prior response does not have.
+fn message_ids<'r>(
+    record: &'r CurrentPassageAssemblyRecord,
+    held_turns: crate::HeldTurns<'_>,
+) -> std::collections::HashSet<&'r str> {
+    (crate::earlier_turns::missing_sources(record, held_turns).iter())
+        .map(|source| source.message_id.as_str())
+        .collect()
+}
+
+/// Whether the request sends earlier turns: each message is a selected item, as
+/// `earlier_turns_of` gives them.
+fn earlier_turns_selected(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> bool {
+    let missing = message_ids(facts.record, facts.held_turns);
+    !missing.is_empty() && missing.len() == parts.earlier_turns.len()
 }
 
 /// The counted tokens of the text of `input` that the request of `facts` sends: the counted text

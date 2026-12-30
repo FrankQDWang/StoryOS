@@ -137,19 +137,15 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     for (const [suffix, disposition] of [
       ["4", "rebuilt"],
       ["5", "blocked"],
-      ["6", "unknown_create"],
     ] as const) {
       await openCase(suffix);
-      const priorId = await submit(disposition === "unknown_create"
-        ? "Help with this passage." : "Help with this passage. SCRIPT:reference-expires");
+      const priorId = await submit("Help with this passage. SCRIPT:reference-expires");
       await settleOnce();
       const prior = await inspect(priorId);
       assert.equal(prior.model_attempt.kind, "present");
       if (disposition !== "rebuilt") {
         await queryStoryOSPostgres(`UPDATE storyos.model_attempts
-          SET ${disposition === "blocked"
-            ? `payload = jsonb_set(payload, '{produced_binding,budget_exhausted}', 'true'::jsonb)`
-            : "dispatch_state = 'uncertain'"}
+          SET payload = jsonb_set(payload, '{produced_binding,budget_exhausted}', 'true'::jsonb)
           WHERE project_id = '${setup.projectId}'::uuid AND run_id = '${priorId}'::uuid
             AND attempt_role = 'decision';`);
       }
@@ -263,8 +259,8 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     assert.equal(blocked.model_attempt.kind, "absent");
     await page.reload();
     assert.deepEqual((await inspect(blockedId)).context, blocked.context);
-    await assertProjectReceipts(projectIds, { projects: 13, receipts: { createProject: 13, createVolume: 13, createChapter: 13,
-      updateProjectAssistance: 13, applyAuthorEdit: 4, createAgentRun: 19, cancelAgentRun: 2 }, authorActions: 30 });
+    await assertProjectReceipts(projectIds, { projects: 12, receipts: { createProject: 12, createVolume: 12, createChapter: 12,
+      updateProjectAssistance: 12, applyAuthorEdit: 4, createAgentRun: 17, cancelAgentRun: 2 }, authorActions: 28 });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

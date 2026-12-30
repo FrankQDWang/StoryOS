@@ -201,8 +201,7 @@ it("shows no 重新生成 when its press could not start, because the composer c
       ...counted(2, 2) });
   });
 
-// A waiting Run with no result is settled for the follow, and the Server counts it as in work: no 重新生成 (#2417).
-it("shows the sentence of a waiting Run with no result, and no 重新生成 on its turn", async () => {
+it("shows the sentence of a waiting Run with no result, and 重新生成 on its turn (#2656)", async () => {
   const watch = runWatchFake();
   const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
     first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
@@ -211,7 +210,7 @@ it("shows the sentence of a waiting Run with no result, and no 重新生成 on i
   await act(async () => { watch.last.send(answered(SECOND, "", "waiting")); });
   await expect.poll(() => panel.answers(panel.current())).toEqual([NO_RESULT_SENTENCE]);
 
-  expect(panel.row(panel.current())?.controls.includes("重新生成")).toBe(false);
+  expect(panel.row(panel.current())?.controls.includes("重新生成")).toBe(true);
 });
 
 it("sends 重新生成 with the shown effort, and shows the new version as a Run that works with the new count",

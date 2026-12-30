@@ -167,15 +167,18 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 ..value(vec![CURRENT])
             },
         ),
-        // The current input holds the earlier turns only when the request names no prior
-        // response and is no probe.
+        // The current input holds the earlier turns that the prior response does not have, and a
+        // probe sends none.
         (
             "earlier turns with a reference",
             RequestInputFacts {
                 earlier_turns: true,
                 ..continuation()
             },
-            value(vec![CURRENT]),
+            RequestInput {
+                earlier_turns: true,
+                ..value(vec![CURRENT])
+            },
         ),
         (
             "earlier turns with no reference",

@@ -203,7 +203,13 @@ fn the_threshold_is_eighty_percent_of_the_window_after_the_output_bound() {
 fn the_later_request_selects_the_summary_first_as_a_derived_summary() {
     let decision =
         crate::assemble_current_passage_context(&passage_assembly("Help again.", "Passage."));
-    let later = later_request_record(&decision, "compaction-1", "The author keeps the rain.", &[]);
+    let later = later_request_record(
+        &decision,
+        "compaction-1",
+        "The author keeps the rain.",
+        &[],
+        crate::HeldTurns::All,
+    );
     let first = &later.selected[0];
 
     assert_eq!(
@@ -340,6 +346,7 @@ fn the_phase_requests_compaction_from_the_threshold_or_the_host_fake_prefix() {
         decision: None,
         declared_target_texts: &[],
         prior_reported_tokens: prior,
+        held_turns: crate::HeldTurns::All,
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
@@ -405,6 +412,7 @@ fn the_text_of_overlapping_selection_references_counts_toward_compaction() {
             decision: Some(decision),
             declared_target_texts: &[],
             prior_reported_tokens: Some(780_000),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
@@ -448,6 +456,7 @@ fn the_host_fake_compacts_one_time_or_at_each_named_run_step() {
             decision: None,
             declared_target_texts: &[],
             prior_reported_tokens: None,
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
@@ -483,7 +492,13 @@ fn a_later_request_whose_full_input_reaches_the_window_is_too_long() {
     let targets = ["Target.".to_owned()];
     // The window after the output bound is 1,048,576 - 32,768 = 1,015,808 tokens.
     let too_long = |revision, summary_tokens| {
-        let mut later = later_request_record(&decision, "compaction-1", "Summary.", &[]);
+        let mut later = later_request_record(
+            &decision,
+            "compaction-1",
+            "Summary.",
+            &[],
+            crate::HeldTurns::All,
+        );
         later.selected[0].token_count = summary_tokens;
         super::later_request_too_long(
             revision,
@@ -540,7 +555,13 @@ fn the_full_input_of_a_later_request_counts_each_stub_and_not_its_exact_result()
         &candidates(crate::ToolResultForm::Exact),
     );
     let too_long = |form| {
-        let later = later_request_record(&decision, "compaction-1", "Summary.", &candidates(form));
+        let later = later_request_record(
+            &decision,
+            "compaction-1",
+            "Summary.",
+            &candidates(form),
+            crate::HeldTurns::All,
+        );
         super::later_request_too_long(
             crate::AGENT_PLAN_REGISTRATION.revision,
             crate::BudgetBounds::AgentPlanRequestV2.as_str(),
@@ -584,6 +605,7 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
         decision: Some(&decision),
         declared_target_texts: &[],
         prior_reported_tokens: Some(0),
+        held_turns: crate::HeldTurns::All,
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
@@ -615,6 +637,7 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             decision: Some(&decision),
             declared_target_texts: &[],
             prior_reported_tokens: Some(0),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: None,
             prior_input,
             prior_response,
@@ -664,6 +687,7 @@ fn the_expected_input_counts_the_outputs_of_the_calls_of_an_earlier_run() {
             decision: Some(&decision),
             declared_target_texts: &[],
             prior_reported_tokens: Some(0),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::EarlierRun,
@@ -710,6 +734,7 @@ fn the_expected_input_counts_the_memory_index_with_the_current_input() {
         decision: Some(&decision),
         declared_target_texts: &[],
         prior_reported_tokens: Some(0),
+        held_turns: crate::HeldTurns::All,
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
@@ -753,6 +778,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             decision: Some(decision),
             declared_target_texts: &[],
             prior_reported_tokens: Some(0),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
@@ -809,6 +835,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             "compaction-1",
             "Summary.",
             &candidates(crate::ToolResultForm::Stub),
+            crate::HeldTurns::All,
         );
         later.selected[0].token_count = summary_tokens;
         super::later_request_too_long(
@@ -856,6 +883,7 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             decision: Some(decision),
             declared_target_texts: &[],
             prior_reported_tokens: Some(0),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
@@ -914,6 +942,7 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             "compaction-1",
             "Summary.",
             &candidates(crate::ToolResultForm::Stub),
+            crate::HeldTurns::All,
         );
         later.selected[0].token_count = summary_tokens;
         super::later_request_too_long(

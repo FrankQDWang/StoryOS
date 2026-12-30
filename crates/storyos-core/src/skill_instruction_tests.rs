@@ -205,6 +205,7 @@ fn the_expected_input_counts_the_skill_and_catalog_text_only_when_the_request_se
             decision: Some(record),
             declared_target_texts: &[],
             prior_reported_tokens: Some(1_000),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
@@ -368,6 +369,7 @@ fn the_expected_input_counts_a_skill_of_the_conversation_only_in_a_full_input() 
             decision: Some(record),
             declared_target_texts: &[],
             prior_reported_tokens: Some(1_000),
+            held_turns: crate::HeldTurns::All,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Replaced,
             prior_response: crate::PriorResponseCalls::Other,
@@ -381,7 +383,13 @@ fn the_expected_input_counts_a_skill_of_the_conversation_only_in_a_full_input() 
     // The window after the output bound is 1,048,576 - 32,768 = 1,015,808 tokens. The summary
     // fills it to one token below the limit without the Skill of the Conversation.
     let too_long = |record: &CurrentPassageAssemblyRecord| {
-        let mut later = crate::later_request_record(record, "compaction-1", "Summary.", &[]);
+        let mut later = crate::later_request_record(
+            record,
+            "compaction-1",
+            "Summary.",
+            &[],
+            crate::HeldTurns::All,
+        );
         let others: u64 = selected.selected.iter().map(|item| item.token_count).sum();
         later.selected[0].token_count = 1_015_808 - others - 1;
         crate::later_request_too_long(

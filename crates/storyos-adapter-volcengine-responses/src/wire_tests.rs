@@ -187,6 +187,7 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         decision: Some(&decision),
         declared_target_texts: &target_texts,
         prior_reported_tokens: None,
+        held_turns: storyos_core::HeldTurns::All,
         prior_decision_id: None,
         prior_input: PriorInput::Current,
         prior_response: storyos_core::PriorResponseCalls::Other,

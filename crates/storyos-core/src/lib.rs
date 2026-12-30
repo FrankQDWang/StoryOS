@@ -176,8 +176,7 @@ pub use compact_active_context::{
 pub use continuation_input::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, PriorInput,
     PriorResponseCalls, ResponseAttemptFacts, ResponseAttemptRole, continuation_boundary_matches,
-    continuation_mapping_can_represent, latest_response_attempt, map_continuation_input,
-    prior_response_attempt,
+    continuation_mapping_can_represent, map_continuation_input, prior_response_attempt,
 };
 pub use create_admission::{
     CreateAdmission, CreateAdmissionFacts, RegistrationRoute, RouteFacts, admit_create,
@@ -223,8 +222,8 @@ pub use earlier_author_messages::{
 };
 pub use earlier_turns::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, assemble_earlier_turns, earlier_turns_of,
-    is_earlier_turn, remove_earlier_turns, select_earlier_turns,
+    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, HeldTurns, NoAnswer, UnansweredTurn,
+    assemble_earlier_turns, earlier_turns_of, is_earlier_turn, select_earlier_turns,
 };
 pub use embedding_request::{
     AGENT_PLAN_EMBEDDING_REGISTRATION, EMBEDDING_DIMENSIONS, EMBEDDING_REQUEST_BOUNDS,

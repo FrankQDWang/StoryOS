@@ -9,7 +9,7 @@ import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c61";
 const ATTEMPT = "018f0000-0000-7001-8000-000000000c62";
-const NO_RESULT = "没有收到这次的结果，正文没有改动。请开始新对话重试。";
+const NO_RESULT = "没有收到这次的结果，正文没有改动。请重新发送。";
 
 const retrieval = {
   kind: "present", reconciliation_id: "018f0000-0000-7001-8000-000000000c63", disposition: "kept_unknown",
@@ -26,20 +26,21 @@ const successor = (disposition: string) => ({
 });
 
 it.each([
-  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, false],
+  ["an unknown outcome that waits", { status: "waiting", original_result_retrieval: retrieval }, NO_RESULT, true],
   ["a paused successor", { status: "paused", original_result_retrieval: retrieval,
-    unknown_create_successor: successor("paused") }, NO_RESULT, false],
+    unknown_create_successor: successor("paused") }, NO_RESULT, true],
   // A continuation whose ToolCall effect is unknown pauses before its fence (ADR 0088).
   ["a paused continuation successor", { status: "paused", original_result_retrieval: retrieval,
     unknown_create_successor: { ...successor("paused"), pause_reason: "unresolved_effect",
-      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT, false],
+      predecessor_fenced: false, allowance_consumed: false } }, NO_RESULT, true],
   ["a successor with no result", { status: "completed", original_result_retrieval: retrieval,
     unknown_create_successor: successor("dispatched") }, NO_RESULT, true],
   // A `finish` call with an empty answer gives the Run no result (ADR 0111).
   ["a completed Run with no result", { status: "completed" }, NO_RESULT, true],
+  // The Server gave this refusal before #2656. An old record keeps its sentence.
   ["a request after one with no result", { status: "refused",
     decision: { kind: "execution_refused", capability: "expiry_rebuild_unknown_create" } },
-  "上一条请求还没有结果，请开始新对话。", false],
+  "上一条请求还没有结果，请开始新对话。", true],
   ["a request that the model destination refused", { status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" } },
   "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。", true],

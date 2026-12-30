@@ -9,7 +9,7 @@ use storyos_core::{
 };
 use uuid::Uuid;
 
-use crate::agent_run_continuation::{current_identity, parse_identity};
+use crate::agent_run_continuation::current_identity;
 use crate::agent_run_successor::read_error;
 use crate::agent_run_work::{RunPhaseRow, complete_unavailable};
 
@@ -59,72 +59,43 @@ pub(crate) async fn plan_expiry_rebuild(
     if run_has_decision_attempt(client, claim).await? {
         return Ok(ExpiryAdmission::Dispatch(None));
     }
-    let Some(prior) = load_latest_attempt(client, claim, conversation_id).await? else {
+    let prior = crate::agent_run_continuation::load_prior_binding(client, claim, conversation_id);
+    let Some(prior) = prior
+        .await?
+        .filter(|prior| prior.reference != ContinuationReferenceCondition::Usable)
+    else {
         return Ok(ExpiryAdmission::Dispatch(None));
     };
-    let payload =
-        serde_json::from_str::<serde_json::Value>(&prior.payload).map_err(complete_unavailable)?;
-    let identity = payload.get("produced_binding").and_then(parse_identity);
-    let reference = if prior.dispatch_state == "uncertain" {
-        ContinuationReferenceCondition::UnknownCreate
-    } else {
-        match payload
-            .pointer("/produced_binding/reference_condition")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some("confirmed_expired") => ContinuationReferenceCondition::ConfirmedExpired,
-            Some("confirmed_unusable") => ContinuationReferenceCondition::ConfirmedUnusable,
-            _ => ContinuationReferenceCondition::Usable,
-        }
-    };
-    if matches!(reference, ContinuationReferenceCondition::Usable) {
-        return Ok(ExpiryAdmission::Dispatch(None));
-    }
     let current = assistance
         .map(|record| current_identity(claim, conversation_id, record, tool_exposure_digest));
     let decision = decide_confirmed_expiry_rebuild(&ExpiryRebuildFacts {
-        reference,
-        prior_submissions_settled: prior.dispatch_state == "settled"
-            && matches!(prior.run_status.as_str(), "completed" | "cancelled"),
-        predecessor_fenced: prior.run_status == "cancelled",
-        same_processing_boundary: match (&current, &identity) {
-            (Some(current), Some(prior_identity)) => {
-                continuation_boundary_matches(current, prior_identity)
-            }
-            _ => false,
-        },
+        reference: prior.reference,
+        same_processing_boundary: (current.as_ref())
+            .is_some_and(|current| continuation_boundary_matches(current, &prior.identity)),
         current_authority: matches!(
             assistance.map(|record| record.availability),
             Some(AssistanceAvailability::Available)
         ),
-        budget_covers_submission: !payload
-            .pointer("/produced_binding/budget_exhausted")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
+        budget_covers_submission: !prior.budget_exhausted,
         required_input_present: sufficiency == "complete" && !author_message.is_empty(),
-        covered_copy_restricted: identity
-            .as_ref()
-            .is_some_and(|prior_identity| prior_identity.covered_copy_restricted),
+        covered_copy_restricted: prior.identity.covered_copy_restricted,
         ordinary_correction: true,
         effective_model_context_changed: true,
-        predecessor_terminal: prior.run_status == "completed",
+        predecessor_terminal: true,
     });
     let draft = RecoveryDraft {
         recovery_id: Uuid::now_v7().to_string(),
         predecessor_run_id: prior.run_id,
         predecessor_attempt_id: prior.attempt_id,
-        predecessor_binding_id: prior.binding_id,
+        predecessor_binding_id: Some(prior.binding_id),
         disposition: match decision.disposition {
             ExpiryRebuildDisposition::NotApplicable => "not_applicable",
-            ExpiryRebuildDisposition::UnknownCreate => "unknown_create",
             ExpiryRebuildDisposition::Blocked(_) => "blocked",
             ExpiryRebuildDisposition::Rebuilt => "rebuilt",
         },
         block_reason: match decision.disposition {
             ExpiryRebuildDisposition::Blocked(reason) => Some(block_labels(reason).0),
-            ExpiryRebuildDisposition::NotApplicable
-            | ExpiryRebuildDisposition::UnknownCreate
-            | ExpiryRebuildDisposition::Rebuilt => None,
+            ExpiryRebuildDisposition::NotApplicable | ExpiryRebuildDisposition::Rebuilt => None,
         },
         run_step_id: None,
         model_invocation_id: None,
@@ -136,7 +107,6 @@ pub(crate) async fn plan_expiry_rebuild(
         ExpiryRebuildDisposition::NotApplicable => {
             return Ok(ExpiryAdmission::Dispatch(None));
         }
-        ExpiryRebuildDisposition::UnknownCreate => "expiry_rebuild_unknown_create",
         ExpiryRebuildDisposition::Blocked(reason) => block_labels(reason).1,
         ExpiryRebuildDisposition::Rebuilt if decision.new_run_step_and_invocation => {
             let model_invocation_id = Uuid::now_v7().to_string();
@@ -259,6 +229,7 @@ pub(crate) async fn load_reference_recovery(
     let disposition = match row.get::<_, String>(1).as_str() {
         "rebuilt" => ReferenceRecoveryDisposition::Rebuilt,
         "blocked" => ReferenceRecoveryDisposition::Blocked,
+        // A Run from before issue 2656.
         "unknown_create" => ReferenceRecoveryDisposition::UnknownCreate,
         _ => {
             return Err(read_error(std::io::Error::other(
@@ -284,15 +255,6 @@ pub(crate) async fn load_reference_recovery(
     }))
 }
 
-struct LatestAttempt {
-    attempt_id: String,
-    binding_id: Option<String>,
-    dispatch_state: String,
-    payload: String,
-    run_id: String,
-    run_status: String,
-}
-
 async fn run_has_decision_attempt(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -315,87 +277,8 @@ async fn run_has_decision_attempt(
     Ok(row.get(0))
 }
 
-/// The latest Attempt of an earlier Run on the path of the claimed Run, in its Conversation (ADR
-/// 0137): the last decision Attempt, or its successor when Core gives the successor the latest
-/// response (ADR 0088).
-async fn load_latest_attempt(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-    conversation_id: &str,
-) -> Result<Option<LatestAttempt>, CompleteAgentRunError> {
-    let rows = client
-        .query(
-            concat!(
-                "WITH latest AS (
-               SELECT attempt.run_id, attempt.decision_position
-                 FROM ",
-                crate::agent_run_path::run_path_rows!(
-                    "$1::text::uuid",
-                    "$2::text::uuid",
-                    "$4::text::uuid"
-                ),
-                " AS path
-                 JOIN storyos.model_attempts AS attempt
-                   ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                      ($1::text::uuid, $2::text::uuid, path.run_id)
-                WHERE path.depth > 0
-                  AND attempt.conversation_id = $3::text::uuid
-                  AND attempt.attempt_role = 'decision'
-                ORDER BY path.depth, attempt.decision_position DESC
-                LIMIT 1)
-             SELECT attempt.attempt_role, attempt.continuation_binding_id IS NOT NULL,
-                    false, run.status = 'completed',
-                    attempt.decision_position = run.active_decision_position,
-                    attempt.dispatch_state = 'settled'
-                    AND NOT attempt.payload ?| array['rejection', 'submission'],
-                    attempt.model_attempt_id::text, attempt.continuation_binding_id::text,
-                    attempt.dispatch_state, attempt.payload::text, run.run_id::text, run.status
-               FROM latest
-               JOIN storyos.model_attempts AS attempt
-                 ON (attempt.owner_user_id, attempt.project_id, attempt.run_id,
-                     attempt.decision_position) =
-                    ($1::text::uuid, $2::text::uuid, latest.run_id, latest.decision_position)
-               JOIN storyos.agent_runs AS run
-                 ON (run.owner_user_id, run.project_id, run.run_id) =
-                    (attempt.owner_user_id, attempt.project_id, attempt.run_id)
-              WHERE attempt.attempt_role IN ('decision', 'successor')
-              ORDER BY attempt.attempt_role = 'successor' DESC"
-            ),
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &conversation_id,
-                &claim.run_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    let facts = rows
-        .iter()
-        .map(crate::agent_run_continuation::response_attempt_facts)
-        .collect::<Result<Vec<_>, _>>()?;
-    let Some(row) = storyos_core::latest_response_attempt(&facts).map(|index| &rows[index]) else {
-        return Ok(None);
-    };
-    Ok(Some(LatestAttempt {
-        attempt_id: row.get(6),
-        binding_id: row.get(7),
-        dispatch_state: row.get(8),
-        payload: row.get(9),
-        run_id: row.get(10),
-        run_status: row.get(11),
-    }))
-}
-
 fn block_labels(reason: ExpiryRebuildBlock) -> (&'static str, &'static str) {
     match reason {
-        ExpiryRebuildBlock::PriorSubmissionUnsettled => (
-            "prior_submission_unsettled",
-            "expiry_rebuild_prior_submission_unsettled",
-        ),
-        ExpiryRebuildBlock::FencedPredecessor => {
-            ("fenced_predecessor", "expiry_rebuild_fenced_predecessor")
-        }
         ExpiryRebuildBlock::ProcessingBoundaryChanged => (
             "processing_boundary_changed",
             "expiry_rebuild_processing_boundary_changed",

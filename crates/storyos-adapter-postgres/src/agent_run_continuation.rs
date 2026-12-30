@@ -4,8 +4,9 @@ use storyos_application::{
 };
 use storyos_core::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput,
-    HOST_FAKE_MAPPING_REVISION, ModelRegistration, ResponseAttemptFacts, ResponseAttemptRole,
-    ToolExposure, continuation_mapping_can_represent, map_continuation_input, model_registration,
+    ContinuationReferenceCondition, HOST_FAKE_MAPPING_REVISION, ModelRegistration,
+    ResponseAttemptFacts, ResponseAttemptRole, ToolExposure, continuation_mapping_can_represent,
+    map_continuation_input, model_registration,
 };
 
 pub(crate) struct ContinuationWire {
@@ -49,7 +50,7 @@ pub(crate) async fn decide_continuation(
                 .is_some_and(ModelRegistration::continues),
         prior_reference_unusable: prior
             .as_ref()
-            .is_some_and(|loaded| loaded.confirmed_unusable),
+            .is_some_and(|loaded| loaded.reference != ContinuationReferenceCondition::Usable),
     });
     let (prior_binding_id, prior_input) = match mapping {
         ContinuationInputMapping::Incremental => (
@@ -230,13 +231,17 @@ pub(crate) fn current_identity(
     }
 }
 
-struct LoadedPrior {
-    binding_id: String,
-    identity: ContinuationIdentity,
-    confirmed_unusable: bool,
+/// The settled response that a request of the claimed Run can continue.
+pub(crate) struct LoadedPrior {
+    pub binding_id: String,
+    pub attempt_id: String,
+    pub run_id: String,
+    pub identity: ContinuationIdentity,
+    pub reference: ContinuationReferenceCondition,
+    pub budget_exhausted: bool,
 }
 
-async fn load_prior_binding(
+pub(crate) async fn load_prior_binding(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     conversation_id: &str,
@@ -314,7 +319,7 @@ async fn load_prior_binding(
     let attempt_id: &str = row.get(/*idx*/ 6);
     let row = client
         .query_one(
-            "SELECT continuation_binding_id::text, (payload->'produced_binding')::text
+            "SELECT continuation_binding_id::text, (payload->'produced_binding')::text, run_id::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND model_attempt_id = $3::text::uuid",
@@ -335,23 +340,27 @@ async fn load_prior_binding(
     let Some(identity) = parse_identity(&produced) else {
         return Ok(None);
     };
-    let confirmed_unusable = matches!(
-        produced
-            .get("reference_condition")
-            .and_then(serde_json::Value::as_str),
-        Some("confirmed_expired" | "confirmed_unusable")
-    );
+    let reference = match (produced.get("reference_condition")).and_then(serde_json::Value::as_str)
+    {
+        Some("confirmed_expired") => ContinuationReferenceCondition::ConfirmedExpired,
+        Some("confirmed_unusable") => ContinuationReferenceCondition::ConfirmedUnusable,
+        _ => ContinuationReferenceCondition::Usable,
+    };
     Ok(Some(LoadedPrior {
         binding_id,
+        attempt_id: attempt_id.to_owned(),
+        run_id: row.get(/*idx*/ 2),
         identity,
-        confirmed_unusable,
+        reference,
+        budget_exhausted: (produced.get("budget_exhausted")).and_then(serde_json::Value::as_bool)
+            == Some(true),
     }))
 }
 
 /// The Core facts of a stored decision or successor Attempt. The row starts with its role,
 /// whether it is bound, of the Run of the request, of a completed Run, at the last RunStep, and
 /// whether it responded.
-pub(crate) fn response_attempt_facts(
+fn response_attempt_facts(
     row: &tokio_postgres::Row,
 ) -> Result<ResponseAttemptFacts, CompleteAgentRunError> {
     let role = match row.get::<_, &str>(/*idx*/ 0) {

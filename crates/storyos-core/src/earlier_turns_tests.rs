@@ -1,10 +1,10 @@
 use super::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, assemble_earlier_turns, earlier_turns_of,
+    EarlierTurnSource, EarlierTurns, HeldTurns, NoAnswer, assemble_earlier_turns, earlier_turns_of,
     select_earlier_turns,
 };
 use crate::shared_tests::passage_assembly;
-use crate::{ContextSourceClass, assemble_current_passage_context};
+use crate::{ContextSourceClass, assemble_current_passage_context, count_context_item_tokens};
 
 fn turn(run_id: &str, messages: &[(EarlierMessageKind, String)]) -> EarlierTurn {
     EarlierTurn {
@@ -18,6 +18,7 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, String)]) -> EarlierTurn 
                 text: text.clone(),
             })
             .collect(),
+        no_answer: None,
     }
 }
 
@@ -93,17 +94,23 @@ fn a_turn_with_a_message_above_the_item_limit_ends_the_selection() {
     );
 }
 
-/// ADR 0102: a completed Run with no final answer text gives only its messages
-/// of the author, the Host keeps each turn when all fit, and the record gives the same turns back.
+/// ADR 0102: a turn with no final answer keeps the messages of the author and its reason, the Host
+/// keeps each turn when all fit, and the record gives the same turns back.
 #[test]
-fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
+fn a_turn_with_no_final_answer_has_the_messages_of_the_author_and_the_reason() {
+    let unanswered = |run_id, messages: &[_], reason| EarlierTurn {
+        no_answer: Some(reason),
+        ..turn(run_id, messages)
+    };
     let turns = vec![
-        turn(
+        unanswered(
             "run-1",
             &[author("Look at the inn."), author("Only the inn.")],
+            NoAnswer::Stopped,
         ),
+        unanswered("run-2", &[author("Name it.")], NoAnswer::NotReceived),
         turn(
-            "run-2",
+            "run-3",
             &[author("Who is Mara?"), answer("Mara keeps the inn.")],
         ),
     ];
@@ -116,7 +123,7 @@ fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
         .collect();
 
     assert_eq!(
-        (earlier_turns_of(&record), classes),
+        (earlier_turns_of(&record, HeldTurns::None), classes),
         (
             Some(EarlierTurns {
                 turns,
@@ -125,6 +132,7 @@ fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
             vec![
                 (ContextSourceClass::AuthorInstruction, "Look at the inn."),
                 (ContextSourceClass::AuthorInstruction, "Only the inn."),
+                (ContextSourceClass::AuthorInstruction, "Name it."),
                 (ContextSourceClass::AuthorInstruction, "Who is Mara?"),
                 (ContextSourceClass::EarlierAnswer, "Mara keeps the inn."),
             ]
@@ -136,14 +144,17 @@ fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
 /// earlier turns, so its expected input does not count them. A full input sends them, so its
 /// check counts them.
 #[test]
-fn the_expected_input_counts_the_earlier_turns_only_in_a_full_input() {
+fn the_expected_input_counts_the_earlier_turns_that_the_prior_response_does_not_have() {
     let plain = assemble_current_passage_context(&passage_assembly("Help.", "Passage."));
     let mut with_turns = plain.clone();
     assemble_earlier_turns(
         &mut with_turns,
-        &select_earlier_turns(vec![turn("run-1", &[author("Who?"), answer("Mara.")])]),
+        &select_earlier_turns(vec![
+            turn("run-1", &[author("Who?"), answer("Mara.")]),
+            turn("run-2", &[author("Name the inn.")]),
+        ]),
     );
-    let sent = |record: &crate::CurrentPassageAssemblyRecord| {
+    let sent = |record: &crate::CurrentPassageAssemblyRecord, held_turns| {
         crate::CompactionTrigger::from_facts(&crate::CompactionRequestFacts {
             model_registration_revision: crate::AGENT_PLAN_REGISTRATION.revision,
             budget_bounds: crate::BudgetBounds::AgentPlanRequestV2.as_str(),
@@ -151,6 +162,7 @@ fn the_expected_input_counts_the_earlier_turns_only_in_a_full_input() {
             decision: Some(record),
             declared_target_texts: &[],
             prior_reported_tokens: Some(1_000),
+            held_turns,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Replaced,
             prior_response: crate::PriorResponseCalls::Other,
@@ -180,9 +192,87 @@ fn the_expected_input_counts_the_earlier_turns_only_in_a_full_input() {
     };
 
     // Only the full input with the earlier turns is too long. The check of a request that
-    // continues a prior response is the compaction trigger, which does not count them.
+    // continues a prior response is the compaction trigger, which counts only the turns after the
+    // Run of the response.
+    let inn = count_context_item_tokens("Name the inn.");
     assert_eq!(
-        (sent(&with_turns), [too_long(&plain), too_long(&with_turns)]),
-        (sent(&plain), [[false, false], [true, false]])
+        (
+            sent(&with_turns, HeldTurns::All),
+            sent(&with_turns, HeldTurns::Through("run-1")),
+            [too_long(&plain), too_long(&with_turns)]
+        ),
+        (
+            sent(&plain, HeldTurns::All),
+            sent(&plain, HeldTurns::All) + inn,
+            [[false, false], [true, false]]
+        )
+    );
+}
+
+/// The turns that a request sends are the turns that its prior response does not have. The later
+/// request of a compaction keeps the same turns, and its earlier messages do not repeat them.
+#[test]
+fn a_request_sends_the_turns_that_its_prior_response_does_not_have() {
+    let stopped = EarlierTurn {
+        no_answer: Some(NoAnswer::Stopped),
+        ..turn("run-2", &[author("Name the inn.")])
+    };
+    let answered = turn("run-1", &[author("Who?"), answer("Mara.")]);
+    let mut record = assemble_current_passage_context(&passage_assembly("Help.", "Passage."));
+    assemble_earlier_turns(
+        &mut record,
+        &EarlierTurns {
+            turns: vec![answered.clone(), stopped.clone()],
+            older_turns_left_out: true,
+        },
+    );
+    let sent = |turns: &[&EarlierTurn], older_turns_left_out| {
+        Some(EarlierTurns {
+            turns: turns.iter().copied().cloned().collect(),
+            older_turns_left_out,
+        })
+    };
+    let messages: Vec<_> = (answered.messages.iter().take(1))
+        .chain(&stopped.messages)
+        .map(|message| crate::EarlierAuthorMessage {
+            source: crate::EarlierAuthorMessageSource {
+                run_id: message.source.run_id.clone(),
+                message_id: message.source.message_id.clone(),
+            },
+            text: message.text.clone(),
+        })
+        .collect();
+    let held = HeldTurns::Through("run-1");
+    let mut later = crate::later_request_record(&record, "compaction-1", "Summary.", &[], held);
+    crate::keep_earlier_author_messages(&mut later, &messages);
+    let kept: Vec<_> = (later.selected.iter())
+        .filter(|item| crate::is_earlier_author_message(&later, item))
+        .map(|item| item.content.as_str())
+        .collect();
+
+    assert_eq!(
+        (
+            [
+                HeldTurns::None,
+                held,
+                HeldTurns::Through("run-2"),
+                HeldTurns::Through("a Run that the limit left out"),
+                HeldTurns::All,
+            ]
+            .map(|held| earlier_turns_of(&record, held)),
+            earlier_turns_of(&later, HeldTurns::None),
+            kept
+        ),
+        (
+            [
+                sent(&[&answered, &stopped], true),
+                sent(&[&stopped], false),
+                None,
+                sent(&[&answered, &stopped], true),
+                None,
+            ],
+            sent(&[&stopped], false),
+            vec!["Who?"]
+        )
     );
 }

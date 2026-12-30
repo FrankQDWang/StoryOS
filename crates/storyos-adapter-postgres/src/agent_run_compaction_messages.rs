@@ -7,10 +7,10 @@ use storyos_core::{
 
 use super::{CompactionState, complete_unavailable, unavailable};
 
-/// The author message and each steering input that a RunStep read, of each earlier completed Run
-/// on the path that ends at the claimed Run (ADR 0137), oldest first. The prior response chain
-/// holds only completed Runs, and the first request of a branch has the earlier turns of the
-/// path, so these messages are the messages that the summary covers.
+/// The messages of the author in each earlier turn on the path that ends at the claimed Run
+/// (ADR 0137, `earlier_turns::sent_turn`), oldest first. The prior response chain has the turns
+/// that it answered, and its first request has the turns before them, so these messages are the
+/// messages that the summary covers.
 pub(super) async fn load(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -30,20 +30,12 @@ pub(super) async fn load(
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
                     (run.owner_user_id, run.project_id, path.run_id)
-                AND earlier.status = 'completed'
-              CROSS JOIN LATERAL (
-                SELECT earlier.run_id::text AS message_id, earlier.author_message AS text,
-                       -1::numeric AS position
-                UNION ALL
-                SELECT input.payload->>'steering_input_id', input.payload->>'author_message',
-                       (input.payload->>'input_position')::numeric
-                  FROM storyos.project_activity_event_payloads AS input
-                 WHERE (input.owner_user_id, input.project_id) =
-                       (earlier.owner_user_id, earlier.project_id)
-                   AND input.event_kind = 'agent_run_steering_retained'
-                   AND input.payload->>'run_id' = earlier.run_id::text
-                   AND (input.payload->>'input_position')::numeric <=
-                       earlier.active_decision_position
+                AND ",
+                crate::create_agent_run::earlier_turns::sent_turn!("earlier"),
+                "
+              CROSS JOIN LATERAL (",
+                crate::create_agent_run::earlier_turns::turn_author_messages!("earlier"),
+                "
               ) AS message
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
                 AND run.run_id = $3::text::uuid

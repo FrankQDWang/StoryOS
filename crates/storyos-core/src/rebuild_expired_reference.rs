@@ -5,13 +5,10 @@ pub enum ContinuationReferenceCondition {
     Usable,
     ConfirmedExpired,
     ConfirmedUnusable,
-    UnknownCreate,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExpiryRebuildBlock {
-    PriorSubmissionUnsettled,
-    FencedPredecessor,
     ProcessingBoundaryChanged,
     AuthorityMissing,
     BudgetInsufficient,
@@ -21,7 +18,6 @@ pub enum ExpiryRebuildBlock {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExpiryRebuildDisposition {
     NotApplicable,
-    UnknownCreate,
     Blocked(ExpiryRebuildBlock),
     Rebuilt,
 }
@@ -29,8 +25,6 @@ pub enum ExpiryRebuildDisposition {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpiryRebuildFacts {
     pub reference: ContinuationReferenceCondition,
-    pub prior_submissions_settled: bool,
-    pub predecessor_fenced: bool,
     pub same_processing_boundary: bool,
     pub current_authority: bool,
     pub budget_covers_submission: bool,
@@ -52,7 +46,7 @@ pub struct ExpiryRebuildDecision {
     pub predecessor_stays_terminal: bool,
 }
 
-/// Admit one fresh assembly, or block, without treating unknown create as expiry.
+/// Admits one fresh assembly after a confirmed expiry, or blocks it.
 pub fn decide_confirmed_expiry_rebuild(facts: &ExpiryRebuildFacts) -> ExpiryRebuildDecision {
     let idle = ExpiryRebuildDecision {
         disposition: ExpiryRebuildDisposition::NotApplicable,
@@ -67,17 +61,9 @@ pub fn decide_confirmed_expiry_rebuild(facts: &ExpiryRebuildFacts) -> ExpiryRebu
     };
     match facts.reference {
         ContinuationReferenceCondition::Usable => idle,
-        ContinuationReferenceCondition::UnknownCreate => ExpiryRebuildDecision {
-            disposition: ExpiryRebuildDisposition::UnknownCreate,
-            ..idle
-        },
         ContinuationReferenceCondition::ConfirmedExpired
         | ContinuationReferenceCondition::ConfirmedUnusable => {
-            let reason = if !facts.prior_submissions_settled {
-                Some(ExpiryRebuildBlock::PriorSubmissionUnsettled)
-            } else if facts.predecessor_fenced {
-                Some(ExpiryRebuildBlock::FencedPredecessor)
-            } else if !facts.same_processing_boundary {
+            let reason = if !facts.same_processing_boundary {
                 Some(ExpiryRebuildBlock::ProcessingBoundaryChanged)
             } else if !facts.current_authority {
                 Some(ExpiryRebuildBlock::AuthorityMissing)

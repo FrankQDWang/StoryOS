@@ -6,8 +6,6 @@ use super::{
 fn ready(reference: ContinuationReferenceCondition) -> ExpiryRebuildFacts {
     ExpiryRebuildFacts {
         reference,
-        prior_submissions_settled: true,
-        predecessor_fenced: false,
         same_processing_boundary: true,
         current_authority: true,
         budget_covers_submission: true,
@@ -21,17 +19,6 @@ fn ready(reference: ContinuationReferenceCondition) -> ExpiryRebuildFacts {
 
 fn decide(facts: ExpiryRebuildFacts) -> ExpiryRebuildDecision {
     decide_confirmed_expiry_rebuild(&facts)
-}
-
-#[test]
-fn unknown_create_is_not_confirmed_expiry() {
-    let decision = decide(ready(ContinuationReferenceCondition::UnknownCreate));
-    assert_eq!(
-        decision.disposition,
-        ExpiryRebuildDisposition::UnknownCreate
-    );
-    assert!(!decision.opaque_reused);
-    assert!(!decision.lossless_provider_reconstruction);
 }
 
 #[test]
@@ -54,20 +41,6 @@ fn confirmed_expiry_and_unusable_handles_rebuild_without_opaque_reuse() {
 #[test]
 fn automatic_rebuild_blocks_when_a_required_gate_fails() {
     let cases = [
-        (
-            ExpiryRebuildFacts {
-                prior_submissions_settled: false,
-                ..ready(ContinuationReferenceCondition::ConfirmedExpired)
-            },
-            ExpiryRebuildBlock::PriorSubmissionUnsettled,
-        ),
-        (
-            ExpiryRebuildFacts {
-                predecessor_fenced: true,
-                ..ready(ContinuationReferenceCondition::ConfirmedExpired)
-            },
-            ExpiryRebuildBlock::FencedPredecessor,
-        ),
         (
             ExpiryRebuildFacts {
                 same_processing_boundary: false,

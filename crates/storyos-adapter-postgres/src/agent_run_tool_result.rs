@@ -426,7 +426,12 @@ pub(crate) async fn continuation_input_changed(
     let chapter_id: String = row.get(/*idx*/ 1);
     let declared_targets =
         crate::agent_run_create_dispatch::declared_targets(client, claim, &chapter_id).await?;
-    let input = crate::agent_run_create_dispatch::record_input(&record, assembly, author_message);
+    let input = crate::agent_run_create_dispatch::record_input(
+        &record,
+        assembly,
+        author_message,
+        storyos_core::HeldTurns::All,
+    );
     let current = storyos_application::CurrentInput {
         author_message,
         chapter_id: &chapter_id,

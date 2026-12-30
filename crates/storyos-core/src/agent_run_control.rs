@@ -124,14 +124,16 @@ pub fn classify_cancel_agent_run(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SteeringReader {
     OrdinaryRunStep,
-    /// Only the last RunStep of the limit, which can reply with text only, or no RunStep. The input becomes the message of the next Run.
+    /// Only the last RunStep of the limit, which can reply with text only, or no RunStep. The input
+    /// becomes the message of the next Run.
     NoOrdinaryRunStep,
 }
 
 impl SteeringReader {
-    /// The reader of an input at `input_position` of a Run.
-    pub fn at(input_position: u64) -> Self {
-        if RunStepLimit::at(input_position) == RunStepLimit::Last {
+    /// The reader of an input at `input_position` of a Run. `newer_run` tells that the Conversation
+    /// has a newer Run: then this Run ended with no result, and no input starts it again.
+    pub fn at(input_position: u64, newer_run: bool) -> Self {
+        if newer_run || RunStepLimit::at(input_position) == RunStepLimit::Last {
             Self::NoOrdinaryRunStep
         } else {
             Self::OrdinaryRunStep
