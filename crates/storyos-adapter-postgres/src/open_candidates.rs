@@ -22,6 +22,21 @@ macro_rules! open_candidate_condition {
 }
 pub(crate) use open_candidate_condition;
 
+/// Whether `operation` is a part of its open Proposal. A version of a turn takes a Block that joined
+/// in the replaced answer out of the Proposal: its Operation is pending with no reservation.
+macro_rules! in_open_proposal {
+    ($operation:literal) => {
+        concat!(
+            "NOT (",
+            $operation,
+            ".resolution = 'pending' AND ",
+            $operation,
+            ".reservation_state = 'resolved')"
+        )
+    };
+}
+pub(crate) use in_open_proposal;
+
 /// The Blocks of a Project that an open Proposal reserves.
 #[derive(Default)]
 pub(crate) struct ReservedBlocks {

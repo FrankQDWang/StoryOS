@@ -51,18 +51,48 @@ fn each_change_of_a_proposal_gets_its_own_reason_and_a_growth_is_one_group() {
     );
 }
 
-/// A step of the author, or of another turn, keeps the state that it made.
+/// The state before the first change comes back when each text is the one of its change. Another
+/// text stays, and a Block that joined goes out.
 #[test]
-fn a_version_takes_back_only_the_changes_after_the_newest_other_step() {
-    use SuggestionStep::{Answer, Other};
+fn a_change_goes_back_only_from_the_state_that_it_gave() {
+    let state = |text: &str| SuggestionState {
+        candidate_text: text.to_owned(),
+        operation_kind: if text.is_empty() {
+            "removal"
+        } else {
+            "replacement"
+        }
+        .to_owned(),
+    };
+    let change = |before: Option<&str>, after: &str| ReplacedState {
+        proposal_id: String::new(),
+        operation_id: String::new(),
+        bundle_policy: "none".to_owned(),
+        before: before.map(state),
+        after: state(after),
+    };
+    // The newest version changed the text one time. The version before it had two calls.
+    let versions = [
+        change(Some(""), "C"),
+        change(Some("A"), "B"),
+        change(Some(""), "A"),
+    ];
+    let joined = [change(Some("A"), "B"), change(None, "A")];
 
     assert_eq!(
         [
-            changes_to_take_back(&[Answer(2), Answer(1)]),
-            changes_to_take_back(&[Answer(2), Other, Answer(1)]),
-            changes_to_take_back(&[Other, Answer(2), Answer(1)]),
-            changes_to_take_back(&[Answer(2), Answer(1), Other]),
+            state_before(&state("C"), &versions),
+            state_before(&state("B"), &versions),
+            state_before(&state("author"), &versions),
+            state_before(&state("B"), &joined),
+            state_before(&state("author"), &joined),
         ],
-        [vec![&2, &1], vec![&2], vec![], vec![&2, &1]]
+        [
+            Some(&state("")),
+            Some(&state("")),
+            Some(&state("author")),
+            None,
+            Some(&state("author")),
+        ]
     );
 }

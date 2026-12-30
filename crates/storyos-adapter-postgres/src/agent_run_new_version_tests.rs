@@ -809,8 +809,9 @@ async fn each_version_of_a_turn_starts_from_the_suggestions_of_before_the_replac
     assert_eq!(observed, expected);
 }
 
-/// What the author changed or decided after the answer stays, also after ⌘Z, and so does the change
-/// of a later answer of another turn. The other suggestion of the same Proposal Revision goes back.
+/// What the author edited or decided after the answer stays, and so does the change of a later answer
+/// of another turn. A decision that ⌘Z took back leaves the text of the answer, which goes back as the
+/// other suggestions of the same Proposal Revision do.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_version_of_a_turn_keeps_each_later_change_and_decision() {
@@ -847,14 +848,14 @@ async fn a_version_of_a_turn_keeps_each_later_change_and_decision() {
             &json!([
                 waits(0, &still(1)),
                 rejected,
-                waits(2, &text(1)),
+                waits(2, first),
                 waits(3, first)
             ]),
             &json!([
                 waits(0, &still(4)),
                 rejected,
-                waits(2, &text(2)),
-                waits(3, &text(2))
+                waits(2, &text(1)),
+                waits(3, &text(1))
             ]),
         ]
     );
