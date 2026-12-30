@@ -89,6 +89,7 @@ pub(super) async fn get_proposal(
                     resolution: operation.resolution,
                     reservation_state: operation.reservation_state,
                     explanation: operation.explanation,
+                    text_run_id: operation.text_run_id,
                 })
                 .collect(),
             bundle_policy: record.bundle_policy,

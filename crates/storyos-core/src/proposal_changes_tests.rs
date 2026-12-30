@@ -50,3 +50,19 @@ fn each_change_of_a_proposal_gets_its_own_reason_and_a_growth_is_one_group() {
         ]
     );
 }
+
+/// A step of the author, or of another turn, keeps the state that it made.
+#[test]
+fn a_version_takes_back_only_the_changes_after_the_newest_other_step() {
+    use SuggestionStep::{Answer, Other};
+
+    assert_eq!(
+        [
+            changes_to_take_back(&[Answer(2), Answer(1)]),
+            changes_to_take_back(&[Answer(2), Other, Answer(1)]),
+            changes_to_take_back(&[Other, Answer(2), Answer(1)]),
+            changes_to_take_back(&[Answer(2), Answer(1), Other]),
+        ],
+        [vec![&2, &1], vec![&2], vec![], vec![&2, &1]]
+    );
+}

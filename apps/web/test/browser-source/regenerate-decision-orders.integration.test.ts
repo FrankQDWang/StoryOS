@@ -250,3 +250,35 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
     }
   });
 });
+
+// A replaced answer changed the second suggestion of an earlier answer. The admission puts its earlier text back
+// (ADR 0139), so from the press the page shows that suggestion only with the text of after the outcome.
+const ANSWER = "018f0000-0000-7001-8000-000000264101";
+it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."]] as const)(
+  "hides the suggestion that the replaced answer changed until the read of the outcome: %s", async (result, next, after) => {
+  await withOrder(true, [], {}, async ({ fake, record, card, kept, refresh, answers }) => {
+    const second = (proposal: Proposal, text: string, run?: string) => proposal.operations.map((operation) =>
+      operation.operation_id !== SECOND ? operation : { ...operation, candidate_text: text, text_run_id: run });
+    const revision = (last: string) => `018f0000-0000-7001-8000-0000002641${last}`;
+    fake.change((proposal) => ({ ...proposal, revision_id: revision("02"), operations: second(proposal, "Second. Newer.", ANSWER) }));
+    const from = answers().length;
+    await refresh();
+    await expect.poll(() => answers().length).toBeGreaterThan(from);
+    await record.set(SHOWN(ANSWER));
+    const shown = () => card(SECOND)?.textContent?.match(/Second\.( Newer\.)?/u)?.[0];
+    await expect.poll(shown).toBe("Second. Newer.");
+    fake.holdReads();
+    await record.set(CLICKED(ANSWER));
+    const pressed = { first: card() !== null, second: shown(), kept: kept() };
+    if (result === "admitted") {
+      fake.change((proposal) => ({ ...proposal, revision_id: revision("03"), operations: second(proposal, "Second.") }));
+    }
+    await record.set(next(ANSWER));
+    await expect.poll(fake.heldReads).toBeGreaterThan(0);
+    const outcome = { first: card() !== null, second: shown() };
+    fake.releaseReads();
+    await expect.poll(shown).toBe(after);
+    expect({ pressed, outcome, kept: kept() }).toEqual({ pressed: { first: true, second: undefined, kept: [FIRST, SECOND] },
+      outcome: { first: true, second: undefined }, kept: [FIRST, SECOND] });
+  });
+});

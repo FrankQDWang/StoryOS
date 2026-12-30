@@ -855,10 +855,15 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       baseUrl: started.baseUrl, projectId: prepared.projectId,
       proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
     });
+    // Only an open suggestion gives the Run of its text (ADR 0139).
+    const accepted = ({ text_run_id: textRunId, ...operation }: typeof firstOperation) => {
+      assert.equal(textRunId, opened.proposal.source.run_id);
+      return { ...operation, resolution: "applied", reservation_state: "resolved" };
+    };
     assert.deepEqual(afterFirst.proposal, { ...opened.proposal,
       operation_resolution: "applied", reservation_state: "resolved",
       operations: opened.proposal.operations.map((operation) => operation.operation_id === firstOperation.operation_id
-        ? { ...operation, resolution: "applied", reservation_state: "resolved" } : operation),
+        ? accepted(operation) : operation),
     });
     if (firstAccepted.effect.kind !== "applied") throw new Error("expected applied");
     assert.deepEqual(firstAccepted.effect.authoritative_revision, {
@@ -930,7 +935,7 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       assert.deepEqual((await getProposal({ baseUrl: started.baseUrl, projectId: prepared.projectId,
         proposalId: opened.proposal.proposal_id, fetchImpl })).proposal, { ...afterFirst.proposal,
         operations: afterFirst.proposal.operations.map((operation) => operation.operation_id === secondOperation.operation_id
-          ? { ...operation, resolution: "applied", reservation_state: "resolved" } : operation),
+          ? accepted(operation) : operation),
       });
     }
     assert.deepEqual(await retainedHistory(), unchangedHistory);
@@ -1138,12 +1143,13 @@ test.each(["pending", "rejected"])("AI revises only the secondary candidate with
     const { created } = await admitCandidateRevision(started.baseUrl, fetchImpl, projectId, before.proposal,
       operation.operation_id, id(`${ns}51`), "Revise this passage: keep the candidate consistent.");
     if (created.effect.kind !== "admitted") throw new Error("expected exact candidate admission");
+    const revisedBy = created.effect.run_id;
     await settleOnce();
     const after = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     assert.notEqual(after.proposal.revision_id, before.proposal.revision_id);
-    // The revised Operation has the explanation of its latest Decision, the revision (ADR 0116).
+    // The revised Operation has the explanation and the Run of its latest Decision, the revision (ADR 0116).
     assert.deepEqual(after.proposal.operations, before.proposal.operations.map((current) => current.operation_id === operation.operation_id
-      ? { ...current, candidate_text: `${operation.candidate_text} Keep the voice consistent.`,
+      ? { ...current, candidate_text: `${operation.candidate_text} Keep the voice consistent.`, text_run_id: revisedBy,
         explanation: "Revise the selected candidate under the new author instruction." } : current));
     assert.equal(after.proposal.candidate_text, before.proposal.candidate_text);
     assert.equal(after.proposal.manuscript_block_id, before.proposal.manuscript_block_id);

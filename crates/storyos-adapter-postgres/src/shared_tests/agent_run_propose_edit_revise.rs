@@ -185,6 +185,8 @@ impl Fixture {
                      ON member.revision_id = $2::text::uuid
                     AND member.manuscript_block_id = operation.manuscript_block_id
                   WHERE proposal.source_run_id = $1::text::uuid
+                    AND NOT (operation.resolution = 'pending'
+                             AND operation.reservation_state = 'resolved')
                   ORDER BY member.block_order",
                 &[&self.source_run, &self.head],
             )
@@ -215,6 +217,11 @@ impl Fixture {
     /// Makes `head` the Chapter head that the Author Edits of the fixture expect.
     pub(crate) fn expect_head(&mut self, head: String) {
         self.head = head;
+    }
+
+    /// The Fixture lead of the identities.
+    pub(crate) fn lead(&self) -> u16 {
+        self.lead
     }
 
     /// The id of Block `index` of the fixture head.

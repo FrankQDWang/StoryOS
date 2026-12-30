@@ -101,11 +101,18 @@ impl PostgresProjectReader {
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
             let kind: String = row.get(1);
+            // A version of a turn took such an Operation out of the open Proposal (ADR 0139).
+            if row.get::<_, &str>(5) == "open" {
+                operations.retain(|operation| {
+                    operation.resolution != "pending" || operation.reservation_state != "resolved"
+                });
+            }
             // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision
             // is not its reason.
             if kind == "reversal" {
                 for operation in &mut operations {
                     operation.explanation.clear();
+                    operation.text_run_id = None;
                 }
             }
             Ok(BlockProposalRecord {
@@ -207,7 +214,7 @@ async fn read_operations(
                -- Each location of a settled Decision of these Runs, in both stored forms.
                SELECT item #>> '{outcome,operation_id}' AS operation_id,
                       item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation,
-                      attempt.decision_position, attempt.model_attempt_id, item_index
+                      attempt.run_id, attempt.decision_position, attempt.model_attempt_id, item_index
                  FROM storyos.model_attempts AS attempt,
                       jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
                                            || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
@@ -215,18 +222,30 @@ async fn read_operations(
                 WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
                   AND attempt.run_id IN (SELECT run_id FROM run)
                   AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
+                  -- A version of the turn took this change back (ADR 0139).
+                  AND NOT COALESCE(attempt.payload #> '{proposed_edit,put_back}', '{}'::jsonb)
+                          ? COALESCE(item #>> '{outcome,operation_id}', '')
                   AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
              ), latest AS (
                -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
                -- In one Revision, the later Decision of its Run and the later location of its payload.
-               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation
+               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation,
+                      location.run_id, chain.proposal_id, chain.depth
                  FROM location JOIN chain ON chain.revision_id::text = location.revision_id
                 ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
                          location.decision_position DESC, location.item_index DESC, location.model_attempt_id DESC
              )
              SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
                     operation.reservation_state, operation.candidate_text, operation.operation_kind,
-                    COALESCE(latest.explanation, '')
+                    COALESCE(latest.explanation, ''),
+                    CASE WHEN operation.resolution = 'pending' AND latest.proposal_id = operation.proposal_id
+                          AND NOT EXISTS (
+                            SELECT 1 FROM chain JOIN storyos.proposal_revisions AS edit
+                              ON edit.owner_user_id = $1::text::uuid AND edit.project_id = $2::text::uuid
+                             AND (edit.proposal_id, edit.revision_id) = (chain.proposal_id, chain.revision_id)
+                             WHERE chain.proposal_id = operation.proposal_id AND chain.depth < latest.depth
+                               AND edit.edited_operation_id = operation.operation_id)
+                    THEN latest.run_id::text END
                FROM storyos.proposal_operations AS operation
                LEFT JOIN latest ON latest.operation_id = operation.operation_id::text
               WHERE operation.owner_user_id = $1::text::uuid
@@ -258,6 +277,7 @@ async fn read_operations(
                 resolution: row.get(2),
                 reservation_state: row.get(3),
                 explanation: row.get(/*idx*/ 6),
+                text_run_id: row.get(/*idx*/ 7),
             })
         })
         .collect()

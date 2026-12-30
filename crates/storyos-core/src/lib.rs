@@ -866,7 +866,8 @@ pub use open_set::{
 };
 mod proposal_changes;
 pub use proposal_changes::{
-    ProposalChange, growing_proposal, proposal_change_refusals, referenced_suggestions,
+    ProposalChange, ReplacedState, SuggestionState, SuggestionStep, changes_to_take_back,
+    growing_proposal, proposal_change_refusals, referenced_suggestions,
 };
 mod propose_edit;
 mod propose_edit_preview;

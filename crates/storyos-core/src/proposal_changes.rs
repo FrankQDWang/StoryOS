@@ -1,6 +1,8 @@
 //! Which changes of a `propose_edit` call apply to a Proposal that is open (ADR 0117), and whether
 //! the call grows it (ADR 0071).
 
+use serde::{Deserialize, Serialize};
+
 use crate::{CurrentPassageAssemblyRecord, OpenBlockProposalResult, OpenCandidate};
 
 /// A change of one Block of the Proposal, with the stored facts that decide it.
@@ -58,6 +60,47 @@ pub fn growing_proposal<'a>(
     (referenced_suggestions(record).into_iter())
         .find(|named| (revised.iter()).any(|changed| changed.operation_id == named.operation_id))
         .map(|named| named.proposal_id.as_str())
+}
+
+/// The text and the kind of a suggestion.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SuggestionState {
+    pub candidate_text: String,
+    pub operation_kind: String,
+}
+
+/// One suggestion that a call changed, in the record of the call on its Model Attempt.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ReplacedState {
+    pub proposal_id: String,
+    pub operation_id: String,
+    /// The Revision that the call made.
+    pub revision_id: String,
+    /// The bundle policy of the Proposal before the call.
+    pub bundle_policy: String,
+    /// `None` for a Block that joined the Proposal in the call (ADR 0071).
+    pub before: Option<SuggestionState>,
+}
+
+/// A stored step of one open suggestion.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SuggestionStep<T> {
+    /// A change of an answer of the turn that a version replaces.
+    Answer(T),
+    /// An edit or a decision of the author, or a change of an answer of another turn.
+    Other,
+}
+
+/// The changes of `newest_first` that a version of the turn takes back, the newest first: the state
+/// of before the last one goes back (ADR 0139). What another step made or decided stays, so only
+/// the changes after the newest other step go.
+pub fn changes_to_take_back<T>(newest_first: &[SuggestionStep<T>]) -> Vec<&T> {
+    (newest_first.iter())
+        .map_while(|step| match step {
+            SuggestionStep::Answer(change) => Some(change),
+            SuggestionStep::Other => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

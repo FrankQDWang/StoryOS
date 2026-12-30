@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunInput, ProjectAssistanceRecord,
-    ProjectCommandEnvelope, ProjectCommandError,
+    ProjectCommandEnvelope, ProjectCommandError, RunPlace,
 };
 use storyos_core::{AgentRunKind, AssistanceAvailability, ConversationAdmission};
 
 use super::earlier_turns::{self, TurnsBefore};
 use super::{context, place, read, sequence_error, supersession, write};
+use crate::agent_run_current_candidate::{current_rows, follow_added};
 use crate::command_sequence::unavailable;
 use crate::listed_chapters::WorkingChapters;
 use crate::memory_entries::{NEWEST_MEMORY_REVISION, memory_head, read_memory_index};
 use crate::project_destination_binding::{binding_offers, insert_destination_binding};
 use crate::project_embedding_binding::{embedding_plan, insert_embedding_binding};
 use crate::project_research_binding::{ResearchPlan, insert_research_binding, research_plan};
+use crate::put_back::PutBack;
 use crate::skill_package_snapshot::{pin_skill_catalog, stored_digests};
 use crate::statement_cache::Client;
 use crate::update_project_assistance::{
@@ -35,7 +37,11 @@ pub(crate) struct StartReads {
     research: ResearchPlan,
     embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     stored_skills: BTreeSet<String>,
+    /// The references of the message. The ones of a version follow their suggestions, which the
+    /// replaced answer can have changed.
     pub(super) references: Option<Vec<storyos_core::SelectionReference>>,
+    /// The earlier suggestions that a version puts back.
+    back: Vec<PutBack>,
     pub(super) facts: context::StartFacts,
 }
 
@@ -84,7 +90,7 @@ impl StartPlan {
         self.record.operation_requirement.destination_identity =
             assistance.processing_destination_identity;
         let instruction = reads.facts.instruction.as_ref();
-        let (written, closed, pinned, assembled) = tokio::join!(
+        let (written, closed, restored, pinned, assembled) = tokio::join!(
             biased;
             write::persist_conversation_and_run(
                 client,
@@ -96,6 +102,7 @@ impl StartPlan {
                 instruction.map(|revision| revision.revision_id.as_str()),
             ),
             supersession::close_replaced_changes(client, scope, &self.applied),
+            crate::put_back::write(client, scope, &reads.back),
             pin_skill_catalog(
                 client,
                 envelope,
@@ -114,6 +121,7 @@ impl StartPlan {
         );
         written.map_err(sequence_error)?;
         closed?;
+        restored?;
         pinned?;
         assembled.map_err(sequence_error)?;
         Ok(())
@@ -146,7 +154,8 @@ pub(super) async fn read(
         memory,
         earlier_turns,
         working,
-        references,
+        back,
+        referenced,
     ) = tokio::join!(
         biased;
         read_assistance_row(client, scope),
@@ -169,7 +178,12 @@ pub(super) async fn read(
             command.passage_targets.as_deref(),
             command.selection_references.as_deref(),
         ),
-        references(client, scope, command),
+        crate::put_back::read(client, scope, place),
+        async {
+            let named = command.selection_references.iter().flatten();
+            let is_version = matches!(place, RunPlace::VersionOf { .. });
+            current_rows(client, scope, named.filter(|_| is_version)).await
+        },
     );
     let assistance = match assistance.map_err(unavailable)? {
         Some(row) => Some((
@@ -184,7 +198,7 @@ pub(super) async fn read(
     let uses_memory = uses_memory.unwrap_or_default();
     let memory_head = memory_head.map_err(unavailable)?;
     let (research, embedding, stored_skills) = (research?, embedding?, stored_skills?);
-    let (closed_proposal_ids, freed) = replaced?;
+    let (closed_proposal_ids, mut freed) = replaced?;
     if let Some(applied) = &mut applied {
         applied.closed_proposal_ids = closed_proposal_ids;
     }
@@ -200,8 +214,20 @@ pub(super) async fn read(
     }
     // The closure comes before the context, so each freed Block is a target (ADR 0139).
     let reserved = &mut facts.working.reserved;
+    // The earlier suggestions go back before the context too.
+    let back = back?;
+    freed.extend(crate::put_back::apply(&back, &mut reserved.candidates));
     reserved.held.retain(|block_id| !freed.contains(block_id));
     (reserved.candidates).retain(|candidate| !freed.contains(&candidate.manuscript_block_id));
+    let mut references = command.selection_references.clone();
+    if let Some(references) = references
+        .as_mut()
+        .filter(|_| matches!(place, RunPlace::VersionOf { .. }))
+    {
+        let mut rows = referenced.map_err(unavailable)?;
+        rows.iter_mut().for_each(|row| row.put_back(&back));
+        follow_added(&rows, references);
+    }
     Ok(StartReads {
         assistance,
         conversation,
@@ -211,30 +237,10 @@ pub(super) async fn read(
         research,
         embedding,
         stored_skills,
-        references: references?,
+        references,
+        back,
         facts,
     })
-}
-
-/// The Selection References of the message. The answer that a version replaces can have changed a
-/// suggestion that the message refers to, and the suggestion stays open with its new text, so the
-/// references of a version follow it.
-async fn references(
-    client: &Client,
-    scope: &storyos_application::ProjectScope,
-    command: &CreateAgentRunInput,
-) -> Result<Option<Vec<storyos_core::SelectionReference>>, ProjectCommandError> {
-    let mut references = command.selection_references.clone();
-    let is_version = matches!(
-        command.place,
-        storyos_application::RunPlace::VersionOf { .. }
-    );
-    if let Some(references) = references.as_mut().filter(|_| is_version) {
-        crate::agent_run_current_candidate::follow_added(client, scope, references)
-            .await
-            .map_err(unavailable)?;
-    }
-    Ok(references)
 }
 
 /// Makes the deployment destination current with an available policy revision (ADR 0048).

@@ -204,9 +204,12 @@ export function BlockProposalDisplay({
   }, [outcome]);
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
   // the list starts at the hold, or `ended` while the Proposal of an ended hold is still a replaced one.
-  const versionHolds = useRef(new Map<string, { chapterId: string; listAfter: number } | "ended">());
-  const replacedProposals = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
+  const versionHolds = useRef(new Map<string, { chapterId: string; listAfter: number; operationIds: string[] } | "ended">());
+  const replacedOperations = (proposal: BlockProposalInspect) => proposal.operations.filter((operation) =>
+    replacedAway(replaced, proposal, operation)).map((operation) => operation.operation_id);
+  const replacedProposals = reads.flatMap(({ proposal }) => proposal !== undefined && replacedOperations(proposal).length > 0
     ? [proposal] : []);
+  const replacedCards = new Set(replacedProposals.flatMap((proposal) => replacedOperations(proposal)));
   const replacedIds = replacedProposals.map((proposal) => proposal.proposal_id);
   useEffect(() => () => {
     for (const [proposalId, hold] of versionHolds.current) {
@@ -391,7 +394,8 @@ export function BlockProposalDisplay({
     const holds = versionHolds.current;
     for (const proposal of replacedProposals) {
       if (holds.has(proposal.proposal_id)) continue;
-      holds.set(proposal.proposal_id, { chapterId: proposal.chapter_id, listAfter: listReadStarts.current });
+      holds.set(proposal.proposal_id, { chapterId: proposal.chapter_id, listAfter: listReadStarts.current,
+        operationIds: replacedOperations(proposal) });
       holdCandidateReferences(scope, proposal.proposal_id, "*");
     }
     const listed = listComplete && openList.kind === "listed" ? openList.locators.map((item) => item.proposalId)
@@ -408,6 +412,9 @@ export function BlockProposalDisplay({
       if (read === undefined && !missing) continue;
       if (replacedNow) holds.set(proposalId, "ended");
       else holds.delete(proposalId);
+      // A Block that joined a suggestion in a replaced answer is no more a part of the open Proposal.
+      releaseCandidateReferences(scope, proposalId, true, hold.operationIds.filter((id) =>
+        read !== undefined && !read.operations.some((operation) => operation.operation_id === id)));
       releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open");
     }
   }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
@@ -652,9 +659,10 @@ export function BlockProposalDisplay({
   // until the read of the outcome.
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
-    : proposal.closure !== "open" || replacedAway(replaced, proposal) ? []
+    : proposal.closure !== "open" ? []
     : proposal.operations.filter((item) => item.resolution === "pending"
-      && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id))
+      && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id)
+      && !replacedAway(replaced, proposal, item))
       .map((operation) => ({ locator, proposal, operation })));
   const awayAtClick = (proposal: BlockProposalInspect | undefined) => proposal !== undefined
     && (away.some(({ act }) => act.target.proposalId === proposal.proposal_id)
@@ -746,7 +754,8 @@ export function BlockProposalDisplay({
   const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: unknownUndoWaits,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: decided.length === 0 && undos.length === 0 && !editable && writing?.projection.save_state === "needs_attention",
-    isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
+    isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true)
+      || replacedCards.has(card.operationId) || away.some(({ act }) => isOf(act, card.proposalId, card.operationId))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && !givenCards.some(samePart(card)) });
   // A decision, and an Author Undo of one, close only the candidates of their own Operations. A letter in each other candidate
