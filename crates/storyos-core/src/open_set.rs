@@ -12,10 +12,12 @@ use crate::{
 /// A fact of one stored step of a Run that gave the model the text of Chapters.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GotChapters {
-    /// The Working text of the request of the decision position `decision_position`.
+    /// The Working text of the request of the decision position `decision_position`, and each open
+    /// suggestion that the request gives. A Selection Reference can name one of another Chapter.
     Request {
         decision_position: u64,
         chapters: Vec<ShownChapter>,
+        open_candidates: Vec<OpenCandidate>,
     },
     /// The result of the settled call `call_position` of the response of `decision_position`.
     ToolResult {
@@ -31,7 +33,6 @@ pub struct GotChapterBlocks {
     pub chapter_id: String,
     pub revision_id: String,
     pub block_ids: Vec<String>,
-    pub open_candidates: Vec<OpenCandidate>,
 }
 
 /// Each Chapter whose revision the Working text of the request record gives, with that revision.
@@ -75,17 +76,18 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         .collect()
 }
 
-/// The last text of one Chapter that the Run got: its revision, and its open suggestions.
+/// The last text that the Run got: the revision of each Chapter, and the open suggestion of each
+/// Block.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct GotChapter {
-    pub revision_id: String,
+pub struct LastGot {
+    pub revisions: BTreeMap<String, String>,
     pub open_candidates: Vec<OpenCandidate>,
 }
 
-/// The last text of each Chapter that the Run got. The request of a decision position comes
-/// before the results of the calls of its response, and those results come in call order. A fact
-/// that does not tell the open suggestions of a Block keeps the one of the fact before it.
-pub fn last_got_chapters(mut facts: Vec<GotChapters>) -> BTreeMap<String, GotChapter> {
+/// The last text that the Run got. The request of a decision position comes before the results of
+/// the calls of its response, and those results come in call order. For each Block, the newest fact
+/// that tells its open suggestion counts, a request and a read alike.
+pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
     facts.sort_by_key(|fact| match fact {
         GotChapters::Request {
             decision_position, ..
@@ -96,31 +98,47 @@ pub fn last_got_chapters(mut facts: Vec<GotChapters>) -> BTreeMap<String, GotCha
             ..
         } => (*decision_position, 1, *call_position),
     });
-    let mut last: BTreeMap<String, GotChapter> = BTreeMap::new();
+    let mut last = LastGot::default();
+    let open = &mut last.open_candidates;
     for fact in facts {
-        let (GotChapters::Request { chapters, .. } | GotChapters::ToolResult { chapters, .. }) =
-            fact;
+        let (chapters, named) = match fact {
+            GotChapters::Request {
+                chapters,
+                open_candidates,
+                ..
+            } => (chapters, open_candidates),
+            GotChapters::ToolResult { chapters, .. } => (chapters, Vec::new()),
+        };
         for shown in chapters {
-            let got = last.entry(shown.chapter_id).or_default();
-            got.revision_id = shown.revision_id;
             if let Some(candidates) = shown.open_candidates {
-                got.open_candidates.retain(|earlier| {
-                    (shown.read_blocks.as_ref())
-                        .is_some_and(|blocks| !blocks.contains(&earlier.manuscript_block_id))
+                open.retain(|earlier| {
+                    earlier.chapter_id != shown.chapter_id
+                        || (shown.read_blocks.as_ref())
+                            .is_some_and(|blocks| !blocks.contains(&earlier.manuscript_block_id))
                 });
-                got.open_candidates.extend(candidates);
+                open.extend(candidates);
             }
+            last.revisions.insert(shown.chapter_id, shown.revision_id);
+        }
+        for candidate in named {
+            open.retain(|earlier| earlier.manuscript_block_id != candidate.manuscript_block_id);
+            open.push(candidate);
         }
     }
     last
 }
 
-/// The open set of the request targets `request` and the Chapters `got`. The Chapters come in
+/// The open set of the request targets `request`, the Chapters `got`, and the open suggestions
+/// `candidates` that the Run got last. The Chapters come in
 /// the order of their first request target, and then the other Chapters of `got`. A Chapter of
 /// `got` gives each Block of its revision in Block order: a Block with an open suggestion, a
 /// joinable block of the request (ADR 0071), or a Chapter block with that revision as its base.
 /// Each other Chapter keeps its request targets in order.
-pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<DeclaredLocation> {
+pub fn open_set(
+    request: &[DeclaredLocation],
+    got: &[GotChapterBlocks],
+    candidates: &[OpenCandidate],
+) -> Vec<DeclaredLocation> {
     let mut chapters: Vec<&str> = Vec::new();
     for chapter_id in (request.iter().map(|target| target.chapter_id.as_str()))
         .chain(got.iter().map(|chapter| chapter.chapter_id.as_str()))
@@ -132,7 +150,7 @@ pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<D
     (chapters.into_iter())
         .flat_map(
             |chapter_id| match got.iter().find(|chapter| chapter.chapter_id == chapter_id) {
-                Some(chapter) => chapter_group(chapter, request),
+                Some(chapter) => chapter_group(chapter, request, candidates),
                 None => (request.iter())
                     .filter(|target| target.chapter_id == chapter_id)
                     .cloned()
@@ -145,24 +163,24 @@ pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<D
 fn chapter_group(
     chapter: &GotChapterBlocks,
     request: &[DeclaredLocation],
+    candidates: &[OpenCandidate],
 ) -> Vec<DeclaredLocation> {
     let location = |block_id: &String| {
-        let candidate = (chapter.open_candidates.iter())
-            .find(|candidate| candidate.manuscript_block_id == *block_id);
-        // A referenced suggestion of a Chapter that a search showed is only in the request.
-        let kept = request.iter().find(|target| {
+        let candidate =
+            (candidates.iter()).find(|candidate| candidate.manuscript_block_id == *block_id);
+        let joinable = request.iter().find(|target| {
             target.chapter_id == chapter.chapter_id
                 && target.block_id == *block_id
-                && target.kind != DeclaredTargetKind::ChapterBlock
+                && matches!(target.kind, DeclaredTargetKind::JoinableBlock { .. })
         });
-        match (candidate, kept) {
+        match (candidate, joinable) {
             (Some(candidate), _) => DeclaredLocation {
                 chapter_id: chapter.chapter_id.clone(),
                 block_id: block_id.clone(),
                 base_revision_id: candidate.base_authoritative_revision_id.clone(),
                 kind: DeclaredTargetKind::PendingCandidate,
             },
-            (None, Some(kept)) => kept.clone(),
+            (None, Some(joinable)) => joinable.clone(),
             (None, None) => DeclaredLocation {
                 chapter_id: chapter.chapter_id.clone(),
                 block_id: block_id.clone(),

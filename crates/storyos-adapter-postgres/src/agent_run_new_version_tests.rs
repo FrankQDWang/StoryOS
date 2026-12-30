@@ -796,3 +796,33 @@ async fn a_growth_that_the_chapter_head_refuses_gives_each_block_its_own_reason(
         )
     );
 }
+
+/// The order of the open suggestions goes into the request record, so it does not follow the rows
+/// that a change moves or the plan of the database.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_open_suggestions_keep_their_order_after_a_change_of_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut fixture = Fixture::chapter(&store, &admin, 0x093, TOOL_LOOP).await;
+    fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2, 3]).await;
+    let reference = fixture.candidates(&admin).await.remove(0);
+    let change = CandidateChange::Prefix("Still, ");
+    let edit = (fixture.candidate_edit(&store, &admin, &reference, 2, change)).await;
+    store.apply_author_edit(&edit).await.unwrap();
+    let mut observed = Vec::new();
+    for plan in ["on", "off"] {
+        for path in ["indexscan", "bitmapscan"] {
+            let set = format!("SET enable_{path} = {plan}");
+            admin.batch_execute(&set).await.unwrap();
+        }
+        let open = crate::open_candidates::read(&admin, &fixture.scope, None).await;
+        let ids = (open.unwrap().candidates.into_iter()).map(|open| open.operation_id);
+        observed.push(ids.collect::<Vec<String>>());
+    }
+
+    let mut ordered = observed[0].clone();
+    ordered.sort_unstable();
+    assert_eq!(ordered.len(), 3);
+    assert_eq!(observed, [ordered.clone(), ordered]);
+}

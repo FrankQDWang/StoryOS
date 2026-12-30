@@ -33,7 +33,8 @@ pub(crate) struct ReservedBlocks {
 }
 
 /// Reads the reserved Blocks of the Project, with the open suggestions of the Chapters
-/// `texts_of`, or of every Chapter with `None`.
+/// `texts_of`, or of every Chapter with `None`. Their order is fixed, because it goes into the
+/// request record.
 pub(crate) async fn read(
     client: &Client,
     scope: &ProjectScope,
@@ -60,7 +61,8 @@ pub(crate) async fn read(
                          head.current_revision_id)
                   WHERE operation.owner_user_id = $1::text::uuid
                     AND operation.project_id = $2::text::uuid
-                    AND operation.reservation_state = 'unresolved'"
+                    AND operation.reservation_state = 'unresolved'
+                  ORDER BY operation.operation_id"
             ),
             &[
                 &scope.owner_user_id.as_ref(),

@@ -3,9 +3,7 @@
 //! Revision from the Working text of a request or from the result of a manuscript Host Tool.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{
-    DeclaredLocation, GotChapter, GotChapterBlocks, GotChapters, OpenCandidate, ShownChapter,
-};
+use storyos_core::{DeclaredLocation, GotChapterBlocks, GotChapters, OpenCandidate, ShownChapter};
 
 use crate::agent_run_work::complete_unavailable;
 
@@ -48,7 +46,7 @@ pub(crate) async fn record_shown(
 /// What a `propose_edit` call can change.
 pub(crate) struct OpenSet {
     pub(crate) locations: Vec<DeclaredLocation>,
-    /// The open suggestions, with the text of each one that the Run read last.
+    /// The open suggestions, with the text of each one that the Run got last.
     pub(crate) candidates: Vec<OpenCandidate>,
 }
 
@@ -59,26 +57,15 @@ pub(crate) async fn open_set(
     claim: &ClaimedAgentRun,
     request: Vec<DeclaredLocation>,
 ) -> Result<OpenSet, CompleteAgentRunError> {
-    let record = crate::admitted_proposal_target::active_record(client, claim).await?;
-    // The first item for a Block is the last read of it.
-    let mut candidates: Vec<OpenCandidate> = Vec::new();
-    let got = storyos_core::last_got_chapters(got_facts(client, claim).await?);
-    candidates.extend(got.values().flat_map(|got| got.open_candidates.clone()));
-    candidates.extend(
-        record
-            .and_then(|it| it.operation_requirement.open_candidates)
-            .into_iter()
-            .flatten(),
-    );
-    if got.is_empty() {
+    let got = storyos_core::last_got(got_facts(client, claim).await?);
+    if got.revisions.is_empty() {
         return Ok(OpenSet {
             locations: request,
-            candidates,
+            candidates: got.open_candidates,
         });
     }
-    let (chapters, revisions): (Vec<&str>, Vec<&str>) = got
-        .iter()
-        .map(|(chapter, got)| (chapter.as_str(), got.revision_id.as_str()))
+    let (chapters, revisions): (Vec<&str>, Vec<&str>) = (got.revisions.iter())
+        .map(|(chapter, revision)| (chapter.as_str(), revision.as_str()))
         .unzip();
     let rows = client
         .query(
@@ -101,22 +88,15 @@ pub(crate) async fn open_set(
         .await
         .map_err(complete_unavailable)?;
     let blocks: Vec<GotChapterBlocks> = (rows.iter())
-        .map(|row| {
-            let chapter_id: String = row.get(/*idx*/ 0);
-            let GotChapter {
-                open_candidates, ..
-            } = got.get(&chapter_id).cloned().unwrap_or_default();
-            GotChapterBlocks {
-                chapter_id,
-                revision_id: row.get(/*idx*/ 1),
-                block_ids: row.get(/*idx*/ 2),
-                open_candidates,
-            }
+        .map(|row| GotChapterBlocks {
+            chapter_id: row.get(/*idx*/ 0),
+            revision_id: row.get(/*idx*/ 1),
+            block_ids: row.get(/*idx*/ 2),
         })
         .collect();
     Ok(OpenSet {
-        locations: storyos_core::open_set(&request, &blocks),
-        candidates,
+        locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),
+        candidates: got.open_candidates,
     })
 }
 
@@ -168,10 +148,14 @@ async fn got_facts(
     for row in &requests {
         let payload: serde_json::Value =
             serde_json::from_str(row.get(/*idx*/ 1)).map_err(complete_unavailable)?;
+        let record = storyos_core::decode_assembly_record(&payload);
         facts.push(GotChapters::Request {
             decision_position: position(row.get(/*idx*/ 0))?,
-            chapters: (storyos_core::decode_assembly_record(&payload))
-                .map(|record| storyos_core::request_chapters(&record))
+            chapters: (record.as_ref())
+                .map(storyos_core::request_chapters)
+                .unwrap_or_default(),
+            open_candidates: record
+                .and_then(|record| record.operation_requirement.open_candidates)
                 .unwrap_or_default(),
         });
     }

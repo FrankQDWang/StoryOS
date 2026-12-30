@@ -357,6 +357,86 @@ async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
     );
 }
 
+/// A message refers to a suggestion of Fog, and the Run also reads Fog. The suggestion changes
+/// during the second request. The change of the next response is a new version of the text that the
+/// Run got last, from the request after an earlier read, or from the read after an earlier request.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_suggestion() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "cd9", 0x5610).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = |reads: &str| {
+        format!(
+            "SCRIPT:read_chapter {reads}\nSCRIPT:propose_block {}",
+            fog[0]
+        )
+    };
+    let first = fixture.run(&store, "cdb", &message("2")).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let suggestion = async || -> (String, storyos_core::SelectionReference) {
+        let row = admin
+            .query_one(
+                "SELECT operation.candidate_text, jsonb_build_object(
+                          'kind', 'proposal_candidate_text', 'chapter_id', proposal.chapter_id,
+                          'proposal_id', proposal.proposal_id, 'operation_id', operation.operation_id,
+                          'revision_id', head.current_revision_id, 'start_offset', 0,
+                          'end_offset', length(operation.candidate_text))::text
+                   FROM storyos.proposals AS proposal
+                   JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+                   JOIN storyos.proposal_operations AS operation
+                     USING (owner_user_id, project_id, proposal_id)
+                  WHERE proposal.source_run_id = $1::text::uuid",
+                &[&first],
+            )
+            .await
+            .unwrap();
+        (row.get(0), serde_json::from_str(row.get(1)).unwrap())
+    };
+    let mut observed = Vec::new();
+    // The fake adds a sentence to a suggestion that its request gives. A Run with no reference puts
+    // back the first text, so each change of a row changes the suggestion.
+    for (reads, other, run) in [
+        ("2", None, "562"),
+        ("2;1", Some("cdc"), "cdd"),
+        ("1;2", Some("cde"), "cdf"),
+    ] {
+        let other = match other {
+            Some(prefix) => Some(fixture.run(&store, prefix, &message("2")).await),
+            None => None,
+        };
+        let run_id = crate::shared_tests::model_gateway::Admission {
+            message: &message(reads),
+            references: Some(vec![suggestion().await.1]),
+            ..Default::default()
+        }
+        .admit(&store, &fixture.scope, &fixture.chapter_a, run)
+        .await;
+        match other {
+            Some(other) => (fixture.complete_with(&store, &admin, &run_id, 2, &other)).await,
+            None => complete(&store, &admin, &fixture.scope, &run_id).await,
+        }
+        observed.push((
+            propose_edit_calls(&admin, &run_id).await,
+            suggestion().await.0,
+        ));
+    }
+
+    let version = format!(
+        "{} Keep the voice consistent.",
+        storyos_core::PROSE_CHANGE_TEXT
+    );
+    assert_eq!(
+        observed,
+        [
+            (vec![opened(1)], version.clone()),
+            (vec![opened(2)], version.clone()),
+            (vec![opened(2)], version),
+        ]
+    );
+}
+
 /// Issue 2641: a read of a Chapter gives its open suggestions with their present text, and a later
 /// call gives a new version of one of them in its place.
 #[tokio::test]
