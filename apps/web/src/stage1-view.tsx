@@ -701,8 +701,10 @@ function ProjectEditorView({
   const decisionUnanswered = decisionWaits || decisions.some(({ phase }) => phase === "released");
   const reportedRef = useRef(0);
   const takenReportsRef = useRef(new Set<string>());
-  // The reads of the last refresh of the display that failed: the list, the Proposals, or both.
-  const failedReadsRef = useRef(new Set<SuggestionReadPart>());
+  // The reads of the last refresh of the display that started and have no answer, or that failed: the list, the Proposals, or both.
+  const openReadsRef = useRef(new Map<SuggestionReadPart, "reads" | "failed">());
+  // A report that came again during these reads. When one of them fails, it starts the next refresh.
+  const repeatedReportRef = useRef<ProposalLocator>(undefined);
   useEffect(() => {
     // A change of only the Undo state or the candidates does not touch the save state or the failure.
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
@@ -1454,6 +1456,8 @@ function ProjectEditorView({
     : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current.text) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
+    repeatedReportRef.current = undefined;
+    openReadsRef.current.clear();
     rememberLocator(locator);
     reportedRef.current += 1;
     const refresh = reportedRef.current;
@@ -1461,12 +1465,15 @@ function ProjectEditorView({
     setProposalRefresh(refresh);
   };
   // Each Run read of the assistant panel reports the Proposals of the Run again. Only a report that this editor part
-  // did not take, or a report after a failed read of the last refresh, starts a new read of the suggestions (#2072).
+  // did not take, or a report during or after a failed read of the last refresh, starts a new read of the suggestions (#2072).
   const reportedProposal = (locator: ProposalLocator, state: string) => {
     const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${state}`;
-    if (takenReportsRef.current.has(report) && failedReadsRef.current.size === 0) return;
+    const reads = [...openReadsRef.current.values()];
+    if (takenReportsRef.current.has(report) && !reads.includes("failed")) {
+      if (reads.length > 0) repeatedReportRef.current = locator;
+      return;
+    }
     takenReportsRef.current.add(report);
-    failedReadsRef.current.clear();
     openedProposal(locator);
   };
   // A click on a search result or on the location of a candidate is a selection of its Chapter with a place (#2092).
@@ -1589,9 +1596,11 @@ function ProjectEditorView({
           requestRecord={requestRecord}
           refreshKey={proposalRefresh}
           reportedAt={proposalReports}
-          onSuggestionReads={(part, failed) => {
-            if (failed) failedReadsRef.current.add(part);
-            else failedReadsRef.current.delete(part);
+          onSuggestionReads={(part, state) => {
+            if (state === "answered") openReadsRef.current.delete(part);
+            else openReadsRef.current.set(part, state);
+            if (openReadsRef.current.size === 0) repeatedReportRef.current = undefined;
+            else if (state === "failed" && repeatedReportRef.current !== undefined) openedProposal(repeatedReportRef.current);
           }}
           safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
             || selectedChapter.chapter.chapter_id !== currentChapterId

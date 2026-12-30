@@ -165,8 +165,8 @@ export function BlockProposalDisplay({
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: ArrivingView | undefined;
-  /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
-  onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
+  /** The start and the end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
+  onSuggestionReads?: ((part: SuggestionReadPart, state: "reads" | "answered" | "failed") => void) | undefined;
   /** The page shows the card of `focusProposal`, or it read all open candidates of the Chapter and that one is gone. */
   onFocusSettled?: ((found: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
@@ -533,10 +533,11 @@ export function BlockProposalDisplay({
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
     const listChapterId = chapterId;
+    onSuggestionReadsRef.current?.("list", "reads");
     listRead.current = readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       listFailedNow.current = next.kind === "failed";
-      onSuggestionReadsRef.current?.("list", next.kind === "failed");
+      onSuggestionReadsRef.current?.("list", next.kind === "failed" ? "failed" : "answered");
       setOpenList((current) => next.kind === "failed" && current.kind === "listed" || canonical(current) === canonical(next)
         ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
@@ -574,6 +575,7 @@ export function BlockProposalDisplay({
     // A failed list gives no heads. A truncated list gives the heads that it has.
     const outcomeCount = outcome.count;
     const decisionRead = decisionReads.current;
+    onSuggestionReadsRef.current?.("proposals", "reads");
     // The read of an outcome takes no read in flight, which can have started before the outcome.
     void readCache().readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
@@ -583,7 +585,7 @@ export function BlockProposalDisplay({
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
       if (!active || decisionRead !== decisionReads.current) return;
-      onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
+      onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined) ? "failed" : "answered");
       // A read with no answer keeps the last one only while the list fails too.
       const lost = ({ failure }: ProposalRead) => failure === "again";
       if (result.some(lost)) {
