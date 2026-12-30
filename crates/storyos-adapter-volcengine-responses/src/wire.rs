@@ -74,8 +74,8 @@ author. The text after the mark is the text of the suggestion, and the author ha
 it. When the author wants a new version of that block, change the block with propose_edit: your \
 text takes the place of the open suggestion. Work from the text of the suggestion, and do not \
 tell the author to accept or reject it first. Change a block that has an open suggestion only \
-when the author request is about that block or that suggestion. One propose_edit call can change blocks with an open suggestion \
-and other blocks together. A target block that is marked as joinable is next to an open suggestion \
+when the author request is about that block or that suggestion. One propose_edit call can change \
+blocks with an open suggestion and other blocks together. A target block that is marked as joinable is next to an open suggestion \
 that the author selected with it: when one call changes both, they become one suggestion.
 
 StoryOS accepts one propose_edit call for the author request. Put the changes that answer the \
