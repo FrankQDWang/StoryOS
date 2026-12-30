@@ -63,8 +63,7 @@ impl PostgresProjectReader {
                       SELECT 1 FROM storyos.proposal_operations AS operation
                        WHERE (operation.owner_user_id, operation.project_id, operation.proposal_id) =
                              (proposal.owner_user_id, proposal.project_id, proposal.proposal_id)
-                         AND operation.resolution = 'pending'
-                         AND operation.reservation_state = 'unresolved')
+                         AND operation.resolution = 'pending')
                   ORDER BY proposal.proposal_id
                   LIMIT $4",
                 &[

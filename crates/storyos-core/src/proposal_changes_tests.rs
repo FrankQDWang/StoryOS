@@ -65,7 +65,6 @@ fn a_change_goes_back_only_from_the_state_that_it_gave() {
         .to_owned(),
     };
     let change = |before: Option<&str>, after: &str| ReplacedState {
-        proposal_id: String::new(),
         operation_id: String::new(),
         bundle_policy: "none".to_owned(),
         before: before.map(state),

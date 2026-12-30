@@ -91,18 +91,21 @@ pub(crate) async fn resolve(
                 ..
             } => {
                 let target = reference.candidate_target().expect("candidate reference");
-                let removal = is_removal(client, scope, chapter_id, &target).await?;
-                if removal {
-                    removals.push(reference.clone());
-                }
                 let named = (working.reserved.candidates.iter()).find(|candidate| {
-                    !removal
-                        && candidate.chapter_id == *chapter_id
+                    candidate.chapter_id == *chapter_id
                         && candidate.proposal_id == target.proposal_id
                         && candidate.operation_id == target.operation_id
                         && candidate.revision_id == target.revision_id
                 });
-                named.and_then(|named| {
+                // The Revision that a version puts back has no row yet.
+                let removal = match named {
+                    Some(_) => working.reserved.removals.contains(&target.operation_id),
+                    None => is_removal(client, scope, chapter_id, &target).await?,
+                };
+                if removal {
+                    removals.push(reference.clone());
+                }
+                named.filter(|_| !removal).and_then(|named| {
                     let all = &named.candidate_text;
                     let text =
                         storyos_core::select_candidate_text(all, *start_offset, *end_offset)?;

@@ -72,7 +72,6 @@ pub struct SuggestionState {
 /// One suggestion that a call changed, in the record of the call on its Model Attempt.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ReplacedState {
-    pub proposal_id: String,
     pub operation_id: String,
     /// The bundle policy of the Proposal before the call.
     pub bundle_policy: String,

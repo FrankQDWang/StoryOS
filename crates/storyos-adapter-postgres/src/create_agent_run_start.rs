@@ -103,7 +103,7 @@ impl StartPlan {
                 instruction.map(|revision| revision.revision_id.as_str()),
             ),
             supersession::close_replaced_changes(client, scope, &self.applied),
-            crate::put_back::write(client, scope, &reads.back),
+            crate::put_back::write(client, scope, &self.applied.run_id, &reads.back),
             pin_skill_catalog(
                 client,
                 envelope,
@@ -213,7 +213,7 @@ pub(super) async fn read(
     let reserved = &mut facts.working.reserved;
     // The earlier suggestions go back before the context too.
     let back = back?;
-    freed.extend(crate::put_back::apply(&back, &mut reserved.candidates));
+    freed.extend(crate::put_back::apply(&back, reserved));
     reserved.held.retain(|block_id| !freed.contains(block_id));
     (reserved.candidates).retain(|candidate| !freed.contains(&candidate.manuscript_block_id));
     let references = match referenced? {

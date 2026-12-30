@@ -17,30 +17,22 @@ pub(super) async fn load_acceptance(
     command: &UndoRequest,
     sequence: u64,
 ) -> Result<Option<LoadedAcceptance>, ProjectCommandError> {
-    let (revision, accepted, only_rejections_undone, members) = tokio::join!(
+    let (revision, accepted, reopens_head, members) = tokio::join!(
         biased;
         load_revision_evidence(client, command, sequence),
         read_accepted(client, command, sequence),
-        only_rejections_undone(client, command, sequence),
+        reopens_head(client, command, sequence),
         read_members(client, command, sequence),
     );
     let revision = revision?;
-    let (accepted, only_rejections_undone, members) =
-        (accepted?, only_rejections_undone?, members?);
-    Ok(revision.map(|revision| {
-        loaded(
-            revision,
-            accepted.as_ref(),
-            only_rejections_undone,
-            &members,
-        )
-    }))
+    let (accepted, reopens_head, members) = (accepted?, reopens_head?, members?);
+    Ok(revision.map(|revision| loaded(revision, accepted.as_ref(), reopens_head, &members)))
 }
 
 fn loaded(
     revision: ObservedProseFrontier,
     accepted: Option<&tokio_postgres::Row>,
-    only_rejections_undone: bool,
+    reopens_head: bool,
     members: &HashMap<String, Vec<String>>,
 ) -> LoadedAcceptance {
     let members = |revision_id: &str| members.get(revision_id).map_or(&[][..], Vec::as_slice);
@@ -76,7 +68,7 @@ fn loaded(
         manuscript_block_id: row.get(/*idx*/ 4),
         reopening_head_revision_id: row
             .get::<_, Option<String>>(/*idx*/ 5)
-            .filter(|_| only_rejections_undone),
+            .filter(|_| reopens_head),
         source_run_replaced: row.get(/*idx*/ 12),
         selected_operation_ids: row.get(/*idx*/ 6),
         reservation_blocked: block_ids.is_empty() || row.get(/*idx*/ 13),
@@ -154,7 +146,7 @@ async fn read_accepted(
             concat!("SELECT acceptance.acceptance_receipt_id::text,
                     acceptance.proposal_id::text,
                     acceptance.proposal_revision_id::text,
-                    revision.candidate_text,
+                    current_revision.candidate_text,
                     proposal.manuscript_block_id::text,
                     CASE WHEN current_revision.closure = 'open'
                          THEN head.current_revision_id::text END,
@@ -207,10 +199,6 @@ async fn read_accepted(
                JOIN storyos.proposal_heads AS head
                  ON (head.owner_user_id, head.project_id, head.proposal_id) =
                     (proposal.owner_user_id, proposal.project_id, proposal.proposal_id)
-               JOIN storyos.proposal_revisions AS revision
-                 ON (revision.owner_user_id, revision.project_id, revision.proposal_id, revision.revision_id) =
-                    (acceptance.owner_user_id, acceptance.project_id, acceptance.proposal_id,
-                     acceptance.proposal_revision_id)
                JOIN storyos.proposal_revisions AS current_revision
                  ON (current_revision.owner_user_id, current_revision.project_id,
                      current_revision.proposal_id, current_revision.revision_id) =
@@ -266,15 +254,17 @@ async fn read_accepted(
 }
 
 /// Whether each Revision from the head of the Proposal back to the accepted Revision is the one that
-/// the Undo of a Rejection appended (ADR 0157). A head on the accepted Revision has none.
-async fn only_rejections_undone(
+/// the Undo of a Rejection appended (ADR 0157), or the one that put the suggestions of a replaced answer
+/// back (ADR 0139). A head on the accepted Revision has none.
+async fn reopens_head(
     client: &Client,
     command: &UndoRequest,
     sequence: u64,
 ) -> Result<bool, ProjectCommandError> {
     Ok(client
         .query_one(
-            "WITH RECURSIVE accepted AS (
+            concat!(
+                "WITH RECURSIVE accepted AS (
                SELECT acceptance.proposal_id, acceptance.proposal_revision_id,
                       head.current_revision_id
                  FROM storyos.author_action_entries AS action
@@ -299,7 +289,9 @@ async fn only_rejections_undone(
                   AND appended.proposal_id = (SELECT proposal_id FROM accepted)
                   AND appended.revision_id = undone.revision_id
                 WHERE undone.revision_id <> (SELECT proposal_revision_id FROM accepted)
-                  AND EXISTS (
+                  AND (",
+                crate::put_back::put_back_revision!("appended.revision_id"),
+                " OR EXISTS (
                     SELECT 1 FROM storyos.proposal_rejection_receipts AS rejection
                       JOIN storyos.author_action_entries AS source
                         ON (source.owner_user_id, source.project_id, source.receipt_id) =
@@ -317,10 +309,11 @@ async fn only_rejections_undone(
                      WHERE (rejection.owner_user_id, rejection.project_id, rejection.proposal_id) =
                            (appended.owner_user_id, appended.project_id, appended.proposal_id)
                        AND receipt.result_payload->>'proposal_revision_id' =
-                           appended.revision_id::text)
+                           appended.revision_id::text))
              )
              SELECT EXISTS (SELECT 1 FROM undone
-                             WHERE revision_id = (SELECT proposal_revision_id FROM accepted))",
+                             WHERE revision_id = (SELECT proposal_revision_id FROM accepted))"
+            ),
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),

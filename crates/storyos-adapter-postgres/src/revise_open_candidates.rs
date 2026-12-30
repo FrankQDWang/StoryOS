@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ProjectScope};
+use storyos_application::{
+    ClaimedAgentRun, CompleteAgentRunError, ProjectCommandError, ProjectScope,
+};
 use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
 use storyos_core::{
     OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, ReplacedState,
@@ -12,6 +14,7 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::agent_run_work::complete_unavailable;
+use crate::command_sequence::one_row;
 use crate::open_candidates::open_candidate_condition;
 use crate::statement_cache::Client;
 
@@ -80,7 +83,6 @@ pub(crate) async fn apply(
             .chain(joined.iter().copied().zip(joined_ids));
         outcomes.extend(applied.map(|(change, operation_id)| {
             replaced.push(ReplacedState {
-                proposal_id: proposal_id.clone(),
                 operation_id: operation_id.clone(),
                 bundle_policy: locked.bundle_policy.clone(),
                 before: (locked.open.iter())
@@ -290,7 +292,8 @@ async fn persist(
     Ok((revision_id, validation_id))
 }
 
-/// Makes the open Revision `revision_id` with its Validation Receipt the head of `proposal_id`.
+/// Makes the open Revision `revision_id` with its Validation Receipt the head of `proposal_id`, when
+/// `head` is its head.
 pub(crate) async fn insert_revision(
     client: &Client,
     scope: &ProjectScope,
@@ -298,10 +301,10 @@ pub(crate) async fn insert_revision(
     head: &ProposalHead,
     [revision_id, validation_id]: [&str; 2],
     summary_text: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<(), ProjectCommandError> {
     let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
     let base = &head.base_revision_id;
-    client
+    let written = client
         .execute(
             "WITH revised AS (
                INSERT INTO storyos.proposal_revisions
@@ -312,14 +315,16 @@ pub(crate) async fn insert_revision(
              ), moved AS (
                UPDATE storyos.proposal_heads SET current_revision_id = $4::text::uuid
                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                  AND proposal_id = $3::text::uuid
+                  AND proposal_id = $3::text::uuid AND current_revision_id = $7::text::uuid
+               RETURNING proposal_id
              )
              INSERT INTO storyos.validation_receipts
                (owner_user_id, project_id, validation_receipt_id, proposal_id,
                 proposal_revision_id, result, base_authoritative_revision_id,
                 manuscript_block_id, candidate_text, reservation_state)
-             VALUES ($1::text::uuid, $2::text::uuid, $8::text::uuid, $3::text::uuid,
-                     $4::text::uuid, 'valid', $6::text::uuid, $9::text::uuid, $5, 'unresolved')",
+             SELECT $1::text::uuid, $2::text::uuid, $8::text::uuid, moved.proposal_id,
+                    $4::text::uuid, 'valid', $6::text::uuid, $9::text::uuid, $5, 'unresolved'
+               FROM moved",
             &[
                 &owner,
                 &project,
@@ -332,6 +337,6 @@ pub(crate) async fn insert_revision(
                 &head.summary.0,
             ],
         )
-        .await?;
-    Ok(())
+        .await;
+    one_row(written, "the head of a Proposal did not move")
 }

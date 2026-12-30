@@ -67,6 +67,18 @@ async function request(started: Started, seeded: Seeded, text: string, key: stri
   return run;
 }
 
+/** Author Undo of the latest open Author Action. */
+async function undoLatest(started: Started, seeded: Seeded, key: string) {
+  const session = await getEditorSession({ baseUrl: started.baseUrl, projectId: seeded.projectId,
+    fetchImpl: seeded.fetchImpl, editorSessionId: seeded.session.editor_session.editor_session_id });
+  const body: UndoLatestAuthorActionRequest = { command_schema: "storyos.command.undo-latest-author-action.request.v1",
+    undo_latest_author_action_input: { expected_author_undo_frontier_sequence: session.author_undo_frontier_sequence!,
+      expected_authoritative_revision_id: seeded.chapter.current_revision.revision_id,
+      editor_session_id: seeded.session.editor_session.editor_session_id, ...BINDING, correlation_id: id(`${key}1`) } };
+  return undoLatestAuthorAction({ baseUrl: started.baseUrl, projectId: seeded.projectId,
+    fetchImpl: seeded.fetchImpl, idempotencyKey: id(`${key}2`), request: body });
+}
+
 /** Opens a Block Proposal on the first Block. */
 async function openProposal(started: Started, seeded: Seeded) {
   const run = await request(started, seeded, "Revise this passage: keep the voice.", id(`${seeded.ns}61`));
@@ -144,8 +156,11 @@ test("a withdrawal closes all of a grown Proposal in one step", async () => {
     projectId: seeded.projectId, proposalId: grown.proposal_id, fetchImpl: seeded.fetchImpl,
     idempotencyKey: id(`${key}2`), request: body });
   assert.equal(withdrawn.effect.kind, "resolved");
-  // The Operations stay pending and keep their reservations, as for each withdrawn Proposal.
-  assert.deepEqual(await readProposal(started, seeded, grown.proposal_id), { ...grown, closure: "withdrawn" });
+  // The Operations stay pending and keep their reservations, as for each withdrawn Proposal. Only an open Proposal
+  // names the Run of a text.
+  assert.ok(grown.operations.every((operation) => operation.text_run_id !== undefined));
+  assert.deepEqual(await readProposal(started, seeded, grown.proposal_id), { ...grown, closure: "withdrawn",
+    operations: grown.operations.map(({ text_run_id: _, ...operation }) => operation) });
   assert.deepEqual(await readChapter(started, seeded), seeded.chapter);
 });
 
@@ -158,17 +173,35 @@ test("after a growth, Author Undo of an earlier candidate edit is a Barrier", as
   assert.equal(edited.effect.kind, "proposal_revised");
   const before = await readProposal(started, seeded, opened.proposal_id);
   const { grown } = await grow(started, seeded, before);
-  const session = await getEditorSession({ baseUrl: started.baseUrl, projectId: seeded.projectId,
-    fetchImpl: seeded.fetchImpl, editorSessionId: seeded.session.editor_session.editor_session_id });
-  const key = `${seeded.ns}91`;
-  const body: UndoLatestAuthorActionRequest = { command_schema: "storyos.command.undo-latest-author-action.request.v1",
-    undo_latest_author_action_input: { expected_author_undo_frontier_sequence: session.author_undo_frontier_sequence!,
-      expected_authoritative_revision_id: seeded.chapter.current_revision.revision_id,
-      editor_session_id: seeded.session.editor_session.editor_session_id, ...BINDING, correlation_id: id(`${key}1`) } };
-  const undone = await undoLatestAuthorAction({ baseUrl: started.baseUrl, projectId: seeded.projectId,
-    fetchImpl: seeded.fetchImpl, idempotencyKey: id(`${key}2`), request: body });
+  const undone = await undoLatest(started, seeded, `${seeded.ns}91`);
   assert.deepEqual(undone.effect, { kind: "unavailable", reason: "barrier" });
   assert.deepEqual(await readProposal(started, seeded, grown.proposal_id), grown);
+});
+
+test("after 重新生成 of a growth, ⌘Z takes back the edit of the candidate that stayed", async () => {
+  await drainLeftoverWork();
+  const seeded = await seedChapter(started);
+  const { proposal: before } = await openProposal(started, seeded);
+  const { run, grown } = await grow(started, seeded, before);
+  const edited = await sendAuthorEdit(started, { prepared: seeded, session: seeded.session }, { kind: "replace_selection", from: 0, to: 4, text: "Hold" },
+    { kind: "targeted", proposal: grown }, "4", `${seeded.ns}65`);
+  assert.equal(edited.effect.kind, "proposal_revised");
+  const key = id(`${seeded.ns}81`);
+  const version = await postRun(started.baseUrl, seeded.fetchImpl, seeded.projectId, key, {
+    command_schema: "storyos.command.create-agent-run.request.v2",
+    create_agent_run_input: { conversation: { kind: "version", conversation_id: run.conversation_id, run_id: run.run_id },
+      instruction: { kind: "absent" }, cause: { kind: "author_request" }, ...BINDING, correlation_id: key } });
+  assert.equal(version.effect.kind, "admitted");
+  const state = async () => {
+    const read = await readProposal(started, seeded, grown.proposal_id);
+    return [read.bundle_policy, read.operations.map(({ candidate_text, resolution }) => [candidate_text, resolution])];
+  };
+  const [changed, joined] = grown.operations.map((operation) => operation.candidate_text);
+  const out = [joined, "rejected"];
+  assert.deepEqual(await state(), ["none", [[changed!.replace(/^.{4}/u, "Hold"), "pending"], out]]);
+  assert.equal((await undoLatest(started, seeded, `${seeded.ns}91`)).effect.kind, "compensated");
+  assert.deepEqual(await state(), ["none", [[changed, "pending"], out]]);
+  await drainLeftoverWork();
 });
 
 test("the reads show the joinable blocks of a crossing selection and the atomic bundle of the growth", async () => {

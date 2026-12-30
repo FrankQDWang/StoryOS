@@ -22,7 +22,7 @@ import { type DecisionEntry, type DecisionQueue, isDecision, type UndoEntry, und
 import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
-import { hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
+import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
@@ -207,11 +207,11 @@ export function BlockProposalDisplay({
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
   // the list starts at the hold, or `ended` while the Proposal of an ended hold is still a replaced one.
   const versionHolds = useRef(new Map<string, { chapterId: string; listAfter: number; operationIds: string[] } | "ended">());
-  const replacedOperations = (proposal: BlockProposalInspect) => proposal.operations.filter((operation) =>
-    replacedAway(replaced, proposal, operation)).map((operation) => operation.operation_id);
-  const replacedProposals = reads.flatMap(({ proposal }) => proposal !== undefined && replacedOperations(proposal).length > 0
-    ? [proposal] : []);
-  const replacedCards = new Set(replacedProposals.flatMap((proposal) => replacedOperations(proposal)));
+  const isReplaced = (proposal: BlockProposalInspect, operationId: string) =>
+    replacedOperations(replaced, proposal).includes(operationId);
+  const replacedProposals = reads.flatMap(({ proposal }) => proposal !== undefined
+    && replacedOperations(replaced, proposal).length > 0 ? [proposal] : []);
+  const replacedCards = new Set(replacedProposals.flatMap((proposal) => replacedOperations(replaced, proposal)));
   const replacedIds = replacedProposals.map((proposal) => proposal.proposal_id);
   useEffect(() => () => {
     for (const [proposalId, hold] of versionHolds.current) {
@@ -397,7 +397,7 @@ export function BlockProposalDisplay({
     for (const proposal of replacedProposals) {
       if (holds.has(proposal.proposal_id)) continue;
       holds.set(proposal.proposal_id, { chapterId: proposal.chapter_id, listAfter: listReadStarts.current,
-        operationIds: replacedOperations(proposal) });
+        operationIds: replacedOperations(replaced, proposal) });
       holdCandidateReferences(scope, proposal.proposal_id, "*");
     }
     const listed = listComplete && openList.kind === "listed" ? openList.locators.map((item) => item.proposalId)
@@ -416,7 +416,7 @@ export function BlockProposalDisplay({
       else holds.delete(proposalId);
       // A Block that joined a suggestion in a replaced answer is no more a part of the open Proposal.
       releaseCandidateReferences(scope, proposalId, true, hold.operationIds.filter((id) =>
-        read !== undefined && !read.operations.some((operation) => operation.operation_id === id)));
+        read?.operations.some((operation) => operation.operation_id === id && operation.resolution === "rejected")));
       releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open");
     }
   }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
@@ -673,7 +673,7 @@ export function BlockProposalDisplay({
     : proposal.closure !== "open" ? []
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id)
-      && !replacedAway(replaced, proposal, item))
+      && !isReplaced(proposal, item.operation_id))
       .map((operation) => ({ locator, proposal, operation })));
   const awayAtClick = (proposal: BlockProposalInspect | undefined) => proposal !== undefined
     && (away.some(({ act }) => act.target.proposalId === proposal.proposal_id)
@@ -736,7 +736,8 @@ export function BlockProposalDisplay({
       focused: editorProps.focusProposal?.proposalId === proposal.proposal_id
         && editorProps.focusProposal.operationId === operation.operation_id,
       pendingOperationIds: proposal.operations.filter((item) => item.resolution === "pending" && !settledEarlier(proposal, item.operation_id)
-        && !isTakenAway(proposal, item.operation_id)).map((item) => item.operation_id).sort(),
+        && !isTakenAway(proposal, item.operation_id) && !isReplaced(proposal, item.operation_id))
+        .map((item) => item.operation_id).sort(),
       atomicBundle: proposal.bundle_policy === "atomic",
       ...(operation.operation_kind === "removal"
         ? { removal: true, explanation: operation.explanation } : {}),
