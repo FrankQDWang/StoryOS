@@ -17,6 +17,8 @@ pub enum LocationRefusal {
     StaleCandidate,
     /// The summary groups the changes of the Chapter, and another change of it did not open.
     GroupPreconditionFailed,
+    /// The change gives the paragraph the text that it has.
+    SameText,
     /// A reason of the opening that the other values do not name.
     Other,
 }
@@ -41,7 +43,8 @@ impl LocationRefusal {
             Self::UnavailableTarget => "the paragraph is not in its Chapter",
             Self::StaleCandidate => "the open change of the paragraph changed",
             Self::GroupPreconditionFailed => "a paragraph of its group did not open",
-            Self::Other => "StoryOS refused the paragraph",
+            Self::SameText => "it is the same text",
+            Self::Other => "StoryOS refused it",
         }
     }
 }

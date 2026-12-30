@@ -266,7 +266,7 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
 }
 
 /**
- * The kinds of edit of one Block: the keys ⌘⌥1, ⌘↑, and ⌘↓, Backspace and Tab at the start of a paragraph, the rows of
+ * The kinds of edit of one Block: the keys ⌘⌥1, ⌥⇧↑, and ⌥⇧↓, Backspace and Tab at the start of a paragraph, the rows of
  * the paragraph menu, and the first line of the card of selected text (`indented` and `flush`).
  */
 export type BlockEditKind = "retype" | "up" | "down" | "delete" | FirstLine;
@@ -372,7 +372,7 @@ export function pageBlock(view: EditorView): { selection: TextSelection; positio
 }
 
 /**
- * The present edit of the Block at the caret: ⌘⌥1 changes its kind, and ⌘↑ and ⌘↓ move it. The edit starts from the
+ * The present edit of the Block at the caret: ⌘⌥1 changes its kind, and ⌥⇧↑ and ⌥⇧↓ move it. The edit starts from the
  * selection of the page, so the editor does not write its earlier selection to the page.
  */
 function editCurrentBlock(view: EditorView, kind: BlockEditKind, refuse?: (blockIds: string[]) => void): boolean {
@@ -469,9 +469,10 @@ export function storyosManuscriptExtensions(
             return true;
           },
           "Shift-Enter": () => insertNewline(this.editor.view),
-          // The present edit of the place of the current Block: the Block goes one place up or down.
-          "Mod-ArrowUp": () => editCurrentBlock(this.editor.view, "up", onCandidateRefusal),
-          "Mod-ArrowDown": () => editCurrentBlock(this.editor.view, "down", onCandidateRefusal),
+          // The present edit of the place of the current Block: the Block goes one place up or down. ⌘↑ and ⌘↓ go to the
+          // start and the end of the text, as in each editor of a Mac.
+          "Shift-Alt-ArrowUp": () => editCurrentBlock(this.editor.view, "up", onCandidateRefusal),
+          "Shift-Alt-ArrowDown": () => editCurrentBlock(this.editor.view, "down", onCandidateRefusal),
           // From the first caret to the last one, as the author selects the text by hand, so each input takes it (#2635).
           "Mod-a": () => {
             const { doc, tr } = this.editor.state;
@@ -583,7 +584,8 @@ function deletionKey(view: EditorView, event: KeyboardEvent): Direction | undefi
 
 /**
  * Backspace at the start of a paragraph that shows indented makes it flush, and Tab at the start of a paragraph that
- * shows flush makes it indented (ADR 0126). Each other key and place does what it did before.
+ * shows flush makes it indented (ADR 0126). Each other key and place does what it did before. In an empty paragraph with no
+ * first line of its own, a change of the first line shows nothing, so Backspace removes the paragraph (#2655).
  */
 function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds: string[]) => void): boolean {
   const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -592,12 +594,15 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   if (block === undefined || wanted === undefined || !block.selection.empty || block.selection.$from.parentOffset !== 0) {
     return false;
   }
+  const { parent } = block.selection.$from;
+  const isFirst = manuscriptIndex(view.state.doc, view.state.doc.resolve(block.position).index(0)) === 0;
+  if (wanted === "flush" && !isFirst && parent.childCount === 0 && parent.attrs.firstLine == null) return false;
   // No edit when the paragraph shows this first line already: the key then does what it did before.
   const edit = blockEdit(view.state, wanted, block.position, block.selection);
   if (edit === undefined) return false;
   // Above the bound of the page, a change of a first line is refused (`chapterTakes`, ADR 0136). Backspace after a
   // Block then joins, so the Chapter becomes smaller. At the first Block, the refusal shows its sentence.
-  if (wanted === "flush" && manuscriptIndex(view.state.doc, view.state.doc.resolve(block.position).index(0)) > 0) {
+  if (wanted === "flush" && !isFirst) {
     const before = readManuscriptParagraphs(view.state.doc);
     const after = readManuscriptParagraphs(edit.transaction.doc);
     if (before !== undefined && after !== undefined && !chapterTakes(before, after)) return false;
@@ -674,7 +679,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         const text = plainTextOf(event.clipboardData);
         if (text === "" || refusesInput(view, madeSelection(view), refuse)) return true;
         adoptPageSelection(view);
-        dispatchPlainTextReplacement(view, "paste", text);
+        dispatchPlainTextReplacement(view, "paste", text, event.clipboardData!.types.includes(MANUSCRIPT_CLIPBOARD_TYPE));
         return true;
       },
       drop: (view: EditorView, event: Event) => {
@@ -684,7 +689,8 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         const target = dropTarget(view, event);
         if (text === "" || target === undefined || refusesInput(view, { from: target, to: target }, refuse)) return true;
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)));
-        dispatchPlainTextReplacement(view, "drop", text);
+        // A drag of the text of this editor.
+        dispatchPlainTextReplacement(view, "drop", text, view.dragging !== null);
         return true;
       },
       beforeinput: (view: EditorView, event: Event) => {
@@ -748,6 +754,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         narrowToFirstOwner(view);
         const { from, to } = view.state.selection;
         event.clipboardData?.setData("text/plain", view.state.doc.textBetween(from, to, "\n"));
+        event.clipboardData?.setData(MANUSCRIPT_CLIPBOARD_TYPE, "1");
         dispatchPlainTextReplacement(view, "cut", "");
         return true;
       },
@@ -803,10 +810,20 @@ function endOfBlockAbove(view: EditorView, clientY: number): number | undefined 
   return end;
 }
 
+/** The clipboard type of a copy or a cut of the manuscript. Its full-width spaces are text of the author. */
+export const MANUSCRIPT_CLIPBOARD_TYPE = "application/x-storyos-manuscript";
+/** The full-width spaces at the start of a paragraph of another program. One of them alone is text of the author. */
+const PASTED_INDENT = /^\u3000{2,}/;
+
+/**
+ * Puts `data` in the place of the selection. The indent of a pasted paragraph is its first line here, because the page and
+ * an export show that one (ADR 0126).
+ */
 function dispatchPlainTextReplacement(
   view: EditorView,
   origin: "paste" | "cut" | "drop",
   data: string,
+  ofManuscript = false,
 ): void {
   // The Server refuses a save with U+0000, so the character does not come into the manuscript.
   const text = data.replaceAll("\0", "");
@@ -828,33 +845,45 @@ function dispatchPlainTextReplacement(
     || $to.parent.type.name !== "paragraph" && $to.parent.type.name !== "heading") {
     return;
   }
-  const lines = text.split(/\r\n|\n|\r/);
+  const pasted = text.split(/\r\n|\n|\r/);
+  // A text of only these spaces has no paragraph that they can indent.
+  const hasIndents = !ofManuscript && /[^\u3000]/.test(text);
+  const isIndented = pasted.map((line, index) => hasIndents && PASTED_INDENT.test(line)
+    && (index > 0 || $from.parentOffset === 0 && $from.parent.type.name === "paragraph"));
+  const lines = pasted.map((line, index) => isIndented[index] ? line.replace(PASTED_INDENT, "") : line);
+  const startIndex = manuscriptIndex(view.state.doc, $from.index(0));
+  const dispatch = (transaction: Transaction) => {
+    isIndented.forEach((indented, index) => {
+      if (!indented) return;
+      const position = manuscriptPosition(transaction.doc, startIndex + index, 0) - 1;
+      if (shownFirstLine(view.state, transaction.doc.nodeAt(position)!) !== "indented") {
+        transaction.setNodeAttribute(position, "firstLine", "indented");
+      }
+    });
+    view.dispatch(transaction.setMeta(STORYOS_ORIGIN, origin));
+  };
   if ($from.sameParent($to)) {
     const transaction = replaceWithLinesTransaction(view.state, from, to, lines);
-    if (transaction === undefined) return;
-    transaction.setMeta(STORYOS_ORIGIN, origin);
-    view.dispatch(transaction);
+    if (transaction !== undefined) dispatch(transaction);
     return;
   }
-  const startIndex = manuscriptIndex(view.state.doc, $from.index(0));
   const next = paragraphsFromPlainTextReplacement(
     previous,
     startIndex,
     $from.parentOffset,
     manuscriptIndex(view.state.doc, $to.index(0)),
     $to.parentOffset,
-    text,
+    lines.join("\n"),
     uuidV7,
   );
   if (next === undefined) return;
   const content = manuscriptContentWithCandidates(view.state.doc, next);
   const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
   // The caret stays at the end of the replacement, in the first owner.
-  const endOffset = lines.length === 1 ? $from.parentOffset + text.length : lines.at(-1)!.length;
+  const endOffset = lines.length === 1 ? $from.parentOffset + lines[0]!.length : lines.at(-1)!.length;
   transaction.setSelection(TextSelection.create(transaction.doc,
     manuscriptPosition(transaction.doc, startIndex + lines.length - 1, endOffset)));
-  transaction.setMeta(STORYOS_ORIGIN, origin);
-  view.dispatch(transaction);
+  dispatch(transaction);
 }
 
 export { manuscriptJson };

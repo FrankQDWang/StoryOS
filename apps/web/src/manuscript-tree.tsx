@@ -29,10 +29,11 @@ interface CreateForm {
    */
   failure?: { sentence: string | undefined; title: string; focus: boolean; again: { act: CreateAct; lost: SentRequest } | undefined };
 }
+export const CREATE_UNCONFIRMED_SENTENCE = "创建未确认，标题已保留。请按 Enter 重试。";
 const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure): string => ({
   refused: kind === "create-chapter" ? "无法在此位置创建章，请检查目录。" : "无法创建卷，请检查标题。",
   conflicted: kind === "create-chapter" ? "目录已改变，请取消后重新选择位置。" : TREE_CHANGED_SENTENCE,
-  unconfirmed: "创建未确认，标题已保留。请按 Enter 重试。",
+  unconfirmed: CREATE_UNCONFIRMED_SENTENCE,
   historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
 })[failure];
 

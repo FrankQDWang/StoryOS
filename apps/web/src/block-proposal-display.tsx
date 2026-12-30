@@ -24,7 +24,7 @@ import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo
 import { admittedOutcome } from "./assistant-versions.ts";
 import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
-import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
+import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, decisionNames, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
@@ -143,7 +143,7 @@ export function BlockProposalDisplay({
   /** The queue of the page. It has each decision from its press to its end, also after the end of this display (ADR 0164). */
   decisions: DecisionQueue;
   /** Runs at the press of each decision. */
-  onDecisionPress?: ((chapterId: string) => void) | undefined;
+  onDecisionPress?: ((chapterId: string, decision: readonly string[]) => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
   onUndoShows?: UndoView["onShows"] | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
@@ -165,8 +165,8 @@ export function BlockProposalDisplay({
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: ArrivingView | undefined;
-  /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
-  onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
+  /** The start and the end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
+  onSuggestionReads?: ((part: SuggestionReadPart, state: "reads" | "answered" | "failed") => void) | undefined;
   /** The page shows the card of `focusProposal`, or it read all open candidates of the Chapter and that one is gone. */
   onFocusSettled?: ((found: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
@@ -375,16 +375,16 @@ export function BlockProposalDisplay({
   const appliedHeld = ({ key, act, place }: DecisionEntry, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
     const { proposal_id: proposalId, selected_operation_ids: accepted } = response.receipt;
-    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place);
     const { revision_id: revisionId, blocks: after } = response.effect.authoritative_revision;
     const base = editorProps.writing?.snapshot().session.base_snapshot;
+    const text = base?.authoritative_head_revision_id !== response.receipt.prior_authoritative_revision_ids[0] ? undefined
+      : { before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) };
+    historyOfProposal(proposalId)?.decided(response.effect.author_action_sequence, place, decisionNames(act), text);
     const cards = act.cards.filter((item) => accepted.includes(item.operationId));
-    if (cards.length === accepted.length
-      && base?.authoritative_head_revision_id === response.receipt.prior_authoritative_revision_ids[0]) {
+    if (cards.length === accepted.length && text !== undefined) {
       const own = histories?.proposalChapters.get(proposalId);
       if (own !== undefined) {
-        histories!.of(own).decisions.set(response.effect.author_action_sequence, { cards: cards.map(undoneCard),
-          text: { before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) } });
+        histories!.of(own).decisions.set(response.effect.author_action_sequence, { cards: cards.map(undoneCard), text });
       }
     }
     decisions.change(key, { phase: "applied", accepted: { operationIds: accepted, revisionId, shownRevisionId: shownRevision.current } },
@@ -533,10 +533,11 @@ export function BlockProposalDisplay({
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
     const listChapterId = chapterId;
+    onSuggestionReadsRef.current?.("list", "reads");
     listRead.current = readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       listFailedNow.current = next.kind === "failed";
-      onSuggestionReadsRef.current?.("list", next.kind === "failed");
+      onSuggestionReadsRef.current?.("list", next.kind === "failed" ? "failed" : "answered");
       setOpenList((current) => next.kind === "failed" && current.kind === "listed" || canonical(current) === canonical(next)
         ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
@@ -574,6 +575,7 @@ export function BlockProposalDisplay({
     // A failed list gives no heads. A truncated list gives the heads that it has.
     const outcomeCount = outcome.count;
     const decisionRead = decisionReads.current;
+    onSuggestionReadsRef.current?.("proposals", "reads");
     // The read of an outcome takes no read in flight, which can have started before the outcome.
     void readCache().readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
@@ -583,7 +585,7 @@ export function BlockProposalDisplay({
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
       if (!active || decisionRead !== decisionReads.current) return;
-      onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
+      onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined) ? "failed" : "answered");
       // A read with no answer keeps the last one only while the list fails too.
       const lost = ({ failure }: ProposalRead) => failure === "again";
       if (result.some(lost)) {
@@ -893,13 +895,14 @@ export function BlockProposalDisplay({
     histories?.proposalChapters.set(proposalId, proposal.chapter_id);
     holdCandidateReferences(scope, proposalId, operationIds);
     const into = proposal.chapter_id;
-    onDecisionPress?.(into);
+    onDecisionPress?.(into, decisionNames({ kind, target, operationIds }));
     const work = shownWork?.start();
     decisions.decide({ kind, chapterId: into, target, operationIds, proposal, cards: pressCards.filter(ofDecision({ proposalId, operationIds })) },
       editorProps.persistWorkspace.texts.press(0, false, into), (end) => {
         work?.(end);
         if (end !== "saved") releaseCandidateReferences(scope, proposalId, false, operationIds);
       });
+    histories?.of(into).edits.redoFollows();
   };
 
   /** Shows an answer. `checks`: the Server did not take the decision, and it can have a later text. */
@@ -936,7 +939,7 @@ export function BlockProposalDisplay({
         return "checks";
       }
       const { author_action_sequence: action } = effect;
-      historyOfProposal(proposalId)?.decided(action, entry.place);
+      historyOfProposal(proposalId)?.decided(action, entry.place, decisionNames(entry.act));
       const own = histories?.proposalChapters.get(proposalId);
       const { cards } = entry.act;
       if (own !== undefined && cards.length === operationIds.length) {
@@ -950,7 +953,7 @@ export function BlockProposalDisplay({
       const { proposalId } = entry.act.target;
       setSettlementRefresh((value) => value + 1);
       if (effect.kind === "resolved") {
-        historyOfProposal(proposalId)?.decided(effect.author_action_sequence, entry.place);
+        historyOfProposal(proposalId)?.decided(effect.author_action_sequence, entry.place, decisionNames(entry.act));
         const own = histories?.proposalChapters.get(proposalId);
         if (own !== undefined) histories!.of(own).decisions.set(effect.author_action_sequence, { cards: entry.act.cards.map(unrejectedCard), hidden: true });
         resolved(entry, undefined, effect.author_action_sequence);

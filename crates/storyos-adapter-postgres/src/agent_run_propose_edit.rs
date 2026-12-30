@@ -13,7 +13,7 @@ use storyos_application::{
 use storyos_core::{
     DeclaredLocation, DeclaredTargetKind, LocationRefusal, PROPOSE_EDIT_TOOL_SPEC,
     ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ProseChangeCandidate, RequestedToolCall,
-    ToolCallBatch, ToolCallState,
+    ToolCallBatch, ToolCallState, ValidatedEdit,
 };
 
 use crate::admitted_proposal_target::AdmittedTarget;
@@ -122,14 +122,14 @@ pub(crate) async fn execute(
     let open_set = crate::open_blocks::open_set(client, claim, declared).await?;
     let opened = match edit.validate(&open_set.locations) {
         Err(refusal) => Err(refusal),
-        Ok(candidates) => {
+        Ok(validated) => {
             open(
                 client,
                 claim,
                 &run,
                 (&attempt_id, &decision_id),
                 edit,
-                &candidates,
+                &validated,
                 &open_set,
             )
             .await?
@@ -154,7 +154,7 @@ pub(crate) async fn execute(
     resolve(client, claim, row, resolution).await
 }
 
-/// Applies the validated `candidates` and keeps their record on the Model Attempt `attempt.0` of
+/// Applies the `candidates` of the validated call and keeps their record on the Model Attempt `attempt.0` of
 /// the Decision `attempt.1`. It gives each change of `edit` by its 1-based place, with the refusal
 /// of a change that did not open (issue 2527). `StaleCandidate` when the author changed an open
 /// suggestion of the call after the model read it, `ChangedHead` when a target Chapter head changed
@@ -165,7 +165,10 @@ async fn open(
     run: &crate::agent_run_work::RunPhaseRow,
     (attempt_id, decision_id): (&str, &str),
     edit: &ProposedEdit,
-    candidates: &[ProseChangeCandidate],
+    ValidatedEdit {
+        candidates,
+        refused: left_out,
+    }: &ValidatedEdit,
     open: &crate::open_blocks::OpenSet,
 ) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, ProposeEditRefusal>, CompleteAgentRunError>
 {
@@ -196,12 +199,18 @@ async fn open(
         }));
     };
     let refusal_of = |block_id: &str| {
-        (locations.iter())
-            .find(|location| location.manuscript_block_id == block_id)
-            .and_then(|location| match &location.outcome {
-                Outcome::Refused { reason } => Some(LocationRefusal::of_reason(reason)),
-                Outcome::Opened { .. } | Outcome::Revised { .. } => None,
-            })
+        let of_opening = || {
+            (locations.iter())
+                .find(|location| location.manuscript_block_id == block_id)
+                .and_then(|location| match &location.outcome {
+                    Outcome::Refused { reason } => Some(LocationRefusal::of_reason(reason)),
+                    Outcome::Opened { .. } | Outcome::Revised { .. } => None,
+                })
+        };
+        (left_out.iter())
+            .find(|(left_out, _)| left_out == block_id)
+            .map(|(_, refusal)| *refusal)
+            .or_else(of_opening)
     };
     let places = (edit.changes.iter().enumerate())
         .map(|(index, change)| (index + 1, refusal_of(&change.block_id)))

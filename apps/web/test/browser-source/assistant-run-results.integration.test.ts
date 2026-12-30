@@ -948,6 +948,24 @@ it("shows 复制 and the time always below the newest answer, and below an earli
   });
 });
 
+it("counts the time below an answer from its end, and from the send with no stored end", async () => {
+  const sent = (NOW.getTime() - 135_000);
+  const ended = { ...completedRun("018f0000-0000-7001-8000-000000000d63", [answer]), ended_at: new Date(NOW.getTime() - 5_000).toISOString() };
+  const current = completedRun("018f0000-0000-7001-8000-000000000d64", [LIST_ANSWER]);
+  await inActEnvironment(async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: NOW });
+    const panel = await renderTurns(ended, current, { times: [new Date(sent).toISOString(), new Date(sent).toISOString()] });
+    try {
+      await expect.poll(() => [0, 1].map((turn) => panel.turns()[turn]?.querySelector("[data-answer-actions] time")?.textContent))
+        .toEqual(["刚刚", "2 分钟前"]);
+      expect(panel.actions(0).querySelector("time")!.dateTime).toBe(ended.ended_at);
+    } finally {
+      await panel.remove();
+      vi.useRealTimers();
+    }
+  });
+});
+
 it("shows 复制 with no time for a stored question with no time or with a time that is not valid", async () => {
   const earlier = completedRun("018f0000-0000-7001-8000-000000000d61", [answer]);
   const current = completedRun("018f0000-0000-7001-8000-000000000d62", [LIST_ANSWER]);

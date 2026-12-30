@@ -27,6 +27,9 @@ export interface DecisionAct {
   /** The cards of its parts. */
   readonly cards: readonly BlockProposalProjection[];
 }
+/** The names of a decision, one for each part. The same decision after its Author Undo has the same names. */
+export const decisionNames = ({ kind, target, operationIds }: Pick<DecisionAct, "kind" | "target" | "operationIds">): string[] =>
+  (operationIds === "*" ? ["*"] : operationIds).map((id) => `${kind}:${target.proposalId}:${id}`);
 
 /** The parts of `proposal` that the author decided on, and the Chapter Head of the decision. */
 export type ProposalDecision = { readonly proposal: BlockProposalInspect; readonly operationIds: readonly string[];

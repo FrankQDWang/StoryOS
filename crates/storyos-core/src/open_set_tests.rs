@@ -10,6 +10,8 @@ fn target(
         chapter_id: chapter_id.to_owned(),
         block_id: block_id.to_owned(),
         base_revision_id: base.to_owned(),
+        block_text: (kind != DeclaredTargetKind::PendingCandidate)
+            .then(|| format!("Text of {block_id}.")),
         kind,
     }
 }
@@ -31,7 +33,9 @@ fn got(chapter_id: &str, revision_id: &str, block_ids: &[&str]) -> GotChapterBlo
     GotChapterBlocks {
         chapter_id: chapter_id.to_owned(),
         revision_id: revision_id.to_owned(),
-        block_ids: block_ids.iter().map(|block| (*block).to_owned()).collect(),
+        blocks: (block_ids.iter())
+            .map(|block| ((*block).to_owned(), format!("Text of {block}.")))
+            .collect(),
     }
 }
 

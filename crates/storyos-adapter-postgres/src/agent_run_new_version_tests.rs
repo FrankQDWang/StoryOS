@@ -625,13 +625,15 @@ async fn a_reference_of_a_version_keeps_its_range_in_the_suggestion_that_goes_ba
 }
 
 /// A Joinable Block joins only the suggestion that a reference names. A call that changes another
-/// suggestion of the same Proposal opens that Block in a Proposal of its own (ADR 0071).
+/// suggestion of the same Proposal opens that Block in a Proposal of its own (ADR 0071). A change with the text of its
+/// Block is no change (issue 2651), so the changed Block after it does not join either.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_block_does_not_join_a_suggestion_that_no_reference_names() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
+    let mut last = None;
     for (lead, changed) in [(0x078, 1), (0x08b, 2)] {
         let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
         fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2]).await;
@@ -642,10 +644,53 @@ async fn a_block_does_not_join_a_suggestion_that_no_reference_names() {
         let message = change(&fixture, "propose_block", &[changed, 3]);
         (fixture.run(&store, &admin, 2, &message, references)).await;
         observed.push(suggestions(&admin, &fixture).await);
+        last = Some(fixture);
     }
+    // The author accepts the three changes, so Block 1 has the text that the next call gives it.
+    let mut fixture = last.unwrap();
+    let proposal_id = proposal_of(&admin, &fixture.source_run).await;
+    assert!(
+        accept(
+            &store,
+            &admin,
+            &fixture,
+            &proposal_id,
+            Selection::Each,
+            0x11f1
+        )
+        .await
+    );
+    fixture.expect_head(chapter_head(&admin, &fixture.chapter_id).await);
+    fixture.source_run = propose(&store, &admin, &fixture, 3, "propose_block", &[0]).await;
+    let references = vec![
+        fixture.candidates(&admin).await.remove(0),
+        fixture.chapter_text(1, 2),
+    ];
+    let message = change(&fixture, "propose_block", &[0, 1, 2]);
+    let run_id = fixture.run(&store, &admin, 4, &message, references).await;
+    let after_gap = suggestions(&admin, &fixture).await;
 
     let first = PROSE_CHANGE_TEXT;
     let again = format!("{first}{AGAIN}");
+    assert_eq!(
+        (
+            &after_gap[1],
+            &after_gap[2],
+            propose_edit_calls(&admin, &run_id).await
+        ),
+        (
+            &json!([2, [waits(0, &again)]]),
+            &json!([1, [waits(2, first)]]),
+            vec![json!([
+                0,
+                "settled",
+                null,
+                "StoryOS opened the Proposal of changes 1 and 3 of this call, and it waits for the decision of the \
+                 author. StoryOS did not open the other changes, and the author has no suggestion for them: change 2 \
+                 because it is the same text."
+            ])]
+        )
+    );
     assert_eq!(
         observed,
         [

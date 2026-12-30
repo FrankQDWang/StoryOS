@@ -1,13 +1,14 @@
 use super::*;
 use LocationRefusal::*;
 
-const REFUSALS: [LocationRefusal; 6] = [
+const REFUSALS: [LocationRefusal; 7] = [
     ConflictingReservation,
     ChangedHead,
     UnavailableTarget,
     StaleCandidate,
     GroupPreconditionFailed,
     Other,
+    SameText,
 ];
 
 #[test]
@@ -29,7 +30,8 @@ fn each_stored_reason_has_its_refusal() {
         "wrong_scope",
     ];
 
-    assert_eq!(reasons.map(LocationRefusal::of_reason), REFUSALS);
+    // The opening does not store `SameText`: the validation leaves that change out.
+    assert_eq!(reasons.map(LocationRefusal::of_reason), REFUSALS[..6]);
 }
 
 #[test]
@@ -66,8 +68,8 @@ fn a_result_longer_than_the_limit_gives_the_count_of_each_group() {
     );
 }
 
-/// Each mix of the refusals, with few and with many changes, fits in the result limit of the
-/// ToolSpec of `propose_edit` (512 bytes).
+/// Each mix of the refusals fits in the result limit of the ToolSpec of `propose_edit` (512 bytes), with few changes and
+/// with 32,768, the output limit of one response in tokens: each change needs more than one token.
 #[test]
 fn the_result_of_each_mix_of_refusals_fits_in_the_limit_of_the_tool_spec() {
     let mut longest = 0;
@@ -76,15 +78,14 @@ fn the_result_of_each_mix_of_refusals_fits_in_the_limit_of_the_tool_spec() {
             .filter(|(bit, _)| mix & (1 << bit) != 0)
             .map(|(_, &refusal)| refusal)
             .collect();
-        // The mix of all six reasons has the longest count form, also with 6 digits in each count.
-        let most = if mixed.len() == REFUSALS.len() {
-            600_001
-        } else {
-            2001
-        };
-        for count in [mixed.len() + 1, most] {
+        for (count, opened) in [
+            (mixed.len() + 1, 1),
+            (2001, 1),
+            (32_768, 1),
+            (32_768, 10_000),
+        ] {
             let places: Vec<_> = (1..=count)
-                .map(|place| (place, (place > 1).then(|| mixed[place % mixed.len()])))
+                .map(|place| (place, (place > opened).then(|| mixed[place % mixed.len()])))
                 .collect();
             longest = longest.max(opened_proposal_result(&places).len());
         }

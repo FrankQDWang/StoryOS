@@ -31,12 +31,28 @@ pub struct DeclaredLocation {
     pub block_id: String,
     pub base_revision_id: String,
     pub kind: DeclaredTargetKind,
+    /// The text of the block at its base. `None` for the block of an open suggestion.
+    pub block_text: Option<String>,
+}
+
+impl DeclaredLocation {
+    /// True when an Acceptance of `candidate` gives the block as it is (`split_accepted_candidate`). The empty text
+    /// removes the block (ADR 0116).
+    pub(crate) fn stays_as_it_is(&self, candidate: &str) -> bool {
+        let mut parts = crate::accept_proposal::candidate_parts(candidate);
+        !candidate.is_empty()
+            && self.block_text.as_deref() == Some(parts.next().unwrap_or_default())
+            && parts.next().is_none()
+    }
 }
 
 /// Why the prose change validation refuses a prose change result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProseChangeRefusal {
+    /// The result has no change.
     NoChange,
+    /// Each change gives its block the text that it has.
+    SameText,
     /// The declared targets repeat a block.
     Targets,
     RepeatedBlock,

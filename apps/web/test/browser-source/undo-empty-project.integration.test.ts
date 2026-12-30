@@ -332,6 +332,24 @@ it("opens no second form of a new Chapter while the create and the delete of the
   expect({ second, created: workspace.server.created.length }).toEqual({ second: null, created: 1 });
 });
 
+it("shows the same hint at Enter with no title for a new Chapter as for a new Volume", async () => {
+  await emptied();
+  const hints: unknown[] = [];
+  for (const kind of ["chapter", "volume"]) {
+    await click("[data-add-chapter]");
+    await click(kind === "volume" ? "[data-create-volume-action]" : '[data-chapter-placement="append"]');
+    const field = () => document.querySelector<HTMLInputElement>(`form[data-create-${kind}] input`);
+    await expect.poll(() => document.activeElement === field() && field() !== null).toBe(true);
+    let hint = false;
+    field()!.addEventListener("invalid", () => { hint = true; });
+    await userEvent.keyboard("{Enter}");
+    hints.push([hint, field()?.validity.valueMissing, document.activeElement === field()]);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(field).toBeNull();
+  }
+  expect(hints).toEqual([[true, true, true], [true, true, true]]);
+});
+
 it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {
   const workspace = await emptied();
   await createVolume("Later");

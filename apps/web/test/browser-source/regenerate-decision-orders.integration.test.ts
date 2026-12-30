@@ -70,7 +70,9 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: run,
       decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { requestRecord: record.source, histories,
       get refreshKey() { return view.refreshKey; },
-      onSuggestionReads: (part: string, failed: boolean) => { answers.push(`${part} ${failed ? "failed" : "read"}`); },
+      onSuggestionReads: (part: string, state: "reads" | "answered" | "failed") => {
+        if (state !== "reads") answers.push(`${part} ${state === "failed" ? "failed" : "read"}`);
+      },
       // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
       referenceSource: { scope, chapterId,
         revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false } });

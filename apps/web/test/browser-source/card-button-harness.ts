@@ -78,7 +78,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
       runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, options.onAccepted, (made) => {
       writing = made;
       return { history, histories, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
-        onSuggestionReads: (read: string) => { ends.push(read); },
+        onSuggestionReads: (read: string, state: "reads" | "answered" | "failed") => { if (state !== "reads") ends.push(read); },
         startSuggestionRead: () => (heads: readonly string[] | undefined) => { list.heads = heads; } };
     });
     try {

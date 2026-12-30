@@ -10,6 +10,7 @@ import type { EditorSessionWritingController } from "./editor-session-writing.ts
 import type { EditorReadyState } from "./editor-types.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { editsProject } from "./project-edit-lock.ts";
+import { decisionNames } from "./proposal-decision.ts";
 import { readAgainAfterFailure } from "./read-again.ts";
 import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
@@ -135,6 +136,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const own = waits.find((undo) => undo.step === step);
         if (own !== undefined) return { takesAway: own };
         if (!isLost(step)) return { step };
+        if (move === "redo" && history.edits.waitsForDecision) return undefined;
         // Only the Server takes the letters of a candidate with no card back (ADR 0157).
         if (move === "undo" && step.candidate && editor?.hasCard(step) === false) return { toServer: step };
         lost.push(step);
@@ -242,12 +244,14 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       }
       if (entry !== undefined) {
         const decided = isDecision(entry) ? entry.act : undefined;
+        if (decided !== undefined) history.edits.undoes(decisionNames(decided));
         const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
           ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
         return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
           closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, chapterId) }, chapterId) }, besides);
       }
       if (act === undefined) return goes(page, move, pressed, { at: 0, closes: false }, besides);
+      history.edits.undoes(act.decision ?? []);
       const change = known(act, page);
       // The Server gives no card back while another open candidate has its Block.
       const noCard = change?.cards.some((card) => openCandidates.some((other) => other.blockId === card.blockId
@@ -313,7 +317,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       const { editor: { current: editor } } = latest.current;
       const end = shows ? editor?.moves(move, step, pressed, step.candidate || isLast() ? entry.text!.places[0] : undefined) : "hidden";
       if (end === "moved") queue.dropUndo(key, "gone");
-      else if (end === "away") {
+      else if (end === "away" && move === "redo" && history.edits.waitsForDecision) {
+        // The 接受 before the press did not apply, so the step waits for the next one.
+        history.edits.took("undo", step);
+        queue.dropUndo(key, "gone");
+      } else if (end === "away") {
         if (move === "undo" && step.candidate && editor?.hasCard(step) === false) history.edits.toServer(step);
         else history.edits.drop(step);
         await goesOn("gone");

@@ -60,6 +60,7 @@ import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, decisionsOn, pressNewChapter, saveStateWith, useArrivals }
   from "./arriving-chapter.tsx";
+import { refusedByStoryOS } from "./refused-command.ts";
 import { createRetryPauses, type RetryPauses } from "./retry-pauses.ts";
 import {
   ArrivingEditor,
@@ -73,7 +74,7 @@ import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
-import { ManuscriptTree } from "./manuscript-tree.tsx";
+import { CREATE_UNCONFIRMED_SENTENCE, ManuscriptTree } from "./manuscript-tree.tsx";
 import { type AuthorAct, leavesOf, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { sendTreeCommand } from "./tree-command.ts";
@@ -708,8 +709,10 @@ function ProjectEditorView({
   const decisionUnanswered = decisionWaits || decisions.some(({ phase }) => phase === "released");
   const reportedRef = useRef(0);
   const takenReportsRef = useRef(new Set<string>());
-  // The reads of the last refresh of the display that failed: the list, the Proposals, or both.
-  const failedReadsRef = useRef(new Set<SuggestionReadPart>());
+  // The reads of the last refresh of the display that started and have no answer, or that failed: the list, the Proposals, or both.
+  const openReadsRef = useRef(new Map<SuggestionReadPart, "reads" | "failed">());
+  // The last report of each Proposal that came again during these reads. When one of them fails, they start the next refresh.
+  const repeatedReportsRef = useRef(new Map<string, ProposalLocator>());
   useEffect(() => {
     // A change of only the Undo state or the candidates does not touch the save state or the failure.
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
@@ -1466,6 +1469,8 @@ function ProjectEditorView({
     : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current.text) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
+    repeatedReportsRef.current.delete(locator.proposalId);
+    openReadsRef.current.clear();
     rememberLocator(locator);
     reportedRef.current += 1;
     const refresh = reportedRef.current;
@@ -1473,12 +1478,15 @@ function ProjectEditorView({
     setProposalRefresh(refresh);
   };
   // Each Run read of the assistant panel reports the Proposals of the Run again. Only a report that this editor part
-  // did not take, or a report after a failed read of the last refresh, starts a new read of the suggestions (#2072).
+  // did not take, or a report during or after a failed read of the last refresh, starts a new read of the suggestions (#2072).
   const reportedProposal = (locator: ProposalLocator, state: string) => {
     const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${state}`;
-    if (takenReportsRef.current.has(report) && failedReadsRef.current.size === 0) return;
+    const reads = [...openReadsRef.current.values()];
+    if (takenReportsRef.current.has(report) && !reads.includes("failed")) {
+      if (reads.length > 0) repeatedReportsRef.current.set(locator.proposalId, locator);
+      return;
+    }
     takenReportsRef.current.add(report);
-    failedReadsRef.current.clear();
     openedProposal(locator);
   };
   // A click on a search result or on the location of a candidate is a selection of its Chapter with a place (#2092).
@@ -1601,9 +1609,11 @@ function ProjectEditorView({
           requestRecord={requestRecord}
           refreshKey={proposalRefresh}
           reportedAt={proposalReports}
-          onSuggestionReads={(part, failed) => {
-            if (failed) failedReadsRef.current.add(part);
-            else failedReadsRef.current.delete(part);
+          onSuggestionReads={(part, state) => {
+            if (state === "answered") openReadsRef.current.delete(part);
+            else openReadsRef.current.set(part, state);
+            if (openReadsRef.current.size === 0) repeatedReportsRef.current.clear();
+            else if (state === "failed") for (const locator of [...repeatedReportsRef.current.values()]) openedProposal(locator);
           }}
           safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
             || selectedChapter.chapter.chapter_id !== currentChapterId
@@ -1621,7 +1631,7 @@ function ProjectEditorView({
           }}
           shownWork={shownWork}
           decisions={authorQueue}
-          onDecisionPress={(ofChapter) => { actBegins({ ofChapter }); }}
+          onDecisionPress={(ofChapter, decision) => { actBegins({ ofChapter, decision }); }}
           installs={async (accepted, removed) => {
             const session = await acceptedSession(state, accepted);
             // An open IME composition keeps its text and its place, so the new text of the Chapter waits for its end.
@@ -1969,45 +1979,47 @@ function EmptyProjectReadyView({
 /** The start of the first paragraph of a Chapter, as a ProseMirror position. */
 const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
 
-async function createNewProject(
-  title: string,
-  props: Omit<Stage1ViewProps, "state">,
-): Promise<ControlledProjectState> {
-  try {
-    const idempotencyKey = uuidV7(props.cryptoImpl);
-    const createProjectInput = {
+type CreateCall = Pick<Parameters<typeof createProject>[0], "idempotencyKey" | "request">;
+
+const newProjectCall = (title: string, cryptoImpl: Crypto): CreateCall => ({
+  idempotencyKey: uuidV7(cryptoImpl),
+  request: {
+    command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
+    prospective_project_id: uuidV7(cryptoImpl),
+    create_project_input: {
       title,
       first_chapter: { volume_title: "第一卷", chapter_title: "第一章" },
       client_contract_revision:
         RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION,
-      correlation_id: uuidV7(props.cryptoImpl),
-    };
-    // The Server gives a repeat with the same key the first answer, so a lost answer makes no second Project.
-    const projectId = uuidV7(props.cryptoImpl);
+      correlation_id: uuidV7(cryptoImpl),
+    },
+  },
+});
+
+/** A create that opened no Project: its sentence, and the call that a repeat for the same title sends. */
+interface FailedCreate { sentence: HomeSentence; repeats?: CreateCall }
+
+/**
+ * Creates the Project of `call` and opens it. The Server gives a repeat with the same key the first answer, so a create that
+ * can have its Project makes no second one. After a refusal, a repeat is a new call.
+ */
+async function createNewProject(call: CreateCall, props: Omit<Stage1ViewProps, "state">):
+  Promise<{ opened: ControlledProjectState } | FailedCreate> {
+  try {
     const created = await withOneRetry(() => createProject({
-      baseUrl: props.baseUrl,
-      fetchImpl: openFetch(props.fetchImpl),
-      idempotencyKey,
-      request: {
-        command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
-        prospective_project_id: projectId,
-        create_project_input: createProjectInput,
-      },
-    }));
-    return await openControlledProject({
+      baseUrl: props.baseUrl, fetchImpl: openFetch(props.fetchImpl), ...call }));
+    const opened = await openControlledProject({
       baseUrl: props.baseUrl,
       projectId: created.project_scope.project_id,
       fetchImpl: props.fetchImpl,
       cryptoImpl: props.cryptoImpl,
     });
-  } catch {
-    return {
-      kind: "project-blocked",
-      code: "project_unavailable",
-      heading: "StoryOS 无法打开项目",
-      message: "无法读取这个受控项目或其当前章节。",
-    };
+    return "project" in opened ? { opened } : { sentence: CREATE_UNCONFIRMED_SENTENCE, repeats: call };
+  } catch (error) {
+    if (historicalAcknowledgementUnavailable(error)) return { sentence: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, repeats: call };
+    if (refusedByStoryOS(error)) return { sentence: NOT_SENT_SENTENCE };
+    return { sentence: CREATE_UNCONFIRMED_SENTENCE, repeats: call };
   }
 }
 
@@ -2028,8 +2040,9 @@ function ArchivedProjectRow({ item, change, onDelete }: {
   );
 }
 
-/** The sentence below the create form of the home page while a Project opens (ADR 0123). */
-type HomeSentence = "正在打开项目…" | "正在创建项目…";
+/** The sentence below the create form of the home page while a Project opens (ADR 0123), and after a create that failed. */
+type HomeSentence = "正在打开项目…" | "正在创建项目…" | typeof CREATE_UNCONFIRMED_SENTENCE
+  | typeof HISTORICAL_ACKNOWLEDGEMENT_MESSAGE | typeof NOT_SENT_SENTENCE;
 
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
@@ -2040,18 +2053,42 @@ function ProtectedReadyView({
   const [library, setLibrary] = useState<ProjectListItem[] | null>(null);
   // The home page opens or creates one Project at a time, because each open adds one history entry (#1992).
   const waiting = useRef(false);
-  // The sentence of the open or the create shows from the click until its end (ADR 0123).
-  const [opening, setOpening] = useState<HomeSentence>();
-  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void,
-    sentence: HomeSentence) => {
+  const [opens, setOpens] = useState(false);
+  // The sentence of the open or the create shows from the click until its end (ADR 0123). The one of a failed create stays
+  // until the next click.
+  const [sentence, setSentence] = useState<HomeSentence>();
+  const openOne = async (shown: HomeSentence, open: () => Promise<HomeSentence | undefined>) => {
     if (waiting.current) return;
     waiting.current = true;
-    setOpening(sentence);
-    void open().then(take).finally(() => {
+    setOpens(true);
+    setSentence(shown);
+    let after: HomeSentence | undefined;
+    try {
+      after = await open();
+    } finally {
       waiting.current = false;
-      setOpening(undefined);
-    });
+      setOpens(false);
+      setSentence(after);
+    }
   };
+  const titleField = useRef<HTMLInputElement>(null);
+  /** The call that a repeat of the last failed create sends. */
+  const failedCall = useRef<CreateCall>(undefined);
+  const create = (title: string) => openOne("正在创建项目…", async () => {
+    const failed = failedCall.current;
+    const result = await createNewProject(failed?.request.create_project_input.title === title ? failed
+      : newProjectCall(title, cryptoImpl), { baseUrl, fetchImpl, cryptoImpl });
+    if ("opened" in result) {
+      onCreated(result.opened);
+      return undefined;
+    }
+    failedCall.current = result.repeats;
+    // The Server can have the Project, and then the list shows it.
+    refreshLibrary();
+    // The disabled button of the press can have the focus.
+    if (focusIsFree() || titleField.current?.form?.contains(document.activeElement)) titleField.current?.focus();
+    return result.sentence;
+  });
   // Two list reads can answer in the other order. The page shows an answer only when its read started after the read
   // of the shown list, so an older answer does not show an archived Project in the list again.
   const lastRead = useRef(0);
@@ -2130,16 +2167,19 @@ function ProtectedReadyView({
                 data-project-id={item.project_scope.project_id}
                 data-open={item.open.kind}
                 data-revision={item.revision}
-                disabled={opening !== undefined}
+                disabled={opens}
                 onClick={() => {
                   // During the wait, an open could read the state from before the answer.
                   if (change.waits) return;
-                  openOne(() => openControlledProject({
-                    baseUrl,
-                    projectId: item.project_scope.project_id,
-                    fetchImpl,
-                    cryptoImpl,
-                  }), setCurrent, "正在打开项目…");
+                  void openOne("正在打开项目…", async () => {
+                    setCurrent(await openControlledProject({
+                      baseUrl,
+                      projectId: item.project_scope.project_id,
+                      fetchImpl,
+                      cryptoImpl,
+                    }));
+                    return undefined;
+                  });
                 }}
               >
                 {change.title}
@@ -2170,16 +2210,16 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated, "正在创建项目…");
+          void create(title);
         }}
       >
         <label>
           项目标题
-          <input name="title" required maxLength={1024} />
+          <input ref={titleField} name="title" required maxLength={1024} />
         </label>
-        <button type="submit" disabled={opening !== undefined}>创建项目</button>
+        <button type="submit" disabled={opens}>创建项目</button>
       </form>
-      {opening === undefined ? null : <p role="status" data-home-opening="">{opening}</p>}
+      {sentence === undefined ? null : <p role="status" data-home-opening="">{sentence}</p>}
     </section>
   );
 }
