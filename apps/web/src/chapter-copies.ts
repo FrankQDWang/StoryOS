@@ -20,7 +20,7 @@ export interface ChapterText {
   readonly blocks: readonly ManuscriptParagraph[];
 }
 
-/** A copy of a Chapter in the tab. It is not authority: only the display of an Arriving Chapter uses it (ADR 0168). */
+/** A copy of a Chapter in the tab. It is not authority: an Arriving Chapter shows it, and the open corrects it (ADR 0168). */
 export interface ChapterCopy extends ChapterText {
   /** The tab knows that the Chapter has no open suggestion. */
   readonly noOpenSuggestion: boolean;

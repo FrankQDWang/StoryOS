@@ -277,6 +277,10 @@ it("shows the later version of a candidate, and sends no command for a press on 
 
 it("shows the letters of the author in a candidate at the next click on its Chapter", async () => {
   const workspace = await open(ONE);
+  await expect.poll(() => workspace.server.answered.includes(PROPOSAL_READ)).toBe(true);
+  await frames(3);
+  // No read gives the letter to the page before it goes away.
+  for (const read of [LIST, PROPOSAL_READ]) workspace.server.hold(read);
   await userEvent.click(element(".block-proposal-text")!);
   await userEvent.keyboard("{End}!");
   await userEvent.click(workspace.button(CHAPTER_B));
