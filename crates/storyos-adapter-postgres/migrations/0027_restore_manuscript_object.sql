@@ -18,7 +18,9 @@ DECLARE
        AND payload.project_id = scoped_project_id
        AND payload.receipt_id = scoped_receipt_id;
     IF scoped_result_kind = 'authoritative_applied' THEN
-      IF (activity_count, action_count, commit_count, payload_count) <> (0, 1, 1, 1)
+      IF (activity_count, action_count, commit_count, revision_envelope_count,
+          payload_count)
+            <> (0, 1, 1, 0, 1)
          OR payload_event_kind IS DISTINCT FROM 'manuscript_object_restored' THEN
         RAISE EXCEPTION USING
           ERRCODE = '23514',
@@ -116,6 +118,8 @@ BEGIN
         AND jsonb_typeof(payload -> 'chapter_removal_receipt_id'::text)
             = jsonb_typeof(payload -> 'chapter_id'::text)
         AND jsonb_typeof(payload -> 'volume_removal_receipt_id'::text) = ANY (ARRAY['string'::text, 'null'::text])
+        AND 'string'::text IN (jsonb_typeof(payload -> 'chapter_id'::text),
+                               jsonb_typeof(payload -> 'volume_removal_receipt_id'::text))
         AND payload - '{kind,volume_id,tree_revision,current_chapter_id,chapter_id,chapter_removal_receipt_id,volume_removal_receipt_id}'::text[]
             = '{}'::jsonb
       ) IS TRUE))$$;

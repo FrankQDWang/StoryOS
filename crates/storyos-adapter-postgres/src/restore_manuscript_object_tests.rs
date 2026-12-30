@@ -446,3 +446,79 @@ async fn the_open_proposals_come_back_with_their_chapter() {
     author.restore(chapter_id).await;
     assert_eq!(open().await, before);
 }
+
+/// The constraint or the message that refuses `statement` at the end of its transaction, or `ok`. No row
+/// stays.
+async fn refusal_of(admin: &Client, statement: &str) -> String {
+    let checked = format!("BEGIN; {statement}; SET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;");
+    let Err(error) = admin.batch_execute(&checked).await else {
+        return "ok".to_owned();
+    };
+    admin.batch_execute("ROLLBACK").await.unwrap();
+    let error = error.as_db_error().unwrap();
+    (error.constraint().unwrap_or_else(|| error.message())).to_owned()
+}
+
+/// Migration 0027: the Activity of a restore names a Chapter or the removal of a Volume, and its Receipt
+/// has no Revision.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_store_refuses_a_restore_with_no_removal_and_one_with_a_revision() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = Author::new(&store, &admin, [0x4f60, 0x4f70]).await;
+    let volume = author.volume("A").await;
+    let chapter = author.chapter(&volume, "1").await;
+    author.delete_chapter(&chapter).await;
+    author.restore(&chapter).await;
+    let receipt = format!(
+        "receipt_id = (SELECT receipt_id FROM storyos.domain_receipts
+                        WHERE project_id = '{}'::uuid AND command_kind = 'restoreManuscriptObject')",
+        author.scope.project_id.as_ref()
+    );
+    let activity_to = |payload: &str| {
+        format!(
+            "UPDATE storyos.project_activity_event_payloads SET payload = payload || '{payload}'
+              WHERE {receipt}"
+        )
+    };
+    let checked = format!(
+        "UPDATE storyos.domain_receipts SET result_payload = result_payload WHERE {receipt}"
+    );
+    let with_a_revision = format!(
+        "INSERT INTO storyos.authoritative_revision_envelopes
+           (owner_user_id, project_id, manuscript_object_id, revision_id, parent_revision_id,
+            schema_revision, creator_kind, creator_ref, receipt_id, receipt_result_kind,
+            cause_kind, payload_digest)
+         SELECT owner_user_id, project_id, head.manuscript_object_id, head.current_revision_id,
+                head.current_revision_id, 'storyos.authoritative-revision-envelope.v1',
+                'author_command_admission', author_command_admission_id, receipt_id, result_kind,
+                'direct_author_action', 'sha256:test'
+           FROM storyos.domain_receipts
+           JOIN storyos.authoritative_heads AS head USING (owner_user_id, project_id)
+          WHERE {receipt}; {checked}"
+    );
+    let no_removal = r#"{"chapter_id": null, "chapter_removal_receipt_id": null}"#;
+    let of_a_volume = r#"{"chapter_id": null, "chapter_removal_receipt_id": null,
+                          "volume_removal_receipt_id": "018f0000-0000-7001-8000-000000004f5f"}"#;
+    let mut observed = Vec::new();
+    for statement in [
+        activity_to("{}"),
+        activity_to(of_a_volume),
+        activity_to(no_removal),
+        checked,
+        with_a_revision,
+    ] {
+        observed.push(refusal_of(&admin, &statement).await);
+    }
+    assert_eq!(
+        observed,
+        [
+            "ok",
+            "ok",
+            "project_activity_event_payloads_shape",
+            "ok",
+            "restoreManuscriptObject applied requires one restore Activity and one structure Commit",
+        ],
+    );
+}
