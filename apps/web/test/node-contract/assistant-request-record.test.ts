@@ -3190,8 +3190,8 @@ describe("the versions of a turn", () => {
         unexpected: [] });
     });
 
-  // The Server counts a Run that is queued, claimed, waiting, or paused as in work, and refuses a version of its turn
-  // (`conversation_busy`). The follow counts a waiting Run with no result and a paused Run with a successor as settled.
+  // The Server refuses a version of the turn of a Run in work (`conversation_busy`), but not of a Run that stopped with no
+  // result (#2656).
   const SUCCESSOR = { kind: "present", recovery_id: id("120"), disposition: "dispatched",
     predecessor_model_attempt_id: id("121"), model_invocation_id: id("122"), predecessor_fenced: true,
     allowance_consumed: true, predecessor_usage_kind: "reported", predecessor_reservation_released: true,
@@ -3200,7 +3200,7 @@ describe("the versions of a turn", () => {
   it.each([["queued", runRead("queued")], ["claimed", runRead("claimed")],
     ["waiting with no result", runRead("waiting")],
     ["paused with a successor", runRead("paused", { unknown_create_successor: SUCCESSOR })]] as const)(
-    "offers no 重新生成 for a Run that is %s", async (name, run) => {
+    "offers 重新生成 for a Run only when it does not work: a Run that is %s", async (name, run) => {
       const server = fakeServer();
       server.serve(RUN_READ, run);
       if (name === "queued" || name === "claimed") server.watched();
@@ -3212,8 +3212,32 @@ describe("the versions of a turn", () => {
       const shown = record.module.snapshot().run;
       expect({ regenerable: record.module.snapshot().regenerable,
         result: shown === undefined ? undefined : resultText(shown), unexpected: server.unexpected }).toEqual({
-        regenerable: false, result: name === "queued" || name === "claimed" ? undefined : NO_RESULT_SENTENCE,
-        unexpected: [] });
+        ...name === "queued" || name === "claimed" ? { regenerable: false, result: undefined }
+          : { regenerable: true, result: NO_RESULT_SENTENCE }, unexpected: [] });
+    });
+
+  it.each([["waiting with no result", runRead("waiting")],
+    ["paused with a successor", runRead("paused", { unknown_create_successor: SUCCESSOR })],
+    ["cancelled", runRead("cancelled")]] as const)(
+    "sends the next message in the same Conversation after a Run that is %s (#2656)", async (_, run) => {
+      const server = fakeServer();
+      server.serve(RUN_READ, run);
+      const record = begin(server, { record: STORED });
+      await until(() => server.served.includes(RUN_READ) && record.view().run === run.status);
+      server.serve(TREE, treeRead);
+      let conversation: unknown;
+      server.serve(CREATE, (init: RequestInit | undefined) => {
+        const body = JSON.parse(String(init?.body)) as { create_agent_run_input: { conversation: unknown } };
+        conversation = body.create_agent_run_input.conversation;
+        return json(admitted, 202);
+      });
+      server.serve(NEW_RUN_READ, DONE_NEW);
+
+      const sent = record.send();
+      await until(() => record.view().run === "completed" && record.view().runId === NEW_RUN);
+
+      expect({ sent, conversation, unexpected: server.unexpected }).toEqual({ sent: true,
+        conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
     });
 
   // The earlier version of a 重新生成 with no Run has the time of its own message, in the page and in the stored record.

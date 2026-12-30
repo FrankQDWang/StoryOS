@@ -1,6 +1,6 @@
 use super::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, assemble_earlier_turns, earlier_turns_of,
+    EarlierTurnSource, EarlierTurns, NoAnswer, assemble_earlier_turns, earlier_turns_of,
     select_earlier_turns,
 };
 use crate::shared_tests::passage_assembly;
@@ -18,6 +18,7 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, String)]) -> EarlierTurn 
                 text: text.clone(),
             })
             .collect(),
+        no_answer: None,
     }
 }
 
@@ -93,17 +94,23 @@ fn a_turn_with_a_message_above_the_item_limit_ends_the_selection() {
     );
 }
 
-/// ADR 0102: a completed Run with no final answer text gives only its messages
-/// of the author, the Host keeps each turn when all fit, and the record gives the same turns back.
+/// ADR 0102: a turn with no final answer keeps the messages of the author and its reason, the Host
+/// keeps each turn when all fit, and the record gives the same turns back.
 #[test]
-fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
+fn a_turn_with_no_final_answer_has_the_messages_of_the_author_and_the_reason() {
+    let unanswered = |run_id, messages: &[_], reason| EarlierTurn {
+        no_answer: Some(reason),
+        ..turn(run_id, messages)
+    };
     let turns = vec![
-        turn(
+        unanswered(
             "run-1",
             &[author("Look at the inn."), author("Only the inn.")],
+            NoAnswer::Stopped,
         ),
+        unanswered("run-2", &[author("Name it.")], NoAnswer::NotReceived),
         turn(
-            "run-2",
+            "run-3",
             &[author("Who is Mara?"), answer("Mara keeps the inn.")],
         ),
     ];
@@ -125,6 +132,7 @@ fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
             vec![
                 (ContextSourceClass::AuthorInstruction, "Look at the inn."),
                 (ContextSourceClass::AuthorInstruction, "Only the inn."),
+                (ContextSourceClass::AuthorInstruction, "Name it."),
                 (ContextSourceClass::AuthorInstruction, "Who is Mara?"),
                 (ContextSourceClass::EarlierAnswer, "Mara keeps the inn."),
             ]

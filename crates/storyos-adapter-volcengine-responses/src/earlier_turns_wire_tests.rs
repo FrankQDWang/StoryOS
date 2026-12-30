@@ -3,7 +3,7 @@ use storyos_application::{
     CreateRequest, DestinationRequest, ModelProviderAdapter, RequestAttempt, RequestRoute,
 };
 use storyos_core::{
-    EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource, EarlierTurns,
+    EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource, EarlierTurns, NoAnswer,
 };
 
 use crate::AgentPlanResponses;
@@ -46,12 +46,14 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, &str)]) -> EarlierTurn {
                 text: (*text).to_owned(),
             })
             .collect(),
+        no_answer: None,
     }
 }
 
 /// ADR 0102: the section of the earlier turns comes directly before the author request,
 /// with its exact heading, the line of the left-out turns when the limit left out a turn, the
-/// number of each turn, and the speaker of each message.
+/// number of each turn, and the speaker of each message. A turn with no answer has the Host sentence
+/// of its reason in place of the answer (#2656).
 #[tokio::test]
 async fn the_request_sends_the_earlier_turns_directly_before_the_author_request() {
     use EarlierMessageKind::{Answer, Author};
@@ -60,21 +62,30 @@ async fn the_request_sends_the_earlier_turns_directly_before_the_author_request(
             "run-1",
             &[(Author, "Who is Mara?"), (Answer, "Mara keeps the inn.")],
         ),
-        turn(
-            "run-2",
-            &[
-                (Author, "Make her older."),
-                (Author, "Keep her voice.\nOnly that."),
-            ],
-        ),
+        EarlierTurn {
+            no_answer: Some(NoAnswer::Stopped),
+            ..turn(
+                "run-2",
+                &[
+                    (Author, "Make her older."),
+                    (Author, "Keep her voice.\nOnly that."),
+                ],
+            )
+        },
+        EarlierTurn {
+            no_answer: Some(NoAnswer::NotReceived),
+            ..turn("run-3", &[(Author, "Name the inn.")])
+        },
     ];
     let text = |left_out: &str| {
         json!([{"role": "user", "content": [{"type": "input_text", "text": format!(
             "Earlier turns of this conversation, oldest first. Each turn has the exact words \
-             of the author and your final answer. The Tool calls and the Tool results of those \
-             turns are not here:\n{left_out}[turn 1]\nAuthor:\nWho is Mara?\n\nAssistant:\nMara \
+             of the author and your final answer, or a sentence of StoryOS when you gave no \
+             answer. The Tool calls and the Tool results of those turns are not here:\n{left_out}[turn 1]\nAuthor:\nWho is Mara?\n\nAssistant:\nMara \
              keeps the inn.\n\n[turn 2]\nAuthor:\nMake her older.\n\nAuthor:\nKeep her \
-             voice.\nOnly that.\n\nAuthor request:\nTighten this paragraph.\n\nWorking \
+             voice.\nOnly that.\n\nStoryOS:\nThe author stopped the work on this turn before you \
+             gave an answer.\n\n[turn 3]\nAuthor:\nName the inn.\n\nStoryOS:\nStoryOS received \
+             no answer from you for this turn.\n\nAuthor request:\nTighten this paragraph.\n\nWorking \
              text:\nThe rain fell hard.\n\nTarget blocks:\n[block_id: \
              018f0000-0000-7001-8000-0000000000b1]\nThe rain fell hard on the old roof."
         )}]}])

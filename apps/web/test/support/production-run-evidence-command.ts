@@ -137,19 +137,15 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     for (const [suffix, disposition] of [
       ["4", "rebuilt"],
       ["5", "blocked"],
-      ["6", "unknown_create"],
     ] as const) {
       await openCase(suffix);
-      const priorId = await submit(disposition === "unknown_create"
-        ? "Help with this passage." : "Help with this passage. SCRIPT:reference-expires");
+      const priorId = await submit("Help with this passage. SCRIPT:reference-expires");
       await settleOnce();
       const prior = await inspect(priorId);
       assert.equal(prior.model_attempt.kind, "present");
       if (disposition !== "rebuilt") {
         await queryStoryOSPostgres(`UPDATE storyos.model_attempts
-          SET ${disposition === "blocked"
-            ? `payload = jsonb_set(payload, '{produced_binding,budget_exhausted}', 'true'::jsonb)`
-            : "dispatch_state = 'uncertain'"}
+          SET payload = jsonb_set(payload, '{produced_binding,budget_exhausted}', 'true'::jsonb)
           WHERE project_id = '${setup.projectId}'::uuid AND run_id = '${priorId}'::uuid
             AND attempt_role = 'decision';`);
       }

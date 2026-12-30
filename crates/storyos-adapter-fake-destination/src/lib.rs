@@ -419,6 +419,7 @@ fn current_input(create: &CreateRequest, input: &RequestInput) -> serde_json::Va
             "turns": earlier.turns.iter().map(|turn| {
                 (turn.messages.iter())
                     .map(|message| serde_json::json!([message.source.message_kind, message.text]))
+                    .chain(turn.no_answer.map(|reason| serde_json::json!(["no_answer", reason])))
                     .collect::<Vec<_>>()
             }).collect::<Vec<_>>(),
         });

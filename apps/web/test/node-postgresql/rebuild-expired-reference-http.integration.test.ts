@@ -24,12 +24,14 @@ const EXPIRING = `${FIRST} SCRIPT:reference-expires`;
 const UNUSABLE = `${FIRST} SCRIPT:reference-unusable`;
 const CORRECTION = "I changed my mind: keep the voice.";
 
+type Conversation = CreateAgentRunRequest["create_agent_run_input"]["conversation"];
+
 async function admit(
   baseUrl: string,
   prepared: Awaited<ReturnType<typeof prepare>>,
   key: string,
   text: string,
-  conversation: CreateAgentRunRequest["create_agent_run_input"]["conversation"] = { kind: "new" },
+  conversation: Conversation = { kind: "new" },
   settle = true,
 ) {
   const created = await admitRun(baseUrl, prepared, key, text, conversation);
@@ -74,14 +76,17 @@ async function rejectedCreates(projectId: string, runId: string) {
   `);
 }
 
-/** Gets the destination rejection on a probe Run that a Budget block keeps from a rebuild. */
+/**
+ * Gets the destination rejection on a probe Run that a Budget block keeps from a rebuild. It gives the place of a new
+ * version of the probe, which continues from the completed Run before the probe.
+ */
 async function confirmByProbe(
   baseUrl: string,
   prepared: Awaited<ReturnType<typeof prepare>>,
   key: string,
   conversationId: string,
   bindingId: string,
-) {
+): Promise<Conversation> {
   await setBinding(prepared.projectId, bindingId, '{"budget_exhausted":true}');
   const probe = await admit(baseUrl, prepared, key, CORRECTION, {
     kind: "existing",
@@ -92,6 +97,7 @@ async function confirmByProbe(
   assert.equal(probeInspect.model_attempt.kind, "absent");
   assert.equal((await rejectedCreates(prepared.projectId, probe.effect.run_id)).split(" ")[0], "1");
   await setBinding(prepared.projectId, bindingId, '{"budget_exhausted":false}');
+  return { kind: "version", conversation_id: conversationId, run_id: probe.effect.run_id };
 }
 
 test("confirmed reference expiry rebuilds eligible context and keeps the old run", async () => {
@@ -146,12 +152,9 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
 
     const restartFirst = await admit(started.baseUrl, prepared, id("e449"), EXPIRING);
     const restartBinding = produced(await inspectRun(started.baseUrl, prepared, restartFirst.effect.run_id));
-    await confirmByProbe(started.baseUrl, prepared, id("e461"), restartFirst.conversation_id, restartBinding);
+    const restartPlace = await confirmByProbe(started.baseUrl, prepared, id("e461"), restartFirst.conversation_id, restartBinding);
     writeFileSync(hold, "hold");
-    const restart = await admit(started.baseUrl, prepared, id("e44b"), CORRECTION, {
-      kind: "existing",
-      conversation_id: restartFirst.conversation_id,
-    }, false);
+    const restart = await admit(started.baseUrl, prepared, id("e44b"), CORRECTION, restartPlace, false);
     const restartWorker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold });
     const held = await waitFor(
       () => inspectRun(started.baseUrl, prepared, restart.effect.run_id),
@@ -184,14 +187,11 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
       conversation_id: unknownFirst.conversation_id,
     });
     const unknownInspect = await inspectRun(started.baseUrl, prepared, unknown.effect.run_id);
-    assert.equal(unknownInspect.status, "refused");
-    assert.deepEqual(unknownInspect.decision, {
-      kind: "execution_refused",
-      capability: "expiry_rebuild_unknown_create",
-    });
-    assert.equal(unknownInspect.model_attempt.kind, "absent");
-    assert.equal(recovery(unknownInspect).disposition, "unknown_create");
-    assert.equal(recovery(unknownInspect).opaque_reused, false);
+    // The Run needs no response of the Run before it, so it sends the full input (#2656).
+    assert.equal(unknownInspect.status, "completed");
+    assert.equal(unknownInspect.reference_recovery.kind, "absent");
+    const unknownAttempt = attempt(await inspectFirstRunStep(started.baseUrl, prepared, unknown.effect.run_id));
+    assert.equal(unknownAttempt.prior_continuation.kind, "absent");
 
     const budgetFirst = await admit(started.baseUrl, prepared, id("e439"), EXPIRING);
     const budgetBinding = produced(await inspectRun(started.baseUrl, prepared, budgetFirst.effect.run_id));
@@ -212,16 +212,13 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
 
     const boundaryFirst = await admit(started.baseUrl, prepared, id("e43d"), UNUSABLE);
     const boundaryBinding = produced(await inspectRun(started.baseUrl, prepared, boundaryFirst.effect.run_id));
-    await confirmByProbe(started.baseUrl, prepared, id("e463"), boundaryFirst.conversation_id, boundaryBinding);
+    const boundaryPlace = await confirmByProbe(started.baseUrl, prepared, id("e463"), boundaryFirst.conversation_id, boundaryBinding);
     await setBinding(
       prepared.projectId,
       boundaryBinding,
       '{"processing_destination_identity":"018f0000-0000-7001-8000-00000000dead"}',
     );
-    const boundary = await admit(started.baseUrl, prepared, id("e43f"), CORRECTION, {
-      kind: "existing",
-      conversation_id: boundaryFirst.conversation_id,
-    });
+    const boundary = await admit(started.baseUrl, prepared, id("e43f"), CORRECTION, boundaryPlace);
     const boundaryInspect = await inspectRun(started.baseUrl, prepared, boundary.effect.run_id);
     assert.equal(boundaryInspect.status, "refused");
     assert.deepEqual(boundaryInspect.decision, {
@@ -234,12 +231,9 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
 
     const copyFirst = await admit(started.baseUrl, prepared, id("e441"), EXPIRING);
     const copyBinding = produced(await inspectRun(started.baseUrl, prepared, copyFirst.effect.run_id));
-    await confirmByProbe(started.baseUrl, prepared, id("e465"), copyFirst.conversation_id, copyBinding);
+    const copyPlace = await confirmByProbe(started.baseUrl, prepared, id("e465"), copyFirst.conversation_id, copyBinding);
     await setBinding(prepared.projectId, copyBinding, '{"covered_copy_restricted":true}');
-    const copied = await admit(started.baseUrl, prepared, id("e443"), CORRECTION, {
-      kind: "existing",
-      conversation_id: copyFirst.conversation_id,
-    });
+    const copied = await admit(started.baseUrl, prepared, id("e443"), CORRECTION, copyPlace);
     const copyInspect = await inspectRun(started.baseUrl, prepared, copied.effect.run_id);
     const copyRecovery = recovery(copyInspect);
     assert.equal(copyInspect.status, "completed");
@@ -252,7 +246,7 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
 
     const missingFirst = await admit(started.baseUrl, prepared, id("e445"), EXPIRING);
     const missingBinding = produced(await inspectRun(started.baseUrl, prepared, missingFirst.effect.run_id));
-    await confirmByProbe(started.baseUrl, prepared, id("e467"), missingFirst.conversation_id, missingBinding);
+    const missingPlace = await confirmByProbe(started.baseUrl, prepared, id("e467"), missingFirst.conversation_id, missingBinding);
     await queryPostgres(`
       UPDATE storyos.authoritative_payloads AS payload
          SET canonical_bytes = convert_to(repeat('a', 32001), 'UTF8')
@@ -265,10 +259,7 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
          AND head.project_id = '${prepared.projectId}'::uuid
          AND head.manuscript_object_id = '${prepared.chapterId}'::uuid;
     `);
-    const missing = await admit(started.baseUrl, prepared, id("e447"), CORRECTION, {
-      kind: "existing",
-      conversation_id: missingFirst.conversation_id,
-    });
+    const missing = await admit(started.baseUrl, prepared, id("e447"), CORRECTION, missingPlace);
     const missingInspect = await inspectRun(started.baseUrl, prepared, missing.effect.run_id);
     assert.equal(missingInspect.status, "refused");
     assert.equal(recovery(missingInspect).disposition, "blocked");

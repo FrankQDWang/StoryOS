@@ -1,6 +1,8 @@
 # Send the Earlier Turns of a Project Conversation From the Host Records When a Request Has No Prior Response
 
-The model got the earlier turns of a Conversation only from the Provider, through the prior response (ADR 0053). With no prior response, for example after 72 hours or after a new Model Registration, the model did not know what the author and the assistant said before. Now such a request sends the earlier turns from the Host records, within a token limit.
+The model got the earlier turns of a Conversation only from the Provider, through the prior response (ADR 0053). With no prior response, for example after 72 hours, the model did not know what came before. Now such a request sends the earlier turns from the Host records, within a token limit.
+
+A turn that the author stopped, or that has no answer, also goes: the messages of the author and one Host sentence. The next request then has no prior response, so it never needs an unknown one. A turn that the Provider refused with HTTP 400 does not go, because the same text can get the same refusal.
 
 ## Considered options
 
@@ -10,4 +12,4 @@ The model got the earlier turns of a Conversation only from the Provider, throug
 
 ## Consequences
 
-- A Provider that keeps no conversation on its server also needs each step inside one turn, with its private data in the exact form that it returned. The Host keeps no such data. The author first selects such a Provider, and then the record and the adapter are decided together.
+- A Provider that keeps no conversation on its server also needs each step inside one turn, with its private data in the exact form that it returned. The Host keeps no such data, so the choice of such a Provider needs its own decision.

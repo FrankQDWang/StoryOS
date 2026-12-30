@@ -215,6 +215,34 @@ async fn a_queued_run_of_the_author_and_read_messages_start_no_capture() {
     );
 }
 
+/// A Run of the author that stopped with no result is not in work, so it does not hold back the
+/// capture of the Runs after it (#2656).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_with_no_result_does_not_hold_back_the_capture() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, source) = project(&store, &admin, "0a3").await;
+    let conversation_id = conversation(&source).to_owned();
+    let mut started = Vec::new();
+    for (prefix, message) in [("0a4", "SCRIPT:retrieve-missing"), ("0a5", "继续写。")] {
+        let existing = ConversationSelection::Existing {
+            conversation_id: conversation_id.clone(),
+        };
+        let run = admitted(&store, &scope, &chapter_id, prefix, message, existing).await;
+        complete(&store, &admin, &scope, &run).await;
+        match claim_due(&store, &admin, &scope, &conversation_id).await {
+            MemoryWorkOutcome::Started(capture) => {
+                run_capture(&store, &admin, &scope, &capture.run_id).await;
+                started.push(true);
+            }
+            _ => started.push(false),
+        }
+    }
+
+    assert_eq!(started, [true, true]);
+}
+
 /// Table row 4: a capture of the Conversation is in progress.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

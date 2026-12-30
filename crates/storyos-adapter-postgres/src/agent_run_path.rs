@@ -41,6 +41,26 @@ macro_rules! run_before {
 }
 pub(crate) use run_before;
 
+/// Whether the author Run with the alias `$run` is in work, so that its Conversation admits no other
+/// Run. Nothing starts a Run again that stopped with an unknown outcome or after a paused
+/// successor (ADR 0088). The index `agent_runs_one_live_conversation` has the same rule.
+macro_rules! live_run {
+    ($run:literal) => {
+        concat!(
+            "(",
+            $run,
+            ".status IN ('queued', 'claimed')
+              OR (",
+            $run,
+            ".status IN ('waiting', 'paused')
+                  AND COALESCE(",
+            $run,
+            ".settlement->>'kind', '') NOT IN ('outcome_unknown', 'unknown_create_successor')))"
+        )
+    };
+}
+pub(crate) use live_run;
+
 /// The rows `(run_id, conversation_id, depth)` of the path that ends at the author Run `$run` of
 /// the Project `($owner, $project)`: depth 0 is that Run, and each larger depth is the Run before.
 /// Each step reads the primary key: the `LIMIT 1` keeps the lookup of the later Run a lookup for

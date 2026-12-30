@@ -25,7 +25,7 @@ pub enum EarlierMessageKind {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EarlierTurnSource {
-    /// The earlier completed Run of the Conversation.
+    /// The earlier Run of the Conversation.
     pub run_id: String,
     /// The identity of the Run for its first message, of the steering input, or of the Model
     /// Attempt of the final answer. It is the Context Source Version of the selected item.
@@ -33,11 +33,41 @@ pub struct EarlierTurnSource {
     pub message_kind: EarlierMessageKind,
 }
 
+/// Why an earlier turn has no final answer.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoAnswer {
+    /// The author stopped the Run.
+    Stopped,
+    /// The Host has no answer: the Run was refused, or it ended with no result.
+    NotReceived,
+}
+
+impl NoAnswer {
+    /// The Host sentence that takes the place of the final answer.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Self::Stopped => "The author stopped the work on this turn before you gave an answer.",
+            Self::NotReceived => "StoryOS received no answer from you for this turn.",
+        }
+    }
+}
+
+/// An earlier turn with no final answer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnansweredTurn {
+    pub run_id: String,
+    pub reason: NoAnswer,
+}
+
 /// The earlier turns that the Operation Requirement of one RunStep records, in item order.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EarlierTurnsRecord {
     pub sources: Vec<EarlierTurnSource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unanswered: Vec<UnansweredTurn>,
     /// Whether the limit left out one or more older turns.
     pub older_turns_left_out: bool,
 }
@@ -49,10 +79,12 @@ pub struct EarlierTurnMessage {
     pub text: String,
 }
 
-/// The messages of one earlier completed Run, in their order.
+/// The messages of one earlier Run, in their order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EarlierTurn {
     pub messages: Vec<EarlierTurnMessage>,
+    /// Why the turn has no final answer, or `None` when it has one.
+    pub no_answer: Option<NoAnswer>,
 }
 
 /// The earlier turns of one request, oldest first.
@@ -121,6 +153,14 @@ pub fn assemble_earlier_turns(record: &mut CurrentPassageAssemblyRecord, earlier
             .iter()
             .map(|message| message.source.clone())
             .collect(),
+        unanswered: (earlier.turns.iter())
+            .filter_map(|turn| {
+                Some(UnansweredTurn {
+                    run_id: turn.messages.first()?.source.run_id.clone(),
+                    reason: turn.no_answer?,
+                })
+            })
+            .collect(),
         older_turns_left_out: earlier.older_turns_left_out,
     });
 }
@@ -153,6 +193,9 @@ pub fn earlier_turns_of(record: &CurrentPassageAssemblyRecord) -> Option<Earlier
                 turn.messages.push(message);
             }
             _ => turns.push(EarlierTurn {
+                no_answer: (earlier.unanswered.iter())
+                    .find(|turn| turn.run_id == source.run_id)
+                    .map(|turn| turn.reason),
                 messages: vec![message],
             }),
         }

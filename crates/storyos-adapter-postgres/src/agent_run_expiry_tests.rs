@@ -73,6 +73,14 @@ async fn message_run(
     .await
 }
 
+/// Whether the request of the Run sends the first turn with the fact that it has no answer.
+async fn sends_unanswered(admin: &Client, run_id: &str) -> bool {
+    input_text(admin, run_id).await.contains(
+        "[turn 1]\nAuthor:\nHelp with this passage.\n\nStoryOS:\nStoryOS received no answer from you \
+         for this turn.",
+    )
+}
+
 /// The answer of the route to a request that it rejects.
 fn bad_request() -> String {
     let body = r#"{"error":{"code":"InvalidParameter","message":"The request is not valid."}}"#;
@@ -164,11 +172,11 @@ async fn each_next_run_continues_from_the_successor_that_completed_the_run_befor
 }
 
 /// The successor of a completed Run gives no complete response, so the latest response of the
-/// Conversation stays unknown, and the next Run refuses before the dispatch. A new version of that
-/// Run gets the same refusal, so its turn has no 重新生成 (#2656).
+/// Conversation stays unknown. The next Run and a new version of it name no prior response, and
+/// each one sends the earlier turn with the fact that it has no answer (#2656).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_create() {
+async fn a_successor_with_no_complete_response_gives_the_next_run_the_full_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let replies = vec![
@@ -176,6 +184,8 @@ async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_c
         stored("resp_499", "in_progress"),
         bad_request(),
         stored("resp_499", "in_progress"),
+        finish_stream("resp_49a"),
+        finish_stream("resp_4a3"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "499", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
@@ -198,7 +208,11 @@ async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_c
         (
             outcome(&admin, &first).await,
             outcome(&admin, &second).await,
-            outcome(&admin, &version).await
+            outcome(&admin, &version).await,
+            [
+                sends_unanswered(&admin, &second).await,
+                sends_unanswered(&admin, &version).await
+            ],
         ),
         (
             json!([
@@ -212,18 +226,19 @@ async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_c
                 ],
                 [null]
             ]),
-            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
-            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
+            json!(["completed", null, [["decision", true]], [null]]),
+            json!(["completed", null, [["decision", true]], [null]]),
+            [true, true],
         )
     );
-    assert_eq!(served.await.unwrap().len(), 4);
+    assert_eq!(served.await.unwrap().len(), 6);
 }
 
 /// The successor gives a complete function request, and the Run refuses before the request of
-/// its next RunStep. The Run did not complete, so the next Run refuses before the dispatch.
+/// its next RunStep. The Run did not complete, so the next Run names no prior response.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unknown_create() {
+async fn a_successor_of_a_run_that_did_not_complete_gives_the_next_run_the_full_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let replies = vec![
@@ -231,6 +246,7 @@ async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unkn
         stored("resp_49b", "in_progress"),
         calls_stream("resp_49bs", &[("call_notes", "look_up_notes", "{}")]),
         stored("resp_49b", "in_progress"),
+        finish_stream("resp_49c"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "49b", replies).await;
     let claim = claim_run(&admin, scope.clone(), first.clone()).await;
@@ -247,7 +263,8 @@ async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unkn
     assert_eq!(
         (
             outcome(&admin, &first).await,
-            outcome(&admin, &second).await
+            outcome(&admin, &second).await,
+            sends_unanswered(&admin, &second).await,
         ),
         (
             json!([
@@ -261,10 +278,11 @@ async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unkn
                 ],
                 [null]
             ]),
-            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
+            json!(["completed", null, [["decision", true]], [null]]),
+            true,
         )
     );
-    assert_eq!(served.await.unwrap().len(), 4);
+    assert_eq!(served.await.unwrap().len(), 5);
 }
 
 /// The successor gives a response with no text and no function call at RunStep 0, so the Run

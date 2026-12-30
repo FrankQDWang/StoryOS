@@ -347,11 +347,14 @@ async fn decide_and_start(
     ];
     let row = client
         .query_one(
-            "SELECT EXISTS (SELECT 1 FROM storyos.agent_runs AS run
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM storyos.agent_runs AS run
                              WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
                                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
                                AND run.run_kind = 'author'
-                               AND run.status IN ('queued', 'claimed', 'waiting', 'paused')),
+                               AND ",
+                crate::agent_run_path::live_run!("run"),
+                "),
                     COALESCE((SELECT settings.contribution_enabled
                                 FROM storyos.conversation_memory_settings AS settings
                                WHERE (settings.owner_user_id, settings.project_id,
@@ -362,7 +365,8 @@ async fn decide_and_start(
                              WHERE (capture.owner_user_id, capture.project_id,
                                     capture.conversation_id) =
                                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                               AND capture.state = 'running')",
+                               AND capture.state = 'running')"
+            ),
             &keys,
         )
         .await
