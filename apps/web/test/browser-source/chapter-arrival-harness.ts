@@ -1336,7 +1336,6 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
 
 
 export const RUN = "018f0000-0000-7001-8000-000000000c81";
-// A change location of a Run in Chapter C. Its result then has a return to Chapter C.
 /** The one open suggestion of Chapter A: a replacement of its Block. `fields` changes fields of the Proposal. */
 export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["server"], fields: object = {}) {
   const revision = "018f0000-0000-7001-8000-000000000474";
@@ -1351,7 +1350,7 @@ export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["serve
     .replaceAll(fixtureProject, PROJECT);
   server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(JSON.parse(answer)));
 }
-export const RETURN_C = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
+export const LOCATION = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: "018f0000-0000-7001-8000-000000000806", candidate_text: "Gamma two.",
   explanation: "Keep the voice.", current: null, outcome: { kind: "opened", proposal_id: PROPOSAL,
     operation_id: "018f0000-0000-7001-8000-000000000c85", revision_id: "018f0000-0000-7001-8000-000000000c86",
@@ -1371,6 +1370,37 @@ export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chap
       text: "Kept the voice.", producer_input: "[]", locations, continuation: { kind: "absent" },
       authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
 }
+
+/** As `seedRun`, and the Run is the source of each Proposal of the open suggestions. */
+export function seedSourceRun(server: ReturnType<typeof arrivalServer>["server"], chapterId: string, locations: object[]) {
+  seedRun(server, chapterId, locations);
+  for (const [key, value] of Object.entries({ ...sessionStorage })) {
+    sessionStorage.setItem(key, String(value).replaceAll(RUN, SOURCE_RUN));
+  }
+  server.run = { ...server.run!, run_id: SOURCE_RUN };
+}
+
+export const SOURCE_RUN = "018f0000-0000-7001-8000-000000000472";
+export const JUMP_PROPOSAL = "018f0000-0000-7001-8000-000000000c90";
+/** A Run of this tab with one open change, of the Block `blockId` in `chapterId`. Its row in the panel is `JUMP`. */
+export function suggestFromRun(server: ReturnType<typeof arrivalServer>["server"], chapterId = CHAPTER_C, blockId = BLOCK) {
+  const [operation, revision] = ["018f0000-0000-7001-8000-000000000c91", "018f0000-0000-7001-8000-000000000c92"];
+  const text = () => server.texts[chapterId]!;
+  const target = { manuscript_block_id: blockId, candidate_text: LOCATION.candidate_text };
+  seedSourceRun(server, chapterId, [{ ...LOCATION, ...target, chapter_id: chapterId, base_authoritative_revision_id: text().revision,
+    outcome: { ...LOCATION.outcome, proposal_id: JUMP_PROPOSAL, operation_id: operation, revision_id: revision } }]);
+  server.run = JSON.parse(JSON.stringify(server.run).replaceAll(PROPOSAL, JUMP_PROPOSAL)) as NonNullable<typeof server.run>;
+  server.derived.push([JUMP_PROPOSAL, revision, chapterId]);
+  const { proposal } = proposalFixture;
+  server.routes.set(`GET ${P}/proposals/${JUMP_PROPOSAL}`, () => jsonResponse({ ...proposalFixture,
+    project_scope: { owner_user_id: OWNER, project_id: PROJECT }, proposal: { ...proposal, ...target, proposal_id: JUMP_PROPOSAL,
+      revision_id: revision, chapter_id: chapterId, base_authoritative_revision_id: text().revision, operation_id: operation,
+      source: { kind: "agent_run_decision", run_id: SOURCE_RUN, decision_id: "018f0000-0000-7001-8000-000000000473" },
+      operations: proposal.operations.map((item) => ({ ...item, ...target, operation_id: operation,
+        base_text: text().blocks?.find((block) => block.manuscript_block_id === blockId)?.text ?? text().body })) } }));
+}
+/** The row of the change of `suggestFromRun`: a click goes to its candidate. */
+export const JUMP = "[data-proposal-location]";
 
 /** An `agent_run_created` event at stream position 1. */
 export async function runEvent() {

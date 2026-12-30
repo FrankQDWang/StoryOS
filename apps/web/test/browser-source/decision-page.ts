@@ -7,7 +7,7 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawPr
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_C, P, PROPOSAL, RETURN_C, openWorkspace, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -361,13 +361,3 @@ export async function takesInput(workspace: Workspace, block = 2) {
   await expect.poll(workspace.saveState).toBe("saved");
   expect(workspace.shown().body.split("\n")[block]).toMatch(/w$/);
 }
-
-/** The candidate comes from a Run whose result has a return to Chapter C. */
-export const withReturn = (server: Server, chapterId = CHAPTER_C, locations: object[] = [RETURN_C]) => {
-  seedRun(server, chapterId, locations);
-  const run = "018f0000-0000-7001-8000-000000000472";
-  for (const [key, value] of Object.entries({ ...sessionStorage })) {
-    sessionStorage.setItem(key, String(value).replaceAll(server.run!.run_id, run));
-  }
-  server.run = { ...server.run!, run_id: run };
-};

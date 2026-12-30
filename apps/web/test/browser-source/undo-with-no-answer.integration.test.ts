@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace, seedRun,
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, JUMP, SESSION_READ, SWITCH, UNDO, openWorkspace, suggestFromRun,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -333,14 +333,14 @@ describe("a read with no answer", () => {
 
 describe("a jump to another Chapter with no answer", () => {
   const jumps = [["a row of the contents", (workspace: Workspace) => userEvent.click(workspace.button(CHAPTER_C))],
-    ["the return to a Chapter", () => click("[data-proposal-return]")]] as const;
+    ["a row of the assistant panel", () => click(JUMP)]] as const;
   const rows = jumps.flatMap(([name, jump]) => [READ_C, SWITCH].map((request) => [name, request, jump] as const));
   const opened = async () => {
     const workspace = await openWorkspace((server) => {
       server.acceptEdits = true;
-      seedRun(server, CHAPTER_C, [RETURN_C]);
+      suggestFromRun(server);
     });
-    await expect.poll(() => document.querySelector("[data-proposal-return]")).not.toBeNull();
+    await expect.poll(() => document.querySelector(JUMP)).not.toBeNull();
     shortLimits();
     return workspace;
   };
@@ -352,7 +352,7 @@ describe("a jump to another Chapter with no answer", () => {
     await expect.poll(() => at(workspace)).toEqual(["Chapter C", false, true]);
     expect(count(workspace, SWITCH)).toBe(request === SWITCH ? 2 : 1);
   });
-  // The Server did a switch whose answers were lost. A selection in the contents then reads the Project, and a return keeps the
+  // The Server did a switch whose answers were lost. A selection in the contents then reads the Project, and a jump keeps the
   // end of a result that is not known: no input until the next selection.
   it.each([[...rows[0]!, "Chapter A", true], [...rows[1]!, "Chapter C", true], [...rows[2]!, "Chapter A", true], [...rows[3]!, "Chapter A", false]] as const)(
     "ends a jump by %s with a silent %s, and the next click opens the Chapter", async (_name, request, jump, title, editable) => {
@@ -381,11 +381,11 @@ it("goes on after an Undo whose tree read never answers", async () => {
 
 it.each<[string, Act, Act | undefined, string]>([["the selected Chapter", opensB, undefined, "Chapter B"],
   ["the Chapter that the author selects after the answer", opensB, opensC, "Chapter C"],
-  ["the candidate that the author returns to", () => click("[data-proposal-return]"), undefined, "Chapter C"],
+  ["the candidate that the author goes to", () => click(JUMP), undefined, "Chapter C"],
 ])("opens %s after a lost Undo that took the open one away", async (_name, first, later, title) => {
   const workspace = await openWorkspace((server) => {
     Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true });
-    seedRun(server, CHAPTER_C, [RETURN_C]);
+    suggestFromRun(server);
   });
   await userEvent.click(document.querySelector("[data-add-chapter]")!);
   await userEvent.click(document.querySelector('[data-chapter-placement="append"]')!);

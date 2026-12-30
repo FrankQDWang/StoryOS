@@ -626,7 +626,7 @@ export function WritingAssistantPanel({
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
-                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
+                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
                     : exchange.run !== undefined && answerText(exchange.run) !== undefined
@@ -642,7 +642,7 @@ export function WritingAssistantPanel({
                     : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      suggestions={suggestionsOf(exchange.runId)} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
+                      suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />}
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
@@ -681,7 +681,7 @@ export function WritingAssistantPanel({
                   : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
                     catalog={skills}
                     history={false}
-                    tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
+                    tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
                     when the Run settles (issue 2524). */}
@@ -704,7 +704,7 @@ export function WritingAssistantPanel({
                   {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
+                      onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}

@@ -14,7 +14,7 @@ import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
-  RUN, RETURN_C, runEvent, seedRun,
+  JUMP, JUMP_PROPOSAL, RUN, SOURCE_RUN, runEvent, seedRun, suggestFromRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
@@ -777,13 +777,13 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   });
 
 it("opens no Chapter for a Proposal navigation that started before a selection, and saves the letters", async () => {
-  const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+  const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+  await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   // The navigation to Chapter C waits for its Chapter read when the author selects Chapter B.
   workspace.server.hold(READ_C);
-  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+  workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
@@ -810,17 +810,17 @@ it.each([
   { later: "a later selection of Chapter A", title: "Chapter A", body: "Base", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
 ])("goes on with a Proposal navigation from an Arriving Chapter after its letters are saved, with $later", async ({ title, body, switches }) => {
   const workspace = await openWorkspace((server) => {
-    seedRun(server, CHAPTER_C, [RETURN_C]);
+    suggestFromRun(server);
     server.acceptEdits = true;
   });
-  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+  await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
   const before = workspace.server.requests.length;
-  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+  workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
   if (title === "Chapter A") workspace.button(CHAPTER).click();
   const waiting = { ...workspace.ready(), requests: workspace.server.requests.length - before };
   workspace.server.release(READ_B);
@@ -1563,11 +1563,17 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
 
 // ICS-06 (#1928): four cases between the tickets of the chain.
 
-// The requests of the open of the workspace, and of the Run of `seedRun`.
+// The requests of the open of the workspace, and of the Run of `suggestFromRun`.
 const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`,
   `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
-const RUN_REQUESTS = [`GET ${P}/agent-runs/${RUN}`, openProposals(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`];
+const JUMP_READ = `GET ${P}/proposals/${JUMP_PROPOSAL}`;
+const RUN_REQUESTS = [`GET ${P}/agent-runs/${SOURCE_RUN}`, openProposals(CHAPTER), JUMP_READ];
+/** The requests of a jump to Chapter C before its command. After its first read, the display of Chapter A reads its candidates again. */
+const JUMP_STEPS: (string[] | AnyOrder)[] = [[JUMP_READ], { anyOrder: [READ_C, openProposals(CHAPTER), JUMP_READ, "GET /api/v1/protocol"] },
+  [`GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ]];
+/** The reads of a click on a Chapter whose copy has no fact "no open suggestion". */
+const clickReads = (chapterId: string): AnyOrder => ({ anyOrder: [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)] });
 /** The last read of an open whose assistant panel shows no Conversation (issue 2639). */
 const LAST_CONVERSATION = `GET ${P}/conversations`;
 /** The reads of `copy(chapterId)`. */
@@ -1660,13 +1666,13 @@ const READY_C = { title: "Chapter C", body: "Gamma", editable: true, alert: unde
 
 it("reopens the Chapter that an applied command of a stale Proposal navigation gives when the author selects that Chapter",
   async () => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     await workspace.copy(CHAPTER_C);
     // The Server applies the command of the navigation to Chapter C, and its response waits.
     workspace.server.holdAnswer(SWITCH);
     const before = workspace.server.requests.length;
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     const reads = workspace.server.answered.length;
     workspace.button(CHAPTER_C).click();
@@ -1675,17 +1681,17 @@ it("reopens the Chapter that an applied command of a stale Proposal navigation g
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY_C, save: "saved" });
     // The navigation moved the Current Chapter to Chapter C, so the selection needs no command and reopens Chapter C.
-    await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects",
-      `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, READ_C, ...reopenSteps(CHAPTER_C)],
-      [...panelReads(CHAPTER_C), `GET ${P}/proposals/${PROPOSAL}`]);
+    await expectRequests(workspace.server, before, [], [], ...JUMP_STEPS, [SWITCH], clickReads(CHAPTER_C),
+      reopenSteps(CHAPTER_C), { anyOrder: [...panelReads(CHAPTER_C), JUMP_READ] });
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
-    expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_C));
+    // The copy of a Chapter with an open suggestion has no fact, so the pointer reads its list again (#1934).
+    expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_C), openProposals(CHAPTER_C));
   });
 
 it("sends the command of a selection back to the earlier Chapter from the result of a Proposal navigation command in flight",
   async () => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     await workspace.copy(CHAPTER_B);
     workspace.server.hold(READ_B);
     const before = workspace.server.requests.length;
@@ -1693,7 +1699,7 @@ it("sends the command of a selection back to the earlier Chapter from the result
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
     // The Server applies the command of the navigation to Chapter C, and its response waits.
     workspace.server.holdAnswer(SWITCH);
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     // The newest selection is the Chapter of the editor, so the switch needs no command before the navigation ends.
     workspace.button(CHAPTER).click();
@@ -1704,9 +1710,8 @@ it("sends the command of a selection back to the earlier Chapter from the result
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
       .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved" });
     // The navigation moved the Current Chapter to Chapter C, so the command of Chapter A expects Chapter C.
-    await expectRequests(workspace.server, before, [READ_B, READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, `GET ${P}/chapters/${CHAPTER}`,
-      SWITCH, ...reopenSteps(CHAPTER)], [...panelReads(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`]);
+    await expectRequests(workspace.server, before, [READ_B], [], ...JUMP_STEPS, [SWITCH, `GET ${P}/chapters/${CHAPTER}`,
+      SWITCH, ...reopenSteps(CHAPTER)], { anyOrder: [...panelReads(CHAPTER), JUMP_READ] });
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
@@ -1741,13 +1746,13 @@ it("sends the command of the newest selection from the Current Chapter of the re
 
 it("sends the command of a selection from the Current Chapter that the applied command of a stale Proposal navigation gives",
   async () => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     await workspace.copy(CHAPTER_B);
     // The Server applies the command of the navigation to Chapter C, and its response waits.
     workspace.server.holdAnswer(SWITCH);
     const before = workspace.server.requests.length;
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     // The selection makes the navigation stale. Its command waits for the end of the navigation command.
     const reads = workspace.server.answered.length;
@@ -1757,9 +1762,8 @@ it("sends the command of a selection from the Current Chapter that the applied c
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
     // The command of Chapter B expects Chapter C, so the Server refuses no command.
-    await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, ...SWITCH_STEPS,
-      ...REOPEN_STEPS], [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`]);
+    await expectRequests(workspace.server, before, [], [], ...JUMP_STEPS, [SWITCH], clickReads(CHAPTER_B),
+      [SWITCH, ...REOPEN_STEPS], { anyOrder: [...panelReads(CHAPTER_B), JUMP_READ] });
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
@@ -1896,8 +1900,8 @@ it.each([
 
 it("keeps the editor read-only after an unknown result of the command of a Proposal navigation until a selection reads the Project",
   async () => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     await workspace.copy(CHAPTER_B);
     const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
@@ -1906,7 +1910,7 @@ it("keeps the editor read-only after an unknown result of the command of a Propo
     await expect.poll(send).toBe(true);
     workspace.server.lostSwitch = 2;
     const before = workspace.server.requests.length;
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.requests.filter((name) => name === SWITCH).length).toBe(2);
 
     // The editor accepts no input, and no message to the assistant can go out.
@@ -1918,11 +1922,10 @@ it("keeps the editor read-only after an unknown result of the command of a Propo
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send() })).toEqual({ ...READY,
       save: "saved", send: true });
     // The read of the Project shows Chapter C, so the command of Chapter B expects Chapter C.
-    await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, SWITCH], [],
-      learnReads(CHAPTER_B, CHAPTER_C), [...SWITCH_STEPS, ...REOPEN_STEPS],
-      { anyOrder: [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`] });
-    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 8,
+    await expectRequests(workspace.server, before, [], [], ...JUMP_STEPS, [SWITCH, SWITCH],
+      learnReads(CHAPTER_B, CHAPTER_C), clickReads(CHAPTER_B), [SWITCH, ...REOPEN_STEPS],
+      { anyOrder: [...panelReads(CHAPTER_B), JUMP_READ] });
+    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 11,
       switches: [[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]] });
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
@@ -1991,14 +1994,14 @@ it.each([
   { answer: "while the navigation command is in flight", during: true },
 ])("reads the Project before the command of a selection when a Proposal navigation gets an unknown result and the read of the selected Chapter answers $answer",
   async ({ during }) => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await openWorkspace((server) => { suggestFromRun(server); });
+    await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
     await workspace.copy(CHAPTER_B);
     // The Server applies the command of the navigation to Chapter C, and the two responses do not arrive.
     workspace.server.hold(SWITCH);
     workspace.server.lostSwitch = 2;
     const before = workspace.server.requests.length;
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     // The selection reads Chapter B while the command of the navigation is in flight.
     workspace.server.hold(READ_B);
@@ -2016,9 +2019,8 @@ it.each([
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
     // The read of the Project shows Chapter C, so the command of Chapter B expects Chapter C.
-    await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, READ_B, SWITCH], [],
-      NAVIGATION_RACE_STEPS, { anyOrder: [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`] });
+    await expectRequests(workspace.server, before, [], [], ...JUMP_STEPS, [SWITCH], clickReads(CHAPTER_B), [SWITCH],
+      NAVIGATION_RACE_STEPS, { anyOrder: [...panelReads(CHAPTER_B), JUMP_READ] });
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });

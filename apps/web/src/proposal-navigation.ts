@@ -12,7 +12,7 @@ import { proposalLocatorOf } from "./proposal-read-cache.ts";
 
 /** A change in the manuscript. It can have a later Revision than the row of the conversation, for example after ⌘Z. */
 export type ProposalFocus = { proposalId: string; operationId: string; blockId: string };
-export type ProposalDestination = { chapterId: string; focus?: ProposalFocus };
+export type ProposalDestination = { chapterId: string; focus: ProposalFocus };
 /**
  * The navigations of one view, in order. `movedBy` is the writing controller of the editor whose Editor Session base an
  * earlier navigation moved (#1911).
@@ -28,7 +28,7 @@ export type NavigationCommandEnd = { kind: "moved"; currentChapterId: string } |
 function matchesDestination(response: GetProposalResponse, scope: ProjectScope,
   destination: ProposalDestination): boolean {
   const proposal = response.proposal;
-  const focus = destination.focus!;
+  const { focus } = destination;
   return response.project_scope.owner_user_id === scope.owner_user_id
     && response.project_scope.project_id === scope.project_id
     && proposal.proposal_id === focus.proposalId && proposal.chapter_id === destination.chapterId
@@ -75,21 +75,19 @@ export function navigateProposal(options: {
       if (!latest()) return;
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");
       const scope = state.project.project_scope;
-      const focus = destination.focus;
-      if (focus !== undefined) {
-        const response = await getProposal({ baseUrl, fetchImpl: openFetch(fetchImpl), projectId: scope.project_id,
-          proposalId: focus.proposalId });
-        if (!latest()) return;
-        const proposal = response.proposal;
-        if (!matchesDestination(response, scope, destination)) throw new Error("候选位置已变化，请检查本次结果。");
-        const locator = proposalLocatorOf(proposal.proposal_id, proposal.source);
-        if (locator !== undefined) options.onLocator(locator);
-      }
+      const { focus } = destination;
+      const read = () => getProposal({ baseUrl, fetchImpl: openFetch(fetchImpl), projectId: scope.project_id,
+        proposalId: focus.proposalId });
+      const response = await read();
+      if (!latest()) return;
+      if (!matchesDestination(response, scope, destination)) throw new Error("候选位置已变化，请检查本次结果。");
+      const locator = proposalLocatorOf(response.proposal.proposal_id, response.proposal.source);
+      if (locator !== undefined) options.onLocator(locator);
       const opened = await openSelectedChapter({ baseUrl, fetchImpl, projectId: scope.project_id,
         chapterId: destination.chapterId, expectedScope: scope });
       if (!latest()) return;
-      if (opened.kind !== "opened" || focus !== undefined
-        && !opened.chapter.chapter.current_revision.blocks.some((block) => block.manuscript_block_id === focus.blockId)) {
+      if (opened.kind !== "opened"
+        || !opened.chapter.chapter.current_revision.blocks.some((block) => block.manuscript_block_id === focus.blockId)) {
         throw new Error("无法打开候选位置。");
       }
       // No view shows this open, so it starts no read of the view.
@@ -127,19 +125,16 @@ export function navigateProposal(options: {
         || next.chapter.chapter.chapter_id !== destination.chapterId
         || next.project.project_scope.owner_user_id !== scope.owner_user_id
         || next.project.project_scope.project_id !== scope.project_id) throw new Error("无法打开写作会话。");
-      if (focus !== undefined) {
-        try {
-          if (!next.chapter.chapter.current_revision.blocks.some((block) => block.manuscript_block_id === focus.blockId)) {
-            throw new Error("Candidate Block changed");
-          }
-          const response = await getProposal({ baseUrl, fetchImpl: openFetch(fetchImpl), projectId: scope.project_id,
-            proposalId: focus.proposalId });
-          if (!latest()) return;
-          if (!matchesDestination(response, scope, destination)) throw new Error("Candidate changed");
-        } catch {
-          if (latest()) options.onOpened(next, undefined, "候选位置已变化，请检查本次结果。");
-          return;
+      try {
+        if (!next.chapter.chapter.current_revision.blocks.some((block) => block.manuscript_block_id === focus.blockId)) {
+          throw new Error("Candidate Block changed");
         }
+        const now = await read();
+        if (!latest()) return;
+        if (!matchesDestination(now, scope, destination)) throw new Error("Candidate changed");
+      } catch {
+        if (latest()) options.onOpened(next, undefined, "候选位置已变化，请检查本次结果。");
+        return;
       }
       options.onOpened(next, focus);
     } catch (error) {

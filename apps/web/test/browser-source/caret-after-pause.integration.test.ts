@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, READ_C, RETURN_C, SWITCH, UNDO, openWorkspace, searchMatch, seedRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { click } from "./decision-page.ts";
+import { CHAPTER_B, CHAPTER_C, P, READ_C, JUMP, SWITCH, UNDO, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { SECOND, click } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { createsD, heldUndo, shortLimits, undo } from "./undo-decision-page.ts";
@@ -20,22 +20,24 @@ const inMiddle = async (page: Page) => {
   getSelection()!.collapse(page.editor().querySelector("p")!.firstChild, 2);
   await frames(3);
 };
-/** Clicks the return to `chapterId` in a conversation, and holds `request`. */
-const returnsTo = async (chapterId: string, request: string, prepare: (server: Page["server"]) => void) => {
+/** Clicks the row of a change in `chapterId`, which is not in the first paragraph, and holds `request`. */
+const jumpsTo = async (chapterId: string, request: string, prepare: (server: Page["server"]) => void) => {
   const page = await openWorkspace((server) => {
     server.acceptEdits = true;
-    seedRun(server, chapterId, [{ ...RETURN_C, chapter_id: chapterId }]);
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond",
+      blocks: [[BLOCK, "Base"], [SECOND, "Second"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
+    suggestFromRun(server, chapterId, chapterId === CHAPTER ? SECOND : BLOCK);
     prepare(server);
   });
   page.server.hold(request);
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await held(page, request);
   await inMiddle(page);
   return page;
 };
-/** The return to the open Chapter, whose command gets `effect`. */
-const returnsHere = async (effect: object) => {
-  const page = await returnsTo(CHAPTER, PROJECT_READ, (server) => { server.effect = effect; });
+/** The jump in the open Chapter, whose command gets `effect`. */
+const jumpsHere = async (effect: object) => {
+  const page = await jumpsTo(CHAPTER, PROJECT_READ, (server) => { server.effect = effect; });
   page.server.hold(SWITCH);
   page.server.release(PROJECT_READ);
   await held(page, SWITCH);
@@ -58,12 +60,13 @@ const searches = async (request: string, prepare: (server: Page["server"]) => vo
   return [page, request] as const;
 };
 const REST = { title: "Chapter A", body: "Bxase" };
+const TWO = { ...REST, body: "Bxase\nSecond" };
 
 /** Each gives the page with the caret in a stopped editor, and the held request that ends the stop. */
 it.each<[string, { title: string; body: string }, () => Promise<readonly [Page, string]>]>([
-  ["a return to the open Chapter", REST, () => returnsHere({ kind: "no_effect", reason: "chapter_already_current" })],
-  ["a refused return to the open Chapter", REST, () => returnsHere(REFUSED)],
-  ["a failed return to another Chapter", REST, async () => [await returnsTo(CHAPTER_C, READ_C, (server) => { server.refuse.add(READ_C); }), READ_C]],
+  ["a jump in the open Chapter", TWO, () => jumpsHere({ kind: "no_effect", reason: "chapter_already_current" })],
+  ["a refused jump in the open Chapter", TWO, () => jumpsHere(REFUSED)],
+  ["a failed jump to another Chapter", TWO, async () => [await jumpsTo(CHAPTER_C, READ_C, (server) => { server.refuse.add(READ_C); }), READ_C]],
   ["a refused search result in another Chapter", REST, () => searches(SWITCH, (server) => { server.effect = REFUSED; })],
   ["a search result in another Chapter whose command gets no answer", REST, () => searches(PROJECT_READ, (server) => { server.unreachableSwitch = 2; })],
   ["a refused ⌘Z of a new Chapter", { title: "Chapter D", body: "x" }, async () => {

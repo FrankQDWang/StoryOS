@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
-import { asksToStay, AUTHOR_EDITS, authorWaits, CHAPTER_B, CHAPTER_C, openWorkspace, P, RETURN_C, seedRun, SWITCH, UNDO, VOLUME }
+import { asksToStay, AUTHOR_EDITS, authorWaits, CHAPTER_B, CHAPTER_C, openWorkspace, P, JUMP, suggestFromRun, SWITCH, UNDO, VOLUME }
   from "./chapter-arrival-harness.ts";
 import { answer, decide, element, ONE, open as openDecision, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
@@ -277,11 +277,11 @@ it("opens the new Chapter after a delete that the author pressed after it", asyn
   expect(chapters()).toEqual(["Chapter A", "Chapter B", "New"]);
 });
 
-it("saves the letters of the new Chapter before the return to a candidate in another Chapter", async () => {
-  const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
+it("saves the letters of the new Chapter before the jump to a candidate in another Chapter", async () => {
+  const workspace = await open((server) => { suggestFromRun(server); });
   await creates(workspace);
   await userEvent.keyboard("new");
-  await click("[data-proposal-return]");
+  await click(JUMP);
   await frames(20);
   expect([seen(workspace).slice(0, 3), workspace.shown().alert, workspace.server.switches]).toEqual([["New", "new", true], undefined, []]);
   workspace.server.release(CREATE);

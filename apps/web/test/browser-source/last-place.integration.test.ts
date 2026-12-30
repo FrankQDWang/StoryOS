@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, RETURN_C, RUN, SWITCH, VOLUME, openProposals, openWorkspace, searchMatch, seedRun,
+import { CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, LOCATION, RUN, SWITCH, VOLUME, openProposals, openWorkspace, searchMatch, seedRun,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
 import { frames } from "./frames.ts";
@@ -286,8 +286,8 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
   const page = await start((server) => {
     suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: blockId(20) }],
       source: { kind: "agent_run_decision", run_id: RUN, decision_id: "018f0000-0000-7001-8000-000000000473" } });
-    seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, manuscript_block_id: blockId(20),
-      outcome: { ...RETURN_C.outcome, operation_id: FIRST_PART.operation_id } }]);
+    seedRun(server, CHAPTER, [{ ...LOCATION, chapter_id: CHAPTER, manuscript_block_id: blockId(20),
+      outcome: { ...LOCATION.outcome, operation_id: FIRST_PART.operation_id } }]);
   });
   await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
   await writesAt(page);

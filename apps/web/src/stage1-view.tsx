@@ -1538,7 +1538,7 @@ function ProjectEditorView({
     },
     navigateProposal: (destination) => {
       endUntilAct();
-      if (destination.focus !== undefined) chooseJump(destination.focus);
+      chooseJump(destination.focus);
       openProposal(destination);
     },
   };
