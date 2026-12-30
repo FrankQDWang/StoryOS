@@ -4,36 +4,30 @@ use super::agent_run_work::complete_unavailable as database_error;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{OpenBlockProposal, OpenBlockProposalResult, ProseChangeCandidate};
 
-/// Whether each joined block is still in the current head at the base of the candidate, with no
-/// reservation. The caller holds the lock of the Proposal head.
-pub(crate) async fn joined_blocks_are_free(
+/// The check of the joined block `change` at its base, which is also `proposal_base`, the base of the
+/// Proposal when it is open. The caller holds the lock of the Proposal head.
+pub(crate) async fn check_joined(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    base_revision_id: &str,
-    joined: &[&ProseChangeCandidate],
-) -> Result<bool, CompleteAgentRunError> {
-    for change in joined {
-        let current = crate::admitted_proposal_target::load_current_target(
-            client,
-            claim,
-            &change.chapter_id,
-            &change.manuscript_block_id,
-        )
-        .await?;
-        let result = storyos_core::open_block_proposal(&OpenBlockProposal {
-            scope_matches: true,
-            target_block_present: current.revision_id.is_some(),
-            expected_base_revision_id: base_revision_id.to_owned(),
-            current_base_revision_id: current.revision_id,
-            conflicting_reservation: current.reserved,
-        });
-        if change.base_authoritative_revision_id != base_revision_id
-            || !matches!(result, OpenBlockProposalResult::Applied)
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    proposal_base: Option<&str>,
+    change: &ProseChangeCandidate,
+) -> Result<OpenBlockProposalResult, CompleteAgentRunError> {
+    let current = crate::admitted_proposal_target::load_current_target(
+        client,
+        claim,
+        &change.chapter_id,
+        &change.manuscript_block_id,
+    )
+    .await?;
+    let base = change.base_authoritative_revision_id.as_str();
+    let other_base = proposal_base.filter(|proposal_base| *proposal_base != base);
+    Ok(storyos_core::open_block_proposal(&OpenBlockProposal {
+        scope_matches: true,
+        target_block_present: current.revision_id.is_some(),
+        expected_base_revision_id: base.to_owned(),
+        current_base_revision_id: other_base.map(str::to_owned).or(current.revision_id),
+        conflicting_reservation: current.reserved,
+    }))
 }
 
 /// Add one pending Operation with its reservation for each joined block, and make the bundle of

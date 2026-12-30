@@ -62,6 +62,25 @@ pub fn open_block_proposal(command: &OpenBlockProposal) -> OpenBlockProposalResu
 }
 
 impl OpenBlockProposalResult {
+    /// The stored reason of a Block that does not open, or `None` when it opens.
+    pub fn refusal_reason(&self) -> Option<&'static str> {
+        match self {
+            Self::Applied => None,
+            Self::Refused {
+                reason: OpenBlockProposalRefusal::WrongScope,
+            } => Some("wrong_scope"),
+            Self::Refused {
+                reason: OpenBlockProposalRefusal::UnavailableTarget,
+            } => Some("unavailable_target"),
+            Self::Conflicted {
+                reason: OpenBlockProposalConflict::ChangedHead,
+            } => Some("changed_head"),
+            Self::Conflicted {
+                reason: OpenBlockProposalConflict::ConflictingReservation,
+            } => Some("conflicting_reservation"),
+        }
+    }
+
     /// Core-issued Validation Receipt result for one successful open.
     pub fn validation_receipt_result(&self) -> Option<&'static str> {
         match self {

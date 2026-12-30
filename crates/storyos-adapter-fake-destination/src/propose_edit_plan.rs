@@ -37,8 +37,9 @@
 //! first one and changes the others.
 //!
 //! `SCRIPT:propose_block <block identity> [<block identity>...]` at the end of a message of each
-//! intent gets one call that changes each named Block with a `finish` call beside it, while the
-//! request has no `propose_edit` result. A read script before it runs first (ADR 0117). A
+//! intent gets one call that changes each named Block, with a `finish` call beside it, while the
+//! request has no `propose_edit` result. The new version of an open suggestion of the request keeps
+//! its text and adds a sentence. A read script before it runs first (ADR 0117). A
 //! `<chapter id>:<block identity>` names a Block of another Chapter.
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
@@ -54,7 +55,9 @@ use storyos_core::{
 
 use crate::create_plan::Intent;
 
-use crate::prose_changes::{produce_fake_candidate_revision, produce_fake_changes};
+use crate::prose_changes::{
+    chapter_targets, produce_fake_candidate_revision, produce_fake_changes, referenced_candidates,
+};
 
 /// The script that moves the `finish` call of the case with no script to the next request.
 const FINISH_LATER: &str = "SCRIPT:finish_later";
@@ -84,13 +87,25 @@ pub(crate) fn calls(
             (message.rsplit_once("SCRIPT:remove_block ")).map(|(_, ids)| (ids, "", summary))
         });
     if let Some((block_ids, text, summary)) = named {
+        let open_text = |block_id: &str| {
+            (request.declared_targets.iter())
+                .find(|target| {
+                    target.block_id == block_id
+                        && target.kind == DeclaredTargetKind::PendingCandidate
+                })
+                .map(|target| target.block_text.as_str())
+                .filter(|text| !text.is_empty())
+        };
         let changes: Vec<ProseChangeCandidate> = (block_ids.split_whitespace())
             .map(|named| (named.split_once(':')).unwrap_or((&request.chapter_id, named)))
             .map(|(chapter_id, block_id)| ProseChangeCandidate {
                 chapter_id: chapter_id.to_owned(),
                 manuscript_block_id: block_id.to_owned(),
                 base_authoritative_revision_id: String::new(),
-                candidate_text: text.to_owned(),
+                candidate_text: (open_text(block_id).filter(|_| !text.is_empty())).map_or_else(
+                    || text.to_owned(),
+                    |open| format!("{open} Keep the voice consistent."),
+                ),
                 explanation: "Preserve the narrator voice in the named Block.".to_owned(),
             })
             .collect();
@@ -106,7 +121,7 @@ pub(crate) fn calls(
     // A prose change text with no changes opens the Proposal of the first target (Stage 1).
     let single = match intent {
         Intent::ProseChange(text) if !produce => {
-            Some(request.declared_targets.first()?.location()).map(|target| (target, text))
+            Some((chapter_targets(request).next()?.location(), text))
         }
         _ => None,
     };
@@ -130,10 +145,7 @@ pub(crate) fn calls(
         .count();
     let proposal = |index: usize, script: &str| {
         let changes = if script.ends_with("SCRIPT:propose_two_candidates") {
-            request
-                .declared_targets
-                .iter()
-                .filter(|target| target.kind == DeclaredTargetKind::PendingCandidate)
+            referenced_candidates(request)
                 .flat_map(|target| {
                     produce_fake_candidate_revision(
                         &[target.location()],

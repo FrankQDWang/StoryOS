@@ -712,45 +712,75 @@ fn the_send_time_is_utc_with_milliseconds() {
     );
 }
 
+/// A Decision of an earlier RunStep changes no answer: each status gives the same answer with each
+/// one.
 #[test]
 fn the_server_rule_of_a_run_that_works_no_more_is_the_rule_of_the_page() {
     use contracts::AgentRunStatus::{
         Cancelled, Claimed, Completed, Paused, Queued, Refused, Waiting,
     };
-    let with_decision = |status| {
-        let mut run = answer(status);
-        run.decision = contracts::OptionalDecisionInspect::ExecutionRefused {
-            capability: "write".to_owned(),
-        };
-        run
-    };
-    let with_successor = |status| {
-        let mut run = answer(status);
-        run.unknown_create_successor = serde_json::from_value(serde_json::json!({
-            "kind": "present", "recovery_id": RUN_ID,
-            "disposition": "fenced", "predecessor_model_attempt_id": RUN_ID,
+    let decisions = [
+        serde_json::json!({"kind": "absent"}),
+        serde_json::json!({"kind": "advisory", "decision_id": RUN_ID, "selected": true,
+            "text": "Mara.", "continuation": {"kind": "absent"}}),
+        serde_json::json!({"kind": "prose_change", "decision_id": RUN_ID, "selected": true,
+            "text": "", "producer_input": "[]", "continuation": {"kind": "absent"},
+            "authoritative": false,
+            "opened_proposal": {"kind": "present", "proposal_id": RUN_ID}}),
+        serde_json::json!({"kind": "tool_request", "decision_id": RUN_ID, "calls": []}),
+        serde_json::json!({"kind": "execution_refused", "capability": "write"}),
+    ];
+    let successor = |disposition: &str, pause_reason: Option<&str>| {
+        serde_json::from_value(serde_json::json!({
+            "kind": "present", "recovery_id": RUN_ID, "disposition": disposition,
+            "pause_reason": pause_reason, "predecessor_model_attempt_id": RUN_ID,
             "model_invocation_id": RUN_ID, "predecessor_fenced": true, "allowance_consumed": false,
             "predecessor_usage_kind": "unknown", "predecessor_reservation_released": true,
             "successor_settles_predecessor": false, "supplies_tool_call": false,
             "advances_predecessor_continuation": false, "reuses_changed_context": false,
         }))
-        .expect("a present successor decodes");
-        run
+        .expect("a present successor decodes")
     };
+    let absent = || contracts::OptionalUnknownCreateSuccessorInspect::Absent;
     let cases = [
-        (answer(Queued), false),
-        (answer(Claimed), false),
-        (answer(Waiting), true),
-        (with_decision(Waiting), false),
-        (answer(Paused), false),
-        (with_successor(Paused), true),
-        (with_decision(Completed), true),
-        (with_decision(Refused), true),
-        (with_decision(Cancelled), true),
+        (Queued, absent(), false),
+        (Claimed, absent(), false),
+        (Waiting, absent(), true),
+        // A command paused these two Runs: the second one after a successor of an earlier RunStep.
+        (Paused, absent(), false),
+        (Paused, successor("dispatched", None), false),
+        (
+            Paused,
+            successor("paused", Some("budget_insufficient")),
+            true,
+        ),
+        (Completed, absent(), true),
+        (Refused, absent(), true),
+        (Cancelled, absent(), true),
     ];
-    for (run, settled) in cases {
-        assert_eq!(works_no_more(&run), settled, "{:?}", run.status);
+    for (status, unknown_create_successor, settled) in cases {
+        for decision in &decisions {
+            let mut run = answer(status.clone());
+            run.decision = serde_json::from_value(decision.clone()).expect("a decision decodes");
+            run.unknown_create_successor = unknown_create_successor.clone();
+            assert_eq!(works_no_more(&run), settled, "{status:?} {decision}");
+        }
     }
+}
+
+/// The watch of a Run that opened a Proposal and then stopped with no result gives one event and
+/// ends.
+#[tokio::test(start_paused = true)]
+async fn the_watch_of_a_run_that_opened_a_proposal_ends_when_the_run_waits() {
+    let mut waiting = answer(contracts::AgentRunStatus::Waiting);
+    waiting.decision = serde_json::from_value(serde_json::json!({
+        "kind": "prose_change", "decision_id": RUN_ID, "selected": true, "text": "",
+        "producer_input": "[]", "continuation": {"kind": "absent"}, "authoritative": false,
+        "opened_proposal": {"kind": "present", "proposal_id": RUN_ID},
+    }))
+    .expect("a decision decodes");
+    let (events, _) = open(oks(&[&waiting]), Duration::ZERO, None).await;
+    assert_eq!(all(&mut opened(events)).await.len(), 1);
 }
 
 /// A kept request whose Client Session Binding the Server holds.

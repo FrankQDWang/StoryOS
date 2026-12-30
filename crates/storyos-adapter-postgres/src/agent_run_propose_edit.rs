@@ -1,22 +1,26 @@
 //! The Host Tool `propose_edit` in the store (ADR 0091). The Decision transaction refuses each
-//! call that a limit or the prose change validation refuses. The Tool Gateway opens the Proposal
-//! of an accepted call with the code of the prose change reply, and keeps its record on the
-//! Model Attempt of the call. The read gives a Run that made a Proposal the public
+//! call that a limit or the prose change validation refuses. The Tool Gateway revises each open
+//! suggestion of an accepted call, opens a Proposal for its other changes, and keeps its record on
+//! the Model Attempt of the call. The read gives a Run that made a Proposal the public
 //! `prose_change` of that record.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use storyos_application::{
     AgentRunDecisionInspect, ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError,
     DeclaredTarget, ProjectScope,
 };
 use storyos_core::{
-    DeclaredLocation, LocationRefusal, PROPOSE_EDIT_TOOL_SPEC, ProposeEditHistory,
-    ProposeEditRefusal, ProposedEdit, RequestedToolCall, ToolCallBatch, ToolCallState,
+    DeclaredLocation, DeclaredTargetKind, LocationRefusal, PROPOSE_EDIT_TOOL_SPEC,
+    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ProseChangeCandidate, RequestedToolCall,
+    ToolCallBatch, ToolCallState,
 };
 
-use crate::agent_run_observation::open_selected_proposal;
+use crate::admitted_proposal_target::AdmittedTarget;
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 use crate::agent_run_work::complete_unavailable;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
+use crate::revise_open_candidates::Revision;
 
 /// Refuses each `propose_edit` call of `batch` from `response` that the limits of the Run or the
 /// prose change validation against `declared` refuse.
@@ -53,7 +57,7 @@ pub(crate) async fn screen(
         .map_err(complete_unavailable)?
         .get(/*idx*/ 0);
     let steered = crate::agent_run_steering::last_read_position(client, claim, &active).await?;
-    let open = crate::open_blocks::open_locations(client, claim, declared.to_vec()).await?;
+    let open = crate::open_blocks::open_set(client, claim, declared.to_vec()).await?;
     let row = client
         .query_one(
             "SELECT count(*) FILTER (WHERE call.state = 'refused'),
@@ -79,7 +83,7 @@ pub(crate) async fn screen(
     Ok(storyos_core::screen_proposed_edits(
         batch,
         &response.items,
-        &open,
+        &open.locations,
         history,
     ))
 }
@@ -115,8 +119,8 @@ pub(crate) async fn execute(
             .iter()
             .map(DeclaredTarget::location)
             .collect();
-    let open_set = crate::open_blocks::open_locations(client, claim, declared).await?;
-    let opened = match edit.validate(&open_set) {
+    let open_set = crate::open_blocks::open_set(client, claim, declared).await?;
+    let opened = match edit.validate(&open_set.locations) {
         Err(refusal) => Err(refusal),
         Ok(candidates) => {
             open(
@@ -150,37 +154,37 @@ pub(crate) async fn execute(
     resolve(client, claim, row, resolution).await
 }
 
-/// Opens the Proposal of the validated `candidates` and keeps its record on the Model Attempt
-/// `attempt.0` of the Decision `attempt.1`. It gives each change of `edit` by its 1-based place,
-/// with the refusal of a change that did not open (issue 2527). `StaleCandidate` when the
-/// referenced candidate changed after the request read it, `ChangedHead` when a target Chapter
-/// head changed after its base, and `NotOpened` when no other block opened.
+/// Applies the validated `candidates` and keeps their record on the Model Attempt `attempt.0` of
+/// the Decision `attempt.1`. It gives each change of `edit` by its 1-based place, with the refusal
+/// of a change that did not open (issue 2527). `StaleCandidate` when the author changed an open
+/// suggestion of the call after the model read it, `ChangedHead` when a target Chapter head changed
+/// after its base, and `NotOpened` when no other block opened.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &crate::agent_run_work::RunPhaseRow,
     (attempt_id, decision_id): (&str, &str),
     edit: &ProposedEdit,
-    candidates: &[storyos_core::ProseChangeCandidate],
-    open: &[DeclaredLocation],
+    candidates: &[ProseChangeCandidate],
+    open: &crate::open_blocks::OpenSet,
 ) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, ProposeEditRefusal>, CompleteAgentRunError>
 {
-    let opening = open_selected_proposal(
-        client,
-        claim,
-        run,
-        decision_id,
-        &edit.summary,
-        Some(candidates),
-        opening_targets(candidates, open),
-    )
-    .await?;
-    let Some(proposal_id) = opening.proposal_id else {
+    use storyos_contracts::ProseChangeLocationOutcome as Outcome;
+    let locations = apply(client, claim, run, decision_id, candidates, open).await?;
+    // The new Proposal of the call, or else the first one that it revised.
+    let proposal = |opened: bool| {
+        locations
+            .iter()
+            .find_map(|location| match &location.outcome {
+                Outcome::Opened { proposal_id, .. } if opened => Some(proposal_id.clone()),
+                Outcome::Revised { proposal_id, .. } if !opened => Some(proposal_id.clone()),
+                Outcome::Opened { .. } | Outcome::Revised { .. } | Outcome::Refused { .. } => None,
+            })
+    };
+    let Some(proposal_id) = proposal(true).or_else(|| proposal(false)) else {
         let refused = |label: &str| {
-            opening.locations.iter().flatten().any(|location| {
-                matches!(&location.outcome,
-                    storyos_contracts::ProseChangeLocationOutcome::Refused { reason }
-                        if reason == label)
+            locations.iter().any(|location| {
+                matches!(&location.outcome, Outcome::Refused { reason } if reason == label)
             })
         };
         return Ok(Err(if refused("stale_candidate") {
@@ -192,14 +196,11 @@ async fn open(
         }));
     };
     let refusal_of = |block_id: &str| {
-        (opening.locations.iter().flatten())
+        (locations.iter())
             .find(|location| location.manuscript_block_id == block_id)
             .and_then(|location| match &location.outcome {
-                storyos_contracts::ProseChangeLocationOutcome::Refused { reason } => {
-                    Some(LocationRefusal::of_reason(reason))
-                }
-                storyos_contracts::ProseChangeLocationOutcome::Opened { .. }
-                | storyos_contracts::ProseChangeLocationOutcome::Revised { .. } => None,
+                Outcome::Refused { reason } => Some(LocationRefusal::of_reason(reason)),
+                Outcome::Opened { .. } | Outcome::Revised { .. } => None,
             })
     };
     let places = (edit.changes.iter().enumerate())
@@ -210,7 +211,7 @@ async fn open(
         "text": edit.summary,
         "producer_input": storyos_core::canonical_json(&serde_json::json!(candidates)),
         "proposal_id": proposal_id,
-        "locations": opening.locations,
+        "locations": locations,
     });
     client
         .execute(
@@ -230,23 +231,88 @@ async fn open(
     Ok(Ok(places))
 }
 
-/// The targets of the changes `candidates` in the order of the open set `open`
-/// (`storyos_core::in_open_set_order`).
-fn opening_targets(
-    candidates: &[storyos_core::ProseChangeCandidate],
-    open: &[DeclaredLocation],
-) -> Vec<crate::admitted_proposal_target::AdmittedTarget> {
-    (storyos_core::in_open_set_order(candidates, open).into_iter())
-        .map(
-            |candidate| crate::admitted_proposal_target::AdmittedTarget {
-                chapter_id: candidate.chapter_id.clone(),
-                collection: false,
-                block_id: candidate.manuscript_block_id.clone(),
-                revision_id: candidate.base_authoritative_revision_id.clone(),
-                block_text: String::new(),
-            },
-        )
-        .collect()
+/// Applies each change of `candidates`: a change of an open suggestion revises its Proposal, a
+/// joinable Block joins the Proposal of a referenced suggestion that the call changes (ADR 0071), and each other
+/// change opens in a new Proposal. It gives the locations in the order of the open set `open`.
+async fn apply(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    run: &crate::agent_run_work::RunPhaseRow,
+    decision_id: &str,
+    candidates: &[ProseChangeCandidate],
+    open: &crate::open_blocks::OpenSet,
+) -> Result<Vec<storyos_contracts::ProseChangeLocationInspect>, CompleteAgentRunError> {
+    let ordered = storyos_core::in_open_set_order(candidates, &open.locations);
+    let kind = |change: &ProseChangeCandidate| {
+        (open.locations.iter())
+            .find(|target| {
+                target.chapter_id == change.chapter_id
+                    && target.block_id == change.manuscript_block_id
+            })
+            .map(|target| target.kind)
+    };
+    let mut revised: BTreeMap<&str, Vec<Revision<'_>>> = BTreeMap::new();
+    let mut distances = BTreeSet::new();
+    for change in &ordered {
+        match kind(change) {
+            Some(DeclaredTargetKind::PendingCandidate) => {
+                let read = (open.candidates.iter())
+                    .find(|read| read.manuscript_block_id == change.manuscript_block_id)
+                    .expect("the open suggestion of the location");
+                revised
+                    .entry(&read.proposal_id)
+                    .or_default()
+                    .push((change, read));
+            }
+            Some(DeclaredTargetKind::JoinableBlock { distance }) => {
+                distances.insert(distance);
+            }
+            Some(DeclaredTargetKind::ChapterBlock) | None => {}
+        }
+    }
+    let growing = match distances.is_empty() {
+        true => None,
+        false => crate::admitted_proposal_target::active_record(client, claim)
+            .await?
+            .and_then(|record| {
+                let changed: Vec<_> = revised.values().flatten().map(|(_, read)| *read).collect();
+                storyos_core::growing_proposal(&record, &changed).map(str::to_owned)
+            }),
+    };
+    let joins = |change: &ProseChangeCandidate| {
+        growing.is_some()
+            && matches!(kind(change), Some(DeclaredTargetKind::JoinableBlock { distance })
+                if storyos_core::joins_with_no_gap(distance, &distances))
+    };
+    let mut locations = Vec::with_capacity(ordered.len());
+    for (proposal_id, changes) in &revised {
+        let joined: Vec<&ProseChangeCandidate> = (ordered.iter().copied())
+            .filter(|change| growing.as_deref() == Some(*proposal_id) && joins(change))
+            .collect();
+        locations
+            .extend(crate::revise_open_candidates::apply(client, claim, changes, &joined).await?);
+    }
+    let targets: Vec<AdmittedTarget> = (ordered.iter())
+        .filter(|change| kind(change) != Some(DeclaredTargetKind::PendingCandidate))
+        .filter(|change| !joins(change))
+        .map(|change| AdmittedTarget {
+            chapter_id: change.chapter_id.clone(),
+            collection: false,
+            block_id: change.manuscript_block_id.clone(),
+            revision_id: change.base_authoritative_revision_id.clone(),
+            block_text: String::new(),
+        })
+        .collect();
+    let message = &run.author_message;
+    locations.extend(
+        crate::open_block_proposal::open(client, claim, decision_id, message, candidates, &targets)
+            .await?,
+    );
+    locations.sort_by_key(|location| {
+        (ordered.iter())
+            .position(|change| change.manuscript_block_id == location.manuscript_block_id)
+    });
+    Ok(locations)
 }
 
 /// The row of the record of the last `propose_edit` call of the Run `run_id` that made a
@@ -315,6 +381,10 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "agent_run_propose_edit_revise_tests.rs"]
 pub(crate) mod revise_tests;
+
+#[cfg(test)]
+#[path = "agent_run_new_version_tests.rs"]
+mod new_version_tests;
 
 #[cfg(test)]
 #[path = "agent_run_propose_removal_tests.rs"]

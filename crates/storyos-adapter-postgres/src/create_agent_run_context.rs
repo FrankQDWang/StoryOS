@@ -16,7 +16,6 @@ pub(crate) struct PassageContextInput<'a> {
     pub receipt_id: &'a str,
     pub decision_position: &'a str,
     pub passage_targets: Option<&'a [storyos_core::PassageContextTarget]>,
-    pub candidate_target: Option<&'a storyos_core::ProposalCandidateTarget>,
     pub selection_references: Option<&'a [storyos_core::SelectionReference]>,
     /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089).
     pub skill_requirements: &'a [storyos_core::SkillRequirement],
@@ -83,9 +82,8 @@ pub(crate) async fn assemble(
     };
     let chapter = working.chapter(command.chapter_id);
     let blocks = chapter.map_or(&[][..], |chapter| &chapter.blocks);
-    let open_block_ids = (blocks.iter())
-        .map(|block| block.manuscript_block_id.clone())
-        .filter(|block_id| !working.reserved.contains(block_id));
+    let open_block_ids =
+        (working.open_blocks(blocks.iter().map(|block| &block.manuscript_block_id))).cloned();
     let operation_requirement_id = uuid::Uuid::now_v7().to_string();
     let input_snapshot_id = uuid::Uuid::now_v7().to_string();
     let source = CurrentPassageAssembly {
@@ -102,24 +100,7 @@ pub(crate) async fn assemble(
         instruction: InstructionBindingInput::Absent,
         destination_identity: destination_identity.to_owned(),
     };
-    let record = if let Some(target) = &command.candidate_target {
-        let candidate = crate::candidate_revision_target::load(
-            client,
-            command.project_scope,
-            command.chapter_id,
-            target,
-        )
-        .await?
-        .ok_or(CreateAgentRunError::BindingConflict)?;
-        storyos_core::assemble_candidate_context(
-            &CurrentPassageAssembly {
-                proposal_target_block_ids: Some(vec![candidate.block_id]),
-                ..source
-            },
-            target,
-            &candidate.text,
-        )
-    } else if let Some(references) = command.selection_references {
+    let record = if let Some(references) = command.selection_references {
         crate::selection_references::assemble(client, scope, working, &source, references).await?
     } else {
         match &command.passage_targets {
@@ -168,6 +149,7 @@ pub(crate) async fn assemble(
         }
     };
     let mut record = record;
+    crate::open_candidates::record_shown(&mut record, &working.reserved.candidates);
     let bound = match &command.run_facts {
         RunFacts::Stored => bound_instruction(client, scope, command.run_id).await?,
         RunFacts::Start(facts) => facts.instruction.clone(),

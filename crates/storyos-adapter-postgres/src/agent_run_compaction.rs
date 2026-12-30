@@ -88,7 +88,7 @@ pub(crate) async fn advance_active_compaction(
         None => false,
     };
     let requested = chain.as_ref().is_some_and(|chain| {
-        compaction_requested(&request_facts(run, chain, &target_texts, earlier))
+        compaction_requested(&request_facts(claim, run, chain, &target_texts, earlier))
     });
     let ordinary = CompactionAdvance::Decide {
         later_request: false,
@@ -183,7 +183,7 @@ pub(crate) async fn advance_active_compaction(
             started,
             chain
                 .as_ref()
-                .map(|chain| request_facts(run, chain, &target_texts, earlier))
+                .map(|chain| request_facts(claim, run, chain, &target_texts, earlier))
                 .as_ref(),
             full_too_long,
         ) {
@@ -243,6 +243,7 @@ async fn declared_target_texts(
 
 /// The loaded facts of the decision request of `run` that continues `chain`.
 fn request_facts<'a>(
+    claim: &ClaimedAgentRun,
     run: &'a RunPhaseRow,
     chain: &'a summary::PriorChain,
     declared_target_texts: &'a [String],
@@ -255,6 +256,7 @@ fn request_facts<'a>(
         decision: run.disclosure_request.as_ref(),
         declared_target_texts,
         prior_reported_tokens: chain.reported_tokens,
+        held_turns: storyos_core::HeldTurns::of_response(&chain.run_id, &claim.run_id),
         prior_decision_id: chain.decision_id.as_deref(),
         prior_input: chain.prior_input,
         prior_response: chain.prior_response,

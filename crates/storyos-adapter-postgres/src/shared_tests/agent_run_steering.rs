@@ -61,6 +61,11 @@ pub(crate) enum AuthorAction {
     UpdateChapter(Box<CommandCall<storyos_application::UpdateChapterInput>>),
     CreateChapter(Box<CommandCall<storyos_application::CreateChapterInput>>),
     SetCurrentChapter(Box<CommandCall<storyos_application::SetCurrentChapterInput>>),
+    /// A queued Run of another Conversation completes.
+    CompleteRun {
+        scope: ProjectScope,
+        run_id: String,
+    },
     /// Each action in order.
     Sequence(Vec<AuthorAction>),
 }
@@ -211,6 +216,13 @@ impl<'a> AuthorAt<'a> {
                         .set_current_chapter(&call.envelope, &call.input)
                         .await
                         .unwrap();
+                }
+                AuthorAction::CompleteRun { scope, run_id } => {
+                    let (_, admin) = stores().await;
+                    crate::shared_tests::agent_run_propose_edit::complete(
+                        self.store, &admin, scope, run_id,
+                    )
+                    .await;
                 }
                 AuthorAction::Sequence(actions) => {
                     for action in actions {

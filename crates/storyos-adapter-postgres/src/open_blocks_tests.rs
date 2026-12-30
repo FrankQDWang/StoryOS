@@ -83,6 +83,26 @@ impl Fixture {
         let new = ConversationSelection::New;
         admitted(store, &self.scope, &self.chapter_a, prefix, message, new).await
     }
+
+    /// Completes the Run `run_id`. During its request `request`, the Run `other` of another
+    /// Conversation completes and opens its suggestions.
+    async fn complete_with(
+        &self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+        run_id: &str,
+        request: usize,
+        other: &str,
+    ) {
+        let action = AuthorAction::CompleteRun {
+            scope: self.scope.clone(),
+            run_id: other.to_owned(),
+        };
+        let author = AuthorAt::new(store, Moment::DuringRequest(request), action);
+        settle(store, admin, &self.scope, run_id, &author)
+            .await
+            .unwrap();
+    }
 }
 
 /// The Chapter, the base revision, and the Block of each Operation of each Proposal of the Run,
@@ -271,7 +291,7 @@ async fn the_base_is_the_last_revision_that_the_run_got_and_a_moved_head_gives_c
     );
 }
 
-/// Criterion 4: a Block that an unresolved Operation of another Proposal holds gives
+/// Criterion 4: a Block that a suggestion of another Run took after the request read it gives
 /// `not_opened`, also when the Run read its Chapter.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -282,9 +302,8 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let message = format!("SCRIPT:read_chapter 2\nSCRIPT:propose_block {}", fog[0]);
     let first = fixture.run(&store, "d8a", &message).await;
-    complete(&store, &admin, &fixture.scope, &first).await;
     let second = fixture.run(&store, "d8b", &message).await;
-    complete(&store, &admin, &fixture.scope, &second).await;
+    (fixture.complete_with(&store, &admin, &second, 2, &first)).await;
 
     assert_eq!(
         (
@@ -300,8 +319,178 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
     );
 }
 
-/// Criterion 4 in the Current Chapter: the request leaves a held Block out of its targets, but
-/// the Run got the Revision of the Chapter, so the Block is open and the opening refuses it.
+/// A read of a range tells only the suggestions of its Blocks. A suggestion that no read showed is a
+/// held Block, and a read of another range does not make an earlier read of a suggestion new.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "399", 0x39f0).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = |reads: &str, script: &str| {
+        format!("SCRIPT:read_chapter {reads}\nSCRIPT:{script} {}", fog[1])
+    };
+    let first = (fixture.run(&store, "39b", &message("2", "propose_block"))).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let unseen = (fixture.run(&store, "39c", &message("2:1-1", "propose_block"))).await;
+    complete(&store, &admin, &fixture.scope, &unseen).await;
+    let other = (fixture.run(&store, "39d", &message("2:2-2", "remove_block"))).await;
+    let stale = (fixture.run(&store, "39e", &message("2:2-2;2:1-1", "propose_block"))).await;
+    (fixture.complete_with(&store, &admin, &stale, 2, &other)).await;
+
+    assert_eq!(
+        (
+            propose_edit_calls(&admin, &unseen).await,
+            propose_edit_calls(&admin, &other).await,
+            propose_edit_calls(&admin, &stale).await,
+        ),
+        (
+            vec![refused(1, "not_opened", HELD)],
+            vec![opened(1)],
+            vec![refused(
+                2,
+                "stale_candidate",
+                "the open suggestion changed after this request read it"
+            )],
+        )
+    );
+}
+
+/// A message refers to a suggestion of Fog, and the Run also reads Fog. The suggestion changes
+/// during the second request. The change of the next response is a new version of the text that the
+/// Run got last, from the request after an earlier read, or from the read after an earlier request.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_suggestion() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "cd9", 0x5610).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = |reads: &str| {
+        format!(
+            "SCRIPT:read_chapter {reads}\nSCRIPT:propose_block {}",
+            fog[0]
+        )
+    };
+    let first = fixture.run(&store, "cdb", &message("2")).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let suggestion = async || -> (String, storyos_core::SelectionReference) {
+        let row = admin
+            .query_one(
+                "SELECT operation.candidate_text, jsonb_build_object(
+                          'kind', 'proposal_candidate_text', 'chapter_id', proposal.chapter_id,
+                          'proposal_id', proposal.proposal_id, 'operation_id', operation.operation_id,
+                          'revision_id', head.current_revision_id, 'start_offset', 0,
+                          'end_offset', length(operation.candidate_text))::text
+                   FROM storyos.proposals AS proposal
+                   JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+                   JOIN storyos.proposal_operations AS operation
+                     USING (owner_user_id, project_id, proposal_id)
+                  WHERE proposal.source_run_id = $1::text::uuid",
+                &[&first],
+            )
+            .await
+            .unwrap();
+        (row.get(0), serde_json::from_str(row.get(1)).unwrap())
+    };
+    let mut observed = Vec::new();
+    // The fake adds a sentence to a suggestion that its request gives. A Run with no reference puts
+    // back the first text, so each change of a row changes the suggestion.
+    for (reads, other, run) in [
+        ("2", None, "562"),
+        ("2;1", Some("cdc"), "cdd"),
+        ("1;2", Some("cde"), "cdf"),
+    ] {
+        let other = match other {
+            Some(prefix) => Some(fixture.run(&store, prefix, &message("2")).await),
+            None => None,
+        };
+        let run_id = crate::shared_tests::model_gateway::Admission {
+            message: &message(reads),
+            references: Some(vec![suggestion().await.1]),
+            ..Default::default()
+        }
+        .admit(&store, &fixture.scope, &fixture.chapter_a, run)
+        .await;
+        match other {
+            Some(other) => (fixture.complete_with(&store, &admin, &run_id, 2, &other)).await,
+            None => complete(&store, &admin, &fixture.scope, &run_id).await,
+        }
+        observed.push((
+            propose_edit_calls(&admin, &run_id).await,
+            suggestion().await.0,
+        ));
+    }
+
+    let version = format!(
+        "{} Keep the voice consistent.",
+        storyos_core::PROSE_CHANGE_TEXT
+    );
+    assert_eq!(
+        observed,
+        [
+            (vec![opened(1)], version.clone()),
+            (vec![opened(2)], version.clone()),
+            (vec![opened(2)], version),
+        ]
+    );
+}
+
+/// Issue 2641: a read of a Chapter gives its open suggestions with their present text, and a later
+/// call gives a new version of one of them in its place.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_read_chapter_gives_its_open_suggestions_and_a_call_gives_a_new_version_of_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "c04", 0x2b90).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = |script: &str| format!("SCRIPT:read_chapter 2\nSCRIPT:{script} {}", fog[0]);
+    let first = fixture.run(&store, "c06", &message("propose_block")).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let second = fixture.run(&store, "c07", &message("remove_block")).await;
+    complete(&store, &admin, &fixture.scope, &second).await;
+
+    let given: String = admin
+        .query_one(
+            "SELECT result_text FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND function_name = 'read_chapter'",
+            &[&second],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let kept: Vec<(String, String, String)> = admin
+        .query(
+            "SELECT proposal.source_run_id::text, operation.operation_kind, operation.candidate_text
+               FROM storyos.proposals AS proposal
+               JOIN storyos.proposal_operations AS operation
+                 USING (owner_user_id, project_id, proposal_id)
+              WHERE proposal.project_id = $1::text::uuid",
+            &[&fixture.scope.project_id.as_ref()],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect();
+    let mark = format!(
+        "\nFog came.\n(open suggestion)\n{}\n",
+        storyos_core::PROSE_CHANGE_TEXT
+    );
+    assert!(given.contains(&mark), "{given}");
+    assert_eq!(
+        (propose_edit_calls(&admin, &second).await, kept),
+        (
+            vec![opened(1)],
+            vec![(first, "removal".to_owned(), String::new())]
+        )
+    );
+}
+
+/// Criterion 4 in the Current Chapter: a suggestion of another Run takes the Block after the
+/// request read it, and the opening refuses the call.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_held_block_of_the_current_chapter_gives_not_opened() {
@@ -311,9 +500,8 @@ async fn a_held_block_of_the_current_chapter_gives_not_opened() {
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let message = format!("SCRIPT:propose_block {}", a[0]);
     let first = fixture.run(&store, "d8f", &message).await;
-    complete(&store, &admin, &fixture.scope, &first).await;
     let second = fixture.run(&store, "d80", &message).await;
-    complete(&store, &admin, &fixture.scope, &second).await;
+    (fixture.complete_with(&store, &admin, &second, 1, &first)).await;
 
     assert_eq!(
         (
@@ -345,8 +533,8 @@ async fn result_and_reasons(admin: &Client, run_id: &str) -> (Vec<Value>, Vec<Va
     (propose_edit_calls(admin, run_id).await, reasons)
 }
 
-/// Issue 2527: a call changes a free Block, then a Block that an open candidate of an earlier Run
-/// holds. The Proposal opens for the free Block, and the result of the call tells the model which
+/// Issue 2527: a call changes a free Block, then a Block that a suggestion of another Run took
+/// after the request read it. The Proposal opens for the free Block, and the result of the call tells the model which
 /// change did not open and why, by its place in `changes` and with no block id.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -356,10 +544,9 @@ async fn the_result_of_a_proposal_names_the_change_that_a_held_block_refused() {
     let fixture = Fixture::new(&store, &admin, "d60", 0xd610).await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let first = (fixture.run(&store, "d62", &format!("SCRIPT:propose_block {}", a[0]))).await;
-    complete(&store, &admin, &fixture.scope, &first).await;
     let message = format!("SCRIPT:propose_block {} {}", a[1], a[0]);
     let second = fixture.run(&store, "d63", &message).await;
-    complete(&store, &admin, &fixture.scope, &second).await;
+    (fixture.complete_with(&store, &admin, &second, 1, &first)).await;
 
     assert_eq!(
         result_and_reasons(&admin, &second).await,
@@ -389,13 +576,12 @@ async fn a_bundle_of_one_chapter_does_not_open_when_one_of_its_changes_is_refuse
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let first = (fixture.run(&store, "d66", &format!("SCRIPT:propose_block {}", a[0]))).await;
-    complete(&store, &admin, &fixture.scope, &first).await;
     let message = format!(
         "SCRIPT:read_chapter 2\nChange them as a bundle.\nSCRIPT:propose_block {} {} {}:{}",
         a[0], a[1], fixture.fog, fog[0]
     );
     let second = fixture.run(&store, "d67", &message).await;
-    complete(&store, &admin, &fixture.scope, &second).await;
+    (fixture.complete_with(&store, &admin, &second, 2, &first)).await;
 
     assert_eq!(
         result_and_reasons(&admin, &second).await,
@@ -438,13 +624,13 @@ async fn a_read_with_no_shown_record_leaves_only_the_chapters_of_the_requests_op
         fence_token: 0,
     };
     let open = || async {
-        let mut open: Vec<(String, String, String)> =
-            (super::open_locations(&admin, &claim, Vec::new())
-                .await
-                .unwrap()
-                .into_iter())
-            .map(|target| (target.chapter_id, target.block_id, target.base_revision_id))
-            .collect();
+        let mut open: Vec<(String, String, String)> = (super::open_set(&admin, &claim, Vec::new())
+            .await
+            .unwrap()
+            .locations
+            .into_iter())
+        .map(|target| (target.chapter_id, target.block_id, target.base_revision_id))
+        .collect();
         open.sort();
         open
     };
@@ -517,8 +703,8 @@ async fn a_message_that_names_paragraphs_keeps_each_block_of_the_current_chapter
                "manuscript_block_ids": blocks})
     };
 
-    // The first Run opens Proposals on each Block of Chapter A and on the first Block of Fog, so
-    // the Current Chapter of the second Run has no open Block.
+    // The first Run opens Proposals on each Block of Chapter A. The second Run can change their
+    // suggestions, so the Current Chapter keeps each Block.
     assert_eq!(
         (
             first_passage_targets(&admin, &other).await,
@@ -529,7 +715,7 @@ async fn a_message_that_names_paragraphs_keeps_each_block_of_the_current_chapter
                 target(&fixture.chapter_a, &a_head, &a),
                 target(&fixture.fog, &fog_head, &fog[..1])
             ]),
-            json!([target(&fixture.chapter_a, &a_head, &[])]),
+            json!([target(&fixture.chapter_a, &a_head, &a)]),
         )
     );
 }

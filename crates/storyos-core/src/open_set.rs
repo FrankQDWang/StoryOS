@@ -1,20 +1,23 @@
 //! The Blocks that a `propose_edit` call can change (ADR 0117): the target blocks of the request,
-//! and each Block of the last Chapter Revision that the Run got of each Chapter.
+//! and each Block of the last Chapter Revision that the Run got of each Chapter. A Block with an
+//! open suggestion that the Run read is one of them: its change makes a new version of it.
 
 use std::collections::BTreeMap;
 
 use crate::{
     ContextSourceClass, CurrentPassageAssemblyRecord, DeclaredLocation, DeclaredTargetKind,
-    ProseChangeCandidate, ShownChapter,
+    OpenCandidate, ProseChangeCandidate, ShownChapter,
 };
 
 /// A fact of one stored step of a Run that gave the model the text of Chapters.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GotChapters {
-    /// The Working text of the request of the decision position `decision_position`.
+    /// The Working text of the request of the decision position `decision_position`, and each open
+    /// suggestion that the request gives. A Selection Reference can name one of another Chapter.
     Request {
         decision_position: u64,
         chapters: Vec<ShownChapter>,
+        open_candidates: Vec<OpenCandidate>,
     },
     /// The result of the settled call `call_position` of the response of `decision_position`.
     ToolResult {
@@ -43,16 +46,25 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         })
     };
     let requirement = &record.operation_requirement;
+    let candidates_of = |chapter_id: &str| {
+        let open = requirement.open_candidates.as_ref()?.iter();
+        let own = open.filter(|candidate| candidate.chapter_id == chapter_id);
+        Some(own.cloned().collect())
+    };
     let chapters: Vec<ShownChapter> = match &requirement.passage_targets {
         Some(targets) => (targets.iter())
             .map(|target| ShownChapter {
                 chapter_id: target.chapter_id.clone(),
                 revision_id: target.base_authoritative_revision_id.clone(),
+                open_candidates: candidates_of(&target.chapter_id),
+                read_blocks: None,
             })
             .collect(),
         None => (requirement.chapter_id.clone())
             .zip(requirement.chapter_revision_id.clone())
             .map(|(chapter_id, revision_id)| ShownChapter {
+                open_candidates: candidates_of(&chapter_id),
+                read_blocks: None,
                 chapter_id,
                 revision_id,
             })
@@ -64,41 +76,69 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         .collect()
 }
 
-/// The last revision that the Run got of each Chapter. The request of a decision position comes
-/// before the results of the calls of its response, and those results come in call order.
-pub fn last_got_revisions(facts: &[GotChapters]) -> BTreeMap<String, String> {
-    let mut last: BTreeMap<String, ((u64, u8, i32), String)> = BTreeMap::new();
-    for fact in facts {
-        let (key, chapters) = match fact {
-            GotChapters::Request {
-                decision_position,
-                chapters,
-            } => ((*decision_position, 0, 0), chapters),
-            GotChapters::ToolResult {
-                decision_position,
-                call_position,
-                chapters,
-            } => ((*decision_position, 1, *call_position), chapters),
-        };
-        for chapter in chapters {
-            let entry = (last.entry(chapter.chapter_id.clone()))
-                .or_insert_with(|| (key, chapter.revision_id.clone()));
-            if key >= entry.0 {
-                *entry = (key, chapter.revision_id.clone());
-            }
-        }
-    }
-    (last.into_iter())
-        .map(|(chapter_id, (_, revision_id))| (chapter_id, revision_id))
-        .collect()
+/// The last text that the Run got: the revision of each Chapter, and the open suggestion of each
+/// Block.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LastGot {
+    pub revisions: BTreeMap<String, String>,
+    pub open_candidates: Vec<OpenCandidate>,
 }
 
-/// The open set of the request targets `request` and the Chapters `got`. The Chapters come in
+/// The last text that the Run got. The request of a decision position comes before the results of
+/// the calls of its response, and those results come in call order. For each Block, the newest fact
+/// that tells its open suggestion counts, a request and a read alike.
+pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
+    facts.sort_by_key(|fact| match fact {
+        GotChapters::Request {
+            decision_position, ..
+        } => (*decision_position, 0, 0),
+        GotChapters::ToolResult {
+            decision_position,
+            call_position,
+            ..
+        } => (*decision_position, 1, *call_position),
+    });
+    let mut last = LastGot::default();
+    let open = &mut last.open_candidates;
+    for fact in facts {
+        let (chapters, named) = match fact {
+            GotChapters::Request {
+                chapters,
+                open_candidates,
+                ..
+            } => (chapters, open_candidates),
+            GotChapters::ToolResult { chapters, .. } => (chapters, Vec::new()),
+        };
+        for shown in chapters {
+            if let Some(candidates) = shown.open_candidates {
+                open.retain(|earlier| {
+                    earlier.chapter_id != shown.chapter_id
+                        || (shown.read_blocks.as_ref())
+                            .is_some_and(|blocks| !blocks.contains(&earlier.manuscript_block_id))
+                });
+                open.extend(candidates);
+            }
+            last.revisions.insert(shown.chapter_id, shown.revision_id);
+        }
+        for candidate in named {
+            open.retain(|earlier| earlier.manuscript_block_id != candidate.manuscript_block_id);
+            open.push(candidate);
+        }
+    }
+    last
+}
+
+/// The open set of the request targets `request`, the Chapters `got`, and the open suggestions
+/// `candidates` that the Run got last. The Chapters come in
 /// the order of their first request target, and then the other Chapters of `got`. A Chapter of
-/// `got` gives each Block of its revision in Block order, as a Chapter block with that revision
-/// as its base, and a candidate block or a joinable block of the request keeps its kind and base
-/// at its place (ADR 0062, ADR 0071). Each other Chapter keeps its request targets in order.
-pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<DeclaredLocation> {
+/// `got` gives each Block of its revision in Block order: a Block with an open suggestion, a
+/// joinable block of the request (ADR 0071), or a Chapter block with that revision as its base.
+/// Each other Chapter keeps its request targets in order.
+pub fn open_set(
+    request: &[DeclaredLocation],
+    got: &[GotChapterBlocks],
+    candidates: &[OpenCandidate],
+) -> Vec<DeclaredLocation> {
     let mut chapters: Vec<&str> = Vec::new();
     for chapter_id in (request.iter().map(|target| target.chapter_id.as_str()))
         .chain(got.iter().map(|chapter| chapter.chapter_id.as_str()))
@@ -110,7 +150,7 @@ pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<D
     (chapters.into_iter())
         .flat_map(
             |chapter_id| match got.iter().find(|chapter| chapter.chapter_id == chapter_id) {
-                Some(chapter) => chapter_group(chapter, request),
+                Some(chapter) => chapter_group(chapter, request, candidates),
                 None => (request.iter())
                     .filter(|target| target.chapter_id == chapter_id)
                     .cloned()
@@ -123,32 +163,33 @@ pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<D
 fn chapter_group(
     chapter: &GotChapterBlocks,
     request: &[DeclaredLocation],
+    candidates: &[OpenCandidate],
 ) -> Vec<DeclaredLocation> {
-    let kept: Vec<&DeclaredLocation> = (request.iter())
-        .filter(|target| {
+    let location = |block_id: &String| {
+        let candidate =
+            (candidates.iter()).find(|candidate| candidate.manuscript_block_id == *block_id);
+        let joinable = request.iter().find(|target| {
             target.chapter_id == chapter.chapter_id
-                && target.kind != DeclaredTargetKind::ChapterBlock
-        })
-        .collect();
-    let mut group: Vec<DeclaredLocation> = (chapter.block_ids.iter())
-        .map(
-            |block_id| match kept.iter().find(|target| target.block_id == *block_id) {
-                Some(target) => (*target).clone(),
-                None => DeclaredLocation {
-                    chapter_id: chapter.chapter_id.clone(),
-                    block_id: block_id.clone(),
-                    base_revision_id: chapter.revision_id.clone(),
-                    kind: DeclaredTargetKind::ChapterBlock,
-                },
+                && target.block_id == *block_id
+                && matches!(target.kind, DeclaredTargetKind::JoinableBlock { .. })
+        });
+        match (candidate, joinable) {
+            (Some(candidate), _) => DeclaredLocation {
+                chapter_id: chapter.chapter_id.clone(),
+                block_id: block_id.clone(),
+                base_revision_id: candidate.base_authoritative_revision_id.clone(),
+                kind: DeclaredTargetKind::PendingCandidate,
             },
-        )
-        .collect();
-    group.extend(
-        (kept.into_iter())
-            .filter(|target| !chapter.block_ids.contains(&target.block_id))
-            .cloned(),
-    );
-    group
+            (None, Some(joinable)) => joinable.clone(),
+            (None, None) => DeclaredLocation {
+                chapter_id: chapter.chapter_id.clone(),
+                block_id: block_id.clone(),
+                base_revision_id: chapter.revision_id.clone(),
+                kind: DeclaredTargetKind::ChapterBlock,
+            },
+        }
+    };
+    chapter.block_ids.iter().map(location).collect()
 }
 
 /// The changes `candidates` in the order of the open set `open`: the Chapters in the order of

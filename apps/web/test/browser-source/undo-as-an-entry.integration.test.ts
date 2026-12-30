@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
-import { ONE, cards, click, useDecisionPage, withReturn, type Server, type Workspace } from "./decision-page.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals, suggestFromRun } from "./chapter-arrival-harness.ts";
+import { ONE, cards, click, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, READY, REMOVE, RENAME_B, RESTS, UNCHANGED, accepted, answers, body, buttons, count, decided, deletesC, eachFrame, end,
@@ -17,7 +17,7 @@ const MESSAGE = `POST ${P}/agent-runs`;
 const title = ({ button }: Workspace) => button(CHAPTER_B).textContent;
 
 const withExport = (server: Server) => {
-  withReturn(server);
+  suggestFromRun(server);
   server.acceptRuns = true;
   server.routes.set(EXPORT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." }, 404));
 };
@@ -33,7 +33,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
     await userEvent.keyboard("Help.{Enter}");
   }, MESSAGE],
   ["a click on another Chapter", ({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH],
-  ["the return to a candidate in another Chapter", () => click("[data-proposal-return]"), SWITCH],
+  ["a jump to a candidate in another Chapter", () => click(JUMP), SWITCH],
   ["a command of the tree", async () => {
     await click(`[data-chapter-menu="${CHAPTER_B}"]`);
     await click('[data-menu-row="up"]');
@@ -166,7 +166,7 @@ const MOVED: Record<string, [act: (workspace: Workspace) => Promise<unknown>, co
     await click('textarea[name="assistant-message"]');
     await userEvent.keyboard("Help.{Enter}");
   }, MESSAGE, (workspace) => count(workspace, MESSAGE) > 0, true],
-  "the return to a candidate": [() => click("[data-proposal-return]"), SWITCH, ({ ready }) => [ready().title, "arriving" in ready()],
+  "a jump to a candidate": [() => click(JUMP), SWITCH, ({ ready }) => [ready().title, "arriving" in ready()],
     ["Chapter C", false]],
   "a click on another Chapter": [({ button }) => userEvent.click(button(CHAPTER_B)), SWITCH, ({ ready }) => [ready().title, "arriving" in ready()],
     ["Chapter B!", false]],

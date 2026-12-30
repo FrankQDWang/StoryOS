@@ -118,13 +118,13 @@ test("Worker opens one Block Proposal in place without changing Authoritative pr
   );
 });
 
-test("Worker keeps two non-overlapping Block Proposals and refuses a reserved current Block", async () => {
+test("Worker keeps two non-overlapping Block Proposals and an open suggestion that the request is not about", async () => {
   await drainLeftoverWork();
   const prepared = await prepare(started.baseUrl, id("f141"), "Reservation Novel", "f5");
   const first = await admitProse(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("f151"));
   const firstId = assertOpenedProposal(first);
   const overlap = await admitProse(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("f153"));
-  // The reservation refuses the `propose_edit` call, and the final answer is advisory (ADR 0091).
+  // The fake model changes no open suggestion that the request does not name, and the final answer is advisory.
   assert.equal(overlap.decision.kind, "advisory");
   const secondBlockId = id("f155");
   await queryPostgres(`

@@ -32,6 +32,7 @@ pub(super) async fn later_record(
         &staged.compaction_id,
         &staged.output_text,
         &results.later_request_candidates(prior.decision_id()),
+        prior.held_turns(claim),
     );
     keep_earlier_author_messages(&mut later, &super::messages::load(client, claim).await?);
     let calls = results.calls_of(&later)?;

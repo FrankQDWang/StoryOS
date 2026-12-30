@@ -24,12 +24,12 @@ use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::research_source::calls_stream;
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
-const FULL: &str = "Submit the complete current request. Repeat the first sentence.";
+pub(super) const FULL: &str = "Submit the complete current request. Repeat the first sentence.";
 
 /// For each decision request and each rejected create of the Run in the order of its creation: its
 /// role, its position, whether it sent a prior response reference, and the earlier turns that it
 /// sent.
-async fn sent(admin: &Client, run_id: &str) -> Value {
+pub(super) async fn sent(admin: &Client, run_id: &str) -> Value {
     json_of(
         admin,
         "SELECT jsonb_agg(jsonb_build_array(attempt_role, decision_position,
@@ -95,12 +95,12 @@ async fn input_digest(admin: &Client, run_id: &str) -> String {
 }
 
 /// The earlier turns of the fake wire: each turn as its messages of kind and text.
-fn turns(turns: &[&[(&str, &str)]]) -> Value {
+pub(super) fn turns(turns: &[&[(&str, &str)]]) -> Value {
     json!({"older_turns_left_out": false, "turns": turns})
 }
 
 /// Admits and completes one Run with `message` in the Conversation of the Project of `first`.
-async fn next_run(
+pub(super) async fn next_run(
     store: &PostgresProjectReader,
     admin: &Client,
     (scope, chapter_id): (&ProjectScope, &str),
@@ -120,7 +120,7 @@ async fn next_run(
 }
 
 /// A destination that refuses each request before the dispatch, so the Run refuses.
-struct Refusing;
+pub(super) struct Refusing;
 
 impl ModelProviderAdapter for Refusing {
     const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
@@ -142,7 +142,7 @@ impl ModelProviderAdapter for Refusing {
     }
 }
 
-async fn status(
+pub(super) async fn status(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     run_id: &str,
@@ -217,7 +217,7 @@ async fn a_full_input_with_no_prior_response_sends_the_earlier_turn_in_exact_wor
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_continuing_request_sends_no_earlier_turn_and_a_refused_or_cancelled_run_gives_none() {
+async fn a_refused_and_a_cancelled_run_are_earlier_turns_and_a_continuing_request_sends_none() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id, first) = queued(&store, "483").await;
@@ -246,12 +246,16 @@ async fn a_continuing_request_sends_no_earlier_turn_and_a_refused_or_cancelled_r
         .await
         .unwrap();
     let ordinary = next_run(&store, &admin, project, "483", "Make Mara older.", "486").await;
-    let full = next_run(&store, &admin, project, "483", FULL, "487").await;
-    let kept = json!([
+    let continuing = next_run(&store, &admin, project, "483", "Name the dog.", "487").await;
+    let earlier = turns(&[
+        &[("author", "Name the inn."), ("no_answer", "not_received")],
+        &[("author", "Name the gull."), ("no_answer", "stopped")],
+    ]);
+    let sources = json!([
         [first, "author"],
         [first, "answer"],
-        [ordinary, "author"],
-        [ordinary, "answer"]
+        [refused, "author"],
+        [cancelled, "author"]
     ]);
 
     assert_eq!(
@@ -261,14 +265,16 @@ async fn a_continuing_request_sends_no_earlier_turn_and_a_refused_or_cancelled_r
                 status(&store, &scope, &cancelled).await,
             ],
             sent(&admin, &ordinary).await,
-            recorded(&admin, &full).await,
+            recorded(&admin, &ordinary).await,
+            sent(&admin, &continuing).await,
         ),
         (
             [AgentRunStatus::Refused, AgentRunStatus::Cancelled],
-            // The ordinary Run continues the prior response and sends no earlier turn.
+            // The response of the first Run does not have the two turns after it.
+            json!([["decision", 0, true, earlier]]),
+            json!([[0, &sources]]),
+            // The response of the Run directly before it has each earlier turn.
             json!([["decision", 0, true, null]]),
-            // Only the two completed Runs give a turn.
-            json!([[0, &kept]]),
         )
     );
 }

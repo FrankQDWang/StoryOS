@@ -35,6 +35,7 @@ pub(crate) struct StartReads {
     research: ResearchPlan,
     embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     stored_skills: BTreeSet<String>,
+    pub(super) references: Option<Vec<storyos_core::SelectionReference>>,
     pub(super) facts: context::StartFacts,
 }
 
@@ -145,6 +146,7 @@ pub(super) async fn read(
         memory,
         earlier_turns,
         working,
+        references,
     ) = tokio::join!(
         biased;
         read_assistance_row(client, scope),
@@ -167,6 +169,7 @@ pub(super) async fn read(
             command.passage_targets.as_deref(),
             command.selection_references.as_deref(),
         ),
+        references(client, scope, command),
     );
     let assistance = match assistance.map_err(unavailable)? {
         Some(row) => Some((
@@ -197,7 +200,8 @@ pub(super) async fn read(
     }
     // The closure comes before the context, so each freed Block is a target (ADR 0139).
     let reserved = &mut facts.working.reserved;
-    reserved.retain(|block_id| !freed.contains(block_id));
+    reserved.held.retain(|block_id| !freed.contains(block_id));
+    (reserved.candidates).retain(|candidate| !freed.contains(&candidate.manuscript_block_id));
     Ok(StartReads {
         assistance,
         conversation,
@@ -207,8 +211,30 @@ pub(super) async fn read(
         research,
         embedding,
         stored_skills,
+        references: references?,
         facts,
     })
+}
+
+/// The Selection References of the message. The answer that a version replaces can have changed a
+/// suggestion that the message refers to, and the suggestion stays open with its new text, so the
+/// references of a version follow it.
+async fn references(
+    client: &Client,
+    scope: &storyos_application::ProjectScope,
+    command: &CreateAgentRunInput,
+) -> Result<Option<Vec<storyos_core::SelectionReference>>, ProjectCommandError> {
+    let mut references = command.selection_references.clone();
+    let is_version = matches!(
+        command.place,
+        storyos_application::RunPlace::VersionOf { .. }
+    );
+    if let Some(references) = references.as_mut().filter(|_| is_version) {
+        crate::agent_run_current_candidate::follow_added(client, scope, references)
+            .await
+            .map_err(unavailable)?;
+    }
+    Ok(references)
 }
 
 /// Makes the deployment destination current with an available policy revision (ADR 0048).

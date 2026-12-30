@@ -287,7 +287,7 @@ pub(crate) async fn load_unknown_create_successor(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Option<UnknownCreateSuccessorInspect>, storyos_application::CreateAgentRunError> {
-    let Some(marker) = &decision_marker(client, scope, run_id).await? else {
+    let Some((marker, holds_pause)) = &decision_marker(client, scope, run_id).await? else {
         return Ok(None);
     };
     if !flag(marker, "decided") {
@@ -310,7 +310,9 @@ pub(crate) async fn load_unknown_create_successor(
     Ok(Some(UnknownCreateSuccessorInspect {
         recovery_id: required_text(marker, "recovery_id", INCOMPLETE).map_err(read_error)?,
         disposition,
-        pause_reason: text(marker, "pause_reason").map(str::to_owned),
+        pause_reason: text(marker, "pause_reason")
+            .filter(|_| *holds_pause)
+            .map(str::to_owned),
         lookup_unavailable_reason: text(marker, "lookup_unavailable_reason").map(str::to_owned),
         predecessor_model_attempt_id: required_text(
             marker,
@@ -448,14 +450,21 @@ pub(crate) async fn load_decision(
     })
 }
 
+/// The successor marker of the last unknown create of the Run, and whether the Run holds the pause
+/// of its recovery: a steering input that starts the Run again ends that pause.
 async fn decision_marker(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Option<serde_json::Value>, storyos_application::CreateAgentRunError> {
+) -> Result<Option<(serde_json::Value, bool)>, storyos_application::CreateAgentRunError> {
     let Some(row) = client
         .query_opt(
-            "SELECT (payload -> 'unknown_create_successor')::text
+            "SELECT (payload -> 'unknown_create_successor')::text,
+                    COALESCE((SELECT run.settlement->>'kind' = 'unknown_create_successor'
+                                FROM storyos.agent_runs AS run
+                               WHERE run.owner_user_id = $1::text::uuid
+                                 AND run.project_id = $2::text::uuid
+                                 AND run.run_id = $3::text::uuid), false)
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid
@@ -473,9 +482,8 @@ async fn decision_marker(
     else {
         return Ok(None);
     };
-    serde_json::from_str(&row.get::<_, String>(0))
-        .map(Some)
-        .map_err(read_error)
+    let marker = serde_json::from_str(&row.get::<_, String>(0)).map_err(read_error)?;
+    Ok(Some((marker, row.get(/*idx*/ 1))))
 }
 
 pub(crate) async fn write_decision_payload(

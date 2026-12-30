@@ -23,17 +23,15 @@ const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The change locations of one Proposal, and a return to the source Chapter. A location that StoryOS refused has a row
- * with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
+ * The change locations of one Proposal. A location that StoryOS refused has a row with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
  */
-export function ProposalLocationLinks({ locations, tree, decided, suggestions, sourceChapterId, onNavigate }: {
+export function ProposalLocationLinks({ locations, tree, decided, suggestions, onNavigate }: {
   locations: readonly ProseChangeLocationInspect[];
   tree?: GetManuscriptTreeResponse | undefined;
   /** The changes that the author decided on this page, `proposalId:operationId`: `locations` has an earlier state. */
   decided?: ReadonlySet<string> | undefined;
   /** For a turn from before the load, whose `locations` can have an earlier state: its Proposal can be closed since. */
   suggestions?: OpenSuggestions | undefined;
-  sourceChapterId: string;
   onNavigate?: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const readOnly = useReadOnlyTab();
@@ -66,7 +64,5 @@ export function ProposalLocationLinks({ locations, tree, decided, suggestions, s
         } })}><span className="location-title">{title}<OpenSymbol /></span>
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}
-    {locations.length > 0 ? <button type="button" data-proposal-return="" disabled={readOnly}
-      onClick={() => onNavigate?.({ chapterId: sourceChapterId })}>回到原来的章节</button> : null}
   </div>;
 }

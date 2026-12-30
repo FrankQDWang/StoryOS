@@ -1,13 +1,14 @@
 //! Derive one scripted Create result from the exact request, with no process memory.
 
 use storyos_application::CreateRequest;
-use storyos_core::DeclaredTargetKind;
 use storyos_core::{
     ADVISORY_TEXT, NativeStreamItem, OrdinaryPassageResolution, PASSAGE_REFERENCE_QUESTION,
     PROSE_CHANGE_TEXT, StreamItemRole, StreamItemState,
 };
 
-use crate::prose_changes::is_fake_candidate_revision_request;
+use crate::prose_changes::{
+    chapter_targets, is_fake_candidate_revision_request, referenced_candidates,
+};
 
 const CLARIFICATION_QUESTION: &str = "Which wording should stay in this sentence?";
 
@@ -52,10 +53,7 @@ fn message_intent(author_message: &str, resolution: Option<OrdinaryPassageResolu
 pub(crate) fn intent(request: &CreateRequest) -> (Intent, bool) {
     let author_message = request.author_message.as_str();
     let mut intent = message_intent(author_message, request.passage_resolution);
-    let candidate = request
-        .declared_targets
-        .iter()
-        .any(|target| target.kind == DeclaredTargetKind::PendingCandidate);
+    let candidate = referenced_candidates(request).next().is_some();
     if candidate
         && is_fake_candidate_revision_request(author_message)
         && matches!(intent, Intent::Advice)
@@ -67,9 +65,8 @@ pub(crate) fn intent(request: &CreateRequest) -> (Intent, bool) {
         prose_change
     } else {
         author_message.starts_with("Revise these passages")
-            || (request
-                .declared_targets
-                .first()
+            || (chapter_targets(request)
+                .next()
                 .is_some_and(|target| target.collection)
                 && prose_change)
     };

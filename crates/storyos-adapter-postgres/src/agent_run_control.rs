@@ -5,7 +5,7 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AgentRunControlRefusal, ProjectCommandError, ProjectScope, RefusableCommandError,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus};
+use storyos_core::{AgentRunKind, AgentRunStatus, ConversationPlace};
 
 use crate::command_sequence::unavailable;
 
@@ -18,6 +18,7 @@ pub(crate) struct LockedAgentRun {
     pub conversation_id: String,
     pub author_message: String,
     pub active_decision_position: String,
+    pub place: ConversationPlace,
 }
 
 /// The status that a pause or a cancel fences the Run at.
@@ -37,8 +38,12 @@ pub(crate) async fn lock_agent_run(
     let run = client
         .query_opt(
             "SELECT status, conversation_id::text, author_message,
-                    active_decision_position::text, run_id::text, fence_token + 1
-               FROM storyos.agent_runs
+                    active_decision_position::text, run_id::text, fence_token + 1,
+                    EXISTS (SELECT 1 FROM storyos.agent_runs AS newer
+                             WHERE (newer.owner_user_id, newer.project_id, newer.conversation_id) =
+                                   (run.owner_user_id, run.project_id, run.conversation_id)
+                               AND newer.run_id > run.run_id AND newer.run_kind = run.run_kind)
+               FROM storyos.agent_runs AS run
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND run_id = $3::text::uuid AND run_kind = $4
               FOR UPDATE",
@@ -64,6 +69,10 @@ pub(crate) async fn lock_agent_run(
         active_decision_position: run.get(/*idx*/ 3),
         run_id: run.get(/*idx*/ 4),
         next_fence: u64::try_from(run.get::<_, i64>(/*idx*/ 5)).map_err(unavailable)?,
+        place: match run.get(/*idx*/ 6) {
+            true => ConversationPlace::BeforeNewerRun,
+            false => ConversationPlace::Newest,
+        },
     })
 }
 

@@ -168,8 +168,12 @@ pub struct OperationRequirementRecord {
     pub chapter_revision_id: Option<String>,
     pub proposal_target_block_ids: Option<Vec<String>>,
     pub passage_targets: Option<Vec<PassageContextTarget>>,
+    /// Only a record from before the mapping `v24` has it.
     pub candidate_target: Option<super::ProposalCandidateTarget>,
     pub selection_references: Option<Vec<super::AdmittedSelection>>,
+    /// The open suggestions that the request gives the model (ADR 0117): each one of a Chapter of
+    /// the Working text, and each referenced one.
+    pub open_candidates: Option<Vec<super::OpenCandidate>>,
     pub ordinary_resolution: Option<super::OrdinaryPassageResolution>,
     /// The ToolCall sources of a `tool_result_continuation`, in item order.
     pub tool_results: Option<Vec<super::ToolResultSource>>,
@@ -342,6 +346,7 @@ pub fn assemble_current_passage_context(
             proposal_target_block_ids: input.proposal_target_block_ids.clone(),
             passage_targets: None,
             candidate_target: None,
+            open_candidates: None,
             selection_references: None,
             ordinary_resolution: None,
             tool_results: None,

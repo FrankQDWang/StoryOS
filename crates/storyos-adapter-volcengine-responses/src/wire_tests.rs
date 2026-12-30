@@ -52,8 +52,8 @@ fn pending_candidate(chapter: &DeclaredTarget) -> DeclaredTarget {
     }
 }
 
-/// The references are context: the section `Target blocks` lists only the Blocks of the Current
-/// Chapter, and not the referenced candidate (ADR 0117).
+/// The references are context: the section `Target blocks` lists the Blocks of the Current Chapter
+/// and each open suggestion with its present text (ADR 0117).
 #[test]
 fn the_model_reads_the_exact_references_and_the_target_blocks_of_the_current_chapter() {
     let DestinationRequest::Create(request) = crate::tests::create(
@@ -75,17 +75,18 @@ fn the_model_reads_the_exact_references_and_the_target_blocks_of_the_current_cha
             "Author request:\nTighten this paragraph.\n\nWorking text:\nThe rain fell hard.\n\n\
              Author references:\n[reference 1] Chapter text of chapter_id {chapter_id}, from \
              block_id {block} character 4 to block_id {block} character 13 (UTF-16 code units):\n\
-             rain fell\n\n[reference 2] Pending Proposal candidate text of block_id block-2, from \
+             rain fell\n\n[reference 2] Text of the open suggestion of block_id block-2, from \
              character 4 to character 8 (UTF-16 code units):\nwind\n\n\
-             Target blocks:\n[block_id: {block}]\nThe rain fell hard on the old roof.",
+             Target blocks:\n[block_id: {block}]\nThe rain fell hard on the old roof.\n\n\
+             [block_id: block-2] (open suggestion)\nThe wind stopped.",
             chapter_id = chapter.chapter_id,
             block = chapter.block_id,
         )
     );
 }
 
-/// A joinable Block of the Current Chapter keeps its mark. The candidate and a Block of another
-/// Chapter are not listed (ADR 0117).
+/// A joinable Block of the Current Chapter keeps its mark. An open suggestion to remove a Block says
+/// it, and a Block of another Chapter is not listed (ADR 0117).
 #[test]
 fn a_joinable_block_is_marked_in_the_target_blocks() {
     let DestinationRequest::Create(request) = crate::tests::create(
@@ -99,13 +100,17 @@ fn a_joinable_block_is_marked_in_the_target_blocks() {
         kind: DeclaredTargetKind::JoinableBlock { distance: -1 },
         ..chapter.clone()
     };
+    let removal = DeclaredTarget {
+        block_text: String::new(),
+        ..pending_candidate(&chapter)
+    };
     let other = DeclaredTarget {
         chapter_id: "chapter-fog".to_owned(),
         block_id: "block-fog".to_owned(),
         ..chapter.clone()
     };
     let request = CreateRequest {
-        declared_targets: vec![joinable, pending_candidate(&chapter), other],
+        declared_targets: vec![joinable, removal, other],
         ..request
     };
 
@@ -114,8 +119,9 @@ fn a_joinable_block_is_marked_in_the_target_blocks() {
             .split_once("Target blocks:\n")
             .map(|(_, targets)| targets.to_owned()),
         Some(format!(
-            "[block_id: {}] (joinable with the pending Proposal candidate)\n\
-             The rain fell hard on the old roof.",
+            "[block_id: {}] (joinable with the open suggestion)\n\
+             The rain fell hard on the old roof.\n\n\
+             [block_id: block-2] (open suggestion: remove the text)\n",
             chapter.block_id
         ))
     );
@@ -181,6 +187,7 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         decision: Some(&decision),
         declared_target_texts: &target_texts,
         prior_reported_tokens: None,
+        held_turns: storyos_core::HeldTurns::All,
         prior_decision_id: None,
         prior_input: PriorInput::Current,
         prior_response: storyos_core::PriorResponseCalls::Other,
@@ -204,7 +211,11 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
             .declared_targets
             .iter()
             .map(|target| DeclaredTarget {
-                block_text: String::new(),
+                // The mark of a suggestion with no text is another one, so its text keeps one character.
+                block_text: match target.kind {
+                    DeclaredTargetKind::PendingCandidate => ".".to_owned(),
+                    _ => String::new(),
+                },
                 ..target.clone()
             })
             .collect(),
@@ -222,11 +233,13 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         storyos_core::count_stored_text(&request_text(request)).character_count
     };
 
-    // Only the text of the Block of the Current Chapter counts. The candidate is not listed
-    // (ADR 0117).
+    // The text of the Block of the Current Chapter and the text of the open suggestion count.
     assert_eq!(
-        (target_texts, counted(&request) - counted(&framing)),
-        (vec![chapter.block_text.clone()], estimate)
+        (target_texts, counted(&request) - counted(&framing) + 1),
+        (
+            vec![chapter.block_text.clone(), "The wind stopped.".to_owned()],
+            estimate
+        )
     );
 }
 
@@ -458,13 +471,14 @@ fn an_incremental_continuation_with_a_changed_input_sends_the_current_input_befo
                 {"role": "user", "content": [{"type": "input_text", "text":
                     "The input of this author request changed after your last step. This input \
                      replaces the earlier input of this author request: read the working text, \
-                     the references, and the target blocks only from this input. While a \
-                     Proposal that you opened for this request has a pending candidate for a \
-                     block, StoryOS can remove that block from the target blocks. When the text \
+                     the references, and the target blocks only from this input. A \
+                     suggestion that you made for this request has the mark (open suggestion) in \
+                     the target blocks. When the text \
                      under \"Author request\" is the same as in the earlier input, the author \
                      sent no new message and made no new selection.\n\n\
                      Author request:\nTighten this paragraph.\n\n\
-                     Working text:\nThe rain fell hard."
+                     Working text:\nThe rain fell hard.\n\n\
+                     Target blocks:\n[block_id: block-2] (open suggestion)\nThe wind stopped."
                 }]},
                 result.clone(),
             ]),

@@ -963,7 +963,7 @@ it("shows 复制 with no time for a stored question with no time or with a time 
   });
 });
 
-// Issue 2527 (case B of its case table): StoryOS opened two locations of a call and refused four. The row of a refused
+// Issue 2527 (case B of its case table): StoryOS opened two locations of a call and refused five. The row of a refused
 // location says that this change was not made and why, with no reason of the model and no jump: one sentence for each
 // reason, and one for a reason with no sentence. The count sentence and the numbers of the rows count only the locations
 // with a Proposal.
@@ -974,6 +974,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
     outcome: { ...changeLocation.outcome, operation_id: "018f0000-0000-7001-8000-000000000d77" } };
   const locations = [changeLocation, refused("018f0000-0000-7001-8000-000000000d78", "conflicting_reservation"), second,
     refused("018f0000-0000-7001-8000-000000000d79", "changed_head"),
+    refused("018f0000-0000-7001-8000-000000000d7f", "stale_candidate"),
     refused("018f0000-0000-7001-8000-000000000d7d", "group_precondition_failed"),
     refused("018f0000-0000-7001-8000-000000000d7e", "wrong_scope")];
   const run = { ...completedRun("018f0000-0000-7001-8000-000000000d75", [{ ...proposal, locations }]),
@@ -984,14 +985,14 @@ it("shows the row of a refused location and counts only the locations with a Pro
       snapshotId: "018f0000-0000-7001-8000-000000000d7c", runId: run.run_id });
     try {
       const current = () => panel.host.querySelector("[data-assistant-current-run]");
-      await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+      await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();
       const texts = (selector: string) => [...current()!.querySelectorAll(selector)].map((row) => row.textContent);
 
       expect({ sentence: texts("p").filter((text) => text?.startsWith("这次修改涉及")),
         rows: texts(".proposal-locations > p"), jumps: texts("button[data-proposal-location]").length })
         .toEqual({ sentence: ["这次修改涉及 1 个章节、2 处文字，具体建议在下方。"],
           rows: [LOCATION, " · 没有改的一处这段有待处理的建议，这次没有改。", " · 第2处修改Keep the narrator voice.",
-            " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处同组的另一处没能改，这一处也没有改。",
+            " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处同组的另一处没能改，这一处也没有改。",
             " · 没有改的一处这一处这次没有改。"], jumps: 2 });
     } finally {
       await panel.remove();
@@ -1003,7 +1004,7 @@ it("shows the row of a refused location and counts only the locations with a Pro
 it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
   "starts a jump only from a location whose Proposal is %s", async (closure, links, closed) => {
     const location = { ...changeLocation, current: { revision_id: changeLocation.outcome.revision_id,
-      generation: "1", validation: "valid", closure, resolution: "pending", reservation_state: "unresolved" } };
+      generation: "ready", validation: "valid", closure, resolution: "pending", reservation_state: "unresolved" } };
     const run = { ...completedRun("018f0000-0000-7001-8000-000000000d71", [{ ...proposal, locations: [location] }]),
       decision: { ...completedRun("018f0000-0000-7001-8000-000000000d71", []).decision, locations: [location] } };
     await inActEnvironment(async () => {
@@ -1012,7 +1013,7 @@ it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
         snapshotId: "018f0000-0000-7001-8000-000000000d74", runId: run.run_id });
       try {
         const current = () => panel.host.querySelector("[data-assistant-current-run]");
-        await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+        await expect.poll(() => current()?.querySelector(".proposal-locations")).not.toBeNull();
         expect({ links: current()?.querySelectorAll("button[data-proposal-location]").length,
           closed: current()?.querySelectorAll("[data-proposal-location-closed]").length,
           text: current()?.querySelector("[data-proposal-location], [data-proposal-location-closed]")?.textContent })

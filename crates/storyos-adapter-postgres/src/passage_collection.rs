@@ -48,24 +48,13 @@ pub(crate) fn passage_input(
     record: &serde_json::Value,
     author_message: &str,
 ) -> Option<serde_json::Value> {
-    if record
-        .pointer("/operation_requirement/candidate_target")
-        .is_none()
-        && record
-            .pointer("/operation_requirement/passage_targets")
-            .is_none()
-    {
-        return None;
-    }
+    record.pointer("/operation_requirement/passage_targets")?;
     let mut input = serde_json::json!({
         "author_message": author_message,
         "source_chapter_id": record["operation_requirement"]["chapter_id"],
         "targets": record["operation_requirement"]["passage_targets"],
         "selected": record["selected"],
     });
-    if let Some(target) = record.pointer("/operation_requirement/candidate_target") {
-        input["candidate_target"] = target.clone();
-    }
     if let Some(references) = record.pointer("/operation_requirement/selection_references") {
         input["selection_references"] = references.clone();
     }

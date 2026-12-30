@@ -9,7 +9,7 @@ fn passage(chapter_id: &str, block_ids: &[&str]) -> PassageContextTarget {
 }
 
 #[test]
-fn the_target_blocks_list_only_the_blocks_of_the_current_chapter() {
+fn the_target_blocks_list_the_blocks_of_the_current_chapter_and_each_open_suggestion() {
     let joinable = DeclaredTargetKind::JoinableBlock { distance: 1 };
     let listed = [
         ("a", DeclaredTargetKind::ChapterBlock),
@@ -17,10 +17,11 @@ fn the_target_blocks_list_only_the_blocks_of_the_current_chapter() {
         ("a", DeclaredTargetKind::PendingCandidate),
         ("fog", DeclaredTargetKind::ChapterBlock),
         ("fog", joinable),
+        ("fog", DeclaredTargetKind::PendingCandidate),
     ]
     .map(|(chapter_id, kind)| listed_target(chapter_id, kind, "a"));
 
-    assert_eq!(listed, [true, true, false, false, false]);
+    assert_eq!(listed, [true, true, true, false, false, true]);
 }
 
 #[test]

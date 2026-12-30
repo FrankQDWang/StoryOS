@@ -41,6 +41,28 @@ macro_rules! run_before {
 }
 pub(crate) use run_before;
 
+/// Whether the author Run with the alias `$run` is in work, so that its Conversation admits no other
+/// Run. A waiting Run stopped with an unknown outcome, and a Run that its recovery paused stopped
+/// too: nothing starts them again (ADR 0088). A Run that a command paused is in work. The page
+/// (`settledRun`), the Run watch (`works_no_more`), and the index
+/// `agent_runs_one_live_conversation` have the same rule.
+macro_rules! live_run {
+    ($run:literal) => {
+        concat!(
+            "(",
+            $run,
+            ".status IN ('queued', 'claimed')
+              OR (",
+            $run,
+            ".status = 'paused'
+                  AND COALESCE(",
+            $run,
+            ".settlement->>'kind', '') <> 'unknown_create_successor'))"
+        )
+    };
+}
+pub(crate) use live_run;
+
 /// The rows `(run_id, conversation_id, depth)` of the path that ends at the author Run `$run` of
 /// the Project `($owner, $project)`: depth 0 is that Run, and each larger depth is the Run before.
 /// Each step reads the primary key: the `LIMIT 1` keeps the lookup of the later Run a lookup for

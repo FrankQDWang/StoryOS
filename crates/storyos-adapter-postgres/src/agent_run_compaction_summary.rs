@@ -58,6 +58,8 @@ pub(crate) async fn load_summary_attempt(
 /// of the Conversation and its response reference.
 pub(crate) struct PriorChain {
     pub model_attempt_id: String,
+    /// The Run of the prior response.
+    pub run_id: String,
     pub reference: String,
     /// The reported input and output tokens of the prior response, or `None` when unreported.
     pub reported_tokens: Option<u64>,
@@ -108,7 +110,7 @@ pub(crate) async fn prior_chain(
                     CASE WHEN payload->'usage'->>'kind' = 'reported'
                          THEN ((payload->'usage'->>'input_tokens')::bigint
                                + (payload->'usage'->>'output_tokens')::bigint)::text END,
-                    decision_id::text
+                    decision_id::text, run_id::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND continuation_binding_id = $3::text::uuid",
@@ -140,6 +142,7 @@ pub(crate) async fn prior_chain(
         prior.unexecuted_call_outputs(crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
+        run_id: row.get(/*idx*/ 4),
         reference,
         reported_tokens: row
             .get::<_, Option<String>>(/*idx*/ 2)

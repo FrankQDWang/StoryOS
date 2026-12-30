@@ -131,6 +131,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     const firstOutcome = first.outcome;
     const secondaryOutcome = secondary.outcome;
     const proposalId = secondaryOutcome.proposal_id;
+    const openChapter = (chapterId: string) =>
+      page.locator(`nav[aria-label="稿件目录"] button[data-chapter-id="${chapterId}"]`).click();
     const proposalRoute = (url: URL) => url.pathname.endsWith(`/proposals/${proposalId}`);
     for (const fault of ['decided', 'deleted', 'wrong_scope']) {
       phase = fault;
@@ -159,7 +161,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       await expect(page.locator('[data-manuscript-editor]')).toHaveAttribute('contenteditable', 'true');
       await page.unroute(proposalRoute);
       if (fault === 'decided') await page.unroute(currentRoute);
-      await page.locator('[data-proposal-return]').click();
+      await openChapter(chapters[1]!);
       await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
       await expect(page.locator('.editor-panel [role="alert"]')).toHaveCount(0);
     }
@@ -435,9 +437,9 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await expect.poll(async () => (await getProposal({ ...options, proposalId: thirdOutcome.proposal_id })).proposal.operations
       .find(operation => operation.operation_id === thirdOutcome.operation_id)?.resolution).toBe('rejected');
     phase = "return";
-    await page.locator(`[data-assistant-current-run] [data-proposal-return]`).click();
+    await openChapter(chapters[0]!);
     await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
-    await page.locator(`[data-assistant-history-run="${run.run_id}"] [data-proposal-return]`).click();
+    await openChapter(chapters[1]!);
     await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     phase = "whole-request";
@@ -502,7 +504,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     assert.equal(bodies.length, 2);
     assert.equal(frozen.accept_proposal_input.selected_operation_ids.length, 2);
     await page.reload();
-    await expect(page.locator('[data-proposal-return]').last()).toBeVisible();
+    await expect(page.locator('.proposal-locations').last()).toBeVisible();
     assert.equal(bodies.length, 2);
     const receipt = await deliver();
     assert.equal(receipt.effect.kind, 'applied');

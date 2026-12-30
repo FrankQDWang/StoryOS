@@ -13,22 +13,6 @@ pub struct ProposalCandidateTarget {
     pub revision_id: String,
 }
 
-/// Assemble fresh candidate bytes with the required current Chapter under one target budget.
-pub fn assemble_candidate_context(
-    source: &CurrentPassageAssembly,
-    target: &ProposalCandidateTarget,
-    candidate_text: &str,
-) -> CurrentPassageAssemblyRecord {
-    let mut record = assemble_current_passage_context(source);
-    add_working_texts(
-        &mut record,
-        source,
-        &[(target.revision_id.clone(), candidate_text.to_owned())],
-    );
-    record.operation_requirement.candidate_target = Some(target.clone());
-    record
-}
-
 /// Add each `(revision, text)` as a Working Target item. All Working Target items share one
 /// budget, and the assembly blocks when they pass it.
 pub(crate) fn add_working_texts(

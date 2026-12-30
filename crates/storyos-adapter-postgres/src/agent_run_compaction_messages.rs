@@ -7,10 +7,10 @@ use storyos_core::{
 
 use super::{CompactionState, complete_unavailable, unavailable};
 
-/// The author message and each steering input that a RunStep read, of each earlier completed Run
-/// on the path that ends at the claimed Run (ADR 0137), oldest first. The prior response chain
-/// holds only completed Runs, and the first request of a branch has the earlier turns of the
-/// path, so these messages are the messages that the summary covers.
+/// The messages of the author in each earlier turn on the path that ends at the claimed Run
+/// (ADR 0137) that a later request sends, oldest first. The prior response chain has the turns
+/// that it answered, and its first request has the turns before them, so these messages are the
+/// messages that the summary covers.
 pub(super) async fn load(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -18,7 +18,9 @@ pub(super) async fn load(
     let rows = client
         .query(
             concat!(
-                "SELECT earlier.run_id::text, message.message_id, message.text
+                "SELECT ",
+                crate::create_agent_run::earlier_turns::ended_run_facts!("earlier"),
+                ", earlier.run_id::text, message.message_id, message.text
                FROM storyos.agent_runs AS run
                JOIN ",
                 crate::agent_run_path::run_path_rows!(
@@ -30,20 +32,9 @@ pub(super) async fn load(
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
                     (run.owner_user_id, run.project_id, path.run_id)
-                AND earlier.status = 'completed'
-              CROSS JOIN LATERAL (
-                SELECT earlier.run_id::text AS message_id, earlier.author_message AS text,
-                       -1::numeric AS position
-                UNION ALL
-                SELECT input.payload->>'steering_input_id', input.payload->>'author_message',
-                       (input.payload->>'input_position')::numeric
-                  FROM storyos.project_activity_event_payloads AS input
-                 WHERE (input.owner_user_id, input.project_id) =
-                       (earlier.owner_user_id, earlier.project_id)
-                   AND input.event_kind = 'agent_run_steering_retained'
-                   AND input.payload->>'run_id' = earlier.run_id::text
-                   AND (input.payload->>'input_position')::numeric <=
-                       earlier.active_decision_position
+              CROSS JOIN LATERAL (",
+                crate::create_agent_run::earlier_turns::turn_author_messages!("earlier"),
+                "
               ) AS message
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
                 AND run.run_id = $3::text::uuid
@@ -57,16 +48,20 @@ pub(super) async fn load(
         )
         .await
         .map_err(complete_unavailable)?;
-    Ok(rows
-        .iter()
-        .map(|row| EarlierAuthorMessage {
-            source: EarlierAuthorMessageSource {
-                run_id: row.get(/*idx*/ 0),
-                message_id: row.get(/*idx*/ 1),
-            },
-            text: row.get(/*idx*/ 2),
-        })
-        .collect())
+    let mut messages = Vec::new();
+    for row in &rows {
+        let sent = crate::create_agent_run::earlier_turns::sent_status(row);
+        if sent.map_err(complete_unavailable)?.is_some() {
+            messages.push(EarlierAuthorMessage {
+                source: EarlierAuthorMessageSource {
+                    run_id: row.get(/*idx*/ 3),
+                    message_id: row.get(/*idx*/ 4),
+                },
+                text: row.get(/*idx*/ 5),
+            });
+        }
+    }
+    Ok(messages)
 }
 
 /// Records on the staged compaction each earlier author message that the later request `later`

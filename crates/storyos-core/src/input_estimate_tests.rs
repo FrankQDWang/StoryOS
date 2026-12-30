@@ -61,6 +61,7 @@ fn continuation(record: &CurrentPassageAssemblyRecord) -> InputEstimateFacts<'_>
         record,
         declared_target_texts: TARGETS,
         names_prior_response: true,
+        held_turns: crate::HeldTurns::All,
         prior_decision_id: Some("decision-1"),
         prior_input: PriorInput::Current,
         prior_response: PriorResponseCalls::Other,
@@ -154,6 +155,7 @@ fn the_estimate_of_each_case_is_the_sum_of_the_counted_texts_of_its_items() {
         (
             "prior response with the finish call of an earlier Run",
             InputEstimateFacts {
+                held_turns: crate::HeldTurns::All,
                 prior_decision_id: None,
                 prior_response: PriorResponseCalls::EarlierRun,
                 earlier_run_outputs: &earlier_run,
@@ -168,6 +170,7 @@ fn the_estimate_of_each_case_is_the_sum_of_the_counted_texts_of_its_items() {
             "full input with two calls",
             InputEstimateFacts {
                 names_prior_response: false,
+                held_turns: crate::HeldTurns::None,
                 prior_decision_id: None,
                 calls: &calls,
                 ..continuation(&with_reads)

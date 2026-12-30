@@ -98,6 +98,11 @@ impl PriorResponse {
         })
     }
 
+    /// The earlier turns that the response has for a request of the claimed Run.
+    pub(crate) fn held_turns(&self, claim: &ClaimedAgentRun) -> storyos_core::HeldTurns<'_> {
+        storyos_core::HeldTurns::of_response(&self.run_id, &claim.run_id)
+    }
+
     /// The Decision whose ToolCalls answer the calls of the response.
     pub(crate) fn decision_id(&self) -> Option<&str> {
         self.decision_id.as_deref()

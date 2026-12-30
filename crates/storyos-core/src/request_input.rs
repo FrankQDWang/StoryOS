@@ -9,10 +9,9 @@ use crate::{PriorInput, PriorResponseCalls};
 pub const REPLACED_INPUT_LABEL: &str = "\
 The input of this author request changed after your last step. This input replaces the earlier \
 input of this author request: read the working text, the references, and the target blocks only \
-from this input. While a Proposal that you opened for this request has a pending candidate for a \
-block, StoryOS can remove that block from the target blocks. When the text under \"Author \
-request\" is the same as in the earlier input, the author sent no new message and made no new \
-selection.";
+from this input. A suggestion that you made for this request has the mark (open suggestion) in the \
+target blocks. When the text under \"Author request\" is the same as in the earlier input, the \
+author sent no new message and made no new selection.";
 
 /// Where the native function call of one Tool output is. The response that the prior binding of
 /// the request names decides it, not a RunStep position.
@@ -38,7 +37,7 @@ pub struct RequestInputFacts {
     pub unexecuted_calls: usize,
     /// The `full_input_only` mark of each Context item of the request, in item order.
     pub context_full_input_only: Vec<bool>,
-    /// Whether the request has earlier turns.
+    /// Whether the request has earlier turns that its prior response does not have.
     pub earlier_turns: bool,
     /// Whether the request is a Tool qualification probe, which sends its own body.
     pub probe: bool,
@@ -107,8 +106,8 @@ impl RequestInput {
 ///    then each output of a call of the prior response, then the output of each unexecuted call.
 /// 4. A full input: the current input, then each call, then each output.
 ///
-/// The current input holds each Context item and the earlier turns, but a prior response holds
-/// the `full_input_only` items and the earlier turns, and a probe sends no earlier turns.
+/// The current input holds each Context item and the earlier turns that the prior response does
+/// not have. A prior response holds the `full_input_only` items, and a probe sends no earlier turns.
 pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
     let continues = facts.names_prior_response;
     let replaces_earlier = continues && facts.prior_input == PriorInput::Replaced;
@@ -146,7 +145,7 @@ pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
     RequestInput {
         items,
         context_items,
-        earlier_turns: facts.earlier_turns && !continues && !facts.probe,
+        earlier_turns: facts.earlier_turns && !facts.probe,
     }
 }
 

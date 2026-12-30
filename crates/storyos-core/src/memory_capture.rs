@@ -171,6 +171,7 @@ pub fn assemble_memory_capture_context(
             proposal_target_block_ids: None,
             passage_targets: None,
             candidate_target: None,
+            open_candidates: None,
             selection_references: None,
             ordinary_resolution: None,
             tool_results: None,

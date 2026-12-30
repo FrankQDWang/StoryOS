@@ -1,34 +1,28 @@
 //! The Chapter blocks that can join the Proposal of the referenced candidate (ADR 0071).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, DeclaredTarget};
-use storyos_core::DeclaredTargetKind;
+use storyos_core::{CurrentPassageAssemblyRecord, DeclaredTargetKind};
 
 /// Mark each declared Chapter block that can join the Proposal of the referenced candidates. All of
 /// them are candidates of one Proposal. A Chapter text reference covers a joinable block, and the
-/// block has no reservation. The joinable blocks and the pending Operations of that `block_edit`
-/// Proposal make one adjacent run.
+/// block has no reservation and has the base of that Proposal. The joinable blocks and the pending
+/// Operations of that `block_edit` Proposal make one adjacent run.
 pub(crate) async fn mark(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
+    record: &CurrentPassageAssemblyRecord,
     declared: &mut [DeclaredTarget],
 ) -> Result<(), CompleteAgentRunError> {
-    let Some(record) = crate::candidate_revision_target::active_record(client, claim).await? else {
+    let referenced = storyos_core::referenced_suggestions(record);
+    let Some(target) = referenced.first() else {
         return Ok(());
     };
+    let chapter_id = target.chapter_id.as_str();
     let references = record
         .operation_requirement
         .selection_references
         .as_deref()
         .unwrap_or_default();
-    let candidates = crate::selection_references::candidate_targets(references);
-    let Some((chapter_id, target, _)) = candidates.first().cloned() else {
-        return Ok(());
-    };
-    if candidates.iter().any(|(chapter, candidate, _)| {
-        *chapter != chapter_id || candidate.proposal_id != target.proposal_id
-    }) {
-        return Ok(());
-    }
     let covered: std::collections::BTreeSet<&str> = references
         .iter()
         .filter(|admitted| {
@@ -86,7 +80,9 @@ pub(crate) async fn mark(
         .iter()
         .enumerate()
         .filter(|(_, declared)| {
-            declared.chapter_id == chapter_id && declared.kind == DeclaredTargetKind::ChapterBlock
+            declared.chapter_id == chapter_id
+                && declared.kind == DeclaredTargetKind::ChapterBlock
+                && declared.base_revision_id == target.base_authoritative_revision_id
         })
         .map(|(position, declared)| (declared.block_id.as_str(), position))
         .rev()

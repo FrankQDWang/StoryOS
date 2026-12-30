@@ -358,5 +358,5 @@ it.each([
   changes.disconnect();
 
   expect({ states, actions }).toEqual({ states: ["plan", "row"], actions: [end.status === "completed"
-    ? "复制 重新生成 从这里分出新对话" : end.status === "waiting" ? "" : "重新生成"] });
+    ? "复制 重新生成 从这里分出新对话" : "重新生成"] });
 });

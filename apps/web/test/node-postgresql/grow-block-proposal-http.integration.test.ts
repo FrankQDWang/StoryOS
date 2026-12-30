@@ -142,19 +142,20 @@ test("a Block that another pending Proposal reserves does not join", async () =>
   assert.deepEqual(await readProposal(started, seeded, reserved.proposal_id), reserved);
 });
 
-test.each(["grow_unjoinable", "grow_gap"])("a %s reply is refused and the Proposal does not change", async (script) => {
+test.each([["grow_unjoinable", 3], ["grow_gap", 2]] as const)("a %s reply revises the candidate and opens the other Block", async (script, block) => {
   await drainLeftoverWork();
   const ns = randomBytes(3).toString("hex");
   const seeded = await seedChapter(started, ns, 4);
   const before = await openProposal(started, seeded, id(`${ns}61`));
   const { run } = await request(started, seeded, `make these lines one tight scene. SCRIPT:${script}`, id(`${ns}71`),
     [candidateTextReference(before), chapterReference(seeded.chapter, [1, 0], [2, 4])]);
-  // The Host refuses the `propose_edit` call and returns the reason to the model. The Run ends with the final text as
-  // advice (ADR 0091).
-  assert.equal(run.decision.kind, "advisory");
-  assert.equal(await queryPostgres(`SELECT string_agg(state || ':' || coalesce(refusal, ''), ' ') FROM storyos.tool_calls
-    WHERE run_id = '${run.run_id}'::uuid AND function_name = 'propose_edit';`), "refused:change_shape");
-  assert.deepEqual(await readProposal(started, seeded, before.proposal_id), before);
-  assert.equal(await revisions(before.proposal_id), "1 none");
-  assert.equal(await queryPostgres(`SELECT count(*)::text FROM storyos.proposals WHERE source_run_id = '${run.run_id}'::uuid;`), "0");
+  // The other Block does not continue the text of the candidate, so it gets a Proposal of its own (issue 2641).
+  if (run.decision.kind !== "prose_change" || run.decision.opened_proposal.kind !== "present") {
+    throw new Error("expected opened prose");
+  }
+  const [candidate, other] = grownOperations(before, seeded, [block]);
+  assert.deepEqual(run.decision.locations!.map(({ outcome }) => outcome.kind), ["revised", "opened"]);
+  assert.deepEqual(operations(await readProposal(started, seeded, before.proposal_id)), [candidate]);
+  assert.equal(await revisions(before.proposal_id), "2 none");
+  assert.deepEqual(operations(await readProposal(started, seeded, run.decision.opened_proposal.proposal_id)), [other]);
 });

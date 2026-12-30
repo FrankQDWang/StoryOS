@@ -2,9 +2,88 @@
 //! (ADR 0102).
 
 use storyos_application::{CreateAgentRunError, ProjectScope, RunPlace};
-use storyos_core::{EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource};
+use storyos_core::{
+    AgentRunStatus, EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource,
+    EndedRunFacts, NoAnswer,
+};
 
-use super::agent_run_database_error;
+use super::{agent_run_database_error, agent_run_parse_error};
+
+/// The columns `(status, capability, rejection)` of the ended Run with the alias `$run`, for
+/// `turn_is_sent`.
+macro_rules! ended_run_facts {
+    ($run:literal) => {
+        concat!(
+            $run,
+            ".status, ",
+            $run,
+            ".settlement->>'capability',
+             CASE WHEN ",
+            $run,
+            ".status = 'refused' THEN (
+               SELECT rejected.payload->>'rejection' FROM storyos.model_attempts AS rejected
+                WHERE (rejected.owner_user_id, rejected.project_id, rejected.run_id) = (",
+            $run,
+            ".owner_user_id, ",
+            $run,
+            ".project_id, ",
+            $run,
+            ".run_id)
+                  AND rejected.payload->>'rejection' IS NOT NULL
+                ORDER BY rejected.model_attempt_id DESC LIMIT 1) END"
+        )
+    };
+}
+pub(crate) use ended_run_facts;
+
+/// The status of the Run of `row` when a later request sends its turn. The first three columns of
+/// `row` are the `ended_run_facts`.
+pub(crate) fn sent_status(
+    row: &tokio_postgres::Row,
+) -> Result<Option<AgentRunStatus>, std::io::Error> {
+    let status = AgentRunStatus::parse(row.get(/*idx*/ 0))
+        .ok_or_else(|| std::io::Error::other("the AgentRun status is unknown"))?;
+    let facts = EndedRunFacts {
+        status,
+        capability: row.get(/*idx*/ 1),
+        rejection: row.get(/*idx*/ 2),
+    };
+    Ok(facts.turn_is_sent().then_some(status))
+}
+
+/// The rows `(message_id, text, position)` of the messages of the author in the ended Run with the
+/// alias `$run`: its author message and its steering inputs. A completed Run gives only the
+/// inputs that a RunStep read.
+macro_rules! turn_author_messages {
+    ($run:literal) => {
+        concat!(
+            "SELECT ",
+            $run,
+            ".run_id::text AS message_id, ",
+            $run,
+            ".author_message AS text, -1::numeric AS position
+                UNION ALL
+                SELECT input.payload->>'steering_input_id', input.payload->>'author_message',
+                       (input.payload->>'input_position')::numeric
+                  FROM storyos.project_activity_event_payloads AS input
+                 WHERE (input.owner_user_id, input.project_id) = (",
+            $run,
+            ".owner_user_id, ",
+            $run,
+            ".project_id)
+                   AND input.event_kind = 'agent_run_steering_retained'
+                   AND input.payload->>'run_id' = ",
+            $run,
+            ".run_id::text
+                   AND (",
+            $run,
+            ".status <> 'completed' OR (input.payload->>'input_position')::numeric <= ",
+            $run,
+            ".active_decision_position)"
+        )
+    };
+}
+pub(crate) use turn_author_messages;
 
 /// The place before which the earlier turns are.
 pub(crate) enum TurnsBefore<'a> {
@@ -13,10 +92,10 @@ pub(crate) enum TurnsBefore<'a> {
     Place(Option<&'a str>, &'a RunPlace),
 }
 
-/// The messages of each earlier completed Run on the path that ends at `before` (ADR 0137),
-/// oldest first: the author message, each steering input that a RunStep read, and the final
-/// answer text. A Run that is refused, cancelled, or in progress gives no turn. After a compaction
-/// of the Run is installed, the summary is in the place of the earlier turns, so there is none.
+/// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
+/// sends, oldest first: the messages of the author, and the final answer text or the reason for
+/// none. After a compaction of the Run is installed, the summary is in the place of the earlier
+/// turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -34,7 +113,9 @@ pub(crate) async fn read(
     let rows = client
         .query(
             concat!(
-                "SELECT earlier.run_id::text, message.message_id, message.author, message.text
+                "SELECT ",
+                ended_run_facts!("earlier"),
+                ", earlier.run_id::text, message.message_id, message.author, message.text
                FROM ",
                 crate::agent_run_path::run_path_rows!(
                     "$1::text::uuid",
@@ -55,26 +136,17 @@ pub(crate) async fn read(
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
                     ($1::text::uuid, $2::text::uuid, path.run_id)
-                AND earlier.status = 'completed'
               CROSS JOIN LATERAL (
-                SELECT earlier.run_id::text AS message_id, true AS author,
-                       earlier.author_message AS text, -1::numeric AS position
-                UNION ALL
-                SELECT input.payload->>'steering_input_id', true, input.payload->>'author_message',
-                       (input.payload->>'input_position')::numeric
-                  FROM storyos.project_activity_event_payloads AS input
-                 WHERE (input.owner_user_id, input.project_id) =
-                       (earlier.owner_user_id, earlier.project_id)
-                   AND input.event_kind = 'agent_run_steering_retained'
-                   AND input.payload->>'run_id' = earlier.run_id::text
-                   AND (input.payload->>'input_position')::numeric <=
-                       earlier.active_decision_position
+                SELECT written.message_id, true AS author, written.text, written.position
+                  FROM (",
+                turn_author_messages!("earlier"),
+                ") AS written
                 UNION ALL
                 (SELECT answer.model_attempt_id::text, false, answer.text, 1e30
                    FROM (",
                 crate::agent_run_final_answer::final_answer_rows!("earlier"),
                 ") AS answer
-                  WHERE COALESCE(answer.text, '') <> ''
+                  WHERE earlier.status = 'completed' AND COALESCE(answer.text, '') <> ''
                   LIMIT 1)
               ) AS message
               WHERE ($3::text IS NULL OR path.depth > 0)
@@ -98,23 +170,33 @@ pub(crate) async fn read(
         .map_err(agent_run_database_error)?;
     let mut turns: Vec<EarlierTurn> = Vec::new();
     for row in rows {
+        let Some(status) = sent_status(&row).map_err(agent_run_parse_error)? else {
+            continue;
+        };
         let message = EarlierTurnMessage {
             source: EarlierTurnSource {
-                run_id: row.get(/*idx*/ 0),
-                message_id: row.get(/*idx*/ 1),
-                message_kind: match row.get(/*idx*/ 2) {
+                run_id: row.get(/*idx*/ 3),
+                message_id: row.get(/*idx*/ 4),
+                message_kind: match row.get(/*idx*/ 5) {
                     true => EarlierMessageKind::Author,
                     false => EarlierMessageKind::Answer,
                 },
             },
-            text: row.get(/*idx*/ 3),
+            text: row.get(/*idx*/ 6),
+        };
+        let no_answer = match message.source.message_kind {
+            EarlierMessageKind::Answer => None,
+            EarlierMessageKind::Author => Some(NoAnswer::of(status)),
         };
         match turns.last_mut() {
+            // The answer is the last message of its turn.
             Some(turn) if turn.messages[0].source.run_id == message.source.run_id => {
                 turn.messages.push(message);
+                turn.no_answer = no_answer;
             }
             _ => turns.push(EarlierTurn {
                 messages: vec![message],
+                no_answer,
             }),
         }
     }
@@ -124,3 +206,7 @@ pub(crate) async fn read(
 #[cfg(test)]
 #[path = "agent_run_earlier_turns_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_unanswered_turns_tests.rs"]
+mod unanswered_tests;

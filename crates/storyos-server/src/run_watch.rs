@@ -346,21 +346,21 @@ fn event(sent_at: &SendTime, answer: &contracts::GetAgentRunResponse) -> Bytes {
     Bytes::from(format!(": {}\ndata: {data}\n\n", sent_at.0))
 }
 
-/// The rule of the page (`settledRun`) for a Run that changes no more by itself.
+/// The rule of the page (`settledRun`) and of the admission (`live_run`) for a Run that changes no
+/// more by itself. A Decision of an earlier RunStep does not change it.
 pub(super) fn works_no_more(run: &contracts::GetAgentRunResponse) -> bool {
-    let no_decision = matches!(run.decision, contracts::OptionalDecisionInspect::Absent);
     match run.status {
         contracts::AgentRunStatus::Completed
         | contracts::AgentRunStatus::Refused
-        | contracts::AgentRunStatus::Cancelled => true,
-        contracts::AgentRunStatus::Waiting => no_decision,
-        contracts::AgentRunStatus::Paused => {
-            no_decision
-                && matches!(
-                    run.unknown_create_successor,
-                    contracts::OptionalUnknownCreateSuccessorInspect::Present { .. }
-                )
-        }
+        | contracts::AgentRunStatus::Cancelled
+        | contracts::AgentRunStatus::Waiting => true,
+        contracts::AgentRunStatus::Paused => matches!(
+            run.unknown_create_successor,
+            contracts::OptionalUnknownCreateSuccessorInspect::Present {
+                pause_reason: Some(_),
+                ..
+            }
+        ),
         contracts::AgentRunStatus::Queued | contracts::AgentRunStatus::Claimed => false,
     }
 }

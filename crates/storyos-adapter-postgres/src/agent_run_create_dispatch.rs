@@ -246,7 +246,11 @@ pub(crate) async fn create_request(
         ),
         None => (Vec::new(), PriorResponseCalls::Other),
     };
-    let input = record_input(record, assembly, &run.author_message);
+    let held_turns = match &prior {
+        Some(prior) => prior.held_turns(claim),
+        None => storyos_core::HeldTurns::None,
+    };
+    let input = record_input(record, assembly, &run.author_message, held_turns);
     let purpose = match (probe, run.kind) {
         (Some(probe), _) => CreatePurpose::ToolQualification(probe.request),
         (None, storyos_core::AgentRunKind::MemoryCapture) => {
@@ -295,6 +299,7 @@ pub(crate) fn record_input(
     record: &serde_json::Value,
     assembly: storyos_core::CurrentPassageAssemblyRecord,
     author_message: &str,
+    held_turns: storyos_core::HeldTurns<'_>,
 ) -> RecordInput {
     // A function output goes with its call, never in the user message (ADR 0089).
     let (earlier, current): (Vec<_>, Vec<_>) = assembly
@@ -320,7 +325,7 @@ pub(crate) fn record_input(
             .into_iter()
             .map(|item| item.content.clone())
             .collect(),
-        earlier_turns: storyos_core::earlier_turns_of(&assembly),
+        earlier_turns: storyos_core::earlier_turns_of(&assembly, held_turns),
         selection_references: assembly
             .operation_requirement
             .selection_references
@@ -347,8 +352,12 @@ pub(crate) async fn declared_targets(
     claim: &ClaimedAgentRun,
     chapter_id: &str,
 ) -> Result<Vec<DeclaredTarget>, CompleteAgentRunError> {
+    use crate::admitted_proposal_target::{active_record, load_admitted_targets};
+    let Some(record) = active_record(client, claim).await? else {
+        return Ok(Vec::new());
+    };
     let mut declared: Vec<DeclaredTarget> =
-        crate::admitted_proposal_target::load_admitted_targets(client, claim, chapter_id)
+        load_admitted_targets(client, claim, chapter_id, &record)
             .await?
             .into_iter()
             .map(|target| DeclaredTarget {
@@ -360,8 +369,8 @@ pub(crate) async fn declared_targets(
                 block_text: target.block_text,
             })
             .collect();
-    crate::candidate_revision_target::declare(client, claim, &mut declared).await?;
-    crate::joinable_blocks::mark(client, claim, &mut declared).await?;
+    crate::open_candidates::declare(&record, &mut declared);
+    crate::joinable_blocks::mark(client, claim, &record, &mut declared).await?;
     Ok(declared)
 }
 

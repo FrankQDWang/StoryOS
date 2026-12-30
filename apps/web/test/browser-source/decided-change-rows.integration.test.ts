@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, PROPOSAL, LOCATION, SWITCH, UNDO, openProposals, openWorkspace, seedSourceRun } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, suggest, useDecisionPage, withReturn, type Server }
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, askNewVersion, cards, click, keyOf, open, reroute, suggest, useDecisionPage, type Server }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -12,13 +12,13 @@ import { shortLimits, undo } from "./undo-decision-page.ts";
 // The row of a change in the conversation has no jump while the change has no card in the manuscript (#2657).
 useDecisionPage();
 
-const locations = [FIRST_PART, OTHER_PART].map(({ operation_id, manuscript_block_id, candidate_text }) => ({ ...RETURN_C,
-  chapter_id: CHAPTER, manuscript_block_id, candidate_text, outcome: { ...RETURN_C.outcome, operation_id },
-  current: { revision_id: RETURN_C.outcome.revision_id, generation: "1", validation: "valid", closure: "open", resolution: "pending",
+const locations = [FIRST_PART, OTHER_PART].map(({ operation_id, manuscript_block_id, candidate_text }) => ({ ...LOCATION,
+  chapter_id: CHAPTER, manuscript_block_id, candidate_text, outcome: { ...LOCATION.outcome, operation_id },
+  current: { revision_id: LOCATION.outcome.revision_id, generation: "ready", validation: "valid", closure: "open", resolution: "pending",
     reservation_state: "unresolved" } }));
 const openRows = (prepare: (server: Server) => void = () => {}, fields: object = {}) => open({ ...TWO, ...fields }, (server) => {
   server.undoEdits = true;
-  withReturn(server, CHAPTER, locations);
+  seedSourceRun(server, CHAPTER, locations);
   prepare(server);
 });
 /** Each row of a change: true when a click on it goes to the change. */
@@ -28,7 +28,7 @@ const button = (control: "accept" | "reject", part = FIRST_PART) => `${card(part
 
 it.each(["applied", "rejected"])("shows no jump for a part that was %s before the load", async (resolution) => {
   await openRows((server) => {
-    withReturn(server, CHAPTER, [{ ...locations[0]!, current: { ...locations[0]!.current, resolution, reservation_state: "resolved" } }, locations[1]!]);
+    seedSourceRun(server, CHAPTER, [{ ...locations[0]!, current: { ...locations[0]!.current, resolution, reservation_state: "resolved" } }, locations[1]!]);
   });
   await expect.poll(jumps).toEqual([false, true]);
 });
@@ -47,7 +47,7 @@ function earlierTurn(server: Server, chapterId = CHAPTER) {
 /** The page of `openRows`, also when it shows no card. */
 const openPage = (prepare: (server: Server) => void) => openWorkspace((server) => {
   suggest(server, TWO);
-  withReturn(server, CHAPTER, locations);
+  seedSourceRun(server, CHAPTER, locations);
   prepare(server);
 });
 /** The Server has no open suggestion. */
@@ -210,4 +210,18 @@ it.each(["before", "after"])("tells until the next letter that a change went %s 
   await expect.poll(() => [page.shown().alert, page.shown().title, page.shown().editable]).toEqual(["候选位置已变化，请检查本次结果。", title, true]);
   await page.typeAtEnd("x", chapter);
   await expect.poll(() => page.shown().alert).toBeUndefined();
+});
+
+// Issue 2641: a later message with no reference gives the first suggestion of the earlier turn a new version.
+it("shows the new version in the card and gives the rows of the two turns a jump to it", async () => {
+  const workspace = await openRows();
+  const shown = (part: typeof FIRST_PART) => document.querySelector(`${card(part)} .block-proposal-text`)?.textContent;
+  await expect.poll(() => [shown(FIRST_PART), shown(OTHER_PART)]).toEqual([FIRST_PART.candidate_text, OTHER_PART.candidate_text]);
+  await (await askNewVersion(workspace))("First again.");
+
+  await expect.poll(() => [shown(FIRST_PART), shown(OTHER_PART)]).toEqual(["First again.", OTHER_PART.candidate_text]);
+  await expect.poll(jumps).toEqual([true, true, true]);
+  // The row of the earlier turn goes to the paragraph with the new version.
+  await click(`[data-assistant-history-run] [data-proposal-location="${FIRST_PART.operation_id}"]`);
+  await expect.poll(() => document.querySelector<HTMLElement>(card(FIRST_PART))?.dataset.proposalFocused).toBe("true");
 });

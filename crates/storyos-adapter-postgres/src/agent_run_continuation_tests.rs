@@ -40,8 +40,8 @@ async fn complete(
 }
 
 /// For each decision Model Attempt of the Run in RunStep order: its position, its input mapping,
-/// the prior response that its request named, its own response, the target blocks and the
-/// working text that its request sent, and the working text of its Context Assembly record.
+/// the prior response that its request named, its own response, the target blocks with their kinds
+/// and the working text that its request sent, and the working text of its Context Assembly record.
 async fn requests(admin: &Client, run_id: &str) -> Vec<Value> {
     admin
         .query(
@@ -50,7 +50,7 @@ async fn requests(admin: &Client, run_id: &str) -> Vec<Value> {
                       attempt.payload #>> '{continuation,input_mapping}',
                       wire ->> 'previous_response_reference',
                       attempt.payload ->> 'response_reference',
-                      jsonb_path_query_array(wire, '$.declared_targets[*].block_id'),
+                      wire -> 'declared_targets',
                       jsonb_path_query_array(wire,
                         '$.context[*] ? (@.source_class == \"working_target\").content'),
                       (SELECT jsonb_path_query_array(manifest.payload,
@@ -116,19 +116,20 @@ async fn the_request_after_an_opened_proposal_continues_the_prior_response_with_
     let steps = requests(&admin, &edit).await;
     let reserved = reserved_blocks(&admin, &edit).await;
     let targets = steps[0][4].as_array().unwrap().clone();
-    let current_targets: Vec<Value> = targets
-        .iter()
-        .filter(|block| !reserved.contains(block))
-        .cloned()
-        .collect();
+    let changed = |target: &Value| reserved.contains(&target["block_id"]);
+    let mut current_targets = targets.clone();
+    for target in current_targets.iter_mut().filter(|it| changed(it)) {
+        target["kind"] = json!("pending_candidate");
+    }
 
-    // The `propose_edit` call of RunStep 0 reserves its block, so the request of RunStep 1 has
-    // other targets. It still continues the response of RunStep 0, and it sends the current input.
+    // The `propose_edit` call of RunStep 0 makes a suggestion for its block, so the request of
+    // RunStep 1 has other targets. It still continues the response of RunStep 0, and it sends the
+    // current input.
     assert_eq!(
         (
             steps.clone(),
-            reserved.iter().all(|block| targets.contains(block)),
-            current_targets.len() < targets.len(),
+            targets.iter().filter(|it| changed(it)).count() == reserved.len(),
+            current_targets != targets,
         ),
         (
             vec![

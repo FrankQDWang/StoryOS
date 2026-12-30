@@ -42,6 +42,14 @@ impl AgentRunStatus {
     }
 }
 
+/// The place of a Run of the author among the Runs of its Conversation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConversationPlace {
+    Newest,
+    /// The Conversation has a newer Run, so this Run ended: nothing starts it again.
+    BeforeNewerRun,
+}
+
 /// The `no_effect` reason of a pauseAgentRun.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PauseAgentRunNoEffect {
@@ -87,16 +95,20 @@ pub enum SteerAgentRunConflict {
 reason_codes!(SteerAgentRunNoEffect { SteeringRetained => "steering_retained" });
 reason_codes!(SteerAgentRunConflict { TerminalRun => "terminal_run" });
 
-/// Classifies pause without treating it as cancellation.
+/// Classifies pause without treating it as cancellation. A paused Run holds its Conversation, so a
+/// waiting Run beside a newer Run has the answer of a Run that ended.
 pub fn classify_pause_agent_run(
     lifecycle: AgentRunStatus,
+    place: ConversationPlace,
 ) -> TransitionOutcome<(), PauseAgentRunNoEffect, PauseAgentRunConflict, Infallible> {
-    match lifecycle {
-        AgentRunStatus::Queued | AgentRunStatus::Claimed | AgentRunStatus::Waiting => {
-            TransitionOutcome::Applied(())
+    match (lifecycle, place) {
+        (AgentRunStatus::Queued | AgentRunStatus::Claimed, _)
+        | (AgentRunStatus::Waiting, ConversationPlace::Newest) => TransitionOutcome::Applied(()),
+        (AgentRunStatus::Paused, _) => {
+            TransitionOutcome::NoEffect(PauseAgentRunNoEffect::AlreadyPaused)
         }
-        AgentRunStatus::Paused => TransitionOutcome::NoEffect(PauseAgentRunNoEffect::AlreadyPaused),
-        AgentRunStatus::Completed | AgentRunStatus::Refused | AgentRunStatus::Cancelled => {
+        (AgentRunStatus::Waiting, ConversationPlace::BeforeNewerRun)
+        | (AgentRunStatus::Completed | AgentRunStatus::Refused | AgentRunStatus::Cancelled, _) => {
             TransitionOutcome::Conflicted(PauseAgentRunConflict::TerminalRun)
         }
     }
@@ -124,17 +136,19 @@ pub fn classify_cancel_agent_run(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SteeringReader {
     OrdinaryRunStep,
-    /// Only the last RunStep of the limit, which can reply with text only, or no RunStep. The input becomes the message of the next Run.
+    /// Only the last RunStep of the limit, which can reply with text only, or no RunStep. The input
+    /// becomes the message of the next Run.
     NoOrdinaryRunStep,
 }
 
 impl SteeringReader {
-    /// The reader of an input at `input_position` of a Run.
-    pub fn at(input_position: u64) -> Self {
-        if RunStepLimit::at(input_position) == RunStepLimit::Last {
-            Self::NoOrdinaryRunStep
-        } else {
-            Self::OrdinaryRunStep
+    /// The reader of an input at `input_position` of a Run at `place` of its Conversation.
+    pub fn at(input_position: u64, place: ConversationPlace) -> Self {
+        match (place, RunStepLimit::at(input_position)) {
+            (ConversationPlace::BeforeNewerRun, _) | (_, RunStepLimit::Last) => {
+                Self::NoOrdinaryRunStep
+            }
+            (ConversationPlace::Newest, _) => Self::OrdinaryRunStep,
         }
     }
 }

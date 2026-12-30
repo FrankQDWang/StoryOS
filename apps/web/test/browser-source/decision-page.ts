@@ -7,7 +7,7 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawPr
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_C, P, PROPOSAL, RETURN_C, openWorkspace, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, LOCATION, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -331,6 +331,30 @@ export async function open(fields: object, prepare: (server: Server) => void = (
 }
 export const count = (names: readonly string[], name: string) => names.filter((item) => item === name).length;
 export const sends = (workspace: Workspace, name: string) => count(workspace.server.requests, name);
+/**
+ * Sends a message with no reference, and gives the function of its answer: the Server has `text` as the new version of the
+ * first candidate, and the page gets the event of the Run (issue 2641).
+ */
+export async function askNewVersion({ server }: Workspace) {
+  Object.assign(server, { acceptRuns: true, admitRuns: true, runIds: ["018f0000-0000-7001-8000-000000264101"] });
+  await userEvent.fill(element('[name="assistant-message"]')!, "Another version of the first one.");
+  await click(".composer button.send-button");
+  await expect.poll(() => server.watch.open).toBe(1);
+  return async (text: string) => {
+    const { operation_id, manuscript_block_id, candidate_text } = FIRST_PART;
+    const { head, revision } = await server.editCandidateElsewhere(operation_id, text, candidate_text);
+    const decision = "018f0000-0000-7001-8000-000000264103";
+    const locations = [{ ...LOCATION, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
+      outcome: { ...LOCATION.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
+      current: { revision_id: revision, generation: "ready", validation: "valid", closure: "open", resolution: "pending",
+        reservation_state: "unresolved" } }];
+    server.run = { ...server.run!, status: "completed",
+      results: [{ kind: "proposal", decision_id: decision, proposal_id: PROPOSAL, locations }],
+      decision: { kind: "prose_change", decision_id: decision, selected: true, text: "A new version.", producer_input: "[]", locations,
+        continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
+    server.watch.last.send(server.run);
+  };
+}
 /** Clicks the control of a decision, and holds the answer of the Server. */
 export async function decide(workspace: Workspace, control: Control) {
   workspace.server.holdAnswer(ROUTES[control]);
@@ -361,13 +385,3 @@ export async function takesInput(workspace: Workspace, block = 2) {
   await expect.poll(workspace.saveState).toBe("saved");
   expect(workspace.shown().body.split("\n")[block]).toMatch(/w$/);
 }
-
-/** The candidate comes from a Run whose result has a return to Chapter C. */
-export const withReturn = (server: Server, chapterId = CHAPTER_C, locations: object[] = [RETURN_C]) => {
-  seedRun(server, chapterId, locations);
-  const run = "018f0000-0000-7001-8000-000000000472";
-  for (const [key, value] of Object.entries({ ...sessionStorage })) {
-    sessionStorage.setItem(key, String(value).replaceAll(server.run!.run_id, run));
-  }
-  server.run = { ...server.run!, run_id: run };
-};

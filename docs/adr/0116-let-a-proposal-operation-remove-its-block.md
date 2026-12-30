@@ -12,4 +12,4 @@ After a later change of the Chapter, Author Undo of such an Acceptance is unavai
 
 ## Consequences
 
-- A revision of a candidate does not change the kind of its Operation. So a candidate that becomes empty stays a replacement, and its Acceptance keeps the Block.
+- An edit of the author does not change the kind of the Operation. So a candidate that the author empties stays a replacement, and its Acceptance keeps the Block. A new version of the model with the empty text makes a Removal Operation, and a new version of a Removal Operation makes a replacement.

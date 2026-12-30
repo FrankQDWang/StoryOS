@@ -184,14 +184,11 @@ test("confirmed reference expiry rebuilds eligible context and keeps the old run
       conversation_id: unknownFirst.conversation_id,
     });
     const unknownInspect = await inspectRun(started.baseUrl, prepared, unknown.effect.run_id);
-    assert.equal(unknownInspect.status, "refused");
-    assert.deepEqual(unknownInspect.decision, {
-      kind: "execution_refused",
-      capability: "expiry_rebuild_unknown_create",
-    });
-    assert.equal(unknownInspect.model_attempt.kind, "absent");
-    assert.equal(recovery(unknownInspect).disposition, "unknown_create");
-    assert.equal(recovery(unknownInspect).opaque_reused, false);
+    // The last response of the Run before it is not known, so the Run sends the full input (#2656).
+    assert.equal(unknownInspect.status, "completed");
+    assert.equal(unknownInspect.reference_recovery.kind, "absent");
+    const unknownAttempt = attempt(await inspectFirstRunStep(started.baseUrl, prepared, unknown.effect.run_id));
+    assert.equal(unknownAttempt.prior_continuation.kind, "absent");
 
     const budgetFirst = await admit(started.baseUrl, prepared, id("e439"), EXPIRING);
     const budgetBinding = produced(await inspectRun(started.baseUrl, prepared, budgetFirst.effect.run_id));

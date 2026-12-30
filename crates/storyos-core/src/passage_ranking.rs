@@ -356,6 +356,8 @@ pub fn admit_passage_ranking(
         |chapter| crate::ShownChapter {
             chapter_id: chapters[chapter].chapter_id.clone(),
             revision_id: chapters[chapter].revision_id.clone(),
+            open_candidates: None,
+            read_blocks: None,
         },
     );
     result

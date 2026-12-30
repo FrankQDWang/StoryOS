@@ -1,6 +1,6 @@
 use crate::agent_run_work::complete_unavailable;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{ContextSourceClass, ContextSufficiency, decode_assembly_record};
+use storyos_core::{ContextSourceClass, ContextSufficiency, CurrentPassageAssemblyRecord};
 
 pub(crate) struct AdmittedTarget {
     pub chapter_id: String,
@@ -21,20 +21,18 @@ pub(crate) struct CurrentTarget {
     pub reserved: bool,
 }
 
-pub(crate) async fn load_admitted_targets(
+/// The primary Context Assembly record of the active decision of the Run.
+pub(crate) async fn active_record(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    chapter_id: &str,
-) -> Result<Vec<AdmittedTarget>, CompleteAgentRunError> {
+) -> Result<Option<CurrentPassageAssemblyRecord>, CompleteAgentRunError> {
     let row = client
-        .query_opt(
-            "SELECT requirement.payload::text
-               FROM storyos.operation_requirements AS requirement
-              WHERE requirement.owner_user_id = $1::text::uuid
-                AND requirement.project_id = $2::text::uuid
-                AND requirement.run_id = $3::text::uuid
-                AND requirement.requirement_role = 'primary'
-                AND requirement.decision_position=(SELECT active_decision_position FROM storyos.agent_runs WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid AND run_id=$3::text::uuid)",
+        .query_one(
+            "SELECT payload::text FROM storyos.operation_requirements
+          WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid
+            AND run_id=$3::text::uuid AND requirement_role='primary'
+            AND decision_position=(SELECT active_decision_position FROM storyos.agent_runs
+              WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid AND run_id=$3::text::uuid)",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -43,14 +41,17 @@ pub(crate) async fn load_admitted_targets(
         )
         .await
         .map_err(complete_unavailable)?;
-    let Some(row) = row else {
-        return Ok(Vec::new());
-    };
     let payload: serde_json::Value = serde_json::from_str(&row.get::<_, String>(0))
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let Some(record) = decode_assembly_record(&payload) else {
-        return Ok(Vec::new());
-    };
+    Ok(storyos_core::decode_assembly_record(&payload))
+}
+
+pub(crate) async fn load_admitted_targets(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    chapter_id: &str,
+    record: &CurrentPassageAssemblyRecord,
+) -> Result<Vec<AdmittedTarget>, CompleteAgentRunError> {
     if let Some(collection) = &record.operation_requirement.passage_targets {
         if record.operation_requirement.chapter_id.as_deref() != Some(chapter_id) {
             return Ok(Vec::new());
@@ -63,7 +64,7 @@ pub(crate) async fn load_admitted_targets(
                 block_ids: Some(&target.manuscript_block_ids),
             };
             let members =
-                load_record_targets(client, claim, &target.chapter_id, &record, binding).await?;
+                load_record_targets(client, claim, &target.chapter_id, record, binding).await?;
             if members.len() != target.manuscript_block_ids.len() {
                 return Ok(Vec::new());
             }
@@ -83,14 +84,14 @@ pub(crate) async fn load_admitted_targets(
         revision_id: requirement.chapter_revision_id.as_deref(),
         block_ids: requirement.proposal_target_block_ids.as_deref(),
     };
-    load_record_targets(client, claim, chapter_id, &record, binding).await
+    load_record_targets(client, claim, chapter_id, record, binding).await
 }
 
 async fn load_record_targets(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     chapter_id: &str,
-    record: &storyos_core::CurrentPassageAssemblyRecord,
+    record: &CurrentPassageAssemblyRecord,
     binding: TargetBinding<'_>,
 ) -> Result<Vec<AdmittedTarget>, CompleteAgentRunError> {
     let requirement = &record.operation_requirement;

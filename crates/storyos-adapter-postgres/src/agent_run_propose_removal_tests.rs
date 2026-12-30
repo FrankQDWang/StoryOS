@@ -148,7 +148,7 @@ pub(super) enum Selection {
 }
 
 /// The input facts of a decision on the current Proposal Revision of `selection`.
-async fn decision_input(
+pub(super) async fn decision_input(
     admin: &Client,
     fixture: &Fixture,
     proposal_id: &str,
@@ -724,11 +724,11 @@ async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_tex
 }
 
 /// Decisions 10 and 12: a candidate that the author emptied and a candidate with only a line feed
-/// stay replacements, and their Acceptance keeps their Blocks with empty text. A candidate
-/// revision with the empty text is refused with `empty_candidate`.
+/// stay replacements, and their Acceptance keeps their Blocks with empty text. A new version with
+/// the empty text removes its Block (issue 2641).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_empty_text_of_a_candidate_is_no_removal() {
+async fn only_a_new_version_with_the_empty_text_makes_a_removal_of_a_candidate() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (mut fixture, run_id, proposal_id) =
@@ -738,6 +738,7 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
     let message = format!("{REVISE} SCRIPT:empty_revision");
     let revised = (fixture.admit(&store, 2, &message, vec![references[1].clone()])).await;
     complete(&store, &admin, &fixture.scope, &revised).await;
+    let references = fixture.candidates(&admin).await;
     let emptied = CandidateChange::RemoveAll;
     let edit = (fixture.candidate_edit(&store, &admin, &references[0], 3, emptied)).await;
     store.apply_author_edit(&edit).await.unwrap();
@@ -758,13 +759,6 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
     .await;
     let blocks = chapter(&store, &fixture).await;
 
-    let refused = json!([
-        0,
-        "refused",
-        "empty_candidate",
-        "The Host refused this call because an empty candidate text removes only a Chapter block, \
-         and this candidate waits for the decision of the author, so no Proposal opened."
-    ]);
     assert_eq!(
         (
             propose_edit_calls(&admin, &revised).await[0].clone(),
@@ -777,72 +771,20 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
             blocks.iter().map(|block| block.0).collect::<Vec<_>>(),
         ),
         (
-            refused,
-            ["", SECOND_PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT, "\n"]
-                .map(|text| (ProposalOperationKind::Replacement, text.to_owned()))
-                .to_vec(),
+            opened(0),
+            vec![
+                (ProposalOperationKind::Replacement, String::new()),
+                (ProposalOperationKind::Removal, String::new()),
+                (
+                    ProposalOperationKind::Replacement,
+                    SECOND_PROSE_CHANGE_TEXT.to_owned(),
+                ),
+                (ProposalOperationKind::Replacement, "\n".to_owned()),
+            ],
             true,
-            vec!["", SECOND_PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT, ""],
-            (0..4).map(Some).collect::<Vec<_>>(),
+            vec!["", SECOND_PROSE_CHANGE_TEXT, ""],
+            vec![Some(0), Some(2), Some(3)],
         )
-    );
-}
-
-/// A record of before a43f7b49 names its candidate in `candidate_target`. The request gives the
-/// candidate text as the pending candidate, so its revision starts from that text, and its empty
-/// text stays the refusal `empty_candidate` (decision 12 of #2215).
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_retained_candidate_target_keeps_the_refusal_of_an_empty_candidate() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut observed = Vec::new();
-    for (lead, script) in [(0xf28, " SCRIPT:empty_revision"), (0xc08, "")] {
-        let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, REMOVE_LAST).await;
-        fixture.source_run = run_id;
-        let reference = fixture.candidates(&admin).await[1].clone();
-        let target = json!(reference.candidate_target().unwrap());
-        let message = format!("{REVISE}{script}");
-        let run_id = fixture.admit(&store, 2, &message, vec![reference]).await;
-        // The record form of before a43f7b49: the candidate target, its Block, and the Working
-        // text of the candidate, with no passage target or reference.
-        admin
-            .execute(
-                "UPDATE storyos.operation_requirements
-                    SET payload = jsonb_set(jsonb_set(payload
-                          #- '{operation_requirement,passage_targets}'
-                          #- '{operation_requirement,selection_references}',
-                          '{operation_requirement,candidate_target}', $2::text::jsonb),
-                          '{operation_requirement,proposal_target_block_ids}', $3::text::jsonb)
-                  WHERE run_id = $1::text::uuid",
-                &[
-                    &run_id,
-                    &target.to_string(),
-                    &json!([fixture.block(1)]).to_string(),
-                ],
-            )
-            .await
-            .unwrap();
-        complete(&store, &admin, &fixture.scope, &run_id).await;
-        observed.push((
-            propose_edit_calls(&admin, &run_id).await[0][1].clone(),
-            propose_edit_calls(&admin, &run_id).await[0][2].clone(),
-            read(&store, &fixture, &proposal_id).await.1[1].2.clone(),
-        ));
-    }
-
-    // The fake model revises the text that the request gives as the candidate.
-    let revised = format!("{SECOND_PROSE_CHANGE_TEXT} Keep the voice consistent.");
-    assert_eq!(
-        observed,
-        [
-            (
-                json!("refused"),
-                json!("empty_candidate"),
-                SECOND_PROSE_CHANGE_TEXT.to_owned()
-            ),
-            (json!("settled"), Value::Null, revised),
-        ]
     );
 }
 
@@ -877,11 +819,11 @@ async fn an_author_edit_of_a_block_that_a_removal_reserves_conflicts() {
     );
 }
 
-/// A removal Operation has no candidate: the author cannot edit it, and a reference to it in a
-/// request is a candidate that is no more unresolved, at the creation of the Run and in steering.
+/// A removal Operation has no text: the author cannot edit it, and a reference to it adds nothing
+/// to a request, at the creation of the Run and in steering.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() {
+async fn a_removal_operation_has_no_text_for_an_author_edit_or_a_reference() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0xd40, REMOVE_LAST).await;

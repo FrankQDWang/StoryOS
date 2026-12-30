@@ -259,7 +259,6 @@ mod storage_activation;
 mod storage_activation_proof;
 mod storage_empty_check;
 mod storage_ledger;
-mod stream_proposal_generation;
 mod structural_authority_settlement;
 mod subrun;
 mod subrun_read;
@@ -502,10 +501,10 @@ pub(crate) fn read_error(source: tokio_postgres::Error) -> ProjectReadError {
     ProjectReadError::unavailable(source)
 }
 
-mod candidate_revision_target;
 mod grow_block_proposal;
 mod joinable_blocks;
+mod open_candidates;
 mod research_artifact;
 mod research_artifact_decision;
 mod research_source;
-mod revise_candidate_generation;
+mod revise_open_candidates;

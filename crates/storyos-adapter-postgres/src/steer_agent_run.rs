@@ -91,7 +91,8 @@ impl ProjectCommand for SteerAgentRunInput {
         let active = (run.active_decision_position.parse::<u64>()).map_err(unavailable)?;
         // The input is after the active RunStep and after each earlier input.
         let input_position = active.max(reads.last_position) + 1;
-        let outcome = classify_steer_agent_run(run.lifecycle, SteeringReader::at(input_position));
+        let outcome =
+            classify_steer_agent_run(run.lifecycle, SteeringReader::at(input_position, run.place));
         let mut classification = Classification {
             outcome: outcome.map_applied(|applied| match applied {}),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
@@ -205,7 +206,8 @@ async fn resume_paused_run(
     let scope = &envelope.project_scope;
     let resumed = client
         .execute(
-            "UPDATE storyos.agent_runs SET status = 'queued', wakeup_pending = true
+            // The Run works again, so the settlement of its paused recovery ends.
+            "UPDATE storyos.agent_runs SET status = 'queued', wakeup_pending = true, settlement = NULL
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND run_id = $3::text::uuid AND status = 'paused'",
             &[

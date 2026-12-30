@@ -20,10 +20,9 @@ pub(crate) struct NextInput {
 }
 
 /// Reads the steering input of the RunStep after `active_position`, if any. First, the candidate
-/// references and the candidate target of the requirement of `retained` move to each candidate
-/// that the active RunStep revised, and then to the current revision of each pending candidate.
-/// The Chapter text references move to the head of their Chapter. Thus the next RunStep reads
-/// the current text.
+/// references of the requirement of `retained` move to each candidate that the active RunStep
+/// revised, and then to the current revision of each pending candidate. The Chapter text
+/// references move to the head of their Chapter. Thus the next RunStep reads the current text.
 pub(crate) async fn read_next(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -71,7 +70,8 @@ pub(crate) async fn read_next(
         serde_json::from_str(&row.get::<_, String>(/*idx*/ 2))
             .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
     if let Some(added) = added.as_mut() {
-        crate::agent_run_current_candidate::follow_added(client, claim, added).await?;
+        crate::agent_run_current_candidate::follow_added(client, &claim.project_scope, added)
+            .await?;
         crate::agent_run_current_chapter::follow_added(client, claim, added).await?;
     }
     let run_references = requirement
@@ -122,8 +122,8 @@ pub(crate) async fn last_read_position(
         .map_err(complete_unavailable)
 }
 
-/// Moves the candidate target and the references of the requirement of `retained` to each
-/// candidate that a prose change or a `propose_edit` call of the RunStep at `position` revised.
+/// Moves the references of the requirement of `retained` to each candidate that a prose change or
+/// a `propose_edit` call of the RunStep at `position` revised.
 async fn move_revised_candidates(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -165,11 +165,6 @@ async fn move_revised_candidates(
                 operation_id: operation_id.clone(),
                 revision_id: prior_revision_id.clone(),
             };
-            if let Some(target) = requirement.candidate_target.as_mut()
-                && *target == prior
-            {
-                target.revision_id = revision_id.clone();
-            }
             storyos_core::advance_candidate_references(
                 requirement.selection_references.iter_mut().flatten(),
                 &prior,
@@ -289,7 +284,6 @@ pub(crate) async fn advance(
             receipt_id: &input.receipt_id,
             decision_position: &position,
             passage_targets: requirement.passage_targets.as_deref(),
-            candidate_target: requirement.candidate_target.as_ref(),
             skill_requirements: requirement
                 .skill_requirements
                 .as_deref()

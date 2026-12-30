@@ -18,7 +18,13 @@ fn message(message_id: &str, text: String) -> EarlierAuthorMessage {
 fn later_record() -> crate::CurrentPassageAssemblyRecord {
     let decision =
         crate::assemble_current_passage_context(&passage_assembly("Help again.", "Passage."));
-    later_request_record(&decision, "compaction-1", "Summary.", &[])
+    later_request_record(
+        &decision,
+        "compaction-1",
+        "Summary.",
+        &[],
+        crate::HeldTurns::All,
+    )
 }
 
 #[test]

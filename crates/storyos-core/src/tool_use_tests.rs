@@ -67,7 +67,7 @@ fn results() -> Results {
         intent: None,
     };
     Results {
-        read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), "call-1")
+        read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
             .unwrap()
             .text,
         keyword: crate::admit_manuscript_search(chapters, "林舟", "call-2").text,

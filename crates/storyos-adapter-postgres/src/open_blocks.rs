@@ -3,7 +3,7 @@
 //! Revision from the Working text of a request or from the result of a manuscript Host Tool.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{DeclaredLocation, GotChapterBlocks, GotChapters, ShownChapter};
+use storyos_core::{DeclaredLocation, GotChapterBlocks, GotChapters, OpenCandidate, ShownChapter};
 
 use crate::agent_run_work::complete_unavailable;
 
@@ -43,19 +43,28 @@ pub(crate) async fn record_shown(
     Ok(())
 }
 
+/// What a `propose_edit` call can change.
+pub(crate) struct OpenSet {
+    pub(crate) locations: Vec<DeclaredLocation>,
+    /// The open suggestions, with the text of each one that the Run got last.
+    pub(crate) candidates: Vec<OpenCandidate>,
+}
+
 /// The open set of a `propose_edit` call of the active decision for the request targets
 /// `request` (`storyos_core::open_set`, ADR 0117).
-pub(crate) async fn open_locations(
+pub(crate) async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     request: Vec<DeclaredLocation>,
-) -> Result<Vec<DeclaredLocation>, CompleteAgentRunError> {
-    let got = storyos_core::last_got_revisions(&got_facts(client, claim).await?);
-    if got.is_empty() {
-        return Ok(request);
+) -> Result<OpenSet, CompleteAgentRunError> {
+    let got = storyos_core::last_got(got_facts(client, claim).await?);
+    if got.revisions.is_empty() {
+        return Ok(OpenSet {
+            locations: request,
+            candidates: got.open_candidates,
+        });
     }
-    let (chapters, revisions): (Vec<&str>, Vec<&str>) = got
-        .iter()
+    let (chapters, revisions): (Vec<&str>, Vec<&str>) = (got.revisions.iter())
         .map(|(chapter, revision)| (chapter.as_str(), revision.as_str()))
         .unzip();
     let rows = client
@@ -85,7 +94,10 @@ pub(crate) async fn open_locations(
             block_ids: row.get(/*idx*/ 2),
         })
         .collect();
-    Ok(storyos_core::open_set(&request, &blocks))
+    Ok(OpenSet {
+        locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),
+        candidates: got.open_candidates,
+    })
 }
 
 /// The stored facts of the Run that gave the model Chapter text before the response of its active
@@ -136,10 +148,14 @@ async fn got_facts(
     for row in &requests {
         let payload: serde_json::Value =
             serde_json::from_str(row.get(/*idx*/ 1)).map_err(complete_unavailable)?;
+        let record = storyos_core::decode_assembly_record(&payload);
         facts.push(GotChapters::Request {
             decision_position: position(row.get(/*idx*/ 0))?,
-            chapters: (storyos_core::decode_assembly_record(&payload))
-                .map(|record| storyos_core::request_chapters(&record))
+            chapters: (record.as_ref())
+                .map(storyos_core::request_chapters)
+                .unwrap_or_default(),
+            open_candidates: record
+                .and_then(|record| record.operation_requirement.open_candidates)
                 .unwrap_or_default(),
         });
     }

@@ -2,16 +2,16 @@
 //! the manuscript, or a range of its Blocks. The call names the Chapter by its number in the
 //! Chapter list, and the range by the numbers of its first and last Block. The result is the
 //! authoritative head text of the Chapter at the time of the call, in the bounds of one Context
-//! item, and the next request sends it as the output of the call. The call has no external effect
-//! and gives the Agent no target.
+//! item, and the next request sends it as the output of the call. A Block with an open suggestion
+//! has the text of the suggestion after its text. The call has no external effect.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assemble_context::count_context_item_tokens;
 use crate::{
-    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
-    ToolResultProjection, ToolResultText, ToolSpec,
+    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OpenCandidate, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake,
+    ToolOperation, ToolResultProjection, ToolResultText, ToolSpec, open_suggestion_mark,
 };
 
 pub const READ_CHAPTER_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -130,6 +130,12 @@ pub struct ReadableChapter {
 pub struct ShownChapter {
     pub chapter_id: String,
     pub revision_id: String,
+    /// The open suggestions that the text shows. `None`: the text does not tell them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_candidates: Option<Vec<OpenCandidate>>,
+    /// The Blocks whose suggestions the text tells. `None`: each Block of the Chapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_blocks: Option<Vec<String>>,
 }
 
 impl ShownChapter {
@@ -137,6 +143,8 @@ impl ShownChapter {
         Self {
             chapter_id: chapter.chapter_id.clone(),
             revision_id: chapter.revision_id.clone(),
+            open_candidates: None,
+            read_blocks: None,
         }
     }
 
@@ -186,7 +194,8 @@ pub struct BlockRange {
 }
 
 /// The result of a read of the Blocks `range` of the Chapter with the number `chapter` in
-/// `chapters`, for the native call `call_id`. A last Block above the count of the Blocks reads to
+/// `chapters`, for the native call `call_id`. `candidates` has the open suggestions of that
+/// Chapter. A last Block above the count of the Blocks reads to
 /// the last Block. The result has one header line and then whole Blocks from the first Block of
 /// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
 /// the item limit. The first Block that does not fit ends the result with one line that says
@@ -196,6 +205,7 @@ pub fn admit_chapter_read(
     chapters: &[ReadableChapter],
     chapter: i64,
     range: BlockRange,
+    candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
     let read = usize::try_from(chapter)
@@ -233,10 +243,17 @@ pub fn admit_chapter_read(
     };
     let block = |index: usize| {
         let block = &read.blocks[index];
+        let suggestion = (candidates.iter())
+            .find(|candidate| candidate.manuscript_block_id == block.block_id)
+            .map(|candidate| {
+                let mark = open_suggestion_mark(&candidate.candidate_text);
+                format!("\n{mark}\n{}", candidate.candidate_text)
+            });
         format!(
-            "\n{}\n{}",
+            "\n{}\n{}{}",
             block_line(index + 1, None, &block.block_id),
-            block.text
+            block.text,
+            suggestion.unwrap_or_default()
         )
     };
     let continues = |next: usize| {
@@ -246,9 +263,23 @@ pub fn admit_chapter_read(
         )
     };
     let blocks: Vec<String> = (start..end).map(block).collect();
-    let (mut result, _) =
+    let (mut result, kept) =
         bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
-    result.shown_chapters = vec![ShownChapter::of(read)];
+    // The projection cuts one Block that is over the limit, so its text does not tell a suggestion.
+    let whole = text_cost(&result.text) <= item_budget(call_id);
+    let shown: Vec<String> = (read.blocks[start..start + kept].iter())
+        .filter(|_| whole)
+        .map(|block| block.block_id.clone())
+        .collect();
+    let open = (candidates.iter())
+        .filter(|candidate| shown.contains(&candidate.manuscript_block_id))
+        .cloned()
+        .collect();
+    result.shown_chapters = vec![ShownChapter {
+        open_candidates: Some(open),
+        read_blocks: (shown.len() < count).then_some(shown),
+        ..ShownChapter::of(read)
+    }];
     Ok(result)
 }
 
@@ -279,6 +310,13 @@ pub(crate) fn bounded_result(
     (crate::host_tool_result(&text), kept)
 }
 
+/// The counted tokens that the text of the `tool_result` item of the call `call_id` can have.
+fn item_budget(call_id: &str) -> u64 {
+    CONTEXT_ITEM_TOKEN_LIMIT.saturating_sub(count_context_item_tokens(
+        &ToolResultProjection::Ok("").continuation_text(call_id),
+    ))
+}
+
 /// The counted tokens of `text` in a `tool_result` item, after its escape. The token count is
 /// additive, so the cost of a text is the sum of the costs of its parts.
 pub(crate) fn text_cost(text: &str) -> u64 {
@@ -291,9 +329,7 @@ pub(crate) fn text_cost(text: &str) -> u64 {
 /// escape, fits in the item limit. When the first part does not fit, the result keeps it, and the
 /// bounded projection cuts the result with its mark.
 pub(crate) fn kept_prefix(costs: &[u64], frame: impl Fn(usize) -> u64, call_id: &str) -> usize {
-    let budget = CONTEXT_ITEM_TOKEN_LIMIT.saturating_sub(count_context_item_tokens(
-        &ToolResultProjection::Ok("").continuation_text(call_id),
-    ));
+    let budget = item_budget(call_id);
     let count = costs.len();
     if frame(count) + costs.iter().sum::<u64>() <= budget {
         return count;

@@ -1,81 +1,55 @@
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{OpenBlockProposal, open_block_proposal};
+use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
+use storyos_core::{OpenBlockProposal, ProseChangeCandidate, open_block_proposal};
 use uuid::Uuid;
 
 use crate::admitted_proposal_target::{AdmittedTarget, load_current_target};
 use crate::agent_run_work::complete_unavailable;
 
-pub(crate) struct ProseOpening {
-    pub proposal_id: Option<String>,
-    pub locations: Option<Vec<storyos_contracts::ProseChangeLocationInspect>>,
-}
-
-pub(crate) async fn open_selected_prose_change(
+/// Opens one Proposal for each Chapter of `targets` with the changes `candidates` of its Blocks. It
+/// gives the location of each change, in the order of `targets`.
+pub(crate) async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     decision_id: &str,
-    candidate_text: &str,
     author_message: &str,
-    produced: Option<&[storyos_core::ProseChangeCandidate]>,
-    targets: Vec<AdmittedTarget>,
-) -> Result<ProseOpening, CompleteAgentRunError> {
-    let mut opening = ProseOpening {
-        proposal_id: None,
-        locations: produced.map(|_| Vec::new()),
-    };
+    candidates: &[ProseChangeCandidate],
+    targets: &[AdmittedTarget],
+) -> Result<Vec<ProseChangeLocationInspect>, CompleteAgentRunError> {
+    let mut locations = Vec::with_capacity(targets.len());
     for chapter in targets.chunk_by(|left, right| left.chapter_id == right.chapter_id) {
-        let result = open_chapter(
-            client,
-            claim,
-            &chapter[0].chapter_id,
-            decision_id,
-            candidate_text,
-            author_message,
-            produced,
-            chapter.iter().collect(),
-        )
-        .await?;
-        if opening.proposal_id.is_none() {
-            opening.proposal_id = result.proposal_id;
-        }
-        if let (Some(locations), Some(changes)) = (&mut opening.locations, result.locations) {
-            locations.extend(changes);
-        }
+        locations.extend(
+            open_chapter(
+                client,
+                claim,
+                decision_id,
+                author_message,
+                candidates,
+                chapter,
+            )
+            .await?,
+        );
     }
-    Ok(opening)
+    Ok(locations)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn open_chapter(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    chapter_id: &str,
     decision_id: &str,
-    candidate_text: &str,
     author_message: &str,
-    produced: Option<&[storyos_core::ProseChangeCandidate]>,
-    targets: Vec<&crate::admitted_proposal_target::AdmittedTarget>,
-) -> Result<ProseOpening, CompleteAgentRunError> {
-    use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
-    let multiple = produced.is_some();
-    let candidates = produced.unwrap_or_default();
+    candidates: &[ProseChangeCandidate],
+    targets: &[AdmittedTarget],
+) -> Result<Vec<ProseChangeLocationInspect>, CompleteAgentRunError> {
+    let chapter_id = targets[0].chapter_id.as_str();
     let candidate_by_block: std::collections::BTreeMap<_, _> = candidates
         .iter()
         .map(|candidate| (candidate.manuscript_block_id.as_str(), candidate))
         .collect();
-    // A target block that the reply does not change keeps its text.
-    let selected: Vec<_> = if multiple {
-        targets
-            .into_iter()
-            .filter(|target| candidate_by_block.contains_key(target.block_id.as_str()))
-            .collect()
-    } else {
-        targets.into_iter().take(/*n*/ 1).collect()
-    };
     let mut locations = Vec::new();
     let mut validation_result = "invalid";
-    for target in &selected {
-        let candidate = candidate_by_block.get(target.block_id.as_str());
+    for target in targets {
+        let candidate = candidate_by_block[target.block_id.as_str()];
         let current = load_current_target(client, claim, chapter_id, &target.block_id).await?;
         let result = open_block_proposal(&OpenBlockProposal {
             scope_matches: true,
@@ -87,36 +61,13 @@ async fn open_chapter(
         if let Some(receipt_result) = result.validation_receipt_result() {
             validation_result = receipt_result;
         }
-        let reason = match result {
-            storyos_core::OpenBlockProposalResult::Applied => "eligible",
-            storyos_core::OpenBlockProposalResult::Refused {
-                reason: storyos_core::OpenBlockProposalRefusal::WrongScope,
-            } => "wrong_scope",
-            storyos_core::OpenBlockProposalResult::Refused {
-                reason: storyos_core::OpenBlockProposalRefusal::UnavailableTarget,
-            } => "unavailable_target",
-            storyos_core::OpenBlockProposalResult::Conflicted {
-                reason: storyos_core::OpenBlockProposalConflict::ChangedHead,
-            } => "changed_head",
-            storyos_core::OpenBlockProposalResult::Conflicted {
-                reason: storyos_core::OpenBlockProposalConflict::ConflictingReservation,
-            } => "conflicting_reservation",
-        };
+        let reason = result.refusal_reason().unwrap_or("eligible");
         locations.push(ProseChangeLocationInspect {
             chapter_id: chapter_id.to_owned(),
             manuscript_block_id: target.block_id.clone(),
             base_authoritative_revision_id: target.revision_id.clone(),
-            candidate_text: if multiple {
-                candidate
-                    .expect("validated producer target")
-                    .candidate_text
-                    .clone()
-            } else {
-                candidate_text.to_owned()
-            },
-            explanation: candidate
-                .map(|value| value.explanation.clone())
-                .unwrap_or_default(),
+            candidate_text: candidate.candidate_text.clone(),
+            explanation: candidate.explanation.clone(),
             current: None,
             outcome: ProseChangeLocationOutcome::Refused {
                 reason: reason.to_owned(),
@@ -134,8 +85,8 @@ async fn open_chapter(
     let eligible_ids: std::collections::BTreeSet<_> = locations.iter().filter_map(|location|
         matches!(&location.outcome, ProseChangeLocationOutcome::Refused { reason } if reason == "eligible")
             .then_some(location.manuscript_block_id.as_str())).collect();
-    let eligible: Vec<_> = selected
-        .into_iter()
+    let eligible: Vec<_> = targets
+        .iter()
         .filter(|target| eligible_ids.contains(target.block_id.as_str()))
         .collect();
     let persisted = if eligible.is_empty() {
@@ -148,19 +99,10 @@ async fn open_chapter(
                 &PersistAppliedProposal {
                     chapter_id,
                     decision_id,
-                    candidate_text: if multiple {
-                        candidate_by_block
-                            .get(eligible[0].block_id.as_str())
-                            .expect("validated producer target")
-                            .candidate_text
-                            .as_str()
-                    } else {
-                        candidate_text
-                    },
                     author_message,
                     targets: &eligible,
                     validation_result,
-                    candidates: produced,
+                    candidates: &candidate_by_block,
                 },
             )
             .await?,
@@ -183,10 +125,7 @@ async fn open_chapter(
             }
         }
     }
-    Ok(ProseOpening {
-        proposal_id: persisted.map(|value| value.proposal_id),
-        locations: multiple.then_some(locations),
-    })
+    Ok(locations)
 }
 
 struct PersistedProposal {
@@ -199,11 +138,10 @@ struct PersistedProposal {
 struct PersistAppliedProposal<'a> {
     chapter_id: &'a str,
     decision_id: &'a str,
-    candidate_text: &'a str,
     author_message: &'a str,
-    targets: &'a [&'a crate::admitted_proposal_target::AdmittedTarget],
+    targets: &'a [&'a AdmittedTarget],
     validation_result: &'a str,
-    candidates: Option<&'a [storyos_core::ProseChangeCandidate]>,
+    candidates: &'a std::collections::BTreeMap<&'a str, &'a ProseChangeCandidate>,
 }
 
 async fn persist_applied_proposal(
@@ -212,6 +150,9 @@ async fn persist_applied_proposal(
     persist: &PersistAppliedProposal<'_>,
 ) -> Result<PersistedProposal, CompleteAgentRunError> {
     let first = &persist.targets[0];
+    let text_of = |target: &AdmittedTarget| {
+        (persist.candidates[target.block_id.as_str()].candidate_text).as_str()
+    };
     let proposal_id = Uuid::now_v7().to_string();
     let proposal_revision_id = Uuid::now_v7().to_string();
     let validation_receipt_id = Uuid::now_v7().to_string();
@@ -260,7 +201,7 @@ async fn persist_applied_proposal(
                 &project,
                 &proposal_id,
                 &proposal_revision_id,
-                &persist.candidate_text,
+                &text_of(first),
                 &first.revision_id,
             ],
         )
@@ -277,25 +218,9 @@ async fn persist_applied_proposal(
         .map_err(complete_unavailable)?;
     let mut predecessor_ids: Vec<String> = Vec::new();
     let mut operations = Vec::new();
-    let candidates: std::collections::BTreeMap<_, _> = persist
-        .candidates
-        .unwrap_or_default()
-        .iter()
-        .map(|candidate| {
-            (
-                candidate.manuscript_block_id.as_str(),
-                candidate.candidate_text.as_str(),
-            )
-        })
-        .collect();
     for target in persist.targets {
         let operation_id = Uuid::now_v7().to_string();
-        let operation_candidate = match persist.candidates {
-            Some(_) => *candidates
-                .get(target.block_id.as_str())
-                .expect("validated producer target"),
-            None => persist.candidate_text,
-        };
+        let operation_candidate = text_of(target);
         let predecessors: Vec<&str> = if ordered {
             predecessor_ids.iter().map(String::as_str).collect()
         } else {
@@ -343,7 +268,7 @@ async fn persist_applied_proposal(
                 &persist.validation_result,
                 &first.revision_id,
                 &first.block_id,
-                &persist.candidate_text,
+                &text_of(first),
             ],
         )
         .await

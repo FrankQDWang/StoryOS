@@ -5,7 +5,6 @@ mod accepted_chapter;
 mod agent_run_control;
 mod agent_run_kind;
 mod agent_trace;
-mod append_proposal_generation_batch;
 mod apply_memory_operations;
 mod archive_path;
 mod archive_zip;
@@ -131,9 +130,9 @@ pub use accept_proposal::{
 };
 pub use accepted_chapter::{AcceptedChange, ProposalOperationKind, accepted_chapter_blocks};
 pub use agent_run_control::{
-    AgentRunStatus, CancelAgentRunConflict, CancelAgentRunNoEffect, PauseAgentRunConflict,
-    PauseAgentRunNoEffect, SteerAgentRunConflict, SteerAgentRunNoEffect, SteeringReader,
-    classify_cancel_agent_run, classify_pause_agent_run, classify_steer_agent_run,
+    AgentRunStatus, CancelAgentRunConflict, CancelAgentRunNoEffect, ConversationPlace,
+    PauseAgentRunConflict, PauseAgentRunNoEffect, SteerAgentRunConflict, SteerAgentRunNoEffect,
+    SteeringReader, classify_cancel_agent_run, classify_pause_agent_run, classify_steer_agent_run,
 };
 pub use agent_run_kind::{
     AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yields_to_author,
@@ -141,11 +140,6 @@ pub use agent_run_kind::{
 pub use agent_trace::{
     AgentTraceAccess, AgentTraceAssessment, AgentTraceFacts, AgentTraceOutput, AgentTraceTask,
     AgentTraceTool,
-};
-pub use append_proposal_generation_batch::{
-    AppendProposalGenerationBatch, AppendProposalGenerationBatchConflict,
-    AppendProposalGenerationBatchRefusal, AppendProposalGenerationBatchResult,
-    append_proposal_generation_batch,
 };
 pub use archive_path::{
     ARCHIVE_PATH_MAX_BYTES, ARCHIVE_PATH_MAX_SEGMENTS, ARCHIVE_PATH_PROFILE, AdmittedArchivePath,
@@ -182,8 +176,7 @@ pub use compact_active_context::{
 pub use continuation_input::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, PriorInput,
     PriorResponseCalls, ResponseAttemptFacts, ResponseAttemptRole, continuation_boundary_matches,
-    continuation_mapping_can_represent, latest_response_attempt, map_continuation_input,
-    prior_response_attempt,
+    continuation_mapping_can_represent, map_continuation_input, prior_response_attempt,
 };
 pub use create_admission::{
     CreateAdmission, CreateAdmissionFacts, RegistrationRoute, RouteFacts, admit_create,
@@ -229,8 +222,9 @@ pub use earlier_author_messages::{
 };
 pub use earlier_turns::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, assemble_earlier_turns, earlier_turns_of,
-    is_earlier_turn, remove_earlier_turns, select_earlier_turns,
+    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, EndedRunFacts, HeldTurns, NoAnswer,
+    UnansweredTurn, assemble_earlier_turns, earlier_turns_of, is_earlier_turn,
+    select_earlier_turns,
 };
 pub use embedding_request::{
     AGENT_PLAN_EMBEDDING_REGISTRATION, EMBEDDING_DIMENSIONS, EMBEDDING_REQUEST_BOUNDS,
@@ -860,14 +854,19 @@ mod undo_latest_author_action_tests;
 mod prose_change_locations;
 pub use prose_change_locations::{
     DeclaredLocation, DeclaredTargetKind, ProseChangeCandidate, ProseChangeRefusal,
-    prose_change_refusal,
+    joins_with_no_gap, prose_change_refusal,
 };
+mod open_candidate;
+pub use open_candidate::{OpenCandidate, open_suggestion_mark};
 mod request_targets;
 pub use request_targets::{listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
-    GotChapterBlocks, GotChapters, in_open_set_order, last_got_revisions, open_set,
-    request_chapters,
+    GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
+};
+mod proposal_changes;
+pub use proposal_changes::{
+    ProposalChange, growing_proposal, proposal_change_refusals, referenced_suggestions,
 };
 mod propose_edit;
 mod propose_edit_preview;
@@ -890,6 +889,6 @@ pub use selection_reference::{
 };
 
 mod assemble_candidate_context;
-pub use assemble_candidate_context::{ProposalCandidateTarget, assemble_candidate_context};
+pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;
 pub use used_memory::{UsedMemoryRow, used_sentence};

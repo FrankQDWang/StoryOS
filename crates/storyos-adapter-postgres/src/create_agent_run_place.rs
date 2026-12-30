@@ -51,7 +51,9 @@ pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
           SELECT 1 FROM storyos.agent_runs AS run
            WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
                  ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-             AND run.status IN ('queued', 'claimed', 'waiting', 'paused'))
+             AND ",
+    crate::agent_run_path::live_run!("run"),
+    ")
         OR EXISTS (
           SELECT 1 FROM storyos.agent_runs AS later
            WHERE (later.owner_user_id, later.project_id, later.conversation_id) =

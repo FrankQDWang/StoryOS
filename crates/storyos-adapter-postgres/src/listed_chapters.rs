@@ -1,8 +1,6 @@
 //! The live Chapters of the Project for the context of a Run: the character count of each one, and
 //! the text of only the Chapters that the Run names.
 
-use std::collections::HashSet;
-
 use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
 use storyos_core::{
     ChapterListEntry, HumanChapterReference, ManuscriptBlock, PassageContextTarget,
@@ -12,6 +10,7 @@ use storyos_core::{
 use crate::create_agent_run::agent_run_database_error;
 use crate::manuscript_block::{blocks_from_stored_payload, load_or_upgrade_blocks};
 use crate::manuscript_search::LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE;
+use crate::open_candidates::{self, ReservedBlocks};
 use crate::statement_cache::{Client, GenericClient};
 
 pub(crate) struct ListedChapter {
@@ -27,8 +26,7 @@ pub(crate) struct ListedChapter {
 /// The Chapters and the reserved Blocks of the Project, for the working text of a RunStep.
 pub(crate) struct WorkingChapters {
     pub(crate) chapters: Vec<ListedChapter>,
-    /// The Blocks that an open Proposal reserves.
-    pub(crate) reserved: HashSet<String>,
+    pub(crate) reserved: ReservedBlocks,
 }
 
 impl WorkingChapters {
@@ -55,19 +53,37 @@ impl WorkingChapters {
                 (request.iter().flatten())
                     .any(|passage| passage.chapter != HumanChapterReference::Current)
             });
+        let texts_of = (!by_name).then_some(&named[..]);
         let (chapters, reserved) = tokio::join!(
             biased;
-            read_listed_chapters(client, scope, (!by_name).then_some(&named[..])),
-            reserved_blocks(client, scope),
+            read_listed_chapters(client, scope, texts_of),
+            open_candidates::read(client, scope, texts_of),
         );
         let mut chapters =
             chapters.map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
-        let reserved = reserved?;
+        let mut reserved = reserved.map_err(agent_run_database_error)?;
         for chapter in &mut chapters {
             let upgraded = upgraded.contains(&chapter.entry.chapter_id.as_str());
             chapter.old_form = chapter.old_form.take().filter(|_| upgraded);
         }
+        // A candidate whose Block left its Chapter has no place.
+        reserved.candidates.retain(|candidate| {
+            chapters.iter().any(|chapter| {
+                chapter.entry.chapter_id == candidate.chapter_id
+                    && (chapter.blocks.iter())
+                        .any(|block| block.manuscript_block_id == candidate.manuscript_block_id)
+            })
+        });
         Ok(Self { chapters, reserved })
+    }
+
+    /// The Blocks of the Chapter that a call can change, in order: each one that no Proposal
+    /// holds, and each one with an open suggestion.
+    pub(crate) fn open_blocks<'a>(
+        &'a self,
+        blocks: impl IntoIterator<Item = &'a String>,
+    ) -> impl Iterator<Item = &'a String> {
+        (blocks.into_iter()).filter(|block_id| !self.reserved.held.contains(*block_id))
     }
 
     /// Writes the one Block of each `old_form`. A command calls it after its reads and refusals.
@@ -93,23 +109,6 @@ impl WorkingChapters {
     pub(crate) fn chapter(&self, chapter_id: &str) -> Option<&ListedChapter> {
         (self.chapters.iter()).find(|chapter| chapter.entry.chapter_id == chapter_id)
     }
-}
-
-/// The Blocks that an open Proposal of the Project reserves.
-pub(crate) async fn reserved_blocks(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<HashSet<String>, CreateAgentRunError> {
-    let rows = client
-        .query(
-            "SELECT manuscript_block_id::text FROM storyos.proposal_operations
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND reservation_state = 'unresolved'",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
-    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
 }
 
 /// Reads each live Chapter in manuscript order, with the text of each Chapter of `texts_of`, or of

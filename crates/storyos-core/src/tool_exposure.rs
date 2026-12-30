@@ -244,11 +244,12 @@ impl ToolOperation {
                  argument answer. A text that you write beside a function call is not given."
             }
             Self::ProposeEdit => {
-                "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \
-                 Working text or in a Chapter that you read in this work. Name each block by its \
-                 block_id. StoryOS validates the change and opens a Proposal that waits for the \
-                 decision of the author. Give the complete new text of each changed block. An \
-                 empty text removes a Chapter block, and line feeds add paragraphs after the \
+                "Proposes a change of blocks of the manuscript. You can change each block of the \
+                 Working text and of each Chapter that you read in this work. Name each block by \
+                 its block_id. StoryOS validates the change and opens a Proposal that waits for \
+                 the decision of the author. For a block with an open suggestion, the new text \
+                 takes the place of that suggestion. Give the complete new text of each changed \
+                 block. An empty text removes the block, and line feeds add paragraphs after the \
                  block."
             }
             Self::SubmitResearch => crate::submit_research::DESCRIPTION,

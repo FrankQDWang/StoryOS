@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, CHAPTER_C, openWorkspace, P, RETURN_C, seedRun, SWITCH, UNDO, useArrivalWorkspace, VOLUME } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, openWorkspace, P, JUMP, suggestFromRun, SWITCH, UNDO, useArrivalWorkspace, VOLUME } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Two commands of the tree, where the end of the first one changes the editor or the view (ADR 0164, #2676). The fake
@@ -150,9 +150,9 @@ it.each(["before", "after"])("goes to the Chapter of a click during the open of 
 
 it.each([
   { choice: "a row of the tree", to: "Chapter B", click: (workspace: Workspace) => userEvent.click(workspace.button(CHAPTER_B)) },
-  { choice: "a candidate in the assistant panel", to: "Chapter C", click: () => click("[data-proposal-return]") },
+  { choice: "a candidate in the assistant panel", to: "Chapter C", click: () => click(JUMP) },
 ])("stays in the Chapter of $choice that the author chose after the Enter of a new Chapter", async ({ to, click: choose }) => {
-  const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
+  const workspace = await open((server) => { suggestFromRun(server); });
   workspace.server.hold(CREATE);
   await newChapter();
   await userEvent.keyboard("First{Enter}");
@@ -208,12 +208,12 @@ it("sends a delete that waited after the composition that is open at its turn", 
 it.each([["the open after its command failed", "Chapter C"], ["its command got no answer", "Chapter C"],
   ["its command did not reach the Server", "Chapter A"]])(
   "opens the Project after a delete of another Chapter when a jump to a candidate stopped: %s", async (stop, title) => {
-    const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => element("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const workspace = await open((server) => { suggestFromRun(server); });
+    await expect.poll(() => element(JUMP)?.tagName).toBe("BUTTON");
     const fails = stop === "the open after its command failed";
     if (fails) workspace.server.holdAnswer(SWITCH);
     else workspace.server[stop === "its command got no answer" ? "lostSwitch" : "unreachableSwitch"] = 2;
-    await click("[data-proposal-return]");
+    await click(JUMP);
     if (fails) {
       await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
       workspace.server.refuse.add(`GET ${P}`);

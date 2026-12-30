@@ -26,6 +26,7 @@ fn requirement(input: &CurrentPassageAssembly) -> OperationRequirementRecord {
         proposal_target_block_ids: input.proposal_target_block_ids.clone(),
         passage_targets: None,
         candidate_target: None,
+        open_candidates: None,
         selection_references: None,
         ordinary_resolution: None,
         tool_results: None,

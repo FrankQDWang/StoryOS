@@ -1,6 +1,6 @@
 use super::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, ResponseAttemptFacts,
-    ResponseAttemptRole, latest_response_attempt, map_continuation_input, prior_response_attempt,
+    ResponseAttemptRole, map_continuation_input, prior_response_attempt,
 };
 use crate::{HOST_FAKE_MAPPING_REVISION, ToolExposure};
 
@@ -121,91 +121,6 @@ fn an_unusable_prior_reference_sends_the_full_input() {
             ContinuationInputMapping::Full,
         ]
     );
-}
-
-/// ADR 0088: a successor that responded holds the latest response in place of its predecessor in
-/// its own Run, and in a later Run only when it settled the last response of a completed Run.
-#[test]
-fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response() {
-    let successor = ResponseAttemptFacts {
-        role: ResponseAttemptRole::Successor,
-        bound: true,
-        own_run: false,
-        run_completed: true,
-        last_run_step: true,
-        responded: true,
-    };
-    let predecessor = ResponseAttemptFacts {
-        role: ResponseAttemptRole::Decision,
-        bound: false,
-        responded: false,
-        ..successor
-    };
-    let cases = [
-        ("completed Run, last RunStep", successor, Some(0)),
-        (
-            "own Run, not the last RunStep",
-            ResponseAttemptFacts {
-                own_run: true,
-                run_completed: false,
-                last_run_step: false,
-                ..successor
-            },
-            Some(0),
-        ),
-        (
-            "a response with no binding",
-            ResponseAttemptFacts {
-                bound: false,
-                ..successor
-            },
-            Some(0),
-        ),
-        (
-            "no response",
-            ResponseAttemptFacts {
-                bound: false,
-                responded: false,
-                ..successor
-            },
-            Some(1),
-        ),
-        (
-            "own Run, no response",
-            ResponseAttemptFacts {
-                bound: false,
-                responded: false,
-                own_run: true,
-                run_completed: false,
-                ..successor
-            },
-            Some(1),
-        ),
-        (
-            "Run did not complete",
-            ResponseAttemptFacts {
-                run_completed: false,
-                ..successor
-            },
-            Some(1),
-        ),
-        (
-            "not the last RunStep",
-            ResponseAttemptFacts {
-                last_run_step: false,
-                ..successor
-            },
-            Some(1),
-        ),
-    ];
-    for (case, newest, expected) in cases {
-        assert_eq!(
-            latest_response_attempt(&[newest, predecessor]),
-            expected,
-            "{case}"
-        );
-    }
-    assert_eq!(latest_response_attempt(&[]), None);
 }
 
 /// ADR 0102: in its own Run a request continues from the latest bound response. Across Runs it

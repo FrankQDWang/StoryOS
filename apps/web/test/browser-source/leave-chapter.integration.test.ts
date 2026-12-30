@@ -2,14 +2,14 @@ import { expect, it } from "vitest";
 
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { CHAPTER_C, READ_C, RETURN_C, SWITCH, openWorkspace, searchMatch, seedRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_C, READ_C, JUMP, SWITCH, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
 // From a click that opens another Chapter to its end, the editor takes no letter: no save could go, and the letter would go
 // into 本地恢复内容 (#2689). A click in the contents shows the other Chapter at once (`chapter-arrival.integration.test.ts`).
 useArrivalWorkspace();
 
-const LINKS = { "a match of the search": "[data-search-match]", "a candidate": "[data-proposal-return]" };
+const LINKS = { "a match of the search": "[data-search-match]", "a candidate": JUMP };
 const rows = () => document.querySelectorAll("[data-local-recovery] article").length;
 
 it.each((Object.keys(LINKS) as (keyof typeof LINKS)[]).flatMap((link) => [[link, true], [link, false]] as const))(
@@ -17,7 +17,7 @@ it.each((Object.keys(LINKS) as (keyof typeof LINKS)[]).flatMap((link) => [[link,
   async (link, opens) => {
     const workspace = await openWorkspace((server) => {
       Object.assign(server, { acceptEdits: true, search: [searchMatch(CHAPTER_C, BLOCK, 0, 2)] });
-      seedRun(server, CHAPTER_C, [RETURN_C]);
+      suggestFromRun(server);
     });
     const { server, root } = workspace;
     if (link === "a match of the search") await searchManuscriptFor(root, "Gamma");

@@ -10,7 +10,7 @@ import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Plain status words, one Skill use line, and a shown result that stays until the Run settles.
 
@@ -182,18 +182,4 @@ it("names each Skill of a turn one time in one line, with no reason", async () =
 
   await expect.poll(() => panel.shown().skills).toBe("用了技能：dialogue-style-guide、internal-comms");
   expect(panel.text()).not.toContain("The request asks for an update.");
-});
-
-it("names the control back to the Chapter of the request `回到原来的章节`", async () => {
-  const location = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
-    candidate_text: "潮水在十点涨起。", explanation: "保持叙述的语气。", current: null,
-    outcome: { kind: "opened", proposal_id: id("fa8"), operation_id: id("fa9"), revision_id: id("faa"),
-      validation_receipt_id: id("fab") } } as const;
-  const panel = await openPanel([{ status: "completed", decision: { kind: "prose_change", decision_id: DECISION,
-    selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
-    authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } },
-    results: [{ kind: "proposal", decision_id: DECISION, proposal_id: id("fa8"), locations: [location] }] }]);
-
-  await expect.poll(() => panel.shown().buttons)
-    .toEqual([" · 第1处修改保持叙述的语气。", "回到原来的章节", "复制", "重新生成"]);
 });
