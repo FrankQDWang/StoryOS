@@ -56,7 +56,7 @@ import {
   createEditorSessionWritingController, type EditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
-import { endsWithoutRetry, withOneRetry } from "./owned-command.ts";
+import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, decisionsOn, pressNewChapter, saveStateWith, useArrivals }
   from "./arriving-chapter.tsx";
@@ -703,8 +703,8 @@ function ProjectEditorView({
   const takenReportsRef = useRef(new Set<string>());
   // The reads of the last refresh of the display that started and have no answer, or that failed: the list, the Proposals, or both.
   const openReadsRef = useRef(new Map<SuggestionReadPart, "reads" | "failed">());
-  // A report that came again during these reads. When one of them fails, it starts the next refresh.
-  const repeatedReportRef = useRef<ProposalLocator>(undefined);
+  // The last report of each Proposal that came again during these reads. When one of them fails, they start the next refresh.
+  const repeatedReportsRef = useRef(new Map<string, ProposalLocator>());
   useEffect(() => {
     // A change of only the Undo state or the candidates does not touch the save state or the failure.
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
@@ -1456,7 +1456,7 @@ function ProjectEditorView({
     : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current.text) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
-    repeatedReportRef.current = undefined;
+    repeatedReportsRef.current.delete(locator.proposalId);
     openReadsRef.current.clear();
     rememberLocator(locator);
     reportedRef.current += 1;
@@ -1470,7 +1470,7 @@ function ProjectEditorView({
     const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${state}`;
     const reads = [...openReadsRef.current.values()];
     if (takenReportsRef.current.has(report) && !reads.includes("failed")) {
-      if (reads.length > 0) repeatedReportRef.current = locator;
+      if (reads.length > 0) repeatedReportsRef.current.set(locator.proposalId, locator);
       return;
     }
     takenReportsRef.current.add(report);
@@ -1599,8 +1599,8 @@ function ProjectEditorView({
           onSuggestionReads={(part, state) => {
             if (state === "answered") openReadsRef.current.delete(part);
             else openReadsRef.current.set(part, state);
-            if (openReadsRef.current.size === 0) repeatedReportRef.current = undefined;
-            else if (state === "failed" && repeatedReportRef.current !== undefined) openedProposal(repeatedReportRef.current);
+            if (openReadsRef.current.size === 0) repeatedReportsRef.current.clear();
+            else if (state === "failed") for (const locator of [...repeatedReportsRef.current.values()]) openedProposal(locator);
           }}
           safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
             || selectedChapter.chapter.chapter_id !== currentChapterId
@@ -1987,13 +1987,15 @@ const newProjectCall = (title: string, cryptoImpl: Crypto): CreateCall => ({
   },
 });
 
+/** A create that opened no Project: its sentence, and the call that a repeat for the same title sends. */
+interface FailedCreate { sentence: HomeSentence; repeats?: CreateCall }
+
 /**
- * Creates the Project of `call` and opens it. With no result, it gives the call that a repeat for the same title sends: the
- * Server gives a repeat with the same key the first answer, so a lost answer makes no second Project. After a refusal, the
- * repeat is a new call.
+ * Creates the Project of `call` and opens it. The Server gives a repeat with the same key the first answer, so a create that
+ * can have its Project makes no second one. After a refusal, a repeat is a new call.
  */
 async function createNewProject(call: CreateCall, props: Omit<Stage1ViewProps, "state">):
-  Promise<{ opened: ControlledProjectState } | { repeats: CreateCall | undefined }> {
+  Promise<{ opened: ControlledProjectState } | FailedCreate> {
   try {
     const created = await withOneRetry(() => createProject({
       baseUrl: props.baseUrl, fetchImpl: openFetch(props.fetchImpl), ...call }));
@@ -2003,9 +2005,11 @@ async function createNewProject(call: CreateCall, props: Omit<Stage1ViewProps, "
       fetchImpl: props.fetchImpl,
       cryptoImpl: props.cryptoImpl,
     });
-    return opened.kind === "project-blocked" ? { repeats: call } : { opened };
+    return "project" in opened ? { opened } : { sentence: CREATE_UNCONFIRMED_SENTENCE, repeats: call };
   } catch (error) {
-    return { repeats: endsWithoutRetry(error) || refusedByStoryOS(error) ? undefined : call };
+    if (historicalAcknowledgementUnavailable(error)) return { sentence: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, repeats: call };
+    if (refusedByStoryOS(error)) return { sentence: NOT_SENT_SENTENCE };
+    return { sentence: CREATE_UNCONFIRMED_SENTENCE, repeats: call };
   }
 }
 
@@ -2027,7 +2031,8 @@ function ArchivedProjectRow({ item, change, onDelete }: {
 }
 
 /** The sentence below the create form of the home page while a Project opens (ADR 0123), and after a create that failed. */
-type HomeSentence = "正在打开项目…" | "正在创建项目…" | typeof CREATE_UNCONFIRMED_SENTENCE;
+type HomeSentence = "正在打开项目…" | "正在创建项目…" | typeof CREATE_UNCONFIRMED_SENTENCE
+  | typeof HISTORICAL_ACKNOWLEDGEMENT_MESSAGE | typeof NOT_SENT_SENTENCE;
 
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
@@ -2057,7 +2062,7 @@ function ProtectedReadyView({
     }
   };
   const titleField = useRef<HTMLInputElement>(null);
-  /** The call of a create with no result. */
+  /** The call that a repeat of the last failed create sends. */
   const failedCall = useRef<CreateCall>(undefined);
   const create = (title: string) => openOne("正在创建项目…", async () => {
     const failed = failedCall.current;
@@ -2072,7 +2077,7 @@ function ProtectedReadyView({
     refreshLibrary();
     // The disabled button of the press can have the focus.
     if (focusIsFree() || titleField.current?.form?.contains(document.activeElement)) titleField.current?.focus();
-    return CREATE_UNCONFIRMED_SENTENCE;
+    return result.sentence;
   });
   // Two list reads can answer in the other order. The page shows an answer only when its read started after the read
   // of the shown list, so an older answer does not show an archived Project in the list again.

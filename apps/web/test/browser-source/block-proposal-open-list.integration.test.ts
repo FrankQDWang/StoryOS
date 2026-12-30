@@ -374,7 +374,9 @@ async function withHeldReference(locate: boolean, steps: (context: HeldReference
     const tab = await renderTab(test.workspace, locate ? [{ proposalId: open.proposal_id, runId: run,
       decisionId: open.source.decision_id }] : [], fake.fetchImpl, undefined, { requestRecord: record.source,
       get chapterId() { return view.chapterId; }, get refreshKey() { return view.refreshKey; },
-      onSuggestionReads: (part: string, failed: boolean) => { answers.push(`${part} ${failed ? "failed" : "read"}`); },
+      onSuggestionReads: (part: string, state: "reads" | "answered" | "failed") => {
+        if (state !== "reads") answers.push(`${part} ${state === "failed" ? "failed" : "read"}`);
+      },
       get referenceSource() { return sources[view.chapterId === chapterId ? 0 : 1]; } });
     const card = () => tab.host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
     try {

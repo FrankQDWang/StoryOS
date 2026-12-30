@@ -638,6 +638,27 @@ it("reads the open suggestions again after an event that came before the answer 
     .toEqual({ reads: 2, unexpected: [] });
 });
 
+it("reads each suggestion again whose event came again during its read, also when another suggestion came after it", async () => {
+  const server = fakeServer();
+  server.run = runRead("claimed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  server.store(OWN);
+  server.answerNext(proposalRead(OWN.proposalId), { ...OWN, decisionId: id("019") });
+  server.holdNext(proposalRead(OWN.proposalId));
+  await answerRun(server);
+  await expect.poll(() => server.held()).toBe(1);
+  const second: Proposal = { ...OWN, proposalId: id("065"), revisionId: id("066"), decisionId: id("067"), text: "Second candidate." };
+  server.store(second);
+  server.run = runRead("claimed", [opened(OWN), opened(second)]);
+  await answerRun(server);
+  await expect.poll(() => server.requests.includes(proposalRead(second.proposalId))).toBe(true);
+  server.release(proposalRead(OWN.proposalId));
+
+  await expect.poll(() => [workspace.card(OWN), workspace.card(second)]).toEqual([OWN.text, second.text]);
+  expect(server.unexpected).toEqual([]);
+});
+
 it("reads the open suggestions again at the next event after a Proposal read failed that a later refresh used",
   async () => {
   const server = fakeServer();

@@ -38,7 +38,7 @@ fn a_change_can_change_a_subset_of_the_declared_targets_once_each() {
 
     assert_eq!(
         (
-            edit(&["block-2"]).validate(&declared),
+            (edit(&["block-2"]).validate(&declared)).map(|validated| validated.candidates),
             [
                 refusal(&declared, &["block-2", "block-2"]),
                 refusal(&declared, &[]),
@@ -225,13 +225,24 @@ fn a_change_with_the_text_of_its_block_is_no_candidate() {
                 })
                 .collect(),
         };
-        edit.validate(&targets).map(|candidates| {
-            (candidates.into_iter())
+        edit.validate(&targets).map(|validated| {
+            let opens: Vec<_> = (validated.candidates.into_iter())
                 .map(|candidate| candidate.manuscript_block_id)
-                .collect::<Vec<_>>()
+                .collect();
+            let same: Vec<_> = (validated.refused.into_iter())
+                .map(|(block, refusal)| {
+                    assert_eq!(refusal, crate::LocationRefusal::SameText);
+                    block
+                })
+                .collect();
+            (opens, same)
         })
     };
     let refused = |rule| Err(ProposeEditRefusal::Validation(rule));
+    let opens = |opens: &[&str], same: &[&str]| {
+        let owned = |blocks: &[&str]| blocks.iter().map(|block| (*block).to_owned()).collect();
+        Ok::<(Vec<String>, Vec<String>), _>((owned(opens), owned(same)))
+    };
 
     assert_eq!(
         [
@@ -246,19 +257,23 @@ fn a_change_with_the_text_of_its_block_is_no_candidate() {
             kept(&[("block-1", "Text of block-1.\nRain.")]),
             kept(&[("candidate", "Text of candidate.")]),
             kept(&[("empty", "")]),
+            kept(&[("empty", "\n\n")]),
+            kept(&[("empty", "\nRain.\n")]),
             kept(&[("lines", "Rain.\nWind.")]),
             // An invalid call stays invalid.
             kept(&[("block-1", "Text of block-1."), ("block-9", "Rain.")]),
         ],
         [
-            refused(ProseChangeRefusal::NoChange),
-            refused(ProseChangeRefusal::NoChange),
-            Ok(vec!["block-2".to_owned()]),
-            Ok(vec!["block-1".to_owned()]),
-            Ok(vec!["block-1".to_owned()]),
-            Ok(vec!["candidate".to_owned()]),
-            Ok(vec!["empty".to_owned()]),
-            Ok(vec!["lines".to_owned()]),
+            refused(ProseChangeRefusal::SameText),
+            refused(ProseChangeRefusal::SameText),
+            opens(&["block-2"], &["block-1", "below-1"]),
+            opens(&["block-1"], &[]),
+            opens(&["block-1"], &[]),
+            opens(&["candidate"], &[]),
+            opens(&["empty"], &[]),
+            refused(ProseChangeRefusal::SameText),
+            opens(&["empty"], &[]),
+            opens(&["lines"], &[]),
             refused(ProseChangeRefusal::UndeclaredBlock),
         ]
     );

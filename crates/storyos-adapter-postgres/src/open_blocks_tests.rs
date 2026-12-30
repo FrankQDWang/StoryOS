@@ -755,7 +755,11 @@ async fn a_change_with_the_text_of_its_block_opens_no_suggestion() {
         calls,
         [
             (
-                vec![refused(0, "no_change", "it has no block change")],
+                vec![refused(
+                    0,
+                    "same_text",
+                    "each change gives its block the text that the block has now"
+                )],
                 vec![]
             ),
             (

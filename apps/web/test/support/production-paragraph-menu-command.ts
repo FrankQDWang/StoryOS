@@ -99,7 +99,7 @@ async function openRemovalCandidate(context: BrowserContext, origin: string, tit
 /**
  * The paragraph menu and its keys next to an open candidate, with the real Server. An Author Edit that names a Block with
  * an open candidate gets `conflicted` with `proposal_head_present`, so its row is disabled and its key does nothing:
- * 上移, 首行空两格, ⌘↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
+ * 上移, 首行空两格, ⌥⇧↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
  * that Block names the Block after it: the Server applies it, and the candidate stays.
  */
 export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {

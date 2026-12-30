@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { Editor } from "@tiptap/core";
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readManuscriptParagraphs } from "./manuscript-doc.ts";
+import { MANUSCRIPT_CLIPBOARD_TYPE } from "./manuscript-tiptap-adapter.ts";
 import { referenceLabel, selectionReferences, type ChapterOrder } from "./selection-reference.ts";
 import { copiedReferences, REFERENCE_CLIPBOARD_TYPE, type DraftReference } from "./selection-reference-draft.ts";
 
@@ -32,10 +33,14 @@ export function selectedEntries(editor: Editor, source: EditorReferenceSource,
   return entries;
 }
 
-/** A copy of the selection of the editor also gives its references to a paste in the composer. */
+/**
+ * A copy of the selection of the editor also gives its references to a paste in the composer, and tells a paste in the
+ * manuscript where it is from. It runs after the copy of the library, which clears the clipboard.
+ */
 export function useReferenceCopy(editor: Editor, source: EditorReferenceSource, tracked: Set<string>): void {
   useEffect(() => {
     const copy = (event: ClipboardEvent) => {
+      event.clipboardData?.setData(MANUSCRIPT_CLIPBOARD_TYPE, "1");
       const entries = selectedEntries(editor, source);
       if (entries.length > 0) {
         event.clipboardData?.setData(REFERENCE_CLIPBOARD_TYPE, copiedReferences(source.scope, tracked, entries,

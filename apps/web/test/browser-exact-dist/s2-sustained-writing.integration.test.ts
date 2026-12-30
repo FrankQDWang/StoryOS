@@ -78,11 +78,7 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
     await applyTrustedInput({ operation: "enter" });
     await expect.poll(() => editor.querySelectorAll("p").length, { timeout: 10_000 }).toBe(2);
     revision = await waitSaved(root, revision);
-    // The new paragraph shows the default first line: one Backspace makes it flush, and the next one joins (ADR 0126).
-    await applyTrustedInput({ operation: "backspace" });
-    await expect.poll(() => editor.querySelectorAll("p")[1]?.getAttribute("data-first-line"), { timeout: 10_000 })
-      .toBe("flush");
-    revision = await waitSaved(root, revision);
+    // The new paragraph is empty and has no first line of its own, so one Backspace removes it.
     await applyTrustedInput({ operation: "backspace" });
     await expect.poll(() => editor.querySelectorAll("p").length, { timeout: 10_000 }).toBe(1);
     revision = await waitSaved(root, revision);
@@ -101,7 +97,7 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
     authorEditRequests: authorEdits.length,
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
-    authorEditRequests: ROUNDS * (PHRASES.length + 4),
+    authorEditRequests: ROUNDS * (PHRASES.length + 3),
     text: ["我们写作。".repeat(ROUNDS)],
   });
 });
