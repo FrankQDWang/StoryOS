@@ -584,8 +584,8 @@ function ProjectEditorView({
     || entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
   const structureRuns = () => structureInFlightRef.current || removalWaits();
   // The Server does not have the Chapter before the answer of its restore.
-  const restoreWaits = (chapterId: string, entries = authorQueue.snapshot().entries) =>
-    entries.some((entry) => isCommand(entry) && entry.act.kind === "restore" && entry.act.target === chapterId);
+  const restoreWaits = (chapterId: string) => authorQueue.snapshot().entries.some((entry) =>
+    isCommand(entry) && entry.act.kind === "restore" && entry.act.target === chapterId);
   // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen.
   const undoOpensRef = useRef<object>(undefined);
   useEffect(() => () => { undoOpensRef.current = undefined; }, []);
@@ -1356,7 +1356,7 @@ function ProjectEditorView({
   // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
     if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureInFlightRef.current || removalWaits(entriesBeforeOpen())
-      || restoreWaits(arriving.chapterId, entriesBeforeOpen()) || decisionsHold() || undoRuns(entriesBeforeOpen())
+      || decisionsHold() || undoRuns(entriesBeforeOpen())
       || undoOpensRef.current !== undefined || catchUpRef.current !== undefined
       || state.editor.kind !== "editor-ready" || writing === undefined || !editsProject(projectId)) return;
     // The ⌘Z that showed it changed nothing, and the author typed nothing in it.

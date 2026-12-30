@@ -304,16 +304,23 @@ it.each(["the restore of another tab", "another change of the tree", "a refusal"
   expect([titles(), sentence()]).toEqual([NAMES, undefined]);
 });
 
-it("opens another Chapter at a click during a restore, and the restored one after the answer", async () => {
+it.each(["after", "during"])("opens another Chapter at a click during a restore, and the restored one at a click %s that open", async (time) => {
   const workspace = await page();
   await deletes(CHAPTER_C);
   await quiet();
   workspace.server.hold(restoreOf(CHAPTER_C));
   await click("[data-undo-delete]");
   await expect.poll(() => workspace.server.isHeld(restoreOf(CHAPTER_C))).toBe(true);
+  if (time === "during") workspace.server.hold(SWITCH);
   await userEvent.click(workspace.button(CHAPTER_B));
+  if (time === "during") {
+    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+    // The switch in progress goes to no Chapter that the Server does not have.
+    await userEvent.click(workspace.button(CHAPTER_C));
+    workspace.server.release(SWITCH);
+  }
   await expect.poll(workspace.ready).toMatchObject({ title: "Chapter B", body: "Beta", editable: true });
-  await userEvent.click(workspace.button(CHAPTER_C));
+  if (time === "after") await userEvent.click(workspace.button(CHAPTER_C));
   await frames(5);
   expect([workspace.shown().title, workspace.server.isHeld(restoreOf(CHAPTER_C)), sentence()]).toEqual(["Chapter B", true, undefined]);
   workspace.server.release(restoreOf(CHAPTER_C));
