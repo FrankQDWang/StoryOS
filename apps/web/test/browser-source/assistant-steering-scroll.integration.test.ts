@@ -5,6 +5,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { PIN_TOP } from "../../src/question-pin.tsx";
+import { readRunControl } from "../../src/run-control-intent.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -106,8 +107,6 @@ async function openPanel(kept: string | undefined) {
     /** The number of shown results of all exchanges. */
     results: () => host.querySelectorAll(".assistant-result").length,
     status: () => host.querySelector("[role=status]")?.textContent ?? null,
-    /** The name of the run control of the composer. It is not there while a run control waits for its reply. */
-    control: () => host.querySelector(".composer-actions button")?.getAttribute("aria-label") ?? null,
     releaseSteer: () => releaseSteer(),
     collapse: () => render(true),
     expand: () => render(false),
@@ -166,8 +165,9 @@ it.each([
     await expect.poll(panel.shown).toBe(true);
   }
   panel.releaseSteer();
-  // The run control comes back after the reply in each order, and the reply shows no sentence (#2501).
-  await expect.poll(() => [panel.control() !== null, panel.status()]).toEqual([true, null]);
+  // The page took the reply, and the panel has the input. The reply shows no sentence (#2501).
+  await expect.poll(() => readRunControl(scope) === undefined && panel.shown()).toBe(true);
+  expect(panel.status()).toBe(null);
   if (collapsed) await panel.expand();
 
   // With no result, the input is at the bottom, as a sent request is. Else it is at the place of the question at the

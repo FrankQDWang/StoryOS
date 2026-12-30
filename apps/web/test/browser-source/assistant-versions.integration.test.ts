@@ -713,8 +713,7 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
     await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
     let answering = steering;
     if (order.endsWith("after a reload")) {
-      // The record of 新对话 reads the Run that it keeps, and the composer sends the stored control again.
-      panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
+      // The record of 新对话 reads no Run, and the composer sends the stored control again.
       answering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
       await expect.poll(() => answering.state.asked).toBe(true);
@@ -726,11 +725,7 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
       : (JSON.parse(storedControl() ?? "null") as { resend?: boolean } | null)?.resend === true
         && storedControl() !== sent).toBe(true);
     await act(async () => { await Promise.resolve(); });
-    if (order === "conflicted, then a reload") {
-      panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
-      await panel.reload();
-      await expect.poll(() => panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
-    }
+    if (order === "conflicted, then a reload") await panel.reload();
     await act(async () => { await Promise.resolve(); });
     const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
       { guidance?: unknown } | null;

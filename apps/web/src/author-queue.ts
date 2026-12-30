@@ -44,13 +44,15 @@ export interface DecisionEntry {
   phase: "waits" | "released" | "applied" | "back";
   /** The answer of an applied Acceptance: its parts, its Revision, and the Revision that the page showed then. */
   accepted?: { readonly operationIds: readonly string[]; readonly revisionId: string; readonly shownRevisionId: string } | undefined;
-  /** Runs one time at its result, or when it goes with none. */
-  ended: (applied: boolean) => void;
+  /** Runs one time at its result, or when it goes with none. `gone`: ⌘Z took it back before its command. */
+  ended: (end: WorkEnd) => void;
 }
 /** The display that shows the page now: it does a decision at its turn, and shows the ones that end before their turn. */
 export interface DecisionView {
   run: (entry: DecisionEntry) => Promise<void>;
   dropped: (entries: readonly DecisionEntry[]) => void;
+  /** The Arriving Chapter. A decision on it waits for the display of its open. */
+  arriving?: string | undefined;
 }
 /** One press of ⌘Z or ⇧⌘Z that needs the Server, or the candidate that an earlier entry gives back. */
 export interface UndoEntry {
@@ -203,6 +205,8 @@ export interface AuthorQueue {
   deciding: (view: DecisionView) => () => void;
   /** `action` is the Author Action of an applied decision. */
   change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">, action?: string | null) => void;
+  /** Takes out a decision that waits for the open of its Chapter. */
+  dropDecision: (key: string, end: WorkEnd) => void;
   /** Ends each decision whose turn did not come. */
   dropDecisions: () => void;
   /** Adds a press of ⌘Z or ⇧⌘Z. It leaves the queue at `dropUndo`, or at the end of the function of `undoing`. */
@@ -238,11 +242,26 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
   let goes = false;
   let view: QueueView | undefined;
   let decider: DecisionView | undefined;
+  let asksAgain = () => {};
   let undoer: ((entry: UndoEntry | AskEntry) => Promise<void>) | undefined;
   let turn: string | undefined;
   const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
-  const tell = () => { for (const listener of [...listeners]) listener(); };
+  const tell = () => {
+    asksAgain();
+    for (const listener of [...listeners]) listener();
+  };
+  const showsWith = (next: DecisionView | undefined) => {
+    decider = next;
+    asksAgain();
+  };
+  /**
+   * The decision `entry` waits only while it is in the queue and the display that shows now has its Chapter as the arriving one.
+   * Each change of the queue and of the display asks again. At a draw, the next view is there before the answer.
+   */
+  const waitsForOpen = async (entry: DecisionEntry) => {
+    while (state.entries.includes(entry) && decider?.arriving === entry.act.chapterId) await new Promise<void>((ask) => { asksAgain = ask; });
+  };
 
   const dropUndo: AuthorQueue["dropUndo"] = (key, end) => {
     const entry = state.entries.filter(isUndo).find((each) => each.key === key);
@@ -361,10 +380,10 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       : { kind: failure, treeRead, lost: "error" in tries && tries.lost ? sent : undefined }, now);
   };
   /** The one end of each decision, also of one that no view did. */
-  const endDecision = ({ key }: DecisionEntry, applied: boolean) => {
+  const endDecision = ({ key }: DecisionEntry, end: WorkEnd) => {
     const entry = state.entries.filter(isDecision).find((each) => each.key === key);
-    if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(applied);
-    if (!applied) undosGo(key, undefined);
+    if (entry?.phase === "waits" || entry?.phase === "released") entry.ended(end);
+    if (end !== "saved") undosGo(key, undefined);
   };
   /** The steps around an entry ended. */
   const rests = () => {
@@ -390,8 +409,10 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
         continue;
       }
       if (isDecision(entry)) {
+        await waitsForOpen(entry);
+        if (!state.entries.includes(entry)) continue;
         await decider?.run(entry).catch(() => {});
-        endDecision(entry, false);
+        endDecision(entry, "not_saved");
         state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
         entry.text.end();
         rests();
@@ -449,13 +470,13 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     },
     decide: (act, text, ended) => { enter({ act, text, key: newKey(), place: nextPlace(), phase: "waits", ended }); },
     deciding: (next) => {
-      decider = next;
-      return () => { if (decider === next) decider = undefined; };
+      showsWith(next);
+      return () => { if (decider === next) showsWith(undefined); };
     },
     change: (key, change, action) => {
       const entry = state.entries.filter(isDecision).find((each) => each.key === key);
       if (entry === undefined) return;
-      if (change.phase === "applied" || change.phase === "back") endDecision(entry, change.phase === "applied");
+      if (change.phase === "applied" || change.phase === "back") endDecision(entry, change.phase === "applied" ? "saved" : "not_saved");
       if (change.phase === "applied") undosGo(key, action);
       state = { ...state, entries: state.entries.map((each) => each === entry ? { ...entry, ...change } : each) };
       tell();
@@ -481,9 +502,17 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     dropUndos: (since) => {
       for (const entry of state.entries.filter(isUndo)) if (entry.key !== turn && (since === undefined || entry.since === since)) dropUndo(entry.key, "not_saved");
     },
+    dropDecision: (key, end) => {
+      const entry = state.entries.filter(isDecision).find((each) => each.key === key);
+      if (entry === undefined) return;
+      endDecision(entry, end);
+      state = { ...state, entries: state.entries.filter((each) => each.key !== key) };
+      entry.text.end();
+      rests();
+    },
     dropDecisions: () => {
       const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
-      for (const entry of dropped) endDecision(entry, false);
+      for (const entry of dropped) endDecision(entry, "not_saved");
       state = { ...state, entries: state.entries.filter((entry) => !isDecision(entry) || entry.key === turn) };
       for (const { text } of dropped) text.end();
       decider?.dropped(dropped);

@@ -58,12 +58,13 @@ import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
-import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, pressNewChapter, saveStateWith, useArrivals }
+import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, decisionsOn, pressNewChapter, saveStateWith, useArrivals }
   from "./arriving-chapter.tsx";
 import { createRetryPauses, type RetryPauses } from "./retry-pauses.ts";
 import {
   ArrivingEditor,
   BlockProposalDisplay,
+  NOT_SENT_SENTENCE,
 } from "./block-proposal-display.tsx";
 import type { DecisionSentenceStore, ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
@@ -566,8 +567,8 @@ function ProjectEditorView({
   // The current Chapter changes.
   const structureInFlightRef = useRef(false);
   // That, or a delete waits in the queue or runs.
-  const deleteWaits = () => deleteRunsRef.current
-    || authorQueue.snapshot().entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
+  const deleteWaits = (entries = authorQueue.snapshot().entries) => deleteRunsRef.current
+    || entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
   const structureRuns = () => structureInFlightRef.current || deleteWaits();
   // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen.
   const undoOpensRef = useRef<object>(undefined);
@@ -992,7 +993,7 @@ function ProjectEditorView({
   // a search result: the editor of its Chapter selects it.
   // A selection in the contents while a structure command or a switch works replaces only the Arriving Chapter of a switch.
   const takesSelection = () => !structureRuns() || newestRef.current !== undefined;
-  const undoRuns = () => undosOf(authorQueue.snapshot().entries).length > 0;
+  const undoRuns = (entries = authorQueue.snapshot().entries) => undosOf(entries).length > 0;
   /** Shows the Chapter that the author selected. The open one has its text in the page, also one with letters that wait. */
   const arrives = (chapterId: string, ofUndo = false) => {
     arrivals.show({ chapterId, ofUndo, title: chapterNames.get(chapterId) ?? copies.get(chapterId)?.title ?? "", copies,
@@ -1054,13 +1055,25 @@ function ProjectEditorView({
     }
     return switchTo({ chapterId, contents, editorSessionId: state.editor.session.editor_session.editor_session_id, writing });
   };
+  /** The entries before the first decision that waits for the open of the Arriving Chapter. The open cannot wait for a later one. */
+  const entriesBeforeOpen = () => {
+    const { entries } = authorQueue.snapshot();
+    const [first] = decisionsOn(authorQueue, arrivals.now()?.chapterId);
+    return first === undefined ? entries : entries.slice(0, entries.indexOf(first));
+  };
   /** A selection waits for the decisions before it, and for the letters that wait for an act before them. */
   const decisionsHold = () => editorState.kind === "editor-ready"
-    && authorQueue.snapshot().entries.some((entry) => isDecision(entry) && entry.phase === "waits" || isWork(entry) && editorState.texts.waitsForAct);
+    && entriesBeforeOpen().some((entry) => isDecision(entry) && entry.phase === "waits" || isWork(entry) && editorState.texts.waitsForAct);
   /** Writes the settled base of the Chapter that the tab leaves. */
   const keepsCopy = (settled: PendingEditProjection) => {
     copies.write(currentChapterId, { title: selectedChapter.chapter.title,
       revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
+    // The page can have no read from after the last letter in a candidate. A later version of the assistant is not of the author.
+    const candidates = writing?.snapshot().candidates;
+    copies.dropSuggestions(({ proposal_id, revision_id, operations }) => operations.some(({ operation_id, candidate_text }) => {
+      const own = candidates?.get(`${proposal_id}:${operation_id}`);
+      return own?.revisions.includes(revision_id) === true && own.text !== candidate_text;
+    }));
   };
   const switchTo = ({ chapterId, contents, editorSessionId, writing }: { chapterId: string; contents: boolean;
     editorSessionId: string; writing: EditorSessionWritingController }): Promise<boolean> => {
@@ -1293,10 +1306,17 @@ function ProjectEditorView({
     return act && pressNewChapter(act, toField);
   };
   const openWaitsRef = useRef(false);
+  const decisionNotSent = () => setShownSentence((current) => current?.text.endsWith(NOT_SENT_SENTENCE) === true ? current
+    : { text: `${current?.text ?? chapterSwitchRecoveryMessage("unavailable")}${NOT_SENT_SENTENCE}`, untilAct: current?.untilAct ?? true });
   const [, setOpenTries] = useState(0);
   // One lost answer does not take the letters off the page, so the open goes again after the pause of a save.
   const openFailed = async (missing: boolean) => {
     const shown = arrivals.now();
+    const waiting = decisionsOn(authorQueue, shown?.chapterId);
+    if (waiting.length > 0 && (missing || shown?.opensAgain() !== true)) {
+      decisionNotSent();
+      for (const { key } of waiting) authorQueue.dropDecision(key, "not_saved");
+    }
     if (missing || shown?.hasInput() !== true) {
       choiceFails();
       // With no copy the earlier text showed, and the author can have moved the caret in it.
@@ -1314,7 +1334,8 @@ function ProjectEditorView({
   // The Arriving Chapter opens when the Server has it and no other step runs. Each of these waits ends with a draw: the queue tells the
   // end of its entries, `openFailed` counts, and each other step gives a new part or a sentence.
   useEffect(() => {
-    if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureRuns() || decisionsHold() || undoRuns()
+    if (arriving === undefined || !arrivals.opens || openWaitsRef.current || structureInFlightRef.current || deleteWaits(entriesBeforeOpen())
+      || decisionsHold() || undoRuns(entriesBeforeOpen())
       || undoOpensRef.current !== undefined || catchUpRef.current !== undefined
       || state.editor.kind !== "editor-ready" || writing === undefined || !editsProject(projectId)) return;
     // The ⌘Z that showed it changed nothing, and the author typed nothing in it.
@@ -1542,6 +1563,8 @@ function ProjectEditorView({
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
           arriving={arriving && { ...arrivingView(arriving, editorBlocks),
+            ...shownText === undefined ? {} : { chapterId: shownText.chapterId, revisionId: copies.get(shownText.chapterId)?.revisionId,
+              suggestions: copies.suggestions(shownText.chapterId) },
             ...shownText?.selected === true ? { lastPlace: lastPlaceIn(shownText.chapterId),
               place: place?.chapterId === shownText.chapterId ? place : undefined } : {} }}
           historyControls={historyControls}
@@ -1576,12 +1599,16 @@ function ProjectEditorView({
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           sentenceStore={decisionSentenceStore}
+          suggestions={copies.suggestions(selectedChapter.chapter.chapter_id)}
+          onSuggestionsRead={(read) => { copies.keepSuggestions(selectedChapter.chapter.chapter_id, read); }}
+          onSuggestionsDrop={copies.dropSuggestions}
+          onNotSent={(chapterId) => { if (chapterName(shownTree, chapterId) !== undefined) decisionNotSent(); }}
           onSuggestionsChange={() => {
             copies.proposalsChanged();
           }}
           shownWork={shownWork}
           decisions={authorQueue}
-          onDecisionPress={() => { actBegins({ ofChapter: selectedChapter.chapter.chapter_id }); }}
+          onDecisionPress={(ofChapter) => { actBegins({ ofChapter }); }}
           installs={async (accepted, removed) => {
             const session = await acceptedSession(state, accepted);
             // An open IME composition keeps its text and its place, so the new text of the Chapter waits for its end.

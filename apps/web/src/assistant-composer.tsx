@@ -3,10 +3,11 @@ import type { ProjectAssistanceModel, ProjectScope, SkillCatalogEntry, SkillPack
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, PanelSend, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
 import type { HeldSend, RecordRun } from "./assistant-request-record.ts";
+import type { RunIds } from "./message-send.ts";
 import { REGENERATE_FAILED_SENTENCE } from "./assistant-versions.ts";
 import { settledRun } from "./assistant-run-outcome.ts";
-import { clearResendRunControl, clearRunControl, freezeRunControl, readRunControl, saveRunControl,
-  submitRunControl, type RunControlIntent } from "./run-control-intent.ts";
+import { clearResendRunControl, clearRunControl, CONTROL_LATE_SENTENCE, CONTROL_REFUSED_SENTENCE, CONTROL_UNREAD_SENTENCE,
+  freezeRunControl, readRunControl, saveRunControl, submitRunControl, type RunControlIntent } from "./run-control-intent.ts";
 import { historicalAcknowledgementUnavailable, HISTORICAL_ACKNOWLEDGEMENT_MESSAGE }
   from "./historical-acknowledgement.ts";
 import {
@@ -77,9 +78,9 @@ function cardToField(scope: ProjectScope) {
   saveRunControl(own);
 }
 
-export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStatus, onNoConnection,
-  onGuidanceRetained, onReveal }: {
+export function AssistantComposer({ context, available, sending, stopping = false, starting = false, current, run, skills, model,
+  chosen, regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStopRun,
+  onStopsGoOn, onStatus, onNoConnection, onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
@@ -89,6 +90,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   toEnd?: ReactNode;
   available: boolean;
   sending: boolean;
+  /** `RequestSnapshot.stopping`: a message waits for the end of the stopped Run, and it is no steering input. */
+  stopping?: boolean;
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
   starting?: boolean;
   current?: ConversationSelection | undefined;
@@ -119,6 +122,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onRunControl: (runId?: string) => { refresh: () => Promise<void>; shown: () => boolean; selected: () => boolean };
   /** Tells whether a run control waits for its answer or holds a message to send again. No branch starts then. */
   onControlHeld?: (held: boolean) => void;
+  /** 停止 of a Run. */
+  onStopRun: (run: RunIds) => void;
+  /** Goes on with each 停止 of an earlier page view. */
+  onStopsGoOn: () => void;
   onStatus: (status: string) => void;
   /** Tells whether a steering input has no answer of the Server for a long time. */
   onNoConnection?: (long: boolean) => void;
@@ -131,13 +138,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const [message, latestMessage, setMessage] = useNewestState("");
   const [pending, setPending] = useState<RunControlIntent | undefined>(() => {
     const stored = context === undefined ? undefined : readRunControl(context.scope);
-    return stored?.kind === "guidance" && stored.resend === true ? undefined : stored;
+    return stored?.kind === "cancel" || (stored?.kind === "guidance" && stored.resend === true) ? undefined : stored;
   });
   // The run control in progress, from its press to the read of its Run.
   const [busy, setBusy] = useState<RunControlIntent["kind"]>();
-  // The tries of the run control, and the end of its request on the way. `again`: the first try got no answer.
+  // The tries of the run control, and the end of its request on the way.
   const controlTries = useRef<{ loop: AbortController; request: AbortController }>(undefined);
-  const [again, setAgain] = useState(false);
   // A guidance that arrived after its Run settled. It goes as the next AgentRun.
   const [resend, setResend] = useState<Extract<RunControlIntent, { kind: "guidance" }>>();
   // A guidance that waited for its resend when the page reloaded. The author sends it again.
@@ -158,7 +164,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const edited = useRef(false);
   const known = run !== undefined && run.run_id === current?.runId
     && run.conversation_id === current.conversationId;
-  const active = known && !settledRun(run);
+  // The Run of the view works, and a message is a steering input of it.
+  const active = known && !settledRun(run) && !stopping;
+  // The next message can go: the page has the Run before it, or it starts a new Conversation.
+  const hasPlace = known || current === undefined || current.conversationChoice === "new";
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
   // text. The send button does not show during the wait.
@@ -174,7 +183,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so a failure gives back only the Skills of that message. The menu and the Skill list
   // have one place above the composer, so the list shows no entry while the menu is open.
-  const takesSkill = context !== undefined && !active && (current === undefined || known) && !sending
+  const takesSkill = context !== undefined && !active && hasPlace && !sending
     && waiting === undefined;
   /** An edit of the author: a key, a Skill, or the text of a card that closed. */
   const authorEdit = () => {
@@ -194,10 +203,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // A new Run, and a steering input with a Selection Reference, need the saved text. A stop, and a steering input with no
   // reference, do not wait for the save: their requests have no Chapter and no revision.
   const readOnly = useReadOnlyTab();
+  // The other reason for the wait: the end of the Run after 停止.
+  const goesNow = context?.canSubmit === true && !stopping;
   const canSendWith = (references: number) => active
     ? free && context.chapterId !== undefined && waiting === undefined
       && (context.canSubmit || (context.waitsForSave === true && references === 0))
-    : free && (context.canSubmit || canWait) && context.chapterId !== undefined && (current === undefined || known)
+    : free && (context.canSubmit || canWait) && context.chapterId !== undefined && hasPlace
       && waiting === undefined;
   const canSend = canSendWith(draftReferences.length);
   // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
@@ -210,7 +221,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
   // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
   const open = control !== undefined || starting || busy !== undefined || pending !== undefined || waiting !== undefined
-    || active;
+    || active || stopping;
   // The button that goes gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
@@ -227,16 +238,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
       && latestMessage.current.trim() !== intent.request.steer_agent_run_input.author_message.text;
     setPending(intent);
     setBusy(intent.kind);
-    setAgain(false);
     const tries = { loop: new AbortController(), request: new AbortController() };
     controlTries.current = tries;
-    say("正在确认任务操作…");
+    say("");
     try {
-      const end = await untilAnswered((fetchImpl) => submitRunControl({ ...context, fetchImpl }, intent)
-        .catch((error: unknown) => {
-          if (controlTries.current === tries) setAgain(true);
-          throw error;
-        }), { fetchImpl: context.fetchImpl, signal: tries.loop.signal, request: tries.request.signal, first: !recovered });
+      const end = await untilAnswered((fetchImpl) => submitRunControl({ ...context, fetchImpl }, intent),
+        { fetchImpl: context.fetchImpl, signal: tries.loop.signal, request: tries.request.signal, first: !recovered });
       // The next composer sends the same stored command again, and only it uses the answer.
       if (end === undefined) return;
       if ("error" in end) throw end.error;
@@ -270,7 +277,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         if (!alive.current) return;
         if (response.effect.kind === "conflicted") cardBack(intent);
         say(response.effect.kind === "conflicted" && intent.kind === "guidance"
-          ? "消息未发送，任务状态暂不可读取。请稍后重新发送。" : "操作已确认，任务状态暂不可读取。请稍后检查。");
+          ? "消息未发送，任务状态暂不可读取。请稍后重新发送。" : CONTROL_UNREAD_SENTENCE);
         return;
       }
       if (!alive.current) return;
@@ -290,9 +297,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
         say("");
         return;
       }
-      // A retained steering input has no sentence: its bubble shows at its place in the work (#2501). The turn of a
-      // cancelled Run has its sentence.
-      onStatus(response.effect.kind === "conflicted" ? "任务已结束，这次操作未执行。"
+      // A retained steering input has no sentence: its bubble shows at its place in the work (#2501).
+      onStatus(response.effect.kind === "conflicted" ? CONTROL_LATE_SENTENCE
         : intent.kind === "pause" ? "任务已暂停，候选文字保持原样。" : "");
     } catch (error) {
       if (!alive.current) return;
@@ -301,7 +307,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       clearRunControl(intent);
       cardBack(intent);
       setPending(undefined);
-      say(historical ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "这次操作未被接收。请检查当前任务和写作权限。");
+      say(historical ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : CONTROL_REFUSED_SENTENCE);
     } finally {
       if (alive.current && controlTries.current === tries) setBusy(undefined);
     }
@@ -327,13 +333,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const works = active ? run : pending?.kind === "guidance" && !(known && settledRun(run))
       ? { run_id: pending.runId, conversation_id: pending.conversationId } : undefined;
     if (pending?.kind === "guidance") endControl(pending);
-    if (context !== undefined && works !== undefined) startControl(freezeRunControl(context, works, { kind: "cancel" }));
+    if (works !== undefined) onStopRun(works);
   };
-  // The Run Watch can tell the end of the Run before the answer of 停止.
-  const settled = known && settledRun(run) ? run.run_id : undefined;
-  useEffect(() => {
-    if (again && pending !== undefined && pending.kind !== "guidance" && pending.runId === settled) endControl(pending);
-  }, [again, pending, settled]);
   const noConnection = useLasts(busy === "guidance" && pending !== undefined, LONG_SAVE_MS);
   useEffect(() => {
     if (!noConnection || !onRunControl(pending?.runId).selected()) return;
@@ -433,7 +434,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     setResend(undefined);
     const intent = resend;
     if (overtaken(intent)) {
-      onStatus("任务已结束，这次操作未执行。");
+      onStatus(CONTROL_LATE_SENTENCE);
       return;
     }
     const input = intent.request.steer_agent_run_input;
@@ -453,10 +454,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
-    if (!unsent || (current !== undefined && !known)) return;
+    if (!unsent || !hasPlace) return;
     setUnsent(false);
     onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
-  }, [unsent, known]);
+  }, [unsent, hasPlace]);
   // The one step that puts text of another place into the field: at the start of the composer the draft of the Project
   // (message-draft.ts) and the text of a steering input that waits for its resend, and later each kept text
   // (composer-port.ts). A message that did not go is before the text of the field, and the text of a card that closed is
@@ -501,6 +502,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => {
     if (context === undefined || recovered.current || !available || readOnly) return;
     recovered.current = true;
+    onStopsGoOn();
     setUnloaded(false);
     const stored = readRunControl(context.scope);
     // The text of a guidance is in the field. Its references stay in the draft until the panel records the request.
@@ -522,7 +524,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       return true;
     }
     const sent = card ? undefined : skillsOf(picker.selected);
-    if (!context.canSubmit) {
+    if (!goesNow) {
       // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
       // send.
       return hold(text.trim(), text, references, sent, card, read);
@@ -626,7 +628,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (taken.current === undefined) return;
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
     const sameChapter = context?.chapterId === waiting.chapterId;
-    if (context?.canSubmit !== true && canWait && selected && sameChapter) return;
+    const waits = context?.canSubmit === true ? stopping : canWait;
+    if (waits && selected && sameChapter) return;
     setWaiting(undefined);
     const again = waiting.regenerate === true;
     if (context?.canSubmit === true && !active && selected && sameChapter && onSend({ message: waiting.text, onAdmitted: admitted,
@@ -637,7 +640,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     giveBack();
     // A message goes back into the input with no sentence. A 重新生成 has nothing to give back, so it says so.
     if (again && selected) onStatus(REGENERATE_FAILED_SENTENCE);
-  }, [waiting, context?.canSubmit, context?.chapterId, canWait, active, current]);
+  }, [waiting, context?.canSubmit, context?.chapterId, canWait, stopping, active, current]);
 
   // After a reload, the references of a send with no answer are only in its record.
   const sentKeys = onStopSend !== undefined && current?.runId === undefined ? current?.referenceKeys ?? [] : [];

@@ -896,11 +896,18 @@ it("gives no focus and no caret of a click in the Arriving Chapter to the editor
       focus: false });
   });
 
+/** Waits until the copy of Chapter B has its open suggestion. */
+async function copiedSuggestion({ server }: Workspace) {
+  await expect.poll(() => server.answered.includes(`GET ${P}/proposals/${PROPOSAL}`)).toBe(true);
+  await frames(2);
+}
+
 it("accepts no input in an Arriving Chapter whose copy does not have the fact of no open suggestion", async () => {
   const workspace = await openWorkspace((server) => {
     server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000000474";
   });
   await workspace.copy(CHAPTER_B);
+  await copiedSuggestion(workspace);
   workspace.server.hold(READ_B);
   const before = workspace.server.requests.length;
 
@@ -917,8 +924,9 @@ it("accepts no input in an Arriving Chapter whose copy does not have the fact of
 
   await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(),
     save: workspace.saveState() })).toEqual({ ...READY, footer: "", save: "saved" });
-  // The copy has no fact, so the switch reads the open suggestions again with its Chapter read (#1934).
-  await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
+  // The copy has no fact, so the switch reads the open suggestions again with its Chapter read (#1934). The read of the
+  // Proposal has no answer.
+  await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B, `GET ${P}/proposals/${PROPOSAL}`, SWITCH, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, `GET ${P}/proposals/${PROPOSAL}`]);
   expect(typed).toEqual({ ...READY, editable: false, fact: "false", save: "saved", footer: OPENING });
 });
@@ -1054,6 +1062,7 @@ it("keeps the focus and the caret of a click in an Arriving Chapter with no lett
       server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000000474";
     });
     await workspace.copy(CHAPTER_B);
+    await copiedSuggestion(workspace);
     workspace.stopIdle();
     workspace.server.hold(READ_B);
     workspace.server.hold(openProposals(CHAPTER_B));

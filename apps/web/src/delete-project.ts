@@ -18,6 +18,7 @@ import { stoppedMessageKey } from "./message-send.ts";
 import { leaveEdit } from "./project-edit-lock.ts";
 import { reasoningEffortKey } from "./reasoning-effort-choice.ts";
 import { runControlKey } from "./run-control-intent.ts";
+import { runStopsKey } from "./run-stops.ts";
 import { selectionReferencesKey } from "./selection-reference-draft.ts";
 
 const inFlightDeletes = new Map<string, CommandFlight>();
@@ -65,7 +66,7 @@ export async function deleteOwnedProject(options: {
 export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalThis.indexedDB): void {
   try {
     // An earlier client kept the name of the Session in `sessionStorage`.
-    for (const key of [proseRequestKey, stoppedMessageKey, runControlKey, selectionReferencesKey, messageDraftKey,
+    for (const key of [proseRequestKey, stoppedMessageKey, runControlKey, runStopsKey, selectionReferencesKey, messageDraftKey,
       activeSessionKey]) {
       globalThis.sessionStorage?.removeItem(key(scope));
     }

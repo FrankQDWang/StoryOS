@@ -1,8 +1,10 @@
 import type {
+  BlockProposalInspect,
   GetChapterResponse,
   ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readOpenProposalList } from "./open-proposal-list.ts";
+import { readProposal } from "./proposal-read-cache.ts";
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
 import type { ProjectActivityEvent } from "./editor-types.ts";
@@ -18,7 +20,7 @@ export interface ChapterText {
   readonly blocks: readonly ManuscriptParagraph[];
 }
 
-/** A copy of a Chapter in the tab. It is not authority: only the display of an Arriving Chapter uses it (ADR 0168). */
+/** A copy of a Chapter in the tab. It is not authority: an Arriving Chapter shows it, and the open corrects it (ADR 0168). */
 export interface ChapterCopy extends ChapterText {
   /** The tab knows that the Chapter has no open suggestion. */
   readonly noOpenSuggestion: boolean;
@@ -42,8 +44,17 @@ export interface ChapterCopies {
   suggestionRead(chapterId: string): (heads: readonly string[] | undefined) => void;
   /** False when the last complete list of the open suggestions of the Chapter does not have the Proposal. */
   canBeOpen(chapterId: string, proposalId: string): boolean;
-  /** Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. */
+  /**
+   * Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. It then reads
+   * each Proposal of a complete list whose Revision the copy does not have.
+   */
   readSuggestions(chapterId: string): Promise<void>;
+  /** The open suggestions of the last complete read, for the cards of an Arriving Chapter and the start of its display. */
+  suggestions(chapterId: string): readonly BlockProposalInspect[] | undefined;
+  /** Keeps all open suggestions of a Chapter, in the place of the earlier ones. */
+  keepSuggestions(chapterId: string, proposals: readonly BlockProposalInspect[]): void;
+  /** Takes each Proposal that `changed` names out, for example at the end of a decision. A read in flight does not keep it. */
+  dropSuggestions(changed: (proposal: BlockProposalInspect) => boolean): void;
   /** The tab learned of a new or changed Proposal of the Project. */
   proposalsChanged(): void;
   /**
@@ -100,6 +111,15 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
   const noSuggestion = new Set<string>();
   // The Proposals of the last complete list of each Chapter.
   const lists = new Map<string, string>();
+  const suggestions = new Map<string, readonly BlockProposalInspect[]>();
+  // The number of the last set of each Chapter. A read or a list that started before it changes nothing.
+  let sets = 0;
+  const lastSet = new Map<string, number>();
+  const nextSet = () => { sets += 1; return sets; };
+  // What `dropSuggestions` took out during each read in flight, whose answers can be from before it.
+  const endedInRead = new Set<((proposal: BlockProposalInspect) => boolean)[]>();
+  // The Proposals of one Chapter at a time, so the copies start no more reads at one time than the display of a Chapter.
+  let proposalReads: Promise<void> = Promise.resolve();
   const listeners = new Set<() => void>();
   let version = 0;
   const changed = () => {
@@ -111,6 +131,22 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
   // Each Proposal change starts a new epoch. A read of an earlier epoch records no fact.
   let epoch = 0;
   let closed = false;
+  /** `undefined`: the last list was not complete. */
+  const setSuggestions = (chapterId: string, proposals: readonly BlockProposalInspect[] | undefined, own: number) => {
+    if (closed || own < (lastSet.get(chapterId) ?? 0)) return;
+    lastSet.set(chapterId, own);
+    if (proposals === undefined) suggestions.delete(chapterId);
+    else suggestions.set(chapterId, proposals);
+    changed();
+  };
+  /** Reads and records the list of the open suggestions of a Chapter. */
+  const readList = async (chapterId: string) => {
+    const record = copies.suggestionRead(chapterId);
+    const listed = await readOpenProposalList(scope, chapterId, baseUrl, fetchImpl);
+    if (listed.kind !== "listed") return undefined;
+    record(listed.complete ? listed.heads : undefined);
+    return listed;
+  };
   const copies: ChapterCopies = {
     get(chapterId) {
       const text = texts.get(chapterId);
@@ -136,8 +172,10 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
         const list = heads === undefined ? undefined : [...heads].sort().join("|");
         // A Proposal can have a target in more than one Chapter, so a new list removes the fact from each copy.
         if (list === undefined || list !== (lists.get(chapterId) ?? "")) copies.proposalsChanged();
-        if (list === undefined) lists.delete(chapterId);
-        else lists.set(chapterId, list);
+        if (list === undefined) {
+          lists.delete(chapterId);
+          setSuggestions(chapterId, undefined, nextSet());
+        } else lists.set(chapterId, list);
         if (list === "") noSuggestion.add(chapterId);
         changed();
       };
@@ -145,10 +183,32 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
     canBeOpen: (chapterId, proposalId) =>
       lists.get(chapterId)?.split("|").some((head) => head.startsWith(`${proposalId}@`)) ?? true,
     readSuggestions(chapterId) {
-      const record = copies.suggestionRead(chapterId);
-      return readOpenProposalList(scope, chapterId, baseUrl, fetchImpl).then((listed) => {
-        if (listed.kind === "listed") record(listed.complete ? listed.heads : undefined);
-      });
+      const own = nextSet();
+      const ended: ((proposal: BlockProposalInspect) => boolean)[] = [];
+      endedInRead.add(ended);
+      return readList(chapterId).then((listed) => {
+        if (listed?.complete !== true) return undefined;
+        // The click waits here for the read that the pointer started, and then it has most of the Proposals.
+        proposalReads = proposalReads.then(async () => {
+          const known = suggestions.get(chapterId) ?? [];
+          const read = await Promise.all(listed.locators.map(async (locator, index) =>
+            known.find(({ proposal_id, revision_id }) => listed.heads[index] === `${proposal_id}@${revision_id}`)
+              ?? (await readProposal(scope, locator, baseUrl, fetchImpl)).proposal));
+          const all = read.filter((proposal) => proposal !== undefined);
+          if (all.length === read.length) setSuggestions(chapterId, all.filter((proposal) => !ended.some((is) => is(proposal))), own);
+        });
+        return proposalReads;
+      }).finally(() => { endedInRead.delete(ended); });
+    },
+    suggestions: (chapterId) => suggestions.get(chapterId),
+    keepSuggestions(chapterId, proposals) { setSuggestions(chapterId, proposals, nextSet()); },
+    dropSuggestions(ended) {
+      for (const read of endedInRead) read.push(ended);
+      for (const [chapterId, proposals] of suggestions) {
+        if (!proposals.some(ended)) continue;
+        suggestions.set(chapterId, proposals.filter((proposal) => !ended(proposal)));
+        changed();
+      }
     },
     proposalsChanged() {
       epoch += 1;
@@ -158,7 +218,8 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
     activity(events, openChapterId) {
       if (!events.some((event) => event.event_kind.startsWith("agent_run_") && BigInt(event.stream_sequence) > BigInt(openedAt))) return;
       copies.proposalsChanged();
-      void copies.readSuggestions(openChapterId);
+      // The display of the open Chapter reads the Proposals.
+      void readList(openChapterId);
     },
     pointer(chapterId, inside) {
       const stay = stays.get(chapterId);
@@ -174,8 +235,8 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
         stays.delete(chapterId);
         if (closed || known() || reading.has(chapterId)) return;
         reading.add(chapterId);
-        // At most two reads and no command (ADR 0168). Each read writes its result when it answers. A copy with text
-        // needs only the read of the open suggestions (#1934).
+        // The text, when the copy has none, and the list of the open suggestions with each Proposal that the copy does not have
+        // (#1934). No command goes (ADR 0168). Each read writes its result when it answers.
         const reads: Promise<void>[] = [];
         if (!texts.has(chapterId)) {
           const write = copies.chapterRead(chapterId);

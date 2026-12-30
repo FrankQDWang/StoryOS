@@ -622,6 +622,11 @@ it.each([["the card", true], ["the card", false], ["the composer", true], ["the 
       await panel.type(source === "the card" ? DRAFT : STEERING);
       if (source === "the card") await panel.send(CARD);
       else await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+      // The answer is stored before the view changes.
+      await expect.poll(() => {
+        const stored = readRunControl(scope);
+        return stored?.kind === "guidance" && stored.resend;
+      }).toBe(true);
       await panel.settle();
       await panel.nextView();
       // The change back gives the same field.

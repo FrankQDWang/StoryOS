@@ -115,6 +115,7 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
       ...(runState === "run-works" ? { current: { runId: run.run_id, conversationId: run.conversation_id }, run } : {}),
       onSend: () => false, onHold: () => () => {},
       onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
+      onStopRun: () => {}, onStopsGoOn: () => {},
     }));
   });
   const { host } = panel;
@@ -415,6 +416,7 @@ it.each([
       current: { runId: run.run_id, conversationId: run.conversation_id }, run: read,
       onSend: () => false, onHold: () => () => {},
       onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
+      onStopRun: () => {}, onStopsGoOn: () => {},
     }));
   });
   try {

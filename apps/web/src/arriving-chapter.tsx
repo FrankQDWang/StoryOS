@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { type AuthorQueue, isCommand, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, isDecision, shownWith } from "./author-queue.ts";
 import type { ArrivingView } from "./block-proposal-display.tsx";
 import type { ChapterCopies } from "./chapter-copies.ts";
+import { COMMAND_TRIES } from "./command-tries.ts";
 import type { ChapterEditHistory, ChapterHistories } from "./chapter-edit-history.ts";
 import { chooseJump } from "./chapter-open-focus.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
@@ -60,9 +61,11 @@ export interface ArrivingChapter extends ArrivalSink {
   blocks(): readonly ManuscriptParagraph[] | undefined;
   /** Another value for each text of the Server. */
   textKey(): string;
-  /** True when its text is not the one of the Server, or during a composition. */
+  /** True when its text is not the one of the Server, during a composition, or while a decision on it waits for its open. */
   hasInput(): boolean;
   composing(): boolean;
+  /** Counts a failed open that a decision waits for. False after the last try. */
+  opensAgain(): boolean;
   /** Why it takes no more input: the page does not have the text of its editor. */
   failure(): string | undefined;
   /** The page shows it. The returned function ends that. */
@@ -71,8 +74,10 @@ export interface ArrivingChapter extends ArrivalSink {
   version(): number;
 }
 
-function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories): ArrivingChapter {
+function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories,
+  decides: () => boolean): ArrivingChapter {
   const history = histories.of(chapterId);
+  let failedOpens = 0;
   let base = blocks;
   let baseCount = 0;
   let takes = copies === undefined;
@@ -132,8 +137,12 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
     },
     blocks: () => composed ?? text(),
     textKey: () => `arriving:${chapterId}:${String(baseCount)}`,
-    hasInput: () => composing || hasLetters(),
+    hasInput: () => composing || hasLetters() || decides(),
     composing: () => composing,
+    opensAgain() {
+      failedOpens += 1;
+      return failedOpens < COMMAND_TRIES;
+    },
     failure: () => failure,
     shows() {
       const over = texts.makes({ chapterId, blocks: () => base, history });
@@ -156,6 +165,9 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
 }
 
 const noChanges = () => () => {};
+/** The decisions on a Chapter that wait for their turn. */
+export const decisionsOn = (queue: AuthorQueue, id: string | undefined) =>
+  queue.snapshot().entries.filter(isDecision).filter(({ act, phase }) => act.chapterId === id && phase === "waits");
 const createOf = (entries: ReturnType<AuthorQueue["snapshot"]>["entries"], id: string) =>
   entries.some((entry) => isCommand(entry) && isCreate(entry.act) && entry.act.target === id);
 const hasChapter = (tree: Tree | undefined, id: string) =>
@@ -217,7 +229,7 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
     opens: wanted && hasChapter(confirmed, given.chapterId) && !createOf(entries, given.chapterId),
     show(next) {
       if (texts === undefined) return;
-      now.current = createArrivingChapter(next, texts, histories);
+      now.current = createArrivingChapter(next, texts, histories, () => decisionsOn(queue, next.chapterId).length > 0);
       setPress({ chapter: now.current, part });
     },
     leave(end = "left") {

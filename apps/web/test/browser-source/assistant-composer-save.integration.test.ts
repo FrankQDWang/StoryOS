@@ -10,7 +10,7 @@ import steerFixture from "../../../../generated/golden-wire/storyos-public-relea
 import { RELEASE_1_OPERATIONS, type GetAgentRunResponse }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
-import { freezeRunControl, saveRunControl } from "../../src/run-control-intent.ts";
+import { freezeRunControl, readRunControl, saveRunControl } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -268,8 +268,8 @@ it.each([
   async (_, save, kind, references, replied) => {
     retain(kind, references);
     const panel = await openPanel(save);
-    await expect.poll(() => ({ routes: panel.routes(), control: panel.shown() !== null, status: panel.status() }))
-      .toEqual(replied);
+    await expect.poll(() => ({ routes: panel.routes(), control: panel.shown() !== null, status: panel.status(),
+      waits: readRunControl(scope) !== undefined })).toEqual({ ...replied, waits: false });
     await panel.render("saving");
     await panel.render("saved");
     if (kind === "cancel") {

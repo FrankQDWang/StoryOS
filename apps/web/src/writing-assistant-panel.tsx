@@ -223,7 +223,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
-  const { reference, shownSend, run, textGrew, answer, status, sending, stoppable, opening, openFailed, unresolved, exitsLocked,
+  const { reference, shownSend, run, textGrew, answer, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
     regenerable, branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -406,13 +406,13 @@ export function WritingAssistantPanel({
 
   const terminal = run !== undefined && settledRun(run);
 
-  // The add control counts the references of the active AgentRun toward its limit.
+  // The add control counts the references of the AgentRun that takes the next message toward its limit.
   useEffect(() => {
     if (context === undefined) return;
-    setRunReferences(context.scope, reference?.runId === undefined || terminal ? []
-      : (reference.guidance ?? []).reduce((all, input) => mergeReferences(all, input.references),
+    setRunReferences(context.scope, reference?.runId === undefined || reference.conversationChoice === "new" || terminal
+      || stopping ? [] : (reference.guidance ?? []).reduce((all, input) => mergeReferences(all, input.references),
         reference.references ?? []));
-  }, [reference, terminal]);
+  }, [reference, terminal, stopping]);
 
   useEffect(() => {
     if (requests === undefined || onOpener === undefined) return;
@@ -524,7 +524,12 @@ export function WritingAssistantPanel({
   // The panel waits for the Run of the current turn: the live line shows.
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || unresolved);
   // The send has no answer of the Server for the time after which the status line tells of a save.
-  const noConnection = useLasts(sending && stoppable, LONG_SAVE_MS);
+  const noAnswer = useLasts(sending && stoppable, LONG_SAVE_MS);
+  // The same for a message that waits for the end of a Run after 停止.
+  const stopsLong = useLasts(stopping, LONG_SAVE_MS);
+  const noConnection = noAnswer || (held && stopsLong);
+  // While a message waits for that end, only the line of the message shows.
+  const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
   // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
@@ -629,9 +634,9 @@ export function WritingAssistantPanel({
               <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null
-                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
-              {exchange.run !== undefined && runResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
+                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} asEnded />}
+              {exchange.run !== undefined && listedResults(exchange.run) !== undefined
+                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -670,9 +675,9 @@ export function WritingAssistantPanel({
                 skills={current.skillNames} catalog={skills} />
               {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
-                processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
+                processing={waiting && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
-              {currentRun !== undefined || !waiting ? null
+              {currentRun !== undefined || !waiting || stopLine ? null
                 : shownOpening !== undefined && (newestRow === undefined || settledRun(newestRow))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                   : held && context?.textSavesSlowly === true ? <SendWaitsLine />
@@ -716,6 +721,7 @@ export function WritingAssistantPanel({
               </>}
               {currentRun?.status !== "cancelled" ? null
                 : <p className="assistant-result" role="status">{CANCELLED_SENTENCE}</p>}
+              {!stopLine ? null : <ProcessingLine startedAt={currentRun?.started_at} stopping />}
               {/* The end of the turn: the plan of a Run that works, then the row. The end of the Run puts the row in the
                 place of the plan in one render, and a row that shows with the plan stays. */}
               {!planShows && !rowShows ? null : <div className="assistant-turn-end">
@@ -741,7 +747,7 @@ export function WritingAssistantPanel({
               : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
-          context={context} available={availability === "available"} sending={busy}
+          context={context} available={availability === "available"} sending={busy} stopping={stopping}
           starting={sending || started} onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
           toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
@@ -755,7 +761,9 @@ export function WritingAssistantPanel({
             keepEffort(context.scope, value);
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
-          onControlHeld={(held) => requests?.holdControl(held)} onNoConnection={setSteeringWaits}
+          onControlHeld={(held) => requests?.holdControl(held)} onStopRun={(run) => requests?.stopRun(run)}
+          onStopsGoOn={() => requests?.goOnWithStops()}
+          onNoConnection={setSteeringWaits}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
