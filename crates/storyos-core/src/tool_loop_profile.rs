@@ -26,7 +26,8 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// the two ends of a Run, the plain words of a text for the author, and the Host sentence
 /// after a response with no function call and no answer (ADR 0111), the Work Note `note`
 /// as the first argument of each Tool of a Run of the author other than `finish` (ADR 0144), and
-/// the open suggestions with the text of their new version (ADR 0117).
+/// the open suggestions with the text of their new version (ADR 0117), and the sentence of an
+/// earlier turn with no answer, with its section after the earlier author messages (ADR 0102).
 pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v24";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {

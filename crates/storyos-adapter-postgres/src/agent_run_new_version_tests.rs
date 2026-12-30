@@ -12,7 +12,9 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, Fixture, SENTENCES};
-use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
+use crate::shared_tests::agent_run_steering::{
+    AuthorAction, AuthorAt, Moment, cancellation, settle,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, advance_chapter_head};
 use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
@@ -376,6 +378,65 @@ async fn a_stale_suggestion_does_not_refuse_the_new_version_of_another_one_of_it
             json!(["refused", "revised"]),
             json!(["stale_candidate"]),
             json!([[3, [stays, version, waits(3, first)]]]),
+        )
+    );
+}
+
+/// The author stops a Run after its Proposal opened. The next message in the Conversation gets the
+/// stopped turn, and its call gives the suggestion of that turn a new version (issue 2656).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_message_after_a_stop_changes_the_suggestion_of_the_stopped_turn() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let lead = 0xf28;
+    let fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
+    let message = "Revise this passage: keep the voice. SCRIPT:propose_alone";
+    let stopped = fixture.admit(&store, 1, message, Vec::new()).await;
+    let stop = cancellation(&store, &fixture.scope, 0x2af0, &stopped).await;
+    let action = AuthorAction::Cancel(Box::new(stop));
+    let author = AuthorAt::new(&store, Moment::BeforeRequest(2), action);
+    let _fenced = settle(&store, &admin, &fixture.scope, &stopped, &author).await;
+    let next = Admission {
+        message: &change(&fixture, "propose_block", &[1]),
+        conversation: conversation_of(&lead_prefix(lead, 1)),
+        ..Default::default()
+    }
+    .admit(
+        &store,
+        &fixture.scope,
+        &fixture.chapter_id,
+        &lead_prefix(lead, 2),
+    )
+    .await;
+    crate::shared_tests::agent_run_propose_edit::complete(&store, &admin, &fixture.scope, &next)
+        .await;
+
+    let turns = json_of(
+        &admin,
+        "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb #> '{earlier_turns,turns}')::text
+           FROM storyos.model_attempts
+          WHERE run_id = $1::text::uuid AND decision_position = 0 AND attempt_role = 'decision'",
+        &[&next],
+    )
+    .await;
+    let other = "Keep the second block voice in this passage.";
+    let version = format!("{other}{AGAIN}");
+    let open = [0, 1, 2, 3].map(|block| match block {
+        0 => waits(0, PROSE_CHANGE_TEXT),
+        1 => waits(1, &version),
+        _ => waits(block, other),
+    });
+    assert_eq!(
+        (
+            turns,
+            outcomes(&admin, &next).await,
+            suggestions(&admin, &fixture).await,
+        ),
+        (
+            json!([[["author", message], ["no_answer", "stopped"]]]),
+            json!(["revised"]),
+            json!([[2, open]]),
         )
     );
 }
