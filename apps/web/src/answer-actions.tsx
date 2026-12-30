@@ -76,8 +76,9 @@ export function answerCopyText(parts: readonly Element[]): string {
 export type VersionSwitch = { n: number; m: number; previous: (() => void) | undefined; next: (() => void) | undefined };
 
 /** The row below a turn (docs/design/ui-standards.md, "Writing assistant"); 复制 copies each `data-answer-part`. */
-export function AnswerActions({ sentAt, now, newest, copyable = true, again, versions, branch }: {
-  sentAt: string | undefined;
+export function AnswerActions({ at, now, newest, copyable = true, again, versions, branch }: {
+  /** The end of the answer, or the send when the Run has no stored end. */
+  at: string | undefined;
   now: Date;
   newest: boolean;
   copyable?: boolean;
@@ -96,7 +97,7 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
     press.current += 1;
     clearTimeout(timer.current);
   }, []);
-  const time = sentAt === undefined ? undefined : new Date(sentAt);
+  const time = at === undefined ? undefined : new Date(at);
   const shownTime = time === undefined || Number.isNaN(time.getTime()) ? undefined : time;
   const full = useHoverName(shownTime === undefined ? "" : FULL_TIME.format(shownTime));
   const copyAnswer = () => {
@@ -139,7 +140,7 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
       <SymbolButton name="下一版" disabled={versions.next === undefined}
         onClick={versions.next}><NextSymbol /></SymbolButton>
     </span>}
-    {shownTime === undefined ? null : <time aria-live="off" dateTime={sentAt} onPointerEnter={full.enter}
+    {shownTime === undefined ? null : <time aria-live="off" dateTime={at} onPointerEnter={full.enter}
       onPointerLeave={full.hide}>
       {relativeTime(shownTime, now)}</time>}
     {copy === "refused" ? <span role="status">{COPY_REFUSED_SENTENCE}</span> : null}

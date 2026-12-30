@@ -175,6 +175,46 @@ it.each([
   expect({ edits, shown: indents(editor) }).toEqual({ edits: expected, shown });
 });
 
+// Issue 2655: in an empty paragraph with no first line of its own, the author sees no change of the first line.
+it.each([
+  { name: "removes the paragraph of Enter", texts: ["甲。", "乙。"], own: undefined, at: 1, keys: "{End}{Enter}{Backspace}", after: ["p:甲。", "p:乙。"] },
+  { name: "removes an empty paragraph between two others", texts: ["甲。", "", "丙。"], own: undefined, at: 1, keys: "{Backspace}", after: ["p:甲。", "p:丙。"] },
+  { name: "makes an empty paragraph flush that is indented by itself", texts: ["甲。", ""], own: "indented", at: 1, keys: "{Backspace}", after: ["p:甲。", "p(flush):"] },
+  { name: "makes an empty first paragraph flush", texts: ["", "乙。"], own: undefined, at: 0, keys: "{Backspace}", after: ["p(flush):", "p:乙。"] },
+] as const)("Backspace $name", async ({ texts, own, at, keys, after }) => {
+  const { editor } = await showEditor(withFirstLines(blocks(...texts), [undefined, own]));
+  await caretAt(editor, at, 0);
+  await userEvent.keyboard(keys);
+  await frames(2);
+  const shown: string[] = [];
+  tiptapOf(editor).state.doc.forEach((node) => {
+    shown.push(`p${node.attrs.firstLine === null ? "" : `(${String(node.attrs.firstLine)})`}:${node.textContent}`);
+  });
+  expect(shown).toEqual(after);
+});
+
+it("makes a pasted paragraph with full-width spaces indented when the Project or the paragraph is flush, and not a heading", async () => {
+  const shown = withFirstLines(blocks("甲。", "", { heading: "" }), [undefined, "flush"]);
+  const { editor } = await showEditor(shown, { paragraphFirstLine: "flush" });
+  const edits = recordEdits(editor) as { origin: string }[];
+  const paste = async (index: number, text: string) => {
+    await caretAt(editor, index, shownBlocks(editor)[index]!.textContent.length);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    await frames(2);
+  };
+  await paste(2, "　　题");
+  await paste(1, "　　乙。");
+  await paste(0, "\n　　丙。\n丁。");
+  const kinds: string[] = [];
+  tiptapOf(editor).state.doc.forEach((node) => {
+    kinds.push(`${node.type.name === "heading" ? "h" : node.attrs.firstLine ?? "default"}:${node.textContent}`);
+  });
+  expect({ kinds, origins: edits.map(({ origin }) => origin) }).toEqual({
+    kinds: ["default:甲。", "indented:丙。", "default:丁。", "indented:乙。", "h:　　题"], origins: ["paste", "paste", "paste"] });
+});
+
 /** 删除段落 in the menu of the first Block. */
 async function deleteFirst(editor: HTMLElement) {
   const box = shownBlocks(editor)[0]!.getBoundingClientRect();

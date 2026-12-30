@@ -29,7 +29,7 @@ export function InlineCreateForm({ place, projectId, failure, refuses, onSubmit,
       event.preventDefault(); submit(String(new FormData(event.currentTarget).get(name) ?? ""));
     }}>
       <input autoFocus={failure?.focus ?? true} name={name} aria-label={label} placeholder={label}
-        required={place.kind === "create-volume"} maxLength={1024} defaultValue={failure?.title}
+        required maxLength={1024} defaultValue={failure?.title}
         onBlur={(event) => {
           // During this event no element has the focus.
           const { currentTarget, relatedTarget: to } = event;

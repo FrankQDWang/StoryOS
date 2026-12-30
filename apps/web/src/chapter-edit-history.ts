@@ -50,8 +50,8 @@ export interface HistoryEdit {
 /** The adjacent Blocks after the Block `anchor` that one step changed. */
 export interface HistoryStep extends HistoryEdit {
   readonly anchor: string | undefined;
-  /** Its place among the acts of the author (`press-order.ts`). */
-  readonly place: number;
+  /** Its place among the acts of the author (`press-order.ts`). A redone decision moves it (`redoFollows`). */
+  place: number;
 }
 
 /**
@@ -70,6 +70,8 @@ export interface ServerAct {
   readonly leaves?: string | true | undefined;
   /** The Chapter that the undo then opens. */
   readonly opens?: string | undefined;
+  /** The names of a decision (`decisionNames`). */
+  readonly decision?: readonly string[] | undefined;
 }
 /** True for a command of the tree whose undo keeps the text of `chapterId` on the page. */
 export const staysIn = ({ chapterId: of, leaves }: Pick<ServerAct, "chapterId" | "leaves">, chapterId: string): boolean =>
@@ -178,6 +180,8 @@ export class ChapterEditHistory {
   /** The next step of a list is its last one: the latest act for an undo, and the act that went back last for a redo. */
   #steps: Record<HistoryMove, readonly HistoryStep[]> = { undo: [], redo: [] };
   #runs = false;
+  /** The names of the decisions that ⌘Z took back since the last end of the redo. */
+  #undone = new Set<string>();
   /** The end of the latest input. */
   #endedAt = 0;
   readonly #acts: ServerActs;
@@ -199,8 +203,8 @@ export class ChapterEditHistory {
   }
 
   /** The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. */
-  decided(action: string | null, place: number): void {
-    if (action != null) this.#acts.add({ action: BigInt(action), place, chapterId: this.#chapterId });
+  decided(action: string | null, place: number, decision?: readonly string[]): void {
+    if (action != null) this.#acts.add({ action: BigInt(action), place, chapterId: this.#chapterId, decision });
   }
 
   /** The step that ⌘Z takes back with no other act after it, for a view that shows no act of the Server. */
@@ -233,7 +237,20 @@ export class ChapterEditHistory {
   }
 
   endRun(): void { this.#runs = false; }
-  endRedo(): void { this.#steps = { ...this.#steps, redo: [] }; }
+  endRedo(): void {
+    this.#steps = { ...this.#steps, redo: [] };
+    this.#undone.clear();
+  }
+  /** ⌘Z takes a decision back. ⇧⌘Z does not do it again, so its text can be away until the author does. */
+  undoes(decision: readonly string[]): void { for (const name of decision) this.#undone.add(name); }
+  /** A press of the author for `decision`: the redo of one that ⌘Z took back, or an act that ends the redo. */
+  redoes(decision: readonly string[]): void {
+    if (decision.length === 0 || !decision.every((name) => this.#undone.has(name))) this.endRedo();
+  }
+  /** True when a step that is away can come back, because a decision that ⌘Z took back can. */
+  get waitsForDecision(): boolean { return this.#undone.size > 0; }
+  /** The author did a decision again, so each step of the redo comes after it. */
+  redoFollows(): void { for (const step of [...this.#steps.redo].reverse()) step.place = nextPlace(); }
 
   next(move: HistoryMove): HistoryStep | undefined { return this.steps(move).at(-1); }
   steps(move: HistoryMove): readonly HistoryStep[] { return this.#steps[move]; }
@@ -397,12 +414,13 @@ export function createChapterHistories(queue: () => Pick<QueueState, "confirmed"
     },
     /**
      * The press of ⌘Z, or of an act that only Author Undo takes back (`ofChapter`: a decision of that Chapter, or a command of
-     * each one). It ends each run of typing, so no step has inputs from before and after it. An act also ends the redo.
+     * each one). It ends each run of typing, so no step has inputs from before and after it. An act also ends the redo, but not
+     * a `decision` that ⌘Z took back: then the redo of the text after it stays (issue 2640).
      */
-    begins(act?: { readonly ofChapter?: string | undefined }): void {
+    begins(act?: { readonly ofChapter?: string | undefined; readonly decision?: readonly string[] | undefined }): void {
       for (const [id, { edits }] of histories) {
         edits.endRun();
-        if (act !== undefined && (act.ofChapter ?? id) === id) edits.endRedo();
+        if (act !== undefined && (act.ofChapter ?? id) === id) edits.redoes(act.decision ?? []);
       }
       if (act !== undefined) acts.begun = acts.last = nextPlace();
     },

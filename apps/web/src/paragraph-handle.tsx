@@ -24,7 +24,8 @@ const HANDLE = 28;
 const HANDLE_GAP = 8;
 const MENU_WIDTH = 204;
 const MENU_GAP = 4;
-const KEYS = MAC ? { retype: "⌘⌥1", up: "⌘↑", down: "⌘↓" } : { retype: "Ctrl+Alt+1", up: "Ctrl+↑", down: "Ctrl+↓" };
+const KEYS = MAC ? { retype: "⌘⌥1", up: "⌥⇧↑", down: "⌥⇧↓" }
+  : { retype: "Ctrl+Alt+1", up: "Alt+Shift+↑", down: "Alt+Shift+↓" };
 
 /** A top-level Block of the Chapter: its node and its position. A candidate is none. */
 type Block = { node: ProseMirrorNode; position: number };

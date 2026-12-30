@@ -117,7 +117,7 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
     .toEqual({ candidate: ["下移", "添加到对话"], after: ["改成小标题", "首行空两格", "上移", "添加到对话"] });
   edits.length = 0;
   await blocks.nth(2).click();
-  await page.keyboard.press("ControlOrMeta+ArrowUp");
+  await page.keyboard.press("Alt+Shift+ArrowUp");
   await page.keyboard.press("ControlOrMeta+Alt+1");
   // The keys change nothing on the page. The one edit after 下移 below proves that they sent no edit.
   expect({ shown: await blocks.allTextContents(), candidates: await page.locator(".block-proposal-removal").count() })

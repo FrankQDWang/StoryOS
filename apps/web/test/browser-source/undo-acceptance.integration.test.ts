@@ -10,7 +10,7 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
-  heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
+  heldUndo, listOther, proposals, redo, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
@@ -243,6 +243,71 @@ it("takes the letters after the 接受, the 接受, and the letters before it ba
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, READY, "saved"]);
   expect([count(workspace, UNDO), workspace.shown().alert]).toEqual([1, undefined]);
+});
+
+/** 接受, two sentences in its paragraph with an act between them, and ⌘Z for each of the three. */
+async function sentencesTakenBack() {
+  const workspace = await start();
+  await accepted(workspace);
+  await end(0);
+  await userEvent.keyboard(" Rain fell.");
+  await rests(workspace);
+  await end(1);
+  await end(0);
+  await userEvent.keyboard("{Enter}");
+  await rests(workspace);
+  for (const text of ["First new. Rain fell.\nSecond\nThird", NEW, OLD]) {
+    await undo();
+    await expect.poll(() => body(workspace)).toBe(text);
+  }
+  await expect.poll(() => [buttons(), workspace.saveState()]).toEqual([READY, "saved"]);
+  return workspace;
+}
+
+// Issue 2640: the 接受 that does a taken back one again is its redo, so the steps after it come next.
+it("gives the sentence after a 接受 back with ⇧⌘Z when the author accepts again, and ⌘Z takes them back in their order", async () => {
+  const workspace = await sentencesTakenBack();
+  // The text of the 接受 is not there, so ⇧⌘Z has nothing to give, and it loses nothing.
+  await redo();
+  await frames(3);
+  expect([body(workspace), cards()]).toEqual([OLD, PART]);
+  await accepted(workspace);
+  const [one, two] = ["First new. Rain fell.\nSecond\nThird", "First new. Rain fell.\n\nSecond\nThird"];
+  const shown: unknown[] = [];
+  for (const press of [redo, redo, redo, undo, redo, undo, undo]) {
+    await press();
+    await frames(3);
+    shown.push(body(workspace));
+  }
+  expect(shown).toEqual([one, two, two, one, two, one, NEW]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()]).toEqual([OLD, OLD, READY, "saved"]);
+});
+
+it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
+  ["a letter", async (workspace) => { await end(2); await userEvent.keyboard("x"); await rests(workspace); }, `${NEW}x`],
+  ["a new small heading", async (workspace) => {
+    await end(2);
+    await userEvent.keyboard("{Meta>}{Alt>}1{/Alt}{/Meta}");
+    await rests(workspace);
+  }, NEW],
+])("gives no sentence back when %s came before the next 接受", async (_name, act, text) => {
+  const workspace = await sentencesTakenBack();
+  await act(workspace);
+  await accepted(workspace, text);
+  await redo();
+  await frames(5);
+  expect(body(workspace)).toBe(text);
+});
+
+it("gives no sentence back when the author rejects the suggestion that ⌘Z gave back", async () => {
+  const workspace = await sentencesTakenBack();
+  await click("[data-proposal-reject]");
+  await expect.poll(cards).toEqual([]);
+  await rests(workspace);
+  await redo();
+  await frames(5);
+  expect(body(workspace)).toBe(OLD);
 });
 
 it("takes the 接受 back while the save of the undo of a first line is on its way", async () => {

@@ -564,7 +564,7 @@ export function WritingAssistantPanel({
     actions: VersionSwitch | undefined) => <>
     <AuthorMessage text={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills} />
     <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-    <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
+    <AnswerActions at={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
 
   // The panel shows no Conversation and no message. Its first reads come before the read of the line.
@@ -659,7 +659,7 @@ export function WritingAssistantPanel({
                 </>}
               {exchange.run?.status !== "cancelled" ? null : <p className="assistant-result">{CANCELLED_SENTENCE}</p>}
               {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
-                ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
+                ? <AnswerActions key={exchange.runId} at={exchange.run?.ended_at ?? exchange.sentAt} now={now} newest={false}
                   copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
                   branch={branchAt(exchange.runId, exchange.run)} />
                 : null}</>}
@@ -727,7 +727,7 @@ export function WritingAssistantPanel({
               {!planShows && !rowShows ? null : <div className="assistant-turn-end">
                 {planShows ? <RunPlanList run={currentRun} /> : null}
                 {/* The row of the last turn of the shown path always shows. */}
-                {rowShows ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
+                {rowShows ? <AnswerActions key={current.runId ?? "pending"} at={currentRun?.ended_at ?? current.sentAt} now={now} newest
                   copyable={currentRun !== undefined && answered(currentRun)} again={again}
                   versions={versionSwitch(current)}
                   branch={branchAt(current.runId, currentRun)} /> : null}
