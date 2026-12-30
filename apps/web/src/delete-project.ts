@@ -14,7 +14,7 @@ import { lastPlacesKey } from "./last-place.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 import { announceProjectDeleted } from "./project-deleted.ts";
 import { messageDraftKey } from "./message-draft.ts";
-import { stoppedMessageKey } from "./stopped-message.ts";
+import { stoppedMessageKey } from "./message-send.ts";
 import { leaveEdit } from "./project-edit-lock.ts";
 import { reasoningEffortKey } from "./reasoning-effort-choice.ts";
 import { runControlKey } from "./run-control-intent.ts";

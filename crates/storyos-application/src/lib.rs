@@ -96,9 +96,7 @@ pub use author_edit::{
     AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
     AuthoritativeAppliedIds,
 };
-pub use author_edit_outcome::{
-    ApplyAuthorEditOutcome, CommittedApplyAuthorEdit, CreateAgentRunOutcome,
-};
+pub use author_edit_outcome::{ApplyAuthorEditOutcome, CommittedApplyAuthorEdit};
 
 pub use accept_proposal::{AcceptProposalInput, AcceptProposalSettlement};
 pub use agent_run_control::{
@@ -118,11 +116,11 @@ pub use create_agent_run::{
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunInputMapping, AgentRunModelInspect,
     AgentRunReadSelection, AgentRunRecord, AgentRunSteeringInspect, AgentRunStreamItem,
     AttemptCache, CapturedMemorySettings, ConversationSelection, CreateAgentRunApplied,
-    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement,
-    EvidenceAvailability, OriginalResultRetrievalDisposition, OriginalResultRetrievalInspect,
-    ReferenceRecoveryDisposition, ReferenceRecoveryInspect, RunPlace, SubrunEntry, SubrunRecord,
-    UnknownCreateSuccessorDisposition, UnknownCreateSuccessorInspect, WorkingTargetAvailability,
-    wire_agent_run_status,
+    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunOutcome,
+    CreateAgentRunSettlement, EvidenceAvailability, OriginalResultRetrievalDisposition,
+    OriginalResultRetrievalInspect, ReferenceRecoveryDisposition, ReferenceRecoveryInspect,
+    RunPlace, SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition,
+    UnknownCreateSuccessorInspect, WorkingTargetAvailability, wire_agent_run_status,
 };
 pub use create_project::{
     CreateProjectBinding, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,

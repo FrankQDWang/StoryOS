@@ -446,6 +446,18 @@ impl std::error::Error for CreateAgentRunError {
     }
 }
 
+/// The outcome of the idempotency key of one message.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CreateAgentRunOutcome {
+    /// The message was admitted before the close, with this AgentRun.
+    Committed {
+        run_id: String,
+        conversation_id: String,
+    },
+    /// The key is closed, so no message of the key makes an AgentRun.
+    Closed,
+}
+
 /// One Subrun Request of a Run: the Subrun, the title of its call, and its state.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SubrunEntry {

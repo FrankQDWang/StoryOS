@@ -96,12 +96,16 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   // After the open, the panel reads the assistance and the Skills only when the test gives an answer for it.
   const served = (route: string) => answers[route] !== undefined && opened ? answers[route]
     : opened && (route === ASSISTANCE || route === SKILLS) ? undefined : routes[route];
+  // The keys of the messages: the ones in the storage at the open, and the ones that went to the Server.
+  const keys = new Set([...JSON.stringify({ ...sessionStorage }).matchAll(/idempotencyKey\W+([0-9a-f-]{36})/g)]
+    .map(([, key]) => key));
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    const route = `${init?.method ?? "GET"} ${url.pathname
-      .replace(/(agent-run-outcomes)\/[^/]+/, "$1/KEY")}`;
-    requests.push(route);
     const headers = new Headers(init?.headers);
+    if (`${init?.method} ${url.pathname}` === CREATE) keys.add(headers.get("idempotency-key") ?? "");
+    const route = `${init?.method ?? "GET"} ${url.pathname
+      .replace(/(agent-run-outcomes)\/([^/]+)/, (path, before: string, key: string) => keys.has(key) ? `${before}/KEY` : path)}`;
+    requests.push(route);
     if (opened) sent.push({ method: init?.method ?? "GET", url: `${url.pathname}${url.search}`,
       body: init?.body === undefined ? null : JSON.parse(String(init.body)) as unknown,
       key: headers.get("idempotency-key") });
@@ -299,11 +303,6 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
     [CREATE]: (init) => (creates += 1) > 1 ? refusal() : admission(init),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
-    // After the refusal, the panel shows the Conversation of the message.
-    [OPEN]: (_, url) => url.search !== "" ? undefined : jsonResponse({ ...conversationFixture, project_scope: scope,
-      conversation_id: CONVERSATION, completeness: "complete", runs: [{ ...conversationFixture.runs[0],
-        run_id: createFixture.effect.run_id, conversation_id: CONVERSATION, chapter_id: CHAPTER, author_message: MESSAGE,
-        status: "completed", results: [], decision: { kind: "absent" } }] }),
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }), ...answers } });
   await panel.send();
@@ -333,8 +332,8 @@ it("shows the earlier exchange and the refusal sentence, and gives the message b
   const asked = panel.requests.length;
   await panel.refuse();
   await expect.poll(() => panel.view().dispatch).toBe("completed");
-  // The refusal is of the second copy, so the panel closes the key.
-  await expect.poll(() => panel.requests.slice(asked).sort()).toEqual([ASSISTANCE, OPEN, RUN, CLOSE].sort());
+  // The refusal is of the second copy, so the panel closes the key. The record has the earlier exchange.
+  await expect.poll(() => panel.requests.slice(asked).sort()).toEqual([ASSISTANCE, CLOSE].sort());
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 

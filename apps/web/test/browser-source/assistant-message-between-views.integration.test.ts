@@ -42,8 +42,9 @@ async function messageAt(place: Place) {
     throw new Error(`Unexpected request ${request}`);
   };
   if (place === "close") sessionStorage.setItem(`stopped_message:${OWNER}:${PROJECT}`, JSON.stringify({
-    idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
-      create_agent_run_input: { author_message: { text: "Stopped." } } } }));
+    left: true, sent: { scope, message: "Stopped.", chapterId: CHAPTER, correlationId: STOPPED_KEY,
+      idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
+        create_agent_run_input: { author_message: { text: "Stopped." } } } } }));
   const panel = openPanelHost();
   const { host } = panel;
   const show = (view: string) => act(async () => {

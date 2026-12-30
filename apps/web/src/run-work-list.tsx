@@ -88,7 +88,7 @@ export function ProcessingLine({ startedAt }: { startedAt: string | undefined })
 }
 
 /** Shows after `LONG_SAVE_MS` with no answer of the Server to a send. The page goes on with its tries. */
-export const NO_CONNECTION_SENTENCE = "暂时连不上，连上后会自动发出。";
+const NO_CONNECTION_SENTENCE = "暂时连不上，连上后会自动发出。";
 
 /**
  * In the place of `ProcessingLine`: the send waits for the save of a text (issue 2634), or for the network. `status`: in
