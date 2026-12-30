@@ -5,19 +5,19 @@ import {
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { RequestReference, RequestSnapshot } from "../../src/assistant-request-record.ts";
 import {
-  admittedOutcome, earlierVersion, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
+  admittedOutcome, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
 } from "../../src/assistant-versions.ts";
-import { replacedAway } from "../../src/replaced-answer-candidates.ts";
+import { replacedOperations } from "../../src/replaced-answer-candidates.ts";
 
 // The pure rules of the versions of a turn (#2407, ADR 0137 to ADR 0139). The request record is their one writer.
 const [R1, R2, R3] = ["run-1", "run-2", "run-3"];
 const scope = { owner_user_id: "owner", project_id: "project" };
 const turn = (fields: Partial<RequestReference>): RequestReference => ({ scope, message: "Help.", chapterId: "chapter",
   correlationId: "record", ...fields });
-const snapshot = (reference: RequestReference | undefined, exitsLocked = false,
+const snapshot = (reference: RequestReference | undefined, unresolved = false,
   shownSend?: RequestReference, sending = shownSend !== undefined)
-  : Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "exitsLocked"> =>
-  ({ reference, shownSend, sending, exitsLocked });
+  : Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "unresolved"> =>
+  ({ reference, shownSend, sending, unresolved });
 
 it.each([
   ["no 重新生成", snapshot(turn({ runId: R1 })), undefined],
@@ -26,9 +26,7 @@ it.each([
   ["a 重新生成 that waits for the save or for a decision (#2425)", snapshot(turn({ runId: R1 }), false,
     turn({ versions: [R1], versionOf: R1 }), false), undefined],
   ["a stored 重新生成 with no answer", snapshot(turn({ versions: [R1, R2], versionOf: R2 }), true), [R1, R2]],
-  ["the admission or the found Run", snapshot(turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 })), undefined],
-  ["a 重新生成 whose Run the search did not find", snapshot(turn({ versions: [R1], versionOf: R1 }), false),
-    undefined],
+  ["the admission", snapshot(turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 })), undefined],
   ["a message after the admission", snapshot(turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), false,
     turn({ message: "Next." })), undefined],
 ] as const)("gives the versions that %s hides", (_, given, expected) => {
@@ -36,32 +34,27 @@ it.each([
 });
 
 it("hides only an open Block edit candidate of a hidden version", () => {
-  const proposal = (kind: string, closure: string, run_id: string) => ({ kind, closure, source: { run_id } });
+  const proposal = (kind: string, closure: string, run_id: string, policy = "none", texts = [R3, R3]) => ({ kind, closure,
+    source: { run_id }, bundle_policy: policy,
+    operations: texts.map((text_run_id, index) => ({ operation_id: `O${index}`, text_run_id })) });
   expect([proposal("block_edit", "open", R1), proposal("reversal", "open", R1), proposal("block_edit", "superseded", R1),
-    proposal("block_edit", "open", R2)].map((item) => replacedAway([R1], item))).toEqual([true, false, false, false]);
-  expect(replacedAway(undefined, proposal("block_edit", "open", R1))).toBe(false);
+    proposal("block_edit", "open", R2)].map((item) => replacedOperations([R1], item))).toEqual([["O0", "O1"], [], [], []]);
+  // The candidate of an earlier answer whose text a hidden version gave: the author decides an atomic Proposal as one.
+  expect(["none", "atomic"].map((policy) => replacedOperations([R1], proposal("block_edit", "open", R2, policy, [R3, R1]))))
+    .toEqual([["O1"], ["O0", "O1"]]);
+  expect(replacedOperations(undefined, proposal("block_edit", "open", R1))).toEqual([]);
 });
 
 // The order of the outcome: the record after the outcome, and the versions that the 重新生成 hid.
 it.each([
   ["the admission of a first 重新生成", turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), [R1], true],
-  ["a found Run", turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 }), [R1, R2], true],
+  ["the admission of a second 重新生成", turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 }), [R1, R2], true],
   ["a refused second 重新生成 after an admitted one", turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), [R1, R2],
     false],
-  ["the earlier version after no Run found", turn({ runId: R1 }), [R1], false],
+  ["the earlier version after a stop", turn({ runId: R1 }), [R1], false],
   ["a 重新生成 with no Run", turn({ versions: [R1], versionOf: R1 }), [R1], false],
 ] as const)("tells whether the outcome is an admission: %s", (_, reference, hidden, admitted) => {
   expect(admittedOutcome({ reference }, hidden)).toBe(admitted);
-});
-
-it.each([
-  ["one earlier version", [R1], R1, {}],
-  ["two earlier versions", [R1, R2], R2, { versions: [R1, R2] }],
-] as const)("makes the record of the earlier version of a 重新生成 with no Run, with %s", (_, versions, versionOf, shown) => {
-  const version = turn({ versions: [...versions], versionOf, conversationId: "c", idempotencyKey: "key",
-    snapshotId: "snapshot", referenceLabels: ["A"] });
-  expect(earlierVersion(version, "earlier")).toEqual({ scope, message: "Help.", chapterId: "chapter",
-    correlationId: "earlier", conversationId: "c", referenceLabels: ["A"], runId: versionOf, ...shown });
 });
 
 it("makes the record of a 重新生成 from the shown turn, with its references and with no Run", () => {

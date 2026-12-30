@@ -112,7 +112,7 @@ impl<'a> AuthorEdit<'a> {
 }
 
 impl ProjectCommand for AuthorEdit<'_> {
-    const SPEC: CommandSpec<ProjectCommandError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::ApplyAuthorEdit,
         applied: &[
             AppliedVariant::Forward(ForwardCommand::AuthorEdit(
@@ -129,7 +129,6 @@ impl ProjectCommand for AuthorEdit<'_> {
         activity_kind: "",
         replay_effect: ReplayEffect::Query(AUTHOR_EDIT_REPLAY_EFFECT),
         response: CommandResponse::None,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

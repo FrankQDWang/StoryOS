@@ -68,7 +68,7 @@ pub(crate) struct AcceptedRevision {
 }
 
 impl ProjectCommand for AcceptProposal {
-    const SPEC: CommandSpec<RefusableCommandError<AcceptanceRefusalReason>> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::AcceptProposal,
         applied: &[AppliedVariant::Forward(ForwardCommand::AcceptProposal)],
         // The AuthoritativeRevision profile writes its own Activity record.
@@ -80,7 +80,6 @@ impl ProjectCommand for AcceptProposal {
                 AND acceptance_receipt_id = $3::text::uuid",
         ),
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = RefusableCommandError<AcceptanceRefusalReason>;

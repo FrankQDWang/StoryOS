@@ -160,6 +160,8 @@ pub(super) async fn decision_input(
                     (SELECT array_agg(operation.operation_id::text ORDER BY operation.operation_id)
                        FROM storyos.proposal_operations AS operation
                       WHERE operation.proposal_id = head.proposal_id
+                        AND NOT (operation.resolution = 'pending'
+                                 AND operation.reservation_state = 'resolved')
                         AND ($2 OR operation.operation_kind = 'removal')
                         AND ($3 OR operation.resolution = 'pending'))
                FROM storyos.proposal_heads AS head

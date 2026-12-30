@@ -156,6 +156,7 @@ pub enum ProposalOperationKind {
 }
 
 /// `base_text` is the text of the Block in the base Revision, or null when that Revision does not have the Block.
+/// `text_run_id` is the Run that gave the candidate text of an open suggestion, when the author did not edit it since.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalOperationInspect {
@@ -167,6 +168,9 @@ pub struct ProposalOperationInspect {
     pub resolution: String,
     pub reservation_state: String,
     pub explanation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_run_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

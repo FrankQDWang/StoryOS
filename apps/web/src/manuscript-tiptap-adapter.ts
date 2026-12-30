@@ -489,7 +489,7 @@ export function storyosManuscriptExtensions(
         return [
           openCandidatesPlugin(),
           paragraphFirstLine,
-          keyAfterFocus(adoptPageSelection),
+          keyAfterFocus(pageSelection),
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
             props: {

@@ -1,7 +1,9 @@
 import { act, createElement } from "react";
 import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
+import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -17,33 +19,40 @@ function reference(start: number, end: number): ChapterTextReference {
     start: { manuscript_block_id: BLOCK, offset: start }, end: { manuscript_block_id: BLOCK, offset: end } };
 }
 
-it("removes the sent references when a recovery finds the Run after a lost acknowledgement", async () => {
+it("removes the sent references when the answer comes after a reload", async () => {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   const label = { chapter: "第 1 章 渡口", part: { kind: "paragraphs" as const, first: 1, last: 1 } };
   const [sent] = addDraftReferences(scope, [{ reference: reference(0, 2), label, moved: false }])!;
   // The author added this reference while the request waited for its acknowledgement.
   const [added] = addDraftReferences(scope, [{ reference: reference(3, 5), label, moved: false }])!;
-  // The request went to the Host, and its acknowledgement did not come back, so the reference has no Run.
+  // The request went to the Server, and its answer did not come back, so the page sends it again.
   seedProseRequest({
     scope, message: "Help with this passage.", chapterId: CHAPTER, correlationId: CORRELATION,
-    idempotencyKey: "018f0000-0000-7001-8000-000000000c73", snapshotId: "018f0000-0000-7001-8000-000000000c74",
+    idempotencyKey: "018f0000-0000-7001-8000-000000000c73", conversationId: agentRunFixture.conversation_id,
+    request: { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
+      conversation: { kind: "existing", conversation_id: agentRunFixture.conversation_id },
+      author_message: { text: "Help with this passage." }, working_target: { kind: "selection_references",
+        source_chapter_id: CHAPTER, references: [reference(0, 2)] }, instruction: { kind: "absent" },
+      cause: { kind: "author_request" }, client_contract_revision: "web", security_policy_revision: "policy",
+      correlation_id: CORRELATION } },
     references: [reference(0, 2)], referenceLabels: ["第 1 章 渡口（第 1 段）"], referenceKeys: [sent],
   });
-  const created = { event_kind: "agent_run_created", correlation_id: CORRELATION, project_scope: scope,
-    payload: { run_id: RUN } };
-  const fetchImpl: typeof fetch = async (input) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/activity")) {
-      return new Response(`data: ${JSON.stringify(created)}\n\n`, {
-        status: 200, headers: { "content-type": "text/event-stream" } });
-    }
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+  const unexpected: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const project = `/api/v1/projects/${PROJECT}`;
+    if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === `POST ${project}/agent-runs`) return jsonResponse({ ...createFixture, project_scope: scope,
+      conversation_id: agentRunFixture.conversation_id, effect: { ...createFixture.effect, run_id: RUN,
+        conversation_id: agentRunFixture.conversation_id } }, 202);
+    if (route === `GET ${project}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
         decision: { kind: "absent" }, original_result_retrieval: { kind: "absent" },
         unknown_create_successor: { kind: "absent" } });
     }
-    throw new Error(`Unexpected request ${path}`);
+    unexpected.push(route);
+    throw new Error(`Unexpected request ${route}`);
   };
   const panel = openPanelHost();
   const { host, root } = panel;
@@ -54,13 +63,15 @@ it("removes the sent references when a recovery finds the Run after a lost ackno
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });
-    for (let turn = 0; turn < 5; turn += 1) await act(async () => { await Promise.resolve(); });
+    await expect.poll(() => host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch"))
+      .toBe("completed");
 
     expect({
       draft: draftEntries(scope).map((entry) => entry.key),
       composer: host.querySelectorAll("[data-selection-reference-label]").length,
       history: [...host.querySelectorAll("[data-sent-reference-label]")].map((item) => item.textContent),
-    }).toEqual({ draft: [added], composer: 1, history: ["第 1 章 渡口（第 1 段）"] });
+      unexpected,
+    }).toEqual({ draft: [added], composer: 1, history: ["第 1 章 渡口（第 1 段）"], unexpected: [] });
   } finally {
     await panel.close();
   }

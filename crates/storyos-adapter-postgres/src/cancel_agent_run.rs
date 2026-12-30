@@ -82,13 +82,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for CancelAgentRunInput {
-    const SPEC: CommandSpec<CancelAgentRunError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::CancelAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_cancelled",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = CancelAgentRunError;

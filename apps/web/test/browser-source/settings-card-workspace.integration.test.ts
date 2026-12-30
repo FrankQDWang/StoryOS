@@ -143,9 +143,16 @@ it.each([
 // The workspace refuses a source that it cannot open now. 离开 then drops nothing: the card, the text that is not
 // saved, and the focus stay, and the card shows the sentence.
 it.each([
-  { name: "a Conversation during a send", source: conversationSource, sentence: CONVERSATION_BUSY_SENTENCE,
-    prepare: (server: Server) => { server.acceptRuns = true; },
-    before: async () => { await send("Help."); } },
+  { name: "a Conversation while a Run works", source: conversationSource, sentence: CONVERSATION_BUSY_SENTENCE,
+    prepare: (server: Server) => {
+      server.acceptRuns = true;
+      server.admitRuns = true;
+    },
+    before: async () => {
+      await send("Help.");
+      await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
+        .toBe(RUN);
+    } },
   { name: "a Chapter during a delete", source: chapterSource(CHAPTER_B), sentence: BUSY_CHAPTER,
     prepare: (server: Server) => {
       server.deleteChapter = true;

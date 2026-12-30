@@ -77,8 +77,7 @@ mod read_wait_tests;
 mod read_unused_rows_tests;
 
 impl PostgresProjectReader {
-    /// Settles one createAgentRun. A refusal of its facts and a transaction race are refusals
-    /// before Admission.
+    /// Settles one createAgentRun. A refusal of its facts is a refusal before Admission.
     pub async fn create_agent_run(
         &self,
         envelope: &ProjectCommandEnvelope,
@@ -168,15 +167,12 @@ async fn end_agent_run_read<T>(
 }
 
 impl ProjectCommand for CreateAgentRunInput {
-    const SPEC: CommandSpec<CreateAgentRunCommandError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::CreateAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_created",
         replay_effect: ReplayEffect::Query(supersession::REPLAY_EFFECT),
         response: CommandResponse::Project,
-        contention_refusal: Some(|| {
-            RefusableCommandError::RefusedBeforeAdmission(CreateAgentRunRefusal::ConversationBusy)
-        }),
         receipt_payload: "{}",
     };
     type Error = CreateAgentRunCommandError;

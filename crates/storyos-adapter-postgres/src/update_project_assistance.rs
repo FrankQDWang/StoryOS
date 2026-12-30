@@ -39,7 +39,6 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
         activity_kind: "project_assistance_updated",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::ProjectAssistance,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

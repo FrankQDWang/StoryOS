@@ -33,13 +33,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for UpdateProjectInstructionInput {
-    const SPEC: CommandSpec<UpdateProjectInstructionError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::UpdateProjectInstruction,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "project_instruction_updated",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = UpdateProjectInstructionError;

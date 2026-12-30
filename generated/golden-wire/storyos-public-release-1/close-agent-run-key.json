@@ -1,0 +1,13 @@
+{
+  "correlation_id": "018f0000-0000-7001-8000-000000000082",
+  "outcome": {
+    "conversation_id": "018f0000-0000-7001-8000-000000000084",
+    "outcome_kind": "committed",
+    "run_id": "018f0000-0000-7001-8000-000000000083"
+  },
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "018f0000-0000-7001-8000-000000000002"
+  },
+  "schema_id": "storyos.command.close-agent-run-key.response.v1"
+}

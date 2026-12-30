@@ -8,7 +8,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { RELEASE_1_OPERATIONS }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, SkillCatalogEntry }
@@ -18,7 +17,7 @@ import { RELEASE_1_PROTOCOL_PROFILE }
 import { addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey }
   from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost } from "./assistant-panel-harness.ts";
+import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
@@ -29,10 +28,12 @@ const P = `/api/v1/projects/${PROJECT}`;
 const ASSISTANCE = `GET ${P}/assistance`;
 const SKILLS = `GET ${P}/skills`;
 const CONVERSATIONS = `GET ${P}/conversations`;
-const TREE = `GET ${P}/manuscript/tree`;
 const CREATE = `POST ${P}/agent-runs`;
 const RUN = `GET ${P}/agent-runs/${createFixture.effect.run_id}`;
-const ACTIVITY = `GET ${P}/activity`;
+/** The close of the key of a message, for each key. */
+const CLOSE = `POST ${P}/agent-run-outcomes/KEY/close`;
+const CONVERSATION = createFixture.effect.conversation_id;
+const OPEN = `GET ${P}/conversations/${CONVERSATION}`;
 const MESSAGE = "Help with this passage.";
 const UNAVAILABLE = "写作助手当前不可用。你仍可以直接写作。";
 
@@ -43,6 +44,9 @@ const admission = (init: RequestInit | undefined) => jsonResponse({ ...createFix
   correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
   project: { ...createFixture.project, project_id: PROJECT,
     open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202);
+const closed = () => jsonResponse({ schema_id: "storyos.command.close-agent-run-key.response.v1",
+  correlation_id: createFixture.correlation_id, project_scope: scope, outcome: { outcome_kind: "closed" } });
+const offline = (): Response => { throw new TypeError("Failed to fetch"); };
 const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "The request was refused." }, status);
 
@@ -83,9 +87,8 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills }),
     [CONVERSATIONS]: () => jsonResponse(noConversations(scope)),
-    [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
     [CREATE]: admission,
+    [CLOSE]: closed,
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
     [`${RUN}/watch`]: (init) => watch.answer(init),
@@ -93,11 +96,16 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   // After the open, the panel reads the assistance and the Skills only when the test gives an answer for it.
   const served = (route: string) => answers[route] !== undefined && opened ? answers[route]
     : opened && (route === ASSISTANCE || route === SKILLS) ? undefined : routes[route];
+  // The keys of the messages: the ones in the storage at the open, and the ones that went to the Server.
+  const keys = new Set([...JSON.stringify({ ...sessionStorage }).matchAll(/idempotencyKey\W+([0-9a-f-]{36})/g)]
+    .map(([, key]) => key));
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    const route = `${init?.method ?? "GET"} ${url.pathname}`;
-    requests.push(route);
     const headers = new Headers(init?.headers);
+    if (`${init?.method} ${url.pathname}` === CREATE) keys.add(headers.get("idempotency-key") ?? "");
+    const route = `${init?.method ?? "GET"} ${url.pathname
+      .replace(/(agent-run-outcomes)\/([^/]+)/, (path, before: string, key: string) => keys.has(key) ? `${before}/KEY` : path)}`;
+    requests.push(route);
     if (opened) sent.push({ method: init?.method ?? "GET", url: `${url.pathname}${url.search}`,
       body: init?.body === undefined ? null : JSON.parse(String(init.body)) as unknown,
       key: headers.get("idempotency-key") });
@@ -172,9 +180,9 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
       await expect.poll(() => read.has(route)).toBe(true);
       await drained();
     },
-    /** The Snapshot of the stored request record. */
+    /** The key of the stored request record. */
     recorded: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "{}") as {
-      snapshotId?: string }).snapshotId,
+      idempotencyKey?: string }).idempotencyKey,
     /** Ends the panel and mounts it again on the same storage, as when the author opens the Project again. */
     remount: async () => {
       await panelHost.reload();
@@ -191,15 +199,13 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   };
 }
 
-it("sends the tree read, then the command, then the Run read and the Run Watch, and no "
-  + "assistance read", async () => {
+it("sends the command, then the Run read and the Run Watch, and no assistance read", async () => {
     const panel = await openPanel();
     await panel.send();
     await expect.poll(() => panel.view().dispatch).toBe("queued");
-    await expect.poll(() => panel.requests.length).toBe(4);
+    await expect.poll(() => panel.requests.length).toBe(3);
 
-    expect({ first: panel.requests[0], rest: panel.requests.slice(1) })
-      .toEqual({ first: TREE, rest: [CREATE, RUN, `${RUN}/watch`] });
+    expect(panel.requests).toEqual([CREATE, RUN, `${RUN}/watch`]);
   });
 
 // ADR 0112: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
@@ -211,26 +217,26 @@ it.each([
     60_000, [CREATE, RUN], "登录状态已过期，请重新加载页面。"],
 ] as const)("after a Run read after the send that gets %s", async (_, answer, later, requests, status) => {
   const panel = await openPanel({ answers: { [RUN]: answer }, held: [CREATE] });
-  await panel.send();
-  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   cleanup.push(async () => { vi.useRealTimers(); });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
 
   await panel.release(CREATE);
-  await drained();
+  // No poll of Vitest here, because it moves the fake timers.
+  await settle();
   const shown = [...panel.requests];
   await act(async () => { vi.advanceTimersByTime(999); });
-  await drained();
+  await settle();
   const early = [...panel.requests];
   await act(async () => { vi.advanceTimersByTime(later - 999); });
-  await drained();
+  await settle();
 
-  expect({ shown: shown.slice(1), early: early.slice(1), later: panel.requests.slice(1), status: panel.view().status })
+  expect({ shown, early, later: panel.requests, status: panel.view().status })
     .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: requests, status });
 });
 
 const WATCH = `${RUN}/watch`;
-const stream = (body: string) => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
 type Panel = Awaited<ReturnType<typeof openPanel>>;
 
 // The decision after review round 3: the send starts the follow, and its admission is a request for a read in the step
@@ -242,28 +248,21 @@ it("reads the admitted Run one time and opens one Run Watch at the admission of 
 
   await panel.release(CREATE);
   await drained();
-  await expect.poll(() => panel.requests.slice(1)).toEqual([CREATE, RUN, WATCH]);
+  await expect.poll(() => panel.requests).toEqual([CREATE, RUN, WATCH]);
   await drained();
 
-  expect({ requests: panel.requests.slice(1), open: panel.watch.open, status: panel.view().status })
+  expect({ requests: panel.requests, open: panel.watch.open, status: panel.view().status })
     .toEqual({ requests: [CREATE, RUN, WATCH], open: 1, status: null });
 });
 
-it("sends the command only after the tree answer, with the Snapshot of that tree in the request record", async () => {
-  const panel = await openPanel({ held: [TREE] });
+it("sends the command at the click, with the key of the stored request record", async () => {
+  const panel = await openPanel({ held: [CREATE] });
   await panel.send();
-  await drained();
-  const held = { requests: [...panel.requests].sort(), recorded: panel.recorded(), view: panel.view() };
-  await panel.release(TREE);
-  await expect.poll(() => panel.view().dispatch).toBe("queued");
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
 
-  expect({ held, sent: panel.requests.filter((route) => route === CREATE).length, recorded: panel.recorded() }).toEqual({
-    // The exchange shows at the click, before the record exists (ADR 0123).
-    held: { requests: [TREE], recorded: undefined, view: { availability: "available",
-      dispatch: "sending", text: "", references: 0, exchange: true, status: null } },
-    sent: 1,
-    recorded: treeFixture.snapshot.snapshot_id,
-  });
+  expect({ requests: panel.requests, key: panel.sent[0]!.key === panel.recorded(), view: panel.view() }).toEqual({
+    requests: [CREATE], key: true, view: { availability: "available", dispatch: "sending", text: "", references: 0,
+      exchange: true, status: null } });
 });
 
 it.each([
@@ -282,21 +281,20 @@ it.each([
   await panel.release(ASSISTANCE);
   await expect.poll(() => panel.view().dispatch).toBe("idle");
 
-  expect({ reading, first: panel.requests[0], rest: panel.requests.slice(1), view: panel.view() }).toEqual({
+  expect({ reading, requests: panel.requests, view: panel.view() }).toEqual({
     reading: { availability: "available", dispatch: "sending", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
-    first: TREE,
     // The panel is empty again, so it reads the last Conversation.
-    rest: [CREATE, ASSISTANCE, CONVERSATIONS],
+    requests: [CREATE, ASSISTANCE, CONVERSATIONS],
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
   });
 });
 
-// #2155: the late refusal of a send of an ended panel goes to the panel that the author opened again for the Project.
 /**
  * The first send is admitted and completes. The command of the second send is held, and the panel ends and mounts
- * again on the same storage, as when the author opens the Project again. `refusal` answers the second command.
+ * again on the same storage, as when the author opens the Project again. That panel sends the same request again, and
+ * `refusal` answers it.
  */
 async function openedAgain(refusal: () => Response, { answers = {}, held = [] }: {
   answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>; held?: string[] } = {}) {
@@ -305,25 +303,23 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
     [CREATE]: (init) => (creates += 1) > 1 ? refusal() : admission(init),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
-    // Only the search of the record of the second send.
-    [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
-      ? stream("")() : undefined,
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }), ...answers } });
   await panel.send();
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
-  const first = stored();
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.remount();
-  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
-  return { ...panel, first };
+  await expect.poll(() => panel.isHeld(CREATE, 2)).toBe(true);
+  if (!held.includes(ASSISTANCE)) await expect.poll(() => panel.view().availability).toBe("available");
+  const [, before, again] = panel.sent.filter((request) => request.url === `${P}/agent-runs`);
+  return { ...panel, same: before!.key === again!.key && JSON.stringify(before!.body) === JSON.stringify(again!.body),
+    /** Gives the answer to the copy of the panel that opened again. */
+    refuse: () => panel.release(CREATE, "last") };
 }
-/** The stored request record of the Project. */
-const stored = () => JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as unknown;
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
 // The send button shows only when the author can send.
 const sendEnabled = () => authorCanSend();
@@ -334,18 +330,16 @@ it("shows the earlier exchange and the refusal sentence, and gives the message b
   const reopened = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Draft.");
   const asked = panel.requests.length;
-  await panel.release(CREATE);
+  await panel.refuse();
   await expect.poll(() => panel.view().dispatch).toBe("completed");
-  // The panel that opened again reads the assistance after the refusal, as the panel of the send does.
-  await expect.poll(() => panel.requests.slice(asked)).toEqual([ASSISTANCE]);
+  // The refusal is of the second copy, so the panel closes the key. The record has the earlier exchange.
+  await expect.poll(() => panel.requests.slice(asked).sort()).toEqual([ASSISTANCE, CLOSE].sort());
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`), and the
-  // refused message goes back into the input before the draft, as in the panel of the send (#2408).
-  expect({ reopened, refused, enabled: sendEnabled(), stored: stored() }).toEqual({ stored: panel.first,
-    reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
-      status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: "Again." },
+  expect({ same: panel.same, reopened, refused, enabled: sendEnabled() }).toEqual({ same: true,
+    reopened: { availability: "available", dispatch: "sending", text: "", references: 0, exchange: true, status: null,
+      message: "Again." },
     refused: { availability: "available", dispatch: "completed", text: "Again.\nDraft.", references: 0, exchange: true,
       status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
     enabled: true,
@@ -356,7 +350,7 @@ it("shows the earlier exchange and the refusal sentence, and gives the message b
 // what the panel of the send does: it reads the newest path of the Conversation, and the message goes back.
 it("reads the newest path and gives the message back when a late 409 comes after the panel of the Project opened again",
   async () => {
-    const conversationId = createFixture.effect.conversation_id;
+    const conversationId = CONVERSATION;
     const later = "018f0000-0000-7001-8000-000000240e01";
     const LATER_RUN = `GET ${P}/agent-runs/${later}`;
     const decision = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000240e02", selected: true,
@@ -379,7 +373,7 @@ it("reads the newest path and gives the message back when a late 409 comes after
     sessionStorage.setItem(`run_control:${OWNER}:${PROJECT}`, resend);
     const asked = panel.requests.length;
     try {
-      await panel.release(CREATE);
+      await panel.refuse();
       await expect.poll(() => panel.view().text).toBe("Again.");
       await expect.poll(lastMessage).toBe("Later.");
 
@@ -387,7 +381,7 @@ it("reads the newest path and gives the message back when a late 409 comes after
         resend: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) }).toEqual({
         view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
           status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
-        reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN].sort(),
+        reads: [OPEN, LATER_RUN, CLOSE].sort(),
         resend });
     } finally {
       sessionStorage.removeItem(`run_control:${OWNER}:${PROJECT}`);
@@ -415,7 +409,7 @@ it.each([
   const panel = await openedAgain(() => problem(code, 422),
     { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answers[given] } });
   await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
-  await panel.release(CREATE);
+  await panel.refuse();
   await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
   await userEvent.type(document.querySelector("textarea")!, "Next.");
   const before = { availability: panel.view().availability, enabled: sendEnabled() };
@@ -433,88 +427,37 @@ it.each([
       status, enabled });
 });
 
-// #2177: a send whose command does not arrive. The search of a reload of the page finds no Run, and the author leaves
-// the record with `新对话`. The composer still holds the reference of the message, because only an admission clears
-// it, and the author sends the message again. Each send has one command.
-it("lets the author leave a send whose command got no answer after the search of a reload found no Run, and send a "
-  + "new message",
-  async () => {
-    const commands: unknown[] = [];
-    const panel: Panel = await openPanel({ answers: {
-      [CREATE]: (init) => {
-        commands.push((JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.conversation);
-        if (commands.length === 1) throw new TypeError("Failed to fetch");
-        return admission(init);
-      },
-      [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
-        ? stream("")() : undefined,
-      [ASSISTANCE]: () => assistance("available"),
-      [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
-      [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope }) } });
-    const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
-    const exits = () => ({ newConversation: !button("[data-assistant-new-conversation]").disabled,
-      history: !button("[data-assistant-conversation-history]").disabled, send: sendEnabled() });
-    await panel.send();
-    await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
-    const processing = () => document.querySelector("[data-assistant-run-status]") !== null;
-    const lost = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
-    await panel.remount();
-    await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
-    // The panel says nothing about whether the message of a record with open exits went (#2177).
-    const notFound = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
-    // The list of `历史对话` lets the author select a Conversation.
-    await userEvent.click(button("[data-assistant-conversation-history]"));
-    await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
-    const listed = !button("[data-assistant-conversation-entry]").disabled;
-    await userEvent.click(button("[data-assistant-conversation-history]"));
-    await userEvent.click(button("[data-assistant-new-conversation]"));
-    const left = { ...panel.view(), message: lastMessage(), send: sendEnabled() };
-    await userEvent.type(document.querySelector("textarea")!, MESSAGE);
-    await userEvent.click(button("button.send-button"));
-    await expect.poll(() => panel.view().dispatch).toBe("queued");
+/** The answers of a panel that mounts again. */
+const REMOUNT = { [ASSISTANCE]: () => assistance("available"),
+  [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) };
+const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
+const STOP = "button[data-cancel-agent-run]";
 
-    expect({ lost, notFound, listed, left, commands, sent: panel.requests.filter((route) => route === CREATE
-      || route === ACTIVITY), message: lastMessage() }).toEqual({
-      lost: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
-        status: "无法确认请求结果，请稍后检查。", message: MESSAGE,
-        exits: { newConversation: false, history: false, send: false }, processing: true },
-      notFound: { availability: "available", dispatch: "uncertain", text: "", references: 1, exchange: true,
-        status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: MESSAGE,
-        exits: { newConversation: true, history: true, send: false }, processing: false },
-      listed: true,
-      left: { availability: "available", dispatch: "idle", text: "", references: 1, exchange: false, status: null,
-        message: undefined, send: false },
-      commands: [{ kind: "new" }, { kind: "new" }], sent: [CREATE, ACTIVITY, CREATE], message: MESSAGE });
-  });
-
-// #2177: after a reload, the panel searches again for the record of the send with no answer. The composer has the
-// reference of the message from the browser storage, and no text.
-it("searches again after a reload for a send whose command got no answer, and keeps only its reference in the "
-  + "composer", async () => {
-  const panel: Panel = await openPanel({ answers: {
-    [CREATE]: () => { throw new TypeError("Failed to fetch"); },
-    [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
-      ? stream("")() : undefined,
-    [ASSISTANCE]: () => assistance("available"),
-    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) } });
+it("goes on after a reload with a send that got no answer: the same request goes again with its key", async () => {
+  let copies = 0;
+  const panel = await openPanel({ answers: { ...REMOUNT,
+    [CREATE]: (init) => (copies += 1) === 1 ? offline() : admission(init) }, held: [CREATE] });
   await panel.send();
-  await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
-  const asked = panel.requests.length;
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await panel.release(CREATE);
   await panel.remount();
-  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
+  await expect.poll(() => [panel.isHeld(CREATE), panel.view().availability]).toEqual([true, "available"]);
+  const reopened = { ...panel.view(), message: lastMessage(), stop: button(STOP) !== null };
+  await panel.release(CREATE, "last");
+  await expect.poll(() => panel.view().dispatch).toBe("queued");
+  const sent = panel.sent.filter((request) => request.url === `${P}/agent-runs`);
 
-  expect({ view: { ...panel.view(), message: lastMessage() }, searched: panel.requests.slice(asked)
-    .filter((route) => route === ACTIVITY) }).toEqual({
-    view: { availability: "available", dispatch: "uncertain", text: "", references: 1, exchange: true,
-      status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: MESSAGE },
-    searched: [ACTIVITY] });
+  expect({ reopened, same: sent.every(({ key, body }) => key === sent[0]!.key
+    && JSON.stringify(body) === JSON.stringify(sent[0]!.body)), references: panel.view().references }).toEqual({
+    reopened: { availability: "available", dispatch: "sending", text: "", references: 0, exchange: true, status: null,
+      message: MESSAGE, stop: true }, same: true, references: 0 });
 });
 
 // ADR 0123: a send shows its exchange at the click, and a send with no admission gives the composer its message back.
 const SKILL = skillsFixture.skills[0]!;
 const REFERENCE_LABEL = "第 1 章 渡口（第 1 段）";
 const SKILL_LABEL = SKILL.reference.name;
-const SEND_FAILED = "无法提交请求，请稍后再试。";
+const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
 
 /** The exchanges of the Conversation and the composer, as the author sees them. */
 function seen() {
@@ -537,47 +480,45 @@ const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], proces
 const BEFORE = { current: null, history: [], text: MESSAGE, chips: [REFERENCE_LABEL, SKILL.reference.name],
   status: null };
 
-it("shows the message, its labels, and 正在处理… at the click while the tree read is held, and "
-  + "keeps the composer empty to the admission", async () => {
-  const panel = await openPanel({ skills: [SKILL], held: [TREE] });
-  await panel.sendWithSkill();
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
-  const clicked = { ...seen(), dispatch: panel.view().dispatch, recorded: panel.recorded() };
-  await panel.release(TREE);
-  await expect.poll(() => panel.view().dispatch).toBe("queued");
+it("shows the message, its labels, and 正在处理… at the click, and keeps the composer empty to the admission",
+  async () => {
+    const panel = await openPanel({ skills: [SKILL], held: [CREATE] });
+    await panel.sendWithSkill();
+    await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+    const clicked = { ...seen(), dispatch: panel.view().dispatch };
+    await panel.release(CREATE);
+    await expect.poll(() => panel.view().dispatch).toBe("queued");
 
-  expect({ clicked, admitted: seen() }).toEqual({
-    clicked: { current: SHOWN, history: [], text: "", chips: [], status: null, dispatch: "sending",
-      recorded: undefined },
-    admitted: { current: SHOWN, history: [], text: "", chips: [], status: null },
+    expect({ clicked, admitted: seen() }).toEqual({
+      clicked: { current: SHOWN, history: [], text: "", chips: [], status: null, dispatch: "sending" },
+      admitted: { current: SHOWN, history: [], text: "", chips: [], status: null },
+    });
   });
-});
 
 it("shows the earlier exchange above the new message at the click in a Conversation with an earlier exchange, and "
   + "shows it again as the current exchange when the send fails", async () => {
-  let trees = 0;
-  const panel = await openPanel({ held: [TREE], answers: {
-    // The tree read of the second send fails, so that the two Runs of the fake do not have one identity.
-    [TREE]: () => (trees += 1) === 1 ? jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } }) : problem("project_store_unavailable", 503),
+  let sends = 0;
+  const panel = await openPanel({ held: [CREATE], answers: { [ASSISTANCE]: () => assistance("available"),
+    // The Server refuses the second send, so that the two Runs of the fake do not have one identity.
+    [CREATE]: (init) => (sends += 1) === 1 ? admission(init) : problem("conversation_busy", 422),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }) } });
   await panel.send();
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
-  await panel.release(TREE);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
   const earlier = seen().current;
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   const clicked = seen();
-  await panel.release(TREE);
-  await expect.poll(() => seen().status).toBe(SEND_FAILED);
+  await panel.release(CREATE);
+  await expect.poll(() => seen().status).toBe(REFUSED);
 
   expect({ clicked, failed: seen() }).toEqual({
     clicked: { current: { message: "Again.", labels: [], processing: "正在处理…" }, history: [MESSAGE], text: "",
       chips: [], status: null },
-    failed: { current: earlier, history: [], text: "Again.", chips: [], status: SEND_FAILED },
+    failed: { current: earlier, history: [], text: "Again.", chips: [], status: REFUSED },
   });
 });
 
@@ -585,9 +526,8 @@ it("shows the earlier exchange above the new message at the click in a Conversat
 // go back into the composer. At the Skill refusal the Skills do not go back: the Server said that they are not
 // available.
 it.each([
-  ["the tree read fails", TREE, { [TREE]: () => problem("project_store_unavailable", 503) }, SEND_FAILED, BEFORE],
   ["the Server refuses the command", CREATE, { [CREATE]: () => problem("conversation_busy", 422),
-    [ASSISTANCE]: () => assistance("available") }, "本次请求未被接收。请检查当前章节和写作助手状态。", BEFORE],
+    [ASSISTANCE]: () => assistance("available") }, REFUSED, BEFORE],
   ["the Server refuses the Skill", CREATE, { [CREATE]: () => problem("skill_selection_unavailable", 422),
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [SKILL] }) },
@@ -609,61 +549,95 @@ it.each([
 
 it("puts the returned message before the text that the author typed during the send, with one line break",
   async () => {
-    const panel = await openPanel({ skills: [SKILL], held: [TREE],
-      answers: { [TREE]: () => problem("project_store_unavailable", 503) } });
-    await panel.sendWithSkill();
-    await expect.poll(() => panel.isHeld(TREE)).toBe(true);
-    await userEvent.type(document.querySelector("textarea")!, " New\ttext ");
-    await panel.release(TREE);
-    await expect.poll(() => seen().status).toBe(SEND_FAILED);
-
-    expect(seen()).toEqual({ ...BEFORE, text: `${MESSAGE}\n New\ttext `, status: SEND_FAILED });
-  });
-
-it("keeps the exchange and gives the message back when the command gets no answer, and sends no second command",
-  async () => {
-    const panel = await openPanel({ skills: [SKILL], held: [CREATE],
-      answers: { [CREATE]: () => { throw new TypeError("Failed to fetch"); } } });
+    const panel = await openPanel({ skills: [SKILL], held: [CREATE], answers: {
+      [CREATE]: () => problem("conversation_busy", 422), [ASSISTANCE]: () => assistance("available") } });
     await panel.sendWithSkill();
     await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
-    const clicked = seen();
+    await userEvent.type(document.querySelector("textarea")!, " New\ttext ");
     await panel.release(CREATE);
-    await expect.poll(() => seen().status).toBe("无法确认请求结果，请稍后检查。");
-    await drained();
-    // The result is not confirmed, so the composer refuses a send, as on `main`.
-    await userEvent.type(document.querySelector("textarea")!, "{Enter}");
-    await drained();
+    await expect.poll(() => seen().status).toBe(REFUSED);
 
-    expect({ clicked, ended: seen(), enabled: sendEnabled(), dispatch: panel.view().dispatch,
-      commands: panel.requests.filter((request) => request === CREATE).length }).toEqual({
-      clicked: { current: SHOWN, history: [], text: "", chips: [], status: null },
-      ended: { current: SHOWN, history: [], text: MESSAGE, chips: [REFERENCE_LABEL, SKILL.reference.name],
-        status: "无法确认请求结果，请稍后检查。" },
-      enabled: false, dispatch: "uncertain", commands: 1,
-    });
+    expect(seen()).toEqual({ ...BEFORE, text: `${MESSAGE}\n New\ttext `, status: REFUSED });
   });
 
-// The browser storage has the message and its draft from the click to the store of the record (#2634).
+it("tells after 30 seconds that a send has no answer, and 停止 gives the message, its reference, and its Skill back",
+  async () => {
+    const panel = await openPanel({ skills: [SKILL], held: [CREATE], answers: { [CREATE]: offline } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    cleanup.push(async () => { vi.useRealTimers(); });
+    await panel.sendWithSkill();
+    await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+    const line = () => document.querySelector("[data-assistant-run-status]")!;
+    const style = () => { const { fontSize, color } = getComputedStyle(line()); return { fontSize, color }; };
+    const processing = style();
+    const after = async (ms: number) => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      return { line: line().textContent, shimmer: line().querySelector(".work-text") !== null, stop: button(STOP) !== null };
+    };
+    const early = await after(28_000);
+    const late = await after(3_000);
+    const same = JSON.stringify(style()) === JSON.stringify(processing);
+    const text = document.querySelector("textarea")!;
+    await userEvent.type(text, "More.");
+    const typing = { send: sendEnabled(), stop: button(STOP) !== null };
+    await userEvent.click(button(STOP));
+
+    expect({ early, late, same, typing, stopped: seen(), dispatch: panel.view().dispatch }).toEqual({
+      early: { line: "正在处理…", shimmer: true, stop: true },
+      late: { line: "暂时连不上，连上后会自动发出。", shimmer: false, stop: true }, same: true,
+      typing: { send: false, stop: true },
+      stopped: { ...BEFORE, text: `${MESSAGE}\nMore.` }, dispatch: "idle" });
+  });
+
+it("leaves a send with no answer by 新对话: the message is in the input there, and its key closes before the next send",
+  async () => {
+    let copies = 0;
+    const panel = await openPanel({ answers: { [CREATE]: (init) => (copies += 1) === 1 ? offline() : admission(init) } });
+    await panel.send();
+    await expect.poll(() => copies).toBe(1);
+    const exits = [button("[data-assistant-new-conversation]").disabled,
+      button("[data-assistant-conversation-history]").disabled];
+    await userEvent.click(button("[data-assistant-new-conversation]"));
+    const left = seen();
+    await userEvent.click(button("button.send-button"));
+    await expect.poll(() => panel.view().dispatch).toBe("queued");
+    const [first, next] = panel.sent.filter((request) => request.url === `${P}/agent-runs`);
+    const conversationOf = (sent: typeof first) => (sent!.body as CreateAgentRunRequest).create_agent_run_input.conversation;
+
+    expect({ exits, left, otherKey: first!.key !== next!.key, conversations: [conversationOf(first), conversationOf(next)],
+      order: panel.requests.filter((route) => route === CREATE || route === CLOSE) }).toEqual({ exits: [false, false],
+      left: { ...BEFORE, chips: [REFERENCE_LABEL] }, otherKey: true, conversations: [{ kind: "new" }, { kind: "new" }],
+      order: [CREATE, CLOSE, CREATE] });
+  });
+
+// The browser storage has the message and its draft from the click to the store of the record (#2634). A send waits for
+// the close of the key of the message that the author stopped.
 it("shows the page from before the click after a reload between the click and the store of the record", async () => {
   // The draft cache of the page can hold the reference of an earlier test, and then `openPanel` writes no draft into
   // the browser storage. The draft is empty first, so the stored draft has the reference.
   clearDraftReferences(scope, draftEntries(scope).map((entry) => entry.key));
-  const panel = await openPanel({ skills: [SKILL], held: [TREE], answers: { [ASSISTANCE]: () => assistance("available"),
+  const panel = await openPanel({ skills: [SKILL], held: [CLOSE], answers: { ...REMOUNT, [CREATE]: offline,
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [SKILL] }) } });
   // The stored draft, which the reload reads: the reference stays in it until the admission.
   const draft = () => sessionStorage.getItem(selectionReferencesKey(scope));
   const before = draft();
   await panel.sendWithSkill();
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
+  await expect.poll(() => panel.requests.includes(CREATE)).toBe(true);
+  await userEvent.click(button(STOP));
+  await expect.poll(() => panel.isHeld(CLOSE)).toBe(true);
+  const commands = () => panel.requests.filter((request) => request === CREATE).length;
+  const sent = commands();
+  await userEvent.click(button("button.send-button"));
   const clicked = seen();
   const waiting = draft();
   await panel.remount();
   await expect.poll(() => panel.view().availability).toBe("available");
-  await panel.release(TREE);
+  await expect.poll(() => panel.isHeld(CLOSE, 2)).toBe(true);
+  await panel.release(CLOSE, "last");
   await drained();
 
   expect({ stored: { kept: before !== null, waiting }, clicked, reloaded: seen(), recorded: panel.recorded(),
-    commands: panel.requests.filter((request) => request === CREATE).length }).toEqual({
+    commands: commands() - sent }).toEqual({
     stored: { kept: true, waiting: before },
     clicked: { current: SHOWN, history: [], text: "", chips: [], status: null },
     reloaded: BEFORE,
@@ -676,14 +650,13 @@ it("sends the exact requests of a send: their order, methods, URLs, bodies, and 
   const panel = await openPanel({ skills: [SKILL] });
   await panel.sendWithSkill();
   await expect.poll(() => panel.view().dispatch).toBe("queued");
-  await expect.poll(() => panel.sent.length).toBe(4);
+  await expect.poll(() => panel.sent.length).toBe(3);
   const command = panel.sent.find((request) => request.url === `${P}/agent-runs`)!;
   const body = command.body as CreateAgentRunRequest;
 
   expect({ key: /^[0-9a-f]{8}-[0-9a-f]{4}-7/.test(command.key ?? ""),
     sent: panel.sent }).toEqual({ key: true,
     sent: [
-      { method: "GET", url: `${P}/manuscript/tree`, key: null, body: null },
       { method: "POST", url: `${P}/agent-runs`, key: command.key, body: {
         command_schema: "storyos.command.create-agent-run.request.v2",
         create_agent_run_input: {
@@ -705,20 +678,19 @@ it("sends the exact requests of a send: their order, methods, URLs, bodies, and 
 });
 
 // The menu marks the Conversation of the exchange that the panel draws. After `新对话`, that is a new Conversation. A
-// send locks the menu until it ends.
+// send with no answer locks no menu.
 it("marks no Conversation as current in the menu after 新对话, also after the first send fails", async () => {
-  let trees = 0;
-  const panel = await openPanel({ held: [TREE], answers: {
-    // The tree read of the second send fails, so that the two Runs of the fake do not have one identity.
-    [TREE]: () => (trees += 1) === 1 ? jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } }) : problem("project_store_unavailable", 503),
+  let sends = 0;
+  const panel = await openPanel({ held: [CREATE], answers: { [ASSISTANCE]: () => assistance("available"),
+    // The Server refuses the second send, so that the two Runs of the fake do not have one identity.
+    [CREATE]: (init) => (sends += 1) === 1 ? admission(init) : problem("conversation_busy", 422),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
     [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope,
       conversations: [{ ...listFixture.conversations[0]!, conversation_id: createFixture.conversation_id }] }) } });
   await panel.send();
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
-  await panel.release(TREE);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
   const history = () => document.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!;
   /** Opens the menu, gives the check of each Conversation, and closes the menu. */
@@ -735,11 +707,11 @@ it("marks no Conversation as current in the menu after 新对话, also after the
   const fresh = await current();
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
-  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   const clicked = { locked: history().disabled, message: lastMessage() };
-  await panel.release(TREE);
-  await expect.poll(() => seen().status).toBe(SEND_FAILED);
+  await panel.release(CREATE);
+  await expect.poll(() => seen().status).toBe(REFUSED);
 
   expect({ before, fresh, clicked, failed: await current() }).toEqual({ before: ["true"], fresh: ["false"],
-    clicked: { locked: true, message: "Again." }, failed: ["false"] });
+    clicked: { locked: false, message: "Again." }, failed: ["false"] });
 });

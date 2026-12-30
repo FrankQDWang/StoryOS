@@ -58,7 +58,7 @@ function expectedPlan(steps: readonly { text: string; status: Status }[]) {
 async function renderPanel(run: string, reads: readonly object[]) {
   seedProseRequest({ scope, message: "请检查第一章到第五章。", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000000f54", idempotencyKey: "018f0000-0000-7001-8000-000000000f55",
-    snapshotId: "018f0000-0000-7001-8000-000000000f56", runId: run, conversationId: agentRunFixture.conversation_id });
+    runId: run, conversationId: agentRunFixture.conversation_id });
   const requests: string[] = [];
   const unexpected: string[] = [];
   const watch = runWatchFake();

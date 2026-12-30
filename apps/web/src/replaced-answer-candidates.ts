@@ -18,8 +18,17 @@ export function useReplacedVersions(source: ReplacedVersionsSource | undefined):
 export const hidesProposal = (hidden: readonly string[] | undefined, runId: string, reversal: boolean): boolean =>
   !reversal && hidden?.includes(runId) === true;
 
-/** True when a 重新生成 hides the candidates of `proposal`: an open Block edit of a hidden version (ADR 0139). */
-export function replacedAway(hidden: readonly string[] | undefined,
-  proposal: { kind: string; closure: string; source: { run_id: string } }): boolean {
-  return proposal.closure === "open" && hidesProposal(hidden, proposal.source.run_id, proposal.kind !== "block_edit");
+type HiddenProposal = { kind: string; closure: string; source: { run_id: string }; bundle_policy: string;
+  operations: readonly { operation_id: string; text_run_id?: string }[] };
+
+/**
+ * The Operations of `proposal` whose candidates a 重新生成 hides: all of them when a hidden version opened the Block
+ * edit, which closes; else each one whose text a hidden version gave, because its earlier text comes back (ADR 0139).
+ * The author decides an `atomic` Proposal as one, so it hides as one.
+ */
+export function replacedOperations(hidden: readonly string[] | undefined, proposal: HiddenProposal): string[] {
+  if (hidden === undefined || proposal.closure !== "open" || proposal.kind !== "block_edit") return [];
+  const replaced = proposal.operations.filter(({ text_run_id: runId }) => runId !== undefined && hidden.includes(runId));
+  const all = hidden.includes(proposal.source.run_id) || proposal.bundle_policy === "atomic" && replaced.length > 0;
+  return (all ? proposal.operations : replaced).map((operation) => operation.operation_id);
 }

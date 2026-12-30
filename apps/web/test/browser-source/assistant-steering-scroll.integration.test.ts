@@ -53,7 +53,7 @@ afterEach(async () => {
  */
 async function openPanel(kept: string | undefined) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER, correlationId: id("fb2"),
-    idempotencyKey: id("fb3"), snapshotId: id("fb4"), runId: RUN, conversationId: agentRunFixture.conversation_id,
+    idempotencyKey: id("fb3"), runId: RUN, conversationId: agentRunFixture.conversation_id,
     history: EARLIER.map((run, at) => ({ requestId: id(["fb9", "fba"][at]!), chapterId: CHAPTER,
       conversationId: agentRunFixture.conversation_id, runId: run.runId, run: runRead(run.runId, run.message),
       message: run.message, status: "completed", result: answerTo(run.message) })) });

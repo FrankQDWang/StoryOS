@@ -91,7 +91,7 @@ function seedRun() {
   seedProseRequest({
     scope, message: "Revise this passage: keep the voice.", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000010902", idempotencyKey: "018f0000-0000-7001-8000-000000010903",
-    snapshotId: "018f0000-0000-7001-8000-000000010904", runId: RUN, conversationId: agentRunFixture.conversation_id,
+    runId: RUN, conversationId: agentRunFixture.conversation_id,
   });
 }
 

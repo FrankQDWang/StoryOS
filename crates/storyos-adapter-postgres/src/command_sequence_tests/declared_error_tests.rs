@@ -21,7 +21,7 @@ use crate::shared_tests::command_sequence_undo::{
     Case as UndoCase, session_chapter_head, undo_call,
 };
 
-/// The reason codes that one command declares for two sequence failures before its Receipt.
+/// The reason codes of one command for two sequence failures before its Receipt.
 #[derive(Debug, PartialEq)]
 struct DeclaredErrors {
     /// The reason code of a serialization failure, and the SQLSTATE of a store fault.
@@ -31,8 +31,8 @@ struct DeclaredErrors {
     missing_admission: Option<&'static str>,
 }
 
-/// Settles the call once with a serialization failure after its classify step, and once from
-/// another Client Session. Returns the command kind and both errors.
+/// Settles the call once with a serialization failure after its classify step in each run, and once
+/// from another Client Session. Returns the command kind and both errors.
 async fn declared_errors<C: ProjectCommand + Clone>(
     store: &PostgresProjectReader,
     call: &CommandCall<C>,
@@ -126,7 +126,8 @@ async fn author_edit_declared_errors(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn every_command_returns_its_declared_contention_and_missing_admission_errors() {
+async fn every_command_gives_contention_as_a_store_fault_and_its_declared_missing_admission_error()
+{
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = sequence_rows!(declared_errors(&store), &store, &admin;
@@ -164,51 +165,35 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await,
     ]);
     let expected = [
-        (CommandKind::CreateVolume, None, None),
-        (CommandKind::UpdateVolume, None, None),
-        (CommandKind::DeleteVolume, None, None),
-        (CommandKind::CreateChapter, None, None),
-        (CommandKind::UpdateChapter, None, None),
-        (CommandKind::DeleteChapter, None, None),
-        (CommandKind::UpdateProject, None, None),
-        (CommandKind::SetCurrentChapter, None, Some("not_applied")),
-        (CommandKind::UpdateProjectAssistance, None, None),
-        (CommandKind::UpdateProjectInstruction, None, None),
-        (CommandKind::DeleteMemoryEntry, None, None),
-        (CommandKind::UpdateMemoryEntry, None, None),
-        (
-            CommandKind::RejectProposalOperations,
-            None,
-            Some("not_applied"),
-        ),
-        (CommandKind::WithdrawProposal, None, Some("not_applied")),
-        (CommandKind::PauseAgentRun, None, None),
-        (CommandKind::CancelAgentRun, None, None),
-        (CommandKind::CreateAgentRun, Some("conversation_busy"), None),
-        (CommandKind::SteerAgentRun, None, None),
-        (CommandKind::AcceptProposal, None, Some("session_changed")),
-        (
-            CommandKind::RejectProposalOperations,
-            None,
-            Some("not_applied"),
-        ),
-        (CommandKind::AcceptProposal, None, Some("session_changed")),
-        (
-            CommandKind::UndoLatestAuthorAction,
-            None,
-            Some("not_applied"),
-        ),
-        (CommandKind::ApplyAuthorEdit, None, Some("binding_conflict")),
+        (CommandKind::CreateVolume, None),
+        (CommandKind::UpdateVolume, None),
+        (CommandKind::DeleteVolume, None),
+        (CommandKind::CreateChapter, None),
+        (CommandKind::UpdateChapter, None),
+        (CommandKind::DeleteChapter, None),
+        (CommandKind::UpdateProject, None),
+        (CommandKind::SetCurrentChapter, Some("not_applied")),
+        (CommandKind::UpdateProjectAssistance, None),
+        (CommandKind::UpdateProjectInstruction, None),
+        (CommandKind::DeleteMemoryEntry, None),
+        (CommandKind::UpdateMemoryEntry, None),
+        (CommandKind::RejectProposalOperations, Some("not_applied")),
+        (CommandKind::WithdrawProposal, Some("not_applied")),
+        (CommandKind::PauseAgentRun, None),
+        (CommandKind::CancelAgentRun, None),
+        (CommandKind::CreateAgentRun, None),
+        (CommandKind::SteerAgentRun, None),
+        (CommandKind::AcceptProposal, Some("session_changed")),
+        (CommandKind::RejectProposalOperations, Some("not_applied")),
+        (CommandKind::AcceptProposal, Some("session_changed")),
+        (CommandKind::UndoLatestAuthorAction, Some("not_applied")),
+        (CommandKind::ApplyAuthorEdit, Some("binding_conflict")),
     ]
-    .map(|(kind, contention_refusal, missing_admission)| {
-        let contention = contention_refusal.map_or_else(
-            || ("unavailable", Some("40001".to_owned())),
-            |refusal| (refusal, None),
-        );
+    .map(|(kind, missing_admission)| {
         (
             kind,
             DeclaredErrors {
-                contention,
+                contention: ("unavailable", Some("40001".to_owned())),
                 missing_admission,
             },
         )

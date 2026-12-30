@@ -1250,7 +1250,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   }, { timeout: 5_000 }).toEqual([title, true, false]);
   /** The fact "no open suggestion" of the Arriving Chapter on the screen. */
   const fact = () => root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion");
-  const pointer = (chapterId: string, inside: boolean) => button(chapterId)
+  const pointer = (chapterId: string, inside: boolean, row: HTMLElement = button(chapterId)) => row
     .dispatchEvent(new PointerEvent(inside ? "pointerover" : "pointerout", { bubbles: true }));
   /** Runs each stay timer that waits. */
   const stay = () => {
@@ -1259,34 +1259,34 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     return waiting.length;
   };
   /** The number of stay timers that a stay of the pointer on a Chapter starts. A Chapter with a copy starts none. */
-  const stayTimers = (chapterId: string) => {
+  const stayTimers = (chapterId: string, row?: HTMLElement) => {
     const early = new Set(stays);
-    pointer(chapterId, true);
+    pointer(chapterId, true, row);
     const started = stays.filter((timer) => !early.has(timer) && !timer.cleared && !timer.fired).length;
-    pointer(chapterId, false);
+    pointer(chapterId, false, row);
     return started;
   };
   /**
    * Keeps the pointer on a Chapter until the tab has its copy. A copy with no fact "no open suggestion" reads its open
    * suggestions again at each stay (#1934). Such a read starts only after the copy has text, so then the helper waits
-   * for one such read and its answer.
+   * for one such read and its answer. `row` is another row of the Chapter, for example a search match.
    */
-  const copy = async (chapterId: string) => {
+  const copy = async (chapterId: string, row?: HTMLElement) => {
     const list = openProposals(chapterId);
     const lists = (names: readonly string[]) => names.filter((name) => name === list).length;
     // The real pointer can be on another Chapter, whose timer is not of this stay. A Chapter with a copy starts none.
     const early = new Set(stays);
-    pointer(chapterId, true);
+    pointer(chapterId, true, row);
     for (const timer of stays.filter((each) => !early.has(each))) { timer.fired = true; timer.callback(); }
-    pointer(chapterId, false);
+    pointer(chapterId, false, row);
     await expect.poll(() => [`GET ${P}/chapters/${chapterId}`, list].every((name) => server.answered.includes(name)))
       .toBe(true);
     const before = lists(server.requests);
     await expect.poll(() => {
-      if (stayTimers(chapterId) === 0) return true;
-      pointer(chapterId, true);
+      if (stayTimers(chapterId, row) === 0) return true;
+      pointer(chapterId, true, row);
       stay();
-      pointer(chapterId, false);
+      pointer(chapterId, false, row);
       return lists(server.requests) > before;
     }).toBe(true);
     await expect.poll(() => lists(server.answered)).toBe(lists(server.requests));
@@ -1365,7 +1365,7 @@ export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chap
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify({ scope, message: "Help.", chapterId,
     correlationId: "018f0000-0000-7001-8000-000000000c82", idempotencyKey: "018f0000-0000-7001-8000-000000000c83",
-    snapshotId: "018f0000-0000-7001-8000-000000000c84", runId: RUN, conversationId: agentRunFixture.conversation_id }));
+    runId: RUN, conversationId: agentRunFixture.conversation_id }));
   server.assistance = true;
   // The results give the Proposal of the Decision, as the Run read gives them (issue 2530).
   server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",

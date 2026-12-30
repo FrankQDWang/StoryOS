@@ -28,6 +28,8 @@ pub(crate) struct ReservedBlocks {
     /// The open suggestions of the read Chapters. A change of such a Block is a new version of
     /// its suggestion.
     pub(crate) candidates: Vec<OpenCandidate>,
+    /// The Operations of `candidates` that remove their Block (ADR 0116).
+    pub(crate) removals: HashSet<String>,
     /// Each other reserved Block, for example of a Reversal Proposal. No call can change it.
     pub(crate) held: HashSet<String>,
 }
@@ -49,7 +51,8 @@ pub(crate) async fn read(
                         CASE WHEN ",
                 open_candidate_condition!(),
                 " AND ($3::text[] IS NULL OR proposal.chapter_id::text = ANY($3::text[]))
-                             THEN operation.candidate_text END
+                             THEN operation.candidate_text END,
+                        operation.operation_kind = 'removal'
                    FROM storyos.proposal_operations AS operation
                    JOIN storyos.proposals AS proposal USING (owner_user_id, project_id, proposal_id)
                    LEFT JOIN storyos.proposal_heads AS head
@@ -75,15 +78,21 @@ pub(crate) async fn read(
     for row in rows {
         let manuscript_block_id = row.get(/*idx*/ 0);
         match row.get(/*idx*/ 6) {
-            Some(candidate_text) => reserved.candidates.push(OpenCandidate {
-                manuscript_block_id,
-                chapter_id: row.get(/*idx*/ 1),
-                base_authoritative_revision_id: row.get(/*idx*/ 2),
-                proposal_id: row.get(/*idx*/ 3),
-                operation_id: row.get(/*idx*/ 4),
-                revision_id: row.get(/*idx*/ 5),
-                candidate_text,
-            }),
+            Some(candidate_text) => {
+                let operation_id: String = row.get(/*idx*/ 4);
+                if row.get(/*idx*/ 7) {
+                    reserved.removals.insert(operation_id.clone());
+                }
+                reserved.candidates.push(OpenCandidate {
+                    manuscript_block_id,
+                    chapter_id: row.get(/*idx*/ 1),
+                    base_authoritative_revision_id: row.get(/*idx*/ 2),
+                    proposal_id: row.get(/*idx*/ 3),
+                    operation_id,
+                    revision_id: row.get(/*idx*/ 5),
+                    candidate_text,
+                });
+            }
             None => {
                 reserved.held.insert(manuscript_block_id);
             }

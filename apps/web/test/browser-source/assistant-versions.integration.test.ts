@@ -9,7 +9,6 @@ import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
   addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey,
@@ -109,7 +108,7 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   // The answers of the requests that the panel sends before the test has it.
   first?.(serve);
   seedProseRequest({ scope, chapterId: CHAPTER, conversationId: CONVERSATION, message: "Second question.",
-    correlationId: id("11"), idempotencyKey: id("12"), snapshotId: id("13"), runId: SECOND, versions: [FIRST, SECOND],
+    correlationId: id("11"), idempotencyKey: id("12"), runId: SECOND, versions: [FIRST, SECOND],
     history: [{ requestId: id("14"), chapterId: CHAPTER, conversationId: CONVERSATION, runId: EARLIER,
       run: answered(EARLIER, "Earlier answer."), message: "Earlier question.", status: "completed",
       result: "Earlier answer." }], ...record });
@@ -162,12 +161,6 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
 }
 type Panel = Awaited<ReturnType<typeof openPanel>>;
 
-/** Serves the steps of a command before its answer. */
-const commandSteps = (panel: Panel) => {
-  panel.serve(`GET ${P}/manuscript/tree`, { ...treeFixture, project_scope: scope,
-    snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-};
-
 /** The shown text of the counter of version `n` of `m`, and the name that a screen reader reads. */
 const counted = (n: number, m: number) => ({ counter: `${n}/${m}`, named: `第 ${n} 版，共 ${m} 版` });
 const THROUGH = (runId: string) => `GET ${P}/conversations/${CONVERSATION}?through_run_id=${runId}`;
@@ -217,7 +210,6 @@ it("sends 重新生成 with the shown effort, and shows the new version as a Run
   async () => {
     localStorage.setItem(KEPT, "low");
     const panel = await openPanel();
-    commandSteps(panel);
     const command = panel.hold(`POST ${P}/agent-runs`);
 
     await panel.click(panel.current(), "重新生成");
@@ -243,7 +235,6 @@ it.each([
 ])("shows the earlier version again with its sentence after the refusal %s (%i) of 重新生成", async (code, status,
   sentence) => {
   const panel = await openPanel();
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, () => problem(code, status));
   // A refusal of the command reads the assistance again, as a refused send does.
   panel.serve(`GET ${P}/assistance`, { ...assistanceFixture, project_scope: scope });
@@ -256,24 +247,17 @@ it.each([
     answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
-it("searches the Run of a 重新生成 after an answer 503, and shows the earlier version with its sentence when the "
-  + "search finds none", async () => {
+it("sends a 重新生成 again with its key after an answer 503, and shows the new version", async () => {
   const panel = await openPanel();
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, () => problem("unavailable", 503));
-  panel.serve(`GET ${P}/activity?snapshot_id=${treeFixture.snapshot.snapshot_id}`
-    + "&protocol_release=storyos.public.release.1",
-  () => new Response("", { headers: { "content-type": "text/event-stream" } }));
-  panel.serve(THROUGH(SECOND), pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
-    row(SECOND, "Second question.", "Second answer.", [FIRST, SECOND])));
-  panel.serve(`GET ${P}/agent-runs/${SECOND}`, answered(SECOND, "Second answer."));
+  panel.serve(`POST ${P}/agent-runs`, () => admittedVersion());
+  panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
 
   await panel.click(panel.current(), "重新生成");
-  await expect.poll(panel.status).toBe(REGENERATE_FAILED);
-  await expect.poll(() => panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
 
-  await expect.poll(() => ({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) })).toEqual({
-    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
+  expect({ same: JSON.stringify(panel.bodies[0]) === JSON.stringify(panel.bodies[1]), sent: panel.bodies.length,
+    status: panel.status() }).toEqual({ same: true, sent: 2, status: null });
 });
 
 it("puts the message and its reference back into the input when the Server refuses it after a Run that has a "
@@ -287,7 +271,6 @@ it("puts the message and its reference back into the input when the Server refus
   const labels = () => [...panel.host.querySelectorAll("[data-selection-reference-label]")]
     .map((label) => label.textContent);
   await expect.poll(labels).toEqual(["第 1 章 渡口（第 1 段）"]);
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, () => problem("run_has_following_turn", 409));
   panel.serve(`GET ${P}/conversations/${CONVERSATION}`, pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
     row(SECOND, "Second question.", "Second answer.", [FIRST, SECOND]), row(LATER, "Later question.", "Later answer.")));
@@ -360,7 +343,6 @@ it("gives each version its own state of 复制: a refused copy of the earlier ve
     cleanup.push(async () => { write.mockRestore(); });
     const panel = await openPanel();
     const refusal = () => panel.current()?.querySelector("[data-answer-actions] [role=status]")?.textContent ?? null;
-    commandSteps(panel);
     const command = panel.hold(`POST ${P}/agent-runs`);
 
     await panel.click(panel.current(), "复制");
@@ -382,7 +364,6 @@ it("waits for the automatic save before it sends 重新生成, as a message does
   await panel.click(panel.current(), "重新生成");
   await expect.poll(() => panel.row(panel.current())?.counter).toBe("3/3");
   const waiting = { answers: panel.answers(panel.current()), bodies: panel.bodies.length };
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, () => admittedVersion());
   panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
   await panel.render({ canSubmit: true, waitsForSave: false });
@@ -417,7 +398,6 @@ it("keeps the stored steering input that waits for its resend, and its text in t
     const panel = await openPanel();
     const field = panel.host.querySelector("textarea")!;
     await expect.poll(() => field.value).toBe("Waiting guidance.");
-    commandSteps(panel);
     panel.serve(`POST ${P}/agent-runs`, () => admittedVersion());
     panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
 
@@ -539,7 +519,6 @@ it.each([
     status: reload === "failed" ? panel.status() !== null : false };
   // The new branch of a turn from the original is another Conversation than the branch that has that turn.
   const branch = original ? NEXT_BRANCH : BRANCH;
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, admissionOf(branch));
   panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", branch));
   await userEvent.fill(field(panel), "Branch question.");
@@ -583,7 +562,6 @@ it("shows the refusal sentence of the first message of a view whose Run read fai
   await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
   await expect.poll(() => panel.status()).not.toBe(null);
   const failed = panel.status();
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, () => problem("run_not_completed", 422));
   panel.serve(`GET ${P}/assistance`, { ...assistanceFixture, project_scope: scope });
   await userEvent.fill(field(panel), "Branch question.");
@@ -602,7 +580,6 @@ it("sends the first message of the branch, shows the view again with the message
   + "the branch with its line after the admission", async () => {
   const panel = await openPanel(final(SECOND, "Second answer."), { record: PATH });
   await panel.click(panel.current(), "从这里分出新对话");
-  commandSteps(panel);
   const refusal = panel.hold(`POST ${P}/agent-runs`);
   // After a refused command, the panel reads the assistance again.
   panel.serve(`GET ${P}/assistance`, { ...assistanceFixture, project_scope: scope });
@@ -615,7 +592,6 @@ it("sends the first message of the branch, shows the view again with the message
   refusal.give(problem("run_not_completed", 422));
   await expect.poll(() => panel.status()).toBe("本次请求未被接收。请检查当前章节和写作助手状态。");
   const refused = { ...branchState(panel), rowShows: undefined, message: field(panel).value };
-  commandSteps(panel);
   panel.serve(`POST ${P}/agent-runs`, branchAdmission);
   panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", BRANCH));
   await send(panel);
@@ -627,8 +603,8 @@ it("sends the first message of the branch, shows the view again with the message
     focused: undefined },
     rows: [panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`), panel.current()].map(panel.row) }))
     .toEqual({
-      // While the send waits, no turn has 从这里分出新对话, and 原对话 is off.
-      waiting: { rows: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }], origin: false },
+      // While the send waits, no turn has 从这里分出新对话, and 原对话 is on as 历史对话.
+      waiting: { rows: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }], origin: true },
       refused: { turns: [EARLIER], current: ["Second answer."], line: { text: "分自原对话", after: "current",
         origin: true }, rowShows: undefined, focused: true, message: "Branch question." },
       sent: [{ kind: "branch", run_id: SECOND }, { kind: "branch", run_id: SECOND }],
@@ -679,8 +655,10 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
     const { panel, steering } = await steered();
     let again = steering;
     if (order === "failure") {
+      // The same steering input goes again.
+      again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       steering.give(jsonResponse({ code: "project_store_unavailable" }, 503));
-      await expect.poll(() => panel.status()).toBe("操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。");
+      await expect.poll(() => again.state.asked).toBe(true);
     } else if (order === "reload") {
       panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
       again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);

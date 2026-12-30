@@ -8,7 +8,7 @@ import { addDraftReferences, clearDraftReferences, draftEntries } from "../../sr
 import { accepted, rejected, server, withdrawn, type FakeOptions, type Planned } from "./decision-page-fake.ts";
 import { decisionQueue, SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
-import { ADMITTED, CLICKED, SHOWN, WAITING, fakeRecord } from "./replaced-record-fake.ts";
+import { ADMITTED, CLICKED, SHOWN, STOPPED, WAITING, fakeRecord } from "./replaced-record-fake.ts";
 import { BLOCK } from "./scenario.ts";
 
 // #2425: the orders of a decision on a candidate and a 重新生成 of the same turn. A 重新生成 that the author presses
@@ -248,5 +248,82 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
     } finally {
       await tab.unmount(); await test.close();
     }
+  });
+});
+
+// A replaced answer changed the second suggestion of an earlier answer. The admission puts its earlier text back
+// (ADR 0139), so from the press the page shows that suggestion only with the text of after the outcome.
+const ANSWER = "018f0000-0000-7001-8000-000000264101";
+it.each([["admitted", ADMITTED, "Second."], ["not sent", SHOWN, "Second. Newer."],
+  ["stopped, and its key is closed", (run: string) => STOPPED(run, false), "Second. Newer."],
+  ["stopped, and its key has a Run", (run: string) => STOPPED(run, true), "Second."]] as const)(
+  "hides the suggestion that the replaced answer changed until the read of the outcome: %s", async (result, next, after) => {
+  await withOrder(true, [], {}, async ({ fake, record, card, kept, refresh, answers }) => {
+    const second = (proposal: Proposal, text: string, run?: string) => proposal.operations.map((operation) =>
+      operation.operation_id !== SECOND ? operation : { ...operation, candidate_text: text, text_run_id: run });
+    const revision = (last: string) => `018f0000-0000-7001-8000-0000002641${last}`;
+    fake.change((proposal) => ({ ...proposal, revision_id: revision("02"), operations: second(proposal, "Second. Newer.", ANSWER) }));
+    const from = answers().length;
+    await refresh();
+    await expect.poll(() => answers().length).toBeGreaterThan(from);
+    await record.set(SHOWN(ANSWER));
+    const shown = () => card(SECOND)?.textContent?.match(/Second\.( Newer\.)?/u)?.[0];
+    await expect.poll(shown).toBe("Second. Newer.");
+    fake.holdReads();
+    await record.set(CLICKED(ANSWER));
+    const pressed = { first: card() !== null, second: shown(), kept: kept() };
+    // Before the outcome of the key, the Server can admit the 重新生成, so 停止 reads nothing yet.
+    if (result.startsWith("stopped")) await record.set(STOPPED(ANSWER));
+    const stopped = { second: shown(), reads: fake.heldReads() };
+    if (after === "Second.") {
+      fake.change((proposal) => ({ ...proposal, revision_id: revision("03"), operations: second(proposal, "Second.") }));
+    }
+    await record.set(next(ANSWER));
+    await expect.poll(fake.heldReads).toBeGreaterThan(0);
+    const outcome = { first: card() !== null, second: shown() };
+    fake.releaseReads();
+    await expect.poll(shown).toBe(after);
+    expect({ pressed, stopped, outcome, kept: kept() }).toEqual({
+      pressed: { first: true, second: undefined, kept: [FIRST, SECOND] }, stopped: { second: undefined, reads: 0 },
+      outcome: { first: true, second: undefined }, kept: [FIRST, SECOND] });
+  });
+});
+
+const NEXT = "018f0000-0000-7001-8000-000000264102";
+// The author decides an atomic Proposal as one, so no card of it shows without the others. The suggestion that joined in
+// the replaced answer goes out at the admission, and its reference with it.
+it("hides each card of an atomic Proposal while a 重新生成 replaces the answer that changed one", async () => {
+  await withOrder(true, [], {}, async ({ fake, record, card, kept, refresh }) => {
+    fake.change((proposal) => ({ ...proposal, revision_id: NEXT, bundle_policy: "atomic", operations: proposal.operations.map((operation) =>
+      operation.operation_id === SECOND ? { ...operation, candidate_text: "Second. Newer.", text_run_id: ANSWER } : operation) }));
+    await refresh();
+    await expect.poll(() => card(SECOND)?.textContent).toContain("Newer.");
+    const shown = () => [FIRST, SECOND].filter((operation) => card(operation) !== null);
+    await record.set(SHOWN(ANSWER));
+    const before = shown();
+    await record.set(CLICKED(ANSWER));
+    const pressed = shown();
+    fake.change((proposal) => ({ ...proposal, bundle_policy: "none", revision_id: "018f0000-0000-7001-8000-000000264104",
+      operations: proposal.operations.map((operation) => operation.operation_id === SECOND
+        ? { ...operation, text_run_id: undefined, resolution: "rejected", reservation_state: "resolved" } : operation) }));
+    await record.set(ADMITTED(ANSWER));
+    await expect.poll(shown).toEqual([FIRST]);
+    await expect.poll(kept).toEqual([FIRST]);
+    expect({ before, pressed }).toEqual({ before: [FIRST, SECOND], pressed: [] });
+  });
+});
+
+it("accepts only the shown suggestion while a 重新生成 hides another one of its Proposal", async () => {
+  await withOrder(true, [accepted({ kind: "applied" })], {}, async ({ fake, record, card, click, refresh }) => {
+    fake.change((proposal) => ({ ...proposal, revision_id: NEXT, operations: proposal.operations.map((operation) =>
+      operation.operation_id === SECOND ? { ...operation, candidate_text: "Second. Newer.", text_run_id: ANSWER } : operation) }));
+    await refresh();
+    await expect.poll(() => card(SECOND)?.textContent).toContain("Newer.");
+    await record.set(SHOWN(ANSWER));
+    await record.set(CLICKED(ANSWER));
+    expect(card(SECOND)).toBeNull();
+    await click("accept");
+    // The fake refuses an Acceptance of more than one Operation.
+    await expect.poll(() => fake.events.filter((event) => event.startsWith("command"))).toEqual(["command applied"]);
   });
 });

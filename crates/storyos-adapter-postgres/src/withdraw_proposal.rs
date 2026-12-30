@@ -53,7 +53,6 @@ impl ProjectCommand for WithdrawProposalInput {
                 AND withdrawal_receipt_id = $3::text::uuid",
         ),
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: r#"{"transition":"withdraw"}"#,
     };
     type Error = ProjectCommandError;

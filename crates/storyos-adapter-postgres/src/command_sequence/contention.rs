@@ -1,4 +1,4 @@
-//! The settlement error of a command and the contention refusal of its first use.
+//! The settlement error of a command, and the store faults of a command that lost a race.
 
 use storyos_application::{
     AcceptanceRefusalReason, AgentRunControlRefusal, ArchiveExportRefusal, DiagnosticField as _,

@@ -7,8 +7,8 @@ use tokio_postgres::types::ToSql;
 use super::unavailable;
 use crate::statement_cache::Client;
 
-/// The fault of a stored key of a save in progress: a save settles in the transaction of its claim.
-pub(crate) const SAVE_IN_PROGRESS: &str = "the idempotency key of a save is in progress";
+/// The fault of a stored key in progress: its command settles in the transaction of its claim.
+pub(crate) const KEY_IN_PROGRESS: &str = "the idempotency key is in progress";
 
 /// What the row of an idempotency key permits its command to do.
 pub(crate) enum KeyState {

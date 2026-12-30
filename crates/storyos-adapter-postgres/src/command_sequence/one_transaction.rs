@@ -6,7 +6,7 @@ use storyos_application::{
 };
 
 use super::contention::contended;
-use super::idempotency_key::{KeyState, SAVE_IN_PROGRESS, claim_key};
+use super::idempotency_key::{KEY_IN_PROGRESS, KeyState, claim_key};
 use super::records::{ProjectRead, read_counters, read_project};
 use super::skeleton::{record_ids, record_result};
 use super::{
@@ -28,7 +28,7 @@ enum Claimed<T> {
 /// Settles one command in one transaction, or replays the Receipt of its key. The snapshot of the
 /// transaction comes before the locks of its reads, so a transaction that waited for another
 /// command, or for another request with its key, can fail to serialize. It then runs one more time
-/// and sees the committed state. `CommandSpec::contention_refusal` has no use here.
+/// and sees the committed state.
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),
@@ -89,7 +89,7 @@ async fn claim_and_settle<C: ProjectCommand>(
         match key? {
             KeyState::FirstUse => {}
             KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
-            KeyState::InProgress => return Err(unavailable(SAVE_IN_PROGRESS).into()),
+            KeyState::InProgress => return Err(unavailable(KEY_IN_PROGRESS).into()),
             KeyState::Closed => return Err(ProjectCommandError::NotApplied.into()),
         }
         let project = project?;

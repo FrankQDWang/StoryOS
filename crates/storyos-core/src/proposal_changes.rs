@@ -1,6 +1,8 @@
 //! Which changes of a `propose_edit` call apply to a Proposal that is open (ADR 0117), and whether
 //! the call grows it (ADR 0071).
 
+use serde::{Deserialize, Serialize};
+
 use crate::{CurrentPassageAssemblyRecord, OpenBlockProposalResult, OpenCandidate};
 
 /// A change of one Block of the Proposal, with the stored facts that decide it.
@@ -58,6 +60,40 @@ pub fn growing_proposal<'a>(
     (referenced_suggestions(record).into_iter())
         .find(|named| (revised.iter()).any(|changed| changed.operation_id == named.operation_id))
         .map(|named| named.proposal_id.as_str())
+}
+
+/// The text and the kind of a suggestion.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SuggestionState {
+    pub candidate_text: String,
+    pub operation_kind: String,
+}
+
+/// One suggestion that a call changed, in the record of the call on its Model Attempt.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ReplacedState {
+    pub operation_id: String,
+    /// The bundle policy of the Proposal before the call.
+    pub bundle_policy: String,
+    /// `None` for a Block that joined the Proposal in the call (ADR 0071).
+    pub before: Option<SuggestionState>,
+    pub after: SuggestionState,
+}
+
+/// The state of the suggestion `present` when a version of the turn takes back `changes`, the
+/// newest first (ADR 0139). A change goes back only when the suggestion has the state that the
+/// change gave it, so a later text of the author stays. `None` takes the Block out of the Proposal.
+pub fn state_before<'a>(
+    present: &'a SuggestionState,
+    changes: &'a [ReplacedState],
+) -> Option<&'a SuggestionState> {
+    let mut state = Some(present);
+    for change in changes {
+        if state == Some(&change.after) {
+            state = change.before.as_ref();
+        }
+    }
+    state
 }
 
 #[cfg(test)]

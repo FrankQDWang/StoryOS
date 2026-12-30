@@ -5,7 +5,6 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { AssistantRequestRecord } from "../../src/assistant-request-record.ts";
@@ -17,7 +16,7 @@ import {
   type DraftReference,
 } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel, type AssistantContext } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -30,6 +29,8 @@ const CONVERSATION = agentRunFixture.conversation_id;
 /** Another Conversation of the Project, with one settled Run, that the author can open from 历史对话. */
 const OTHER = "018f0000-0000-7001-8000-000000000c61";
 const OTHER_RUN = "018f0000-0000-7001-8000-000000000c62";
+const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+  message: "No." }, status);
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 const CARD = "这段写短一点";
@@ -68,7 +69,7 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
   if (active) {
     seedProseRequest({ scope, message: "Help with this passage.", chapterId: CHAPTER,
       correlationId: "018f0000-0000-7001-8000-000000000c52", idempotencyKey: "018f0000-0000-7001-8000-000000000c53",
-      snapshotId: "018f0000-0000-7001-8000-000000000c54", runId: RUN, conversationId: CONVERSATION });
+      runId: RUN, conversationId: CONVERSATION });
   }
   let settled = false;
   let held = steerHeld;
@@ -85,8 +86,6 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
       return jsonResponse({ ...assistanceFixture, project_scope: scope });
     }
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
-    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (request === `GET ${PREFIX}/conversations`) return jsonResponse({ ...listFixture, project_scope: scope,
       completeness: "complete", conversations: [{ conversation_id: OTHER, label: "另一个对话",
         first_run_created_at: "2026-11-27T09:00:00.000Z", newest_run_created_at: "2026-11-27T09:00:00.000Z",
@@ -126,8 +125,8 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
       const steer = commands.length === 1 ? firstSteer : later.shift() ?? firstSteer;
       await held;
       // The answers of the Server (steer_agent_run.rs): a refusal before the admission, or a receipt of the outcome.
-      if (steer === "refused") return jsonResponse({ code: "steering_reference_limit" }, 413);
-      if (steer === "historical") return jsonResponse({ code: "historical_acknowledgement_unavailable" }, 409);
+      if (steer === "refused") return problem("steering_reference_limit", 413);
+      if (steer === "historical") return problem("historical_acknowledgement_unavailable", 409);
       if (steer === "lost") throw new TypeError("Failed to fetch");
       if (steer === "conflicted") settled = true;
       return jsonResponse({ ...steerFixture, project_scope: scope,
@@ -136,16 +135,13 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
         effect: steer === "conflicted" ? { kind: "conflicted", reason: "terminal_run" }
           : { ...steerFixture.effect, run_id: RUN } });
     }
-    if (create === "refused") return jsonResponse({ code: "conversation_busy" }, 422);
+    if (create === "refused") return problem("conversation_busy", 422);
     return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: CONVERSATION,
       effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
   };
   const panel = openPanelHost();
   const { host } = panel;
   let reveals = 0;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   let view = 0;
   let record: AssistantRequestRecord | undefined;
   const render = async (change: Partial<AssistantContext> = {}, first = () => {}) => {

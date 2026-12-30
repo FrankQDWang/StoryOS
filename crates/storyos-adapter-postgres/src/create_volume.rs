@@ -38,7 +38,7 @@ impl PostgresProjectReader {
 pub(crate) struct NewVolumeOrder(u64);
 
 impl ProjectCommand for CreateVolumeInput {
-    const SPEC: CommandSpec<CreateStructureError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::CreateVolume,
         applied: &[AppliedVariant::Forward(ForwardCommand::Structure(
             StructureCommand::CreateVolume,
@@ -46,7 +46,6 @@ impl ProjectCommand for CreateVolumeInput {
         activity_kind: "volume_created",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         // `applied_receipt` gives the order payload.
         receipt_payload: "{}",
     };

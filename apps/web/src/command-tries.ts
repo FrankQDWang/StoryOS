@@ -1,6 +1,53 @@
-import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { commandRefusalCode } from "./refused-command.ts";
+import { isNoAnswer } from "./no-answer.ts";
+import type { PageTimers } from "./page-timers.ts";
+import { commandRefusalCode, refusedByAnotherHop } from "./refused-command.ts";
+import { createRetryPauses, type NetworkEvents } from "./retry-pauses.ts";
+
+/** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
+export const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
+  || refusedByAnotherHop(error);
+
+/** The tries of a request that go on until an answer. The end of `signal` ends them, but not a request on its way. */
+export interface Tries {
+  signal: AbortSignal;
+  fetchImpl: typeof fetch;
+  /** Its end also ends the request on its way. */
+  request?: AbortSignal;
+  timers?: PageTimers;
+  /** Gives the event `online`. */
+  network?: NetworkEvents;
+  /** False when a copy of the request can be at the Server already. */
+  first?: boolean;
+}
+
+/**
+ * Sends the same request again until the Server answers, with the limits and the pauses of a save (ADR 0159). `first` of a
+ * refusal: no earlier copy went. Gives `undefined` after the end of the tries. `send` gets the `fetch` with its limit.
+ */
+export async function untilAnswered<Answer>(send: (fetchImpl: typeof fetch) => Promise<Answer>,
+  { signal, fetchImpl, request, timers, network, first = true }: Tries)
+  : Promise<{ answer: Answer } | { error: unknown; first: boolean } | undefined> {
+  const pauses = createRetryPauses(timers, network);
+  const stops = request === undefined ? fetchImpl : stoppedFetch(fetchImpl, request);
+  signal.addEventListener("abort", pauses.close, { once: true });
+  try {
+    for (let isFirst = first; !signal.aborted; isFirst = false) {
+      try {
+        const answer = await send(limitedFetch(stops, isFirst ? DECISION_SEND_LIMIT_MS : DECISION_RETRY_LIMIT_MS, () => {}));
+        return signal.aborted ? undefined : { answer };
+      } catch (error) {
+        if (!signal.aborted && !unanswered(error)) return { error, first: isFirst };
+      }
+      if (!signal.aborted) await pauses.wait();
+    }
+    return undefined;
+  } finally {
+    signal.removeEventListener("abort", pauses.close);
+    pauses.close();
+  }
+}
 
 /** The end of the tries of one command. `lost`: no request got an answer, so only a read can tell the result. */
 export type TriesEnd<Answer> = { readonly answer: Answer } | { readonly error: unknown; readonly lost: boolean };

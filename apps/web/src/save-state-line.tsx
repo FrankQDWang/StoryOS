@@ -10,7 +10,7 @@ export const LONG_SAVE_MS = 30_000;
 export const SAVED_MS = 2_000;
 
 /** True when `on` lasts for `milliseconds` with no change of `saves`. */
-function useLasts(on: boolean, milliseconds: number, saves = "") {
+export function useLasts(on: boolean, milliseconds: number, saves = "") {
   const [lasted, setLasted] = useState<string>();
   useEffect(() => {
     if (!on) return undefined;

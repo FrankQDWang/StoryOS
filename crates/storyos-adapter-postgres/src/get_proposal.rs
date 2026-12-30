@@ -101,11 +101,16 @@ impl PostgresProjectReader {
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
             let kind: String = row.get(1);
+            let closure: String = row.get(5);
             // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision
             // is not its reason.
-            if kind == "reversal" {
-                for operation in &mut operations {
+            let reversal = kind == "reversal";
+            for operation in &mut operations {
+                if reversal {
                     operation.explanation.clear();
+                }
+                if reversal || closure != "open" {
+                    operation.text_run_id = None;
                 }
             }
             Ok(BlockProposalRecord {
@@ -114,7 +119,7 @@ impl PostgresProjectReader {
                 revision_id: row.get(2),
                 generation: row.get(3),
                 validation: row.get(4),
-                closure: row.get(5),
+                closure,
                 operation_id: row.get(6),
                 operation_resolution: row.get(7),
                 operations,
@@ -207,7 +212,7 @@ async fn read_operations(
                -- Each location of a settled Decision of these Runs, in both stored forms.
                SELECT item #>> '{outcome,operation_id}' AS operation_id,
                       item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation,
-                      attempt.decision_position, attempt.model_attempt_id, item_index
+                      item ->> 'candidate_text' AS candidate_text, attempt.run_id, attempt.decision_position, attempt.model_attempt_id, item_index
                  FROM storyos.model_attempts AS attempt,
                       jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
                                            || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
@@ -217,16 +222,25 @@ async fn read_operations(
                   AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
                   AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
              ), latest AS (
-               -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
+               -- A Decision that gave the present text comes before one whose text went back (ADR 0139). Then the
+               -- Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
                -- In one Revision, the later Decision of its Run and the later location of its payload.
-               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation
+               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation,
+                      location.candidate_text, location.run_id
                  FROM location JOIN chain ON chain.revision_id::text = location.revision_id
-                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
+                 JOIN storyos.proposal_operations AS present
+                   ON present.owner_user_id = $1::text::uuid AND present.project_id = $2::text::uuid
+                  AND present.proposal_id = $3::text::uuid
+                  AND present.operation_id::text = location.operation_id
+                ORDER BY location.operation_id, location.candidate_text IS DISTINCT FROM present.candidate_text,
+                         chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
                          location.decision_position DESC, location.item_index DESC, location.model_attempt_id DESC
              )
              SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
                     operation.reservation_state, operation.candidate_text, operation.operation_kind,
-                    COALESCE(latest.explanation, '')
+                    COALESCE(latest.explanation, ''),
+                    CASE WHEN operation.resolution = 'pending' AND latest.candidate_text = operation.candidate_text
+                         THEN latest.run_id::text END
                FROM storyos.proposal_operations AS operation
                LEFT JOIN latest ON latest.operation_id = operation.operation_id::text
               WHERE operation.owner_user_id = $1::text::uuid
@@ -258,6 +272,7 @@ async fn read_operations(
                 resolution: row.get(2),
                 reservation_state: row.get(3),
                 explanation: row.get(/*idx*/ 6),
+                text_run_id: row.get(/*idx*/ 7),
             })
         })
         .collect()

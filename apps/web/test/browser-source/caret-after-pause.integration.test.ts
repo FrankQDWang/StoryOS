@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, READ_C, JUMP, SWITCH, UNDO, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, JUMP, SWITCH, UNDO, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { SECOND, click } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
@@ -20,28 +20,18 @@ const inMiddle = async (page: Page) => {
   getSelection()!.collapse(page.editor().querySelector("p")!.firstChild, 2);
   await frames(3);
 };
-/** Clicks the row of a change in `chapterId`, which is not in the first paragraph, and holds `request`. */
-const jumpsTo = async (chapterId: string, request: string, prepare: (server: Page["server"]) => void) => {
+/** Clicks the row of a change in Chapter C, whose read fails. */
+const jumps = async () => {
   const page = await openWorkspace((server) => {
     server.acceptEdits = true;
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond",
-      blocks: [[BLOCK, "Base"], [SECOND, "Second"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-    suggestFromRun(server, chapterId, chapterId === CHAPTER ? SECOND : BLOCK);
-    prepare(server);
+    suggestFromRun(server);
+    server.refuse.add(READ_C);
   });
-  page.server.hold(request);
+  page.server.hold(READ_C);
   await click(JUMP);
-  await held(page, request);
+  await held(page, READ_C);
   await inMiddle(page);
-  return page;
-};
-/** The jump in the open Chapter, whose command gets `effect`. */
-const jumpsHere = async (effect: object) => {
-  const page = await jumpsTo(CHAPTER, PROJECT_READ, (server) => { server.effect = effect; });
-  page.server.hold(SWITCH);
-  page.server.release(PROJECT_READ);
-  await held(page, SWITCH);
-  return [page, SWITCH] as const;
+  return [page, READ_C] as const;
 };
 /** Clicks a search result in Chapter B, and holds `request`. */
 const searches = async (request: string, prepare: (server: Page["server"]) => void) => {
@@ -59,16 +49,16 @@ const searches = async (request: string, prepare: (server: Page["server"]) => vo
   await inMiddle(page);
   return [page, request] as const;
 };
-const REST = { title: "Chapter A", body: "Bxase" };
-const TWO = { ...REST, body: "Bxase\nSecond" };
+const OWN = { title: "Chapter A", body: "Bxase" };
+// The caret of the author was in the text of Chapter B, so Chapter A takes its last place.
+const LAST = { title: "Chapter A", body: "xBase" };
 
 /** Each gives the page with the caret in a stopped editor, and the held request that ends the stop. */
 it.each<[string, { title: string; body: string }, () => Promise<readonly [Page, string]>]>([
-  ["a jump in the open Chapter", TWO, () => jumpsHere({ kind: "no_effect", reason: "chapter_already_current" })],
-  ["a refused jump in the open Chapter", TWO, () => jumpsHere(REFUSED)],
-  ["a failed jump to another Chapter", TWO, async () => [await jumpsTo(CHAPTER_C, READ_C, (server) => { server.refuse.add(READ_C); }), READ_C]],
-  ["a refused search result in another Chapter", REST, () => searches(SWITCH, (server) => { server.effect = REFUSED; })],
-  ["a search result in another Chapter whose command gets no answer", REST, () => searches(PROJECT_READ, (server) => { server.unreachableSwitch = 2; })],
+  ["a failed jump to another Chapter", OWN, jumps],
+  ["a failed search result in another Chapter", OWN, () => searches(READ_B, (server) => { server.refuse.add(READ_B); })],
+  ["a refused search result in another Chapter", LAST, () => searches(SWITCH, (server) => { server.effect = REFUSED; })],
+  ["a search result in another Chapter whose command gets no answer", LAST, () => searches(PROJECT_READ, (server) => { server.unreachableSwitch = 2; })],
   ["a refused ⌘Z of a new Chapter", { title: "Chapter D", body: "x" }, async () => {
     const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true }); });
     await createsD(page);

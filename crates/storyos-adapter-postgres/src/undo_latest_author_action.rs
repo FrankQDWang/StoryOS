@@ -61,7 +61,7 @@ pub(crate) struct UndoLatestAuthorAction {
 }
 
 impl ProjectCommand for UndoLatestAuthorAction {
-    const SPEC: CommandSpec<ProjectCommandError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::UndoLatestAuthorAction,
         applied: &[
             AppliedVariant::Compensation,
@@ -71,7 +71,6 @@ impl ProjectCommand for UndoLatestAuthorAction {
         activity_kind: "",
         replay_effect: ReplayEffect::Query(replay::UNDO_REPLAY_EFFECT),
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

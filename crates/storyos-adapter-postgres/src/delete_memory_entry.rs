@@ -40,13 +40,12 @@ impl PostgresProjectReader {
 }
 
 impl ProjectCommand for DeleteMemoryEntryInput {
-    const SPEC: CommandSpec<DeleteMemoryEntryError> = CommandSpec {
+    const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::DeleteMemoryEntry,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "memory_entry_deleted",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = DeleteMemoryEntryError;

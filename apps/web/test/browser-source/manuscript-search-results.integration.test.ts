@@ -291,7 +291,7 @@ it.each([
       .toEqual({ stored: typed ? "Beta?" : "Beta", switches });
   });
 
-it("opens no Chapter for a Proposal navigation that started during a switch in the contents before a click on a result"
+it("opens no Chapter for a jump to a candidate during a switch in the contents before a click on a result"
   + " of the Arriving Chapter", async () => {
   const workspace = await openWorkspace((server) => {
     suggestFromRun(server);
@@ -304,24 +304,21 @@ it("opens no Chapter for a Proposal navigation that started during a switch in t
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  // The navigation to Chapter C starts during the switch and waits for its Chapter read.
-  workspace.server.hold(READ_C);
+  // The jump to Chapter C comes during the switch.
+  const reads = workspace.server.requests.filter((name) => name === READ_C).length;
   workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
-  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
 
   (await resultIn(workspace, CHAPTER_B)).click();
   workspace.server.release(READ_B);
   await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 4, to: 6, text: "星辰" });
-  workspace.server.release(READ_C);
-  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
-  // A save after the read: the navigation sends no request after its read.
   workspace.server.acceptEdits = true;
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.runIdle).toBe(true);
   await expect.poll(workspace.saveState).toBe("saved");
 
-  expect({ title: workspace.shown().title, switches: workspace.server.switches })
-    .toEqual({ title: "Chapter B", switches: [[CHAPTER, CHAPTER_B]] });
+  expect({ title: workspace.shown().title, switches: workspace.server.switches,
+    reads: workspace.server.requests.filter((name) => name === READ_C).length })
+    .toEqual({ title: "Chapter B", switches: [[CHAPTER, CHAPTER_B]], reads });
 });
 
 it("keeps the shown Chapter of a later result while the read of the Chapter of an earlier result is open, in a"
@@ -368,6 +365,8 @@ it.each([
   const inB = await resultIn(workspace, CHAPTER_B);
   if (action === "a caret move away and back") await userEvent.click(text());
   inB.click();
+  // The Arriving Chapter selects the match at the click, and the author goes on after that.
+  await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
   if (typed) await workspace.typeAtEnd("?");
   else if (action === "a click") await userEvent.click(text());
   else {
@@ -417,7 +416,7 @@ async function shownMatch(workspace: Awaited<ReturnType<typeof openWorkspace>>, 
   return workspace.server.switches;
 }
 
-// The Proposal navigation goes to Chapter C. The shown Chapter is A, and a third Chapter is B.
+// The jump to a candidate goes to Chapter C. The shown Chapter is A, and a third Chapter is B.
 it.each([
   { stage: "Chapter read", result: "Chapter A", switches: [] },
   { stage: "Chapter read", result: "Chapter C", switches: [[CHAPTER, CHAPTER_C]] },
@@ -425,7 +424,7 @@ it.each([
   { stage: "command", result: "Chapter A", switches: [[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER]] },
   { stage: "command", result: "Chapter C", switches: [[CHAPTER, CHAPTER_C]] },
   { stage: "command", result: "Chapter B", switches: [[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]] },
-] as const)("selects the match in $result of a result clicked while the $stage of a Proposal navigation waits",
+] as const)("selects the match in $result of a result clicked while the $stage of a jump to a candidate waits",
   async ({ stage, result, switches }) => {
     const workspace = await openWorkspace((server) => { suggestFromRun(server); withMatches(server); });
     await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
@@ -557,6 +556,7 @@ it.each([
   if (result === 2) await workspace.typeAtEnd("?");
 
   (await resultIn(workspace, [CHAPTER, CHAPTER_B, CHAPTER_C][result]!)).click();
+  if (result === 0) await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   if (result === 0) await userEvent.click(workspace.editor().querySelector("p")!);
   else await workspace.typeAtEnd("!");
   workspace.server.acceptEdits = true;

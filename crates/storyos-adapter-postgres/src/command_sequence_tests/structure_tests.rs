@@ -300,11 +300,11 @@ struct KeptState {
     durable: Vec<serde_json::Value>,
 }
 
-async fn kept_state<E>(
+async fn kept_state(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
-    spec: &CommandSpec<E>,
+    spec: &CommandSpec,
 ) -> KeptState {
     let row = admin
         .query_one(

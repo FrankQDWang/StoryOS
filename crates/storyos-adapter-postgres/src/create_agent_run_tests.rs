@@ -22,6 +22,9 @@ pub(crate) mod skill_tests;
 #[path = "create_agent_run_contention_tests.rs"]
 mod contention_tests;
 
+#[path = "create_agent_run_key_close_tests.rs"]
+mod key_close_tests;
+
 const USER_B: &str = "018f0000-0000-7001-8000-000000000101";
 const PROJECT: &str = "018f0000-0000-7001-8000-0000000007a2";
 const OTHER_PROJECT: &str = "018f0000-0000-7001-8000-0000000007a3";
@@ -334,10 +337,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
 }
 
 /// Two admissions to one idle Conversation race. The second waits for the Project lock of the
-/// first, so its snapshot does not show the first Run. The contention refusal refuses it.
+/// first, so its snapshot does not show the first Run. It runs again, sees that Run, and is refused.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn concurrent_existing_conversation_admissions_take_the_contention_refusal() {
+async fn of_two_concurrent_admissions_to_one_conversation_one_is_refused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (runtime_url, mut admin) = connect_admin().await;
     let store = PostgresProjectReader::new(runtime_url.clone());

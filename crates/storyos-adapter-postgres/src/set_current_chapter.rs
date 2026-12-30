@@ -40,7 +40,6 @@ impl ProjectCommand for SetCurrentChapterInput {
         activity_kind: "current_chapter_set",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

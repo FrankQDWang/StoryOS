@@ -230,6 +230,15 @@ it.each(["the timer of ProseMirror after the focus", "a blur"])("keeps the caret
   expect([current.state.selection.from, getSelection()?.anchorOffset]).toEqual([3, 2]);
 });
 
+it("puts the caret of the editor back after a focus with no key", async () => {
+  const { current, moves } = await openHello();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+  current.view.dom.focus();
+  moves(1);
+  vi.advanceTimersByTime(20);
+  expect([current.state.selection.from, getSelection()?.anchorOffset]).toEqual([4, 3]);
+});
+
 it("splits at the selection of the editor on Enter when the selection of the page is not in the editor (#2019)", () => {
   const current = openWithPageSelectionOutside();
 

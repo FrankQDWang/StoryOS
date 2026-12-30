@@ -11,7 +11,7 @@ use super::*;
 mod form;
 use form::{RequestedRun, requested_run};
 
-const CREATE_AGENT_RUN: ProjectCommandRoute = ProjectCommandRoute {
+pub(super) const CREATE_AGENT_RUN: ProjectCommandRoute = ProjectCommandRoute {
     display_name: "createAgentRun",
     command_kind: contracts::CommandKind::CreateAgentRun,
     method: contracts::CREATE_AGENT_RUN_METHOD,
@@ -940,7 +940,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::ConversationBusy => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "conversation_busy",
-            "The request cannot get its place: the Conversation has a Run in work, the new Run identity is not above an earlier Run, or the Server found a database conflict.",
+            "The request cannot get its place: the Conversation has a Run in work, or the new Run identity is not above an earlier Run.",
         ),
         CreateAgentRunRefusal::InvalidChapterJoin => problem(
             StatusCode::UNPROCESSABLE_ENTITY,

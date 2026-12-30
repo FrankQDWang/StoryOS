@@ -3,47 +3,59 @@
 
 use std::collections::BTreeMap;
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
+use storyos_application::{
+    ClaimedAgentRun, CompleteAgentRunError, ProjectCommandError, ProjectScope,
+};
 use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
 use storyos_core::{
-    OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, hex_sha256,
+    OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, ReplacedState,
+    SuggestionState, hex_sha256,
 };
 use uuid::Uuid;
 
 use crate::agent_run_work::complete_unavailable;
+use crate::command_sequence::one_row;
 use crate::open_candidates::open_candidate_condition;
 use crate::statement_cache::Client;
 
 /// One changed Operation: its change, and the suggestion that the model read.
 pub(crate) type Revision<'a> = (&'a ProseChangeCandidate, &'a OpenCandidate);
 
-struct LockedProposal {
-    revision_id: String,
-    base_revision_id: String,
+/// The head Revision of a Proposal, as the parent of a new one.
+#[derive(Debug)]
+pub(crate) struct ProposalHead {
+    pub(crate) revision_id: String,
+    pub(crate) base_revision_id: String,
     /// The Block of the Proposal and its candidate text, which each Proposal Revision repeats.
-    summary: (String, String),
-    /// Each open Operation with its current text.
-    open: Vec<(String, String)>,
+    pub(crate) summary: (String, String),
+}
+
+struct LockedProposal {
+    head: ProposalHead,
+    bundle_policy: String,
+    /// Each open Operation with its current state.
+    open: Vec<(String, SuggestionState)>,
 }
 
 /// Revises the Proposal of `changes` and adds the changes `joined` to it (ADR 0071), as
-/// `storyos_core::proposal_change_refusals` decides from the locked Proposal.
+/// `storyos_core::proposal_change_refusals` decides from the locked Proposal. It gives the locations,
+/// and the state that each applied change replaced.
 pub(crate) async fn apply(
     client: &Client,
     claim: &ClaimedAgentRun,
     changes: &[Revision<'_>],
     joined: &[&ProseChangeCandidate],
-) -> Result<Vec<ProseChangeLocationInspect>, CompleteAgentRunError> {
+) -> Result<(Vec<ProseChangeLocationInspect>, Vec<ReplacedState>), CompleteAgentRunError> {
     let locked = lock(client, claim, changes[0].1).await?;
     let mut facts: Vec<ProposalChange<'_>> = (changes.iter())
         .map(|(_, read)| ProposalChange::NewVersion {
             read: &read.candidate_text,
             now: (locked.iter().flat_map(|locked| &locked.open))
                 .find(|(operation_id, _)| *operation_id == read.operation_id)
-                .map(|(_, text)| text.as_str()),
+                .map(|(_, state)| state.candidate_text.as_str()),
         })
         .collect();
-    let base = (locked.as_ref()).map(|locked| locked.base_revision_id.as_str());
+    let base = (locked.as_ref()).map(|locked| locked.head.base_revision_id.as_str());
     for change in joined {
         let checked = crate::grow_block_proposal::check_joined(client, claim, base, change).await?;
         facts.push(ProposalChange::Joined(checked));
@@ -54,6 +66,7 @@ pub(crate) async fn apply(
         .filter(|(_, refusal)| refusal.is_none())
         .map(|(change, _)| *change)
         .collect();
+    let mut replaced = Vec::new();
     let mut outcomes: BTreeMap<&str, ProseChangeLocationOutcome> = BTreeMap::new();
     if let Some(locked) = locked.as_ref().filter(|_| !current.is_empty()) {
         let proposal_id = &current[0].1.proposal_id;
@@ -69,18 +82,31 @@ pub(crate) async fn apply(
             .map(|(change, read)| (*change, read.operation_id.clone()))
             .chain(joined.iter().copied().zip(joined_ids));
         outcomes.extend(applied.map(|(change, operation_id)| {
+            replaced.push(ReplacedState {
+                operation_id: operation_id.clone(),
+                bundle_policy: locked.bundle_policy.clone(),
+                before: (locked.open.iter())
+                    .find(|(open_id, _)| *open_id == operation_id)
+                    .map(|(_, state)| state.clone()),
+                after: SuggestionState {
+                    candidate_text: change.candidate_text.clone(),
+                    operation_kind: ProposalOperationKind::of_proposed_text(&change.candidate_text)
+                        .code()
+                        .to_owned(),
+                },
+            });
             let outcome = ProseChangeLocationOutcome::Revised {
                 proposal_id: proposal_id.clone(),
                 operation_id,
                 revision_id: revision_id.clone(),
-                prior_revision_id: locked.revision_id.clone(),
+                prior_revision_id: locked.head.revision_id.clone(),
                 validation_receipt_id: validation_receipt_id.clone(),
             };
             (change.manuscript_block_id.as_str(), outcome)
         }));
     }
     let all = (changes.iter().map(|(change, _)| *change)).chain(joined.iter().copied());
-    Ok(all
+    let locations = all
         .zip(&refusals)
         .map(|(change, refusal)| {
             let refused = refusal.map(|reason| ProseChangeLocationOutcome::Refused {
@@ -98,7 +124,8 @@ pub(crate) async fn apply(
                 current: None,
             }
         })
-        .collect())
+        .collect();
+    Ok((locations, replaced))
 }
 
 /// Locks the head and the open Operations of the Proposal of `read`. `None` when it has no open
@@ -113,7 +140,8 @@ async fn lock(
             concat!(
                 "SELECT revision.revision_id::text, revision.base_authoritative_revision_id::text,
                         proposal.manuscript_block_id::text, revision.candidate_text,
-                        operation.operation_id::text, operation.candidate_text
+                        operation.operation_id::text, operation.candidate_text,
+                        operation.operation_kind, proposal.bundle_policy
                    FROM storyos.proposals AS proposal
                    JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
                    JOIN storyos.proposal_revisions AS revision
@@ -157,11 +185,20 @@ async fn lock(
         return Ok(None);
     };
     Ok(Some(LockedProposal {
-        revision_id: first.get(/*idx*/ 0),
-        base_revision_id: first.get(/*idx*/ 1),
-        summary: (first.get(/*idx*/ 2), first.get(/*idx*/ 3)),
+        head: ProposalHead {
+            revision_id: first.get(/*idx*/ 0),
+            base_revision_id: first.get(/*idx*/ 1),
+            summary: (first.get(/*idx*/ 2), first.get(/*idx*/ 3)),
+        },
+        bundle_policy: first.get(/*idx*/ 7),
         open: (rows.iter())
-            .map(|row| (row.get(/*idx*/ 4), row.get(/*idx*/ 5)))
+            .map(|row| {
+                let state = SuggestionState {
+                    candidate_text: row.get(/*idx*/ 5),
+                    operation_kind: row.get(/*idx*/ 6),
+                };
+                (row.get(/*idx*/ 4), state)
+            })
             .collect(),
     }))
 }
@@ -179,7 +216,7 @@ async fn persist(
     let project = claim.project_scope.project_id.as_ref();
     let [generation_id, revision_id, validation_id] =
         std::array::from_fn(|_| Uuid::now_v7().to_string());
-    let (summary_block, summary_text) = &locked.summary;
+    let (summary_block, summary_text) = &locked.head.summary;
     let summary_text = (changes.iter())
         .find(|(change, _)| change.manuscript_block_id == *summary_block)
         .map_or(summary_text, |(change, _)| &change.candidate_text);
@@ -202,34 +239,17 @@ async fn persist(
         )
         .await
         .map_err(complete_unavailable)?;
-    client
-        .execute(
-            "INSERT INTO storyos.proposal_revisions
-               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
-                closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, 'ready',
-                     'valid', 'open', $5, $6::text::uuid, $7::text::uuid)",
-            &[
-                &owner,
-                &project,
-                &proposal_id,
-                &revision_id,
-                &summary_text,
-                &locked.base_revision_id,
-                &locked.revision_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    client
-        .execute(
-            "UPDATE storyos.proposal_heads SET current_revision_id = $4::text::uuid
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid",
-            &[&owner, &project, &proposal_id, &revision_id],
-        )
-        .await
-        .map_err(complete_unavailable)?;
+    let ids = [revision_id.as_str(), validation_id.as_str()];
+    insert_revision(
+        client,
+        &claim.project_scope,
+        proposal_id,
+        &locked.head,
+        ids,
+        summary_text,
+    )
+    .await
+    .map_err(complete_unavailable)?;
     for (sequence, (change, read)) in (1_i64..).zip(changes) {
         let text = &change.candidate_text;
         client
@@ -269,26 +289,54 @@ async fn persist(
             .await
             .map_err(complete_unavailable)?;
     }
-    client
+    Ok((revision_id, validation_id))
+}
+
+/// Makes the open Revision `revision_id` with its Validation Receipt the head of `proposal_id`, when
+/// `head` is its head.
+pub(crate) async fn insert_revision(
+    client: &Client,
+    scope: &ProjectScope,
+    proposal_id: &str,
+    head: &ProposalHead,
+    [revision_id, validation_id]: [&str; 2],
+    summary_text: &str,
+) -> Result<(), ProjectCommandError> {
+    let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
+    let base = &head.base_revision_id;
+    let written = client
         .execute(
-            "INSERT INTO storyos.validation_receipts
+            "WITH revised AS (
+               INSERT INTO storyos.proposal_revisions
+                 (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                  closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
+               VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, 'ready',
+                       'valid', 'open', $5, $6::text::uuid, $7::text::uuid)
+             ), moved AS (
+               UPDATE storyos.proposal_heads SET current_revision_id = $4::text::uuid
+                WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                  AND proposal_id = $3::text::uuid AND current_revision_id = $7::text::uuid
+               RETURNING proposal_id
+             )
+             INSERT INTO storyos.validation_receipts
                (owner_user_id, project_id, validation_receipt_id, proposal_id,
                 proposal_revision_id, result, base_authoritative_revision_id,
                 manuscript_block_id, candidate_text, reservation_state)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                     $5::text::uuid, 'valid', $6::text::uuid, $7::text::uuid, $8, 'unresolved')",
+             SELECT $1::text::uuid, $2::text::uuid, $8::text::uuid, moved.proposal_id,
+                    $4::text::uuid, 'valid', $6::text::uuid, $9::text::uuid, $5, 'unresolved'
+               FROM moved",
             &[
                 &owner,
                 &project,
-                &validation_id,
                 &proposal_id,
                 &revision_id,
-                &locked.base_revision_id,
-                summary_block,
-                summary_text,
+                &summary_text,
+                base,
+                &head.revision_id,
+                &validation_id,
+                &head.summary.0,
             ],
         )
-        .await
-        .map_err(complete_unavailable)?;
-    Ok((revision_id, validation_id))
+        .await;
+    one_row(written, "the head of a Proposal did not move")
 }

@@ -1,9 +1,8 @@
 import {
-  activityStream, createAgentRun, getAgentRun, getManuscriptTree,
-  getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
+  getAgentRun, getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  AgentRunResultInspect, CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, ProjectAssistanceModel,
+  AgentRunResultInspect, CreateAgentRunRequest, GetAgentRunResponse, ProjectAssistanceModel,
   ProjectConversationRun, ProjectScope, ProseChangeLocationInspect, SelectionReference, SkillPackageReference,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -12,10 +11,14 @@ import {
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, refusesAgain, runResults,
   settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
-import { branchView } from "./assistant-path.ts";
+import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
-import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
+import { createMessageSends, readStoppedMessage, type RunIds, type SendEnd, type StoppedMessage, type StoppedRun }
+  from "./message-send.ts";
+import { untilAnswered } from "./command-tries.ts";
+import { NoAnswerError } from "./no-answer.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
   readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
@@ -23,8 +26,9 @@ import {
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import {
   REGENERATE_FAILED_SENTENCE, VERSION_READ_FAILED_SENTENCE, messageRefusal, shownVersions, versionExchange,
-  earlierVersion, versionRefusal, withRun,
+  versionRefusal, withRun, type Refusal,
 } from "./assistant-versions.ts";
+import { nothingApplied } from "./refused-command.ts";
 import {
   ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, failureOf, followRequest, hearing,
   type Follow, type FollowTimers, type PageEvents,
@@ -35,9 +39,7 @@ import { oldMemoryWrites } from "./memory-writes.ts";
 
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
 const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后再试。";
-/** The follow found no Run of the request, and sends no request until a reload of the page. */
-const RESULT_PENDING_SENTENCE = "请求结果仍待确认。你可以重新加载页面，或开始新对话。";
-/** The sentence of a send that stopped before its command went. */
+/** The sentence of a send that no request can start. */
 const SEND_FAILED_SENTENCE = "无法提交请求，请稍后再试。";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,10 +77,12 @@ export type RequestReference = {
   message: string;
   chapterId: string;
   correlationId: string;
-  /** The key and the Snapshot of a request of this browser session. A Conversation that the panel opened from the
-   * Host has neither, because its Runs have their identities. */
+  /**
+   * The key and the frozen request of a message of this browser session. The record has the request until its admission,
+   * so a reload sends the same request again.
+   */
   idempotencyKey?: string;
-  snapshotId?: string;
+  request?: CreateAgentRunRequest;
   runId?: string;
   conversationId?: string;
   /**
@@ -89,8 +93,8 @@ export type RequestReference = {
   /** The Run that the shown branch starts after: the page gives it until a Conversation read gives `branched_from`. */
   branchedFrom?: BranchPoint;
   /**
-   * The Run of a branch view: the data of the page at the click, and each Run read of the module after it. A reload
-   * shows it until its read.
+   * The Run of a branch view: the data of the page at the click, and each Run read of the module after it. Also the Run
+   * of a turn that shows again after a reload in a send, and of a stopped message. It shows until the read of the Run.
    */
   shownRun?: RecordRun;
   history?: TranscriptExchange[];
@@ -104,14 +108,14 @@ export type RequestReference = {
   guidance?: GuidanceReferences[];
   /** The time of the message (`TranscriptExchange.sentAt`). */
   sentAt?: string;
-  /** The time of the message of the earlier version of a 重新生成, which shows again when the 重新生成 has no Run. */
-  earlierSentAt?: string;
   /** The Conversation that the panel opened from the Host, for its notice lines. */
   opened?: OpenedConversation;
   /** The Runs of the versions of the turn (`TranscriptExchange.versions`). */
   versions?: string[];
   /** The shown Run of the turn of a 重新生成, whose admitted Run is its next version (ADR 0138). */
   versionOf?: string;
+  /** The shown turn of a 重新生成 with no Run yet, which shows again when the 重新生成 has no admission. */
+  replaced?: TranscriptExchange;
 };
 
 /** The references of a message, their labels for the history, and their draft keys. */
@@ -140,6 +144,8 @@ export type RequestSnapshot = {
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
+  /** True from the click of a send until its answer, also while it waits for the save: 停止 can end it. */
+  readonly stoppable: boolean;
   readonly opening: OpeningConversation | undefined;
   /** A failed open left no Conversation, so the next message starts a new one. */
   readonly openFailed: boolean;
@@ -151,12 +157,14 @@ export type RequestSnapshot = {
   readonly regenerable: boolean;
   /** True when the rules of the record let 从这里分出新对话 start now, at a turn with a final answer (ADR 0140). */
   readonly branchOpen: boolean;
+  /** The last stopped 重新生成 before the next request: its replaced versions, and with the outcome of its key, `admitted`. */
+  readonly stopped?: { readonly versions: readonly string[]; readonly admitted?: boolean } | undefined;
 };
 
 /** The snapshot of a panel with no Project. */
 export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrew: false,
   answer: 0, status: "",
-  sending: false, opening: undefined, openFailed: false, unresolved: false, exitsLocked: false, regenerable: false,
+  sending: false, stoppable: false, opening: undefined, openFailed: false, unresolved: false, exitsLocked: false, regenerable: false,
   branchOpen: false };
 
 /**
@@ -176,11 +184,10 @@ export type SendInput = {
   /** Runs in the same task as the storage write of the request record, after the command started. */
   onRecorded: (() => void) | undefined;
   /**
-   * Runs one time when the send ends with no admission: a failure, a refusal, or no answer. The message, its
-   * references, and its Skills then go back into the composer (ADR 0123). `recorded`: the Server can have the message,
-   * so its request record stays too.
+   * Runs one time when the send ends with no admission: a refusal, or an act of the author. The message, its references,
+   * and its Skills then go back into the composer (ADR 0123).
    */
-  onReturned: (recorded: boolean) => void;
+  onReturned: () => void;
   /** 重新生成 of the last Run of the shown path: the Server takes the message, references, and Skills (ADR 0138). */
   regenerate?: true;
 };
@@ -226,6 +233,11 @@ export interface AssistantRequestRecord {
    * shows its own exchange in place of it. Gives `undefined` when the message cannot wait, as `send` gives false.
    */
   hold(input: HeldSend): (() => void) | undefined;
+  /**
+   * 停止 of a send that has no answer: the message goes back into the composer, and the earlier turn shows. The Server
+   * can have the message, so its key closes, and an admitted Run is cancelled.
+   */
+  stop(): void;
   /** `新对话`: the next message starts a new Conversation. */
   newConversation(): void;
   /**
@@ -252,17 +264,6 @@ export interface AssistantRequestRecord {
   close(): void;
 }
 
-/** The late answer of the send of a module that ended: the admission, a refusal, or a sentence with no change. */
-type LateAnswer = { correlationId: string } & (
-  | { kind: "admitted"; runId: string; conversationId: string }
-  | { kind: "refused"; previous: RequestReference | undefined; run: GetAgentRunResponse | undefined; status: string;
-    error: unknown; cause: "skills" | "command"; moved: boolean; message: string | undefined }
-  | { kind: "sentence"; status: string });
-
-// The open module of each stored record of a page, by its storage and its key, from `start` to `close`. An ended
-// module gives the late answer of its send to it (#2155).
-const openModules = new WeakMap<object, Map<string, (late: LateAnswer) => boolean>>();
-
 export function proseRequestKey(scope: ProjectScope): string {
   return `prose_request:${scope.owner_user_id}:${scope.project_id}`;
 }
@@ -275,14 +276,10 @@ const RUN_STATUSES: readonly unknown[] = [
 const isTime = (value: unknown) => value === undefined
   || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
 
-/**
- * `value` with no `sentAt` and no `earlierSentAt` that is not a time: the message then shows no time, and the record
- * stays.
- */
-function withTime<T extends { sentAt?: string; earlierSentAt?: string }>(value: T): T {
-  const { sentAt, earlierSentAt, ...kept } = value;
-  if (isTime(sentAt) && isTime(earlierSentAt)) return value;
-  return { ...kept, ...(isTime(sentAt) ? { sentAt } : {}), ...(isTime(earlierSentAt) ? { earlierSentAt } : {}) } as T;
+/** `value` with no `sentAt` that is not a time: the message then shows no time, and the record stays. */
+function withTime<T extends { sentAt?: string }>(value: T): T {
+  const { sentAt, ...kept } = value;
+  return isTime(sentAt) ? value : kept as T;
 }
 
 const validVersions = (versions: unknown) => versions === undefined
@@ -300,7 +297,6 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
       || !UUID.test(ref.chapterId)
       || !UUID.test(ref.correlationId)
       || (ref.idempotencyKey === undefined ? ref.runId === undefined : !UUID.test(ref.idempotencyKey))
-      || (ref.snapshotId === undefined ? ref.runId === undefined : !UUID.test(ref.snapshotId))
       || (ref.runId !== undefined && !UUID.test(ref.runId))
       || (ref.opened !== undefined && (ref.opened === null || typeof ref.opened !== "object"
         || ![ref.opened.conversationId, ref.opened.firstRunId].every((value) => UUID.test(value))
@@ -310,15 +306,15 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         && ref.conversationChoice !== "branch")
       || (ref.branchedFrom !== undefined && (ref.branchedFrom === null || typeof ref.branchedFrom !== "object"
         || !UUID.test(ref.branchedFrom.conversationId) || !UUID.test(ref.branchedFrom.runId)))
-      // A branch view has no key and no Snapshot. Its Run, its Conversation, its branch point, and its shown Run are
+      // A branch view has no key. Its Run, its Conversation, its branch point, and its shown Run are
       // there as IDs and agree, and its Run is no earlier turn. As for the Runs of the history turns, the form of the
       // shown Run is not checked. No other record has a shown Run.
       || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
         || ref.branchedFrom?.conversationId !== ref.conversationId
-        || ref.shownRun?.run_id !== ref.runId || ref.shownRun?.conversation_id !== ref.conversationId
-        || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
+        || ref.shownRun === undefined || ref.idempotencyKey !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
-      || (ref.conversationChoice !== "branch" && ref.shownRun !== undefined)
+      || (ref.shownRun !== undefined
+        && (ref.shownRun.run_id !== ref.runId || ref.shownRun.conversation_id !== ref.conversationId))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -331,31 +327,6 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
   } catch {
     return undefined;
   }
-}
-
-function runFromActivity(body: string, ref: RequestReference): string | undefined {
-  for (const block of body.split("\n\n")) {
-    const line = block.split("\n").find((part) => part.startsWith("data: "));
-    if (line === undefined) continue;
-    try {
-      const event: unknown = JSON.parse(line.slice(6));
-      if (event === null || typeof event !== "object") continue;
-      const item = event as {
-        event_kind?: string;
-        correlation_id?: string;
-        project_scope?: ProjectScope;
-        payload?: { run_id?: string };
-      };
-      if (item.event_kind === "agent_run_created"
-        && item.correlation_id === ref.correlationId
-        && item.project_scope?.owner_user_id === ref.scope.owner_user_id
-        && item.project_scope.project_id === ref.scope.project_id
-        && UUID.test(item.payload?.run_id ?? "")) return item.payload?.run_id;
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
 }
 
 export function resultText(run: ShownRun): string | undefined {
@@ -398,7 +369,7 @@ function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
 }
 
 /** The exchange of the current turn of `reference`, with its Run, as an earlier turn of the next record. */
-function exchangeOf(reference: RequestReference, run: ShownRun, conversationId: string): TranscriptExchange {
+export function exchangeOf(reference: RequestReference, run: ShownRun, conversationId: string): TranscriptExchange {
   const result = resultText(run);
   return {
     requestId: reference.correlationId, chapterId: reference.chapterId, conversationId,
@@ -464,6 +435,21 @@ function shownProposals(run: GetAgentRunResponse)
 /** The source of a Proposal revision that a Run revised, or the failure of its read. */
 type RevisedSource = { source: ProposalLocator | undefined } | { error: unknown };
 
+/** The versions that a stopped 重新生成 replaces. */
+const replacedBy = ({ sent: { versionOf, versions } }: StoppedMessage): RequestSnapshot["stopped"] =>
+  versionOf === undefined ? undefined : { versions: versions ?? [versionOf] };
+
+/** The refusal of a message or of a 重新生成, with its sentence and the reads after it. */
+function refusalOf(error: unknown, isVersion: boolean): Refusal {
+  // Another tab with this record stopped the message and closed its key.
+  if (nothingApplied(error)) return { sentence: "", moved: false, reads: "command" };
+  if (!isVersion && skillSelectionUnavailable(error)) {
+    return { sentence: SKILL_UNAVAILABLE_SENTENCE, moved: false, reads: "skills" };
+  }
+  return (isVersion ? versionRefusal(error) : messageRefusal(error))
+    ?? { sentence: isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE, moved: false, reads: "command" };
+}
+
 /** The Conversation selection and the request record of the moment when a step started. */
 type Mark = { readonly selection: number; readonly correlationId: string | undefined };
 
@@ -483,16 +469,13 @@ type State = {
    */
   failure: { correlationId: string; sentence: string; yielded?: true } | undefined;
   sending: boolean;
+  /** The send has no answer yet. */
+  trying: boolean;
   opening: OpeningConversation | undefined;
   openFailed: boolean;
-  /**
-   * True after the last search of the Activity for the record finished with no Run, or stopped, while no send waits
-   * (#2177), also for the earlier version of a 重新生成 with no Run. A search that starts, a found Run ID, and each other
-   * record make it false (`set`).
-   */
-  notFound: boolean;
   /** True while a run control of the composer waits for its answer or holds a message to send again. */
   controlHeld: boolean;
+  stopped?: RequestSnapshot["stopped"];
 };
 
 /**
@@ -524,18 +507,18 @@ const regenerable = (state: State) => {
 const branchOpen = (state: State) => state.reference !== undefined && state.reference.conversationChoice !== "new"
   && !state.sending && state.opening === undefined && state.shownSend === undefined && !unresolved(state)
   && !state.controlHeld;
-/**
- * True while the record refuses `新对话` and a selection: it is not resolved, and it is not a record that the search did
- * not find (#2177). A record whose Run works keeps the refusals.
- */
-const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
+/** True until the answer of a send, also while it waits for the save: then an act of the author ends it. */
+const stoppable = (state: State) => state.trying || (state.shownSend !== undefined && !state.sending);
+/** True while the record refuses `新对话` and a selection: its Run works, or its Run read has no answer yet. */
+const exitsLocked = (state: State) => unresolved(state) && !stoppable(state);
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
   return { reference, shownSend, run: recordRun(state), textGrew: state.run !== undefined && state.textGrew,
-    answer: state.answer.place, sending, opening, openFailed, unresolved: unresolved(state),
+    answer: state.answer.place, sending, stoppable: stoppable(state), opening, openFailed,
+    unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
-    branchOpen: branchOpen(state),
+    branchOpen: branchOpen(state), stopped: state.stopped,
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
       ? failure.sentence : status };
 };
@@ -558,23 +541,25 @@ export function createAssistantRequestRecord({
   onNewExchange: (cause: "open" | "send") => void;
   /** Removes the references with these draft keys from the composer: the Host admitted their Run. */
   clearDraft: (keys: readonly string[]) => void;
-  /**
-   * Runs after the Server refused the command of a send, after the status sentence: in the module of the send, or in
-   * the open module that shows the earlier record after a late refusal (#2155).
-   */
+  /** Runs after the Server refused the command of a send, after the status sentence. */
   onRefused: (error: unknown, cause: "skills" | "command") => Promise<void>;
   /** Gets each error of a callback or of a subscriber. The error does not undo or stop the step that called it. */
   reportError: (error: unknown) => void;
-  /** Puts the message of a late refused send back into the composer of this module (#2155). */
-  onMessageBack: (message: string) => void;
+  /** Puts the message of a send of an earlier page view back into the composer, which did not take it. */
+  onMessageBack: (message: string, skills: readonly SkillPackageReference[]) => void;
 }): AssistantRequestRecord {
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
+  const kept = readStoppedMessage(storage, scope, (raw) => readReference(raw, scope));
+  // The end of the module.
+  const ending = new AbortController();
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
     answer: { place: 0 }, status: "",
-    failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false, controlHeld: false };
-  // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
+    failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
+    // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
+    stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };
+  // True after the first change of the memory. Before it, `start` takes a stored record that changed.
   let changed = false;
   let shown: RequestSnapshot = snapshotOf(state);
   const listeners = new Set<() => void>();
@@ -584,9 +569,7 @@ export function createAssistantRequestRecord({
   let statusBeforeOpen = "";
   // The follow of the record: the one owner of its Run reads and of its Run Watch (ADR 0112). A change of the record
   // closes it, and so does the end of the module.
-  // `stopped`: the follow stopped after a failure (#2081), so it reads no more.
-  let follow: { correlationId: string; follow: Follow; from: { selection: number; correlationId: string };
-    stopped: boolean } | undefined;
+  let follow: { correlationId: string; follow: Follow; from: { selection: number; correlationId: string } } | undefined;
   // The read of the source of each Proposal revision that a Run revised, as `{project}:{proposal}@{revision}`. A
   // revision and its source do not change, so a later Run read of the same revision reads no Proposal (#2072). A
   // failed read goes, so the next Run read reads again.
@@ -594,8 +577,6 @@ export function createAssistantRequestRecord({
   // The last outcome of the follow: an applied answer or a failure. The Proposal reads of an answer change the state
   // only while that answer is the last outcome.
   let lastOutcome: object | undefined;
-  // The correlation ID of the record of the last applied answer.
-  let answeredRecord: string | undefined;
   // The message that waits for the automatic save, while the panel shows its exchange (`hold`).
   let held: { exchange: ShownSend; onReturned: () => void } | undefined;
   /** The held message goes, and gives the step that tells the composer when the exchange went with no send. */
@@ -623,9 +604,6 @@ export function createAssistantRequestRecord({
     void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
   };
   let closed = false;
-  // The record that the last send started from, by its correlation ID.
-  let sendBase: string | undefined;
-
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
    * undo or stop the step (rule 2 of #2150). After the end, it calls only a callback that records a fact that exists
@@ -643,18 +621,10 @@ export function createAssistantRequestRecord({
   const publish = () => {
     for (const listener of [...listeners]) notify(listener);
   };
-  /** The record is no more "not found": its flag and the sentence of an empty search go (#2177). */
-  const leaveNotFound = (): Partial<State> => !state.notFound ? {}
-    : { notFound: false, ...(state.status === RESULT_PENDING_SENTENCE ? { status: "" } : {}) };
   /** Changes the state and the snapshot (rule 5) with no publish. After the end, it changes nothing (rule 3). */
-  const set = (changes: Partial<State>) => {
+  const set = (next: Partial<State>) => {
     if (closed) return;
     changed = true;
-    // Another record has no outcome of a search yet, and a found Run ID ends "not found".
-    const reference = "reference" in changes ? changes.reference : state.reference;
-    const next: Partial<State> = reference?.correlationId !== state.reference?.correlationId
-      || (reference?.runId !== undefined && state.reference?.runId === undefined) ? { ...leaveNotFound(), ...changes }
-      : changes;
     if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
       follow?.follow.close();
       follow = undefined;
@@ -691,21 +661,6 @@ export function createAssistantRequestRecord({
     publish();
   };
   /**
-   * After the end of the module, the late answer of a send goes to the open module of the Project when that module
-   * shows the record of the send (#2155). Else it changes the stored record only while it is the record of that send,
-   * and each later change of that record stays.
-   */
-  const settleLate = (late: LateAnswer) => {
-    if (openModules.get(storage)?.get(key)?.(late) === true || late.kind === "sentence") return;
-    const stored = readReference(storage.getItem(key), scope);
-    if (stored?.correlationId !== late.correlationId) return;
-    try {
-      store(late.kind === "admitted" ? withRun(stored, late.runId, late.conversationId) : late.previous);
-    } catch {
-      // The next module reads the Run of the stored record again.
-    }
-  };
-  /**
    * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
    * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
    * Inputs. The module reads each such Run of the history again one time, and the exchange then shows the
@@ -717,60 +672,47 @@ export function createAssistantRequestRecord({
       if (runId === undefined || exchange.run === undefined
         || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
-        const now = state.reference;
-        if (now?.correlationId !== reference.correlationId || now.history === undefined
-          || run.project_scope.owner_user_id !== scope.owner_user_id
-          || run.project_scope.project_id !== scope.project_id) return;
-        const result = resultText(run);
-        const { result: _old, ...rest } = exchange;
-        keep({ ...now, history: now.history.map((item) => item.runId !== runId ? item
-          : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) }) });
+        if (state.reference?.correlationId === reference.correlationId && isScope(run.project_scope)) showInHistory(run);
       }, () => {});
     }
   };
+  const isScope = (other: ProjectScope) => other.owner_user_id === scope.owner_user_id
+    && other.project_id === scope.project_id;
+  /** Shows the Run read `run` in its earlier turn of the record. */
+  const showInHistory = (run: GetAgentRunResponse) => {
+    const now = state.reference;
+    if (now?.history?.some(({ runId }) => runId === run.run_id) !== true) return;
+    const result = resultText(run);
+    keep({ ...now, history: now.history.map((item) => {
+      const { result: _old, ...rest } = item;
+      return item.runId !== run.run_id ? item : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) };
+    }) });
+  };
+  /**
+   * Reads the cancelled Run of a stopped message that is not the current turn: for its earlier turn, and for the editor,
+   * because the Run can have opened or changed a suggestion before its end.
+   */
+  const readStoppedRun = async ({ run_id: runId, conversation_id: conversationId }: RunIds) => {
+    const read = await untilAnswered(async (limited) => {
+      const run = await getAgentRun({ baseUrl, fetchImpl: limited, projectId: scope.project_id, runId });
+      if (!isScope(run.project_scope) || run.run_id !== runId || run.conversation_id !== conversationId) {
+        throw new NoAnswerError("The Run read is of another Run");
+      }
+      return run;
+    }, { fetchImpl, signal: ending.signal, timers, network: page });
+    if (read === undefined || "error" in read) return;
+    showInHistory(read.answer);
+    await showProposals(scope, read.answer, () => !closed);
+  };
   /** `onRefused` after the status sentence. Its error goes to `reportError`. */
   const refused = async (error: unknown, cause: "skills" | "command") => {
+    if (closed) return;
     try {
       await onRefused(error, cause);
     } catch (failure) {
       reportError(failure);
     }
   };
-  /**
-   * Does for the late answer of a send of an ended module what that module does for it while it is open, when this
-   * module shows the record of that send. Gives false when this module does not show that record.
-   */
-  const adopt = (late: LateAnswer): boolean => {
-    const current = state.reference;
-    // `close` takes the module from the list, so an ended module gets no late answer.
-    if (current?.correlationId !== late.correlationId) return false;
-    // The author left the record at the start of a selection, so the late answer changes nothing, also in the storage.
-    if (state.opening !== undefined) return true;
-    // The sentence is the last outcome of the send, so it replaces a failure sentence of the search.
-    if (late.kind === "sentence") change({ failure: undefined, status: late.status });
-    else if (late.kind === "refused") {
-      keep(late.previous, { run: late.run, status: late.status });
-      // As in the module of the send: a 409 reads the newest path and gives the message back.
-      if (closed) return true;
-      const conversationId = late.previous?.conversationId;
-      // As in the module of the send, the refused message goes back before the draft of the composer. Its Skills do not.
-      if (late.message !== undefined) notify(() => onMessageBack(late.message!));
-      if (!late.moved) void refused(late.error, late.cause);
-      else if (conversationId !== undefined) {
-        void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { after: late.status });
-      }
-    }
-    else if (current.runId !== late.runId || current.conversationId !== late.conversationId) {
-      const acknowledged = withRun(current, late.runId, late.conversationId);
-      record(acknowledged);
-      // A Run that the search found has its read or its retry in the follow already. A search in progress ends, so
-      // its failure does not stop the follow of the admitted Run.
-      if (current.runId === undefined) void followOf(acknowledged).read("fresh");
-      publish();
-    }
-    return true;
-  };
-
   // The rule of each answer: it changes the state only when it is of the record and of the Conversation selection that
   // the module shows now.
   const mark = (): Mark => ({ selection, correlationId: state.reference?.correlationId });
@@ -784,74 +726,13 @@ export function createAssistantRequestRecord({
   };
 
   /**
-   * A 重新生成 with no Run: the record is its earlier version at once, with its exits, and the path through it is read.
-   * A failed read leaves the earlier version with the sentence. Gives false for another record or while a send waits.
-   */
-  const toEarlierVersion = (current: RequestReference): boolean => {
-    const { versionOf, conversationId } = current;
-    if (versionOf === undefined || conversationId === undefined || current.runId !== undefined || state.sending) {
-      return false;
-    }
-    // The search found no Run of the version, so the exits of the earlier version stay open before its Run read.
-    record(earlierVersion(current, uuidV7(cryptoImpl)), { failure: undefined, run: undefined, notFound: true });
-    void open(conversationId, REGENERATE_FAILED_SENTENCE, { through: versionOf, after: REGENERATE_FAILED_SENTENCE });
-    return true;
-  };
-
-  /**
-   * The Run read of a step of the follow of the record of `from`. When the record has no Run ID, the read first
-   * searches the Activity for it. A found Run ID goes into the record, and the same step reads the Run. Gives
-   * `undefined` when no Run was found, also for a record with no Snapshot ID, which has nothing to search with.
-   */
-  const readRun = async (from: Mark, signal: AbortSignal) => {
-    let current = recordOf(from);
-    if (current === undefined) return;
-    let runId = current.runId;
-    if (runId === undefined) {
-      // The outcome of the follow is no Run, so its sentence replaces a failure sentence. While a send waits, its
-      // command can still arrive, so the record is not "not found" (#2177).
-      const none = (): undefined => {
-        if (current !== undefined && toEarlierVersion(current)) return undefined;
-        change(state.sending ? { failure: undefined }
-          : { failure: undefined, status: RESULT_PENDING_SENTENCE, notFound: true });
-        return undefined;
-      };
-      if (current.snapshotId === undefined) return none();
-      const search = activityStream({
-        baseUrl, fetchImpl, signal, projectId: current.scope.project_id, snapshotId: current.snapshotId,
-        protocolRelease: "storyos.public.release.1",
-      });
-      // The exits close in the step that starts the search, so a call after it is refused. The subscribers get that
-      // after the follow keeps the read (rule 2 of #2150).
-      const left = state.notFound;
-      if (left) set(leaveNotFound());
-      await Promise.resolve();
-      if (left) publish();
-      const body = await search;
-      current = recordOf(from);
-      if (signal.aborted || current === undefined) return;
-      // The admission can give the Run ID during the search, so an empty search is final only for a record with none.
-      runId = current.runId ?? runFromActivity(body, current);
-      if (runId === undefined) return none();
-      if (current.runId === undefined) {
-        // The Run read starts before the subscribers get the Run ID.
-        record(withRun(current, runId));
-        const read = getAgentRun({ baseUrl, fetchImpl, signal, projectId: scope.project_id, runId });
-        publish();
-        return await read;
-      }
-    }
-    return await getAgentRun({ baseUrl, fetchImpl, signal, projectId: scope.project_id, runId });
-  };
-
-  /**
    * Gives each Proposal of the Run to the editor. Gives false and no locator when `still` became false. The Proposal
    * reads go together, and the locators go in their order in one step, so the editor refreshes one time.
    */
-  const showProposals = async (current: RequestReference, result: GetAgentRunResponse, still: () => boolean)
+  const showProposals = async (current: ProjectScope, result: GetAgentRunResponse, still: () => boolean)
     : Promise<boolean> => {
     const proposals = shownProposals(result);
-    const { owner_user_id: ownerId, project_id: projectId } = current.scope;
+    const { owner_user_id: ownerId, project_id: projectId } = current;
     const reads = proposals.map((proposal) => proposal.locations.map((location) => {
       if (location.outcome.kind !== "revised") return undefined;
       const { proposal_id: proposalId, revision_id: revisionId } = location.outcome;
@@ -922,21 +803,19 @@ export function createAssistantRequestRecord({
     // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
     const run = keptRun(state.run, result);
     // The read replaces the Run of a branch view, so no older copy stays.
-    const current = { ...state.reference!, conversationId: result.conversation_id,
-      ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
+    const { shownRun: _, ...shownReference } = state.reference!;
+    const current = { ...shownReference, conversationId: result.conversation_id,
+      ...(shownReference.conversationChoice === "branch" ? { shownRun: run } : {}) };
     const last = newOutcome(from);
-    answeredRecord = current.correlationId;
     record(current, { failure: undefined, run, textGrew: readTextGrew(result, state.run),
       answer: nextAnswer(state.run, state.answer, result),
-      status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
+      status: state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
-    void showProposals(current, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
+    void showProposals(current.scope, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
     publish();
     // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     notify(onAnswer);
-    // The Run exists, so its references go from the composer also after a lost acknowledgement.
-    notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
   };
 
   /**
@@ -944,12 +823,12 @@ export function createAssistantRequestRecord({
    * Conversation of the record that the module shows at that moment, in the Conversation selection of the start. Else
    * it changes nothing.
    */
-  const startFollow = (current: RequestReference, start: "watch" | "idle" | "end"): Follow => {
+  const startFollow = (current: RequestReference & { runId: string }, start: "watch" | "idle" | "end"): Follow => {
     follow?.follow.close();
     const from = { selection, correlationId: current.correlationId };
     const started = followRequest({
       page, timers, start, hidden: pageHidden,
-      read: (signal) => readRun(from, signal),
+      read: (signal) => getAgentRun({ baseUrl, fetchImpl, signal, projectId: scope.project_id, runId: current.runId }),
       check: (result) => {
         const request = recordOf(from);
         return request !== undefined && result.run_id === request.runId
@@ -966,20 +845,10 @@ export function createAssistantRequestRecord({
       },
       fail: (error) => {
         newOutcome(from);
-        const { sentence, again } = failureOf(error);
-        if (!again && follow?.from === from) follow.stopped = true;
-        const request = recordOf(from);
-        if (!again && request !== undefined && toEarlierVersion(request)) return;
-        // A stopped search reads no more (#2081), so the exits of a record with no Run ID open (#2177). While a send
-        // waits, the end of the send decides, and each sentence of the send shows in place of a failure of the record
-        // that the send started from.
-        const yielded = state.sending && current.correlationId === sendBase;
-        change({ failure: { correlationId: current.correlationId, sentence, ...yielded ? { yielded: true } : {} },
-          ...(!again && !state.sending && recordOf(from) !== undefined && recordOf(from)?.runId === undefined
-            ? { notFound: true } : {}) });
+        change({ failure: { correlationId: current.correlationId, sentence: failureOf(error).sentence } });
       },
     });
-    follow = { correlationId: current.correlationId, follow: started, from, stopped: false };
+    follow = { correlationId: current.correlationId, follow: started, from };
     return started;
   };
   /**
@@ -1001,8 +870,9 @@ export function createAssistantRequestRecord({
    */
   const open = async (conversationId: string, failure: string,
     { after, through, chosen = false }: { after?: string; through?: string; chosen?: boolean } = {}) => {
+    if (UUID.test(conversationId)) endByAuthor("left");
     if (closed) return;
-    if (!UUID.test(conversationId) || state.sending || exitsLocked(state)) {
+    if (!UUID.test(conversationId) || exitsLocked(state)) {
       change({ status: failure });
       return;
     }
@@ -1010,13 +880,11 @@ export function createAssistantRequestRecord({
     selection += 1;
     const from = mark();
     if (state.opening === undefined) statusBeforeOpen = state.status;
-    const returned = takeHeld();
     set({ status: "", openFailed: false, opening: { conversationId, ...(through === undefined ? {} : { through }) },
       shownSend: undefined });
     const options = { scope, baseUrl, fetchImpl, conversationId };
     const reading = readConversationRows({ ...options, ...(through === undefined ? {} : { throughRunId: through }) });
     publish();
-    returned();
     // A change of the version keeps the place of the view.
     if (through === undefined) notify(() => onNewExchange("open"));
     try {
@@ -1031,7 +899,7 @@ export function createAssistantRequestRecord({
       publish();
       const run = await newest;
       if (!shows(from)) return;
-      const next: RequestReference = {
+      const next: RequestReference & { runId: string } = {
         scope, message: row.author_message, chapterId: row.chapter_id, correlationId: uuidV7(cryptoImpl),
         runId: row.run_id, conversationId, history: openedTurns(read, conversationId),
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
@@ -1041,23 +909,17 @@ export function createAssistantRequestRecord({
         ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
-      answeredRecord = next.correlationId;
-      void showProposals(next, run, newOutcome(mark())).catch(() => {});
+      void showProposals(scope, run, newOutcome(mark())).catch(() => {});
       publish();
     } catch {
       if (!shows(from)) return;
       // A failed read of a version or of the newest path after a refusal keeps the shown record with `failure`.
-      if (pageHidden || through !== undefined || after !== undefined) {
-        // The record stays, so its follow applies again in its own state. A stopped follow stays stopped (#2081).
+      if (pageHidden || through !== undefined || (after !== undefined && state.reference !== undefined)) {
+        // The record stays, so its follow applies again in its own state.
         const kept = follow;
         if (kept !== undefined && kept.correlationId === state.reference?.correlationId) kept.from.selection = selection;
         change({ opening: undefined, ...(!pageHidden ? { status: failure }
           : state.status === "" ? { status: statusBeforeOpen } : {}) });
-        // The earlier version of a 重新生成 with no Run has no Run read yet: its follow reads it, so its exits open.
-        const shown = state.reference;
-        if (shown?.runId !== undefined && state.run === undefined && follow?.correlationId !== shown.correlationId) {
-          void startFollow(shown, "idle").read("fresh");
-        }
         return;
       }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.
@@ -1071,7 +933,10 @@ export function createAssistantRequestRecord({
     const previous = state.reference;
     const previousRun = recordRun(state);
     const conversationOf = previousRun?.conversation_id;
-    if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString());
+    if (regenerate === true && previous?.runId !== undefined && previousRun !== undefined && conversationOf !== undefined) {
+      return { ...versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString()),
+        replaced: exchangeOf(previous, previousRun, conversationOf) };
+    }
     const choice = previous?.conversationChoice;
     return {
       message, chapterId, sentAt: new Date().toISOString(),
@@ -1089,190 +954,170 @@ export function createAssistantRequestRecord({
     };
   };
 
+  /** The frozen request of the message of `current`, which goes after the last Run of the shown path (ADR 0138). */
+  const requestOf = (current: RequestReference, afterRunId: string | undefined, { references: { references }, selected,
+    model, chosen }: SendInput): CreateAgentRunRequest => ({
+    command_schema: RELEASE_1_OPERATIONS.createAgentRun.requestSchema,
+    create_agent_run_input: {
+      conversation: current.versionOf !== undefined && current.conversationId !== undefined
+        ? { kind: "version", conversation_id: current.conversationId, run_id: current.versionOf }
+        // The first message of a branch names the Run that the branch starts after (ADR 0140).
+        : current.conversationId === undefined ? current.branchedFrom === undefined ? { kind: "new" }
+          : { kind: "branch", run_id: current.branchedFrom.runId }
+        : { kind: "existing", conversation_id: current.conversationId,
+          ...(afterRunId === undefined ? {} : { after_run_id: afterRunId }) },
+      ...(current.versionOf !== undefined ? {} : {
+        author_message: { text: current.message },
+        working_target: references.length === 0 ? { kind: "current_chapter", chapter_id: current.chapterId }
+          : { kind: "selection_references", source_chapter_id: current.chapterId, references },
+      }),
+      instruction: { kind: "absent" },
+      cause: { kind: "author_request" },
+      ...(selected === undefined || current.versionOf !== undefined ? {} : { skill_selections: selected.references }),
+      ...(model === undefined ? {} : { reasoning_effort: chosenEffort(model, chosen) }),
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION,
+      correlation_id: current.correlationId,
+    },
+  });
+
+  /** The composer steps of a send, and the turn that it follows. */
+  type Origin = Pick<SendInput, "onAdmitted" | "onReturned"> & { reference: RequestReference | undefined;
+    run: GetAgentRunResponse | undefined; unavailable?: (() => void) | undefined };
+
+  /** Ends a send with no admission: the turn before it shows again, and the message goes back (ADR 0123). */
+  const sendEnded = async ({ current, origin }: { current?: RequestReference; origin?: Origin | undefined },
+    end: SendEnd) => {
+    if (closed) return;
+    const isVersion = (current ?? state.shownSend)?.versionOf !== undefined;
+    const refusal = end.cause === "refused" ? refusalOf(end.error, isVersion) : undefined;
+    const before = origin ?? (current === undefined ? undefined : { reference: turnBefore(current), run: undefined });
+    const status = refusal?.sentence ?? (end.cause !== "not_started" ? ""
+      : isVersion ? REGENERATE_FAILED_SENTENCE : SEND_FAILED_SENTENCE);
+    // The shown path is old. Or the record is of an earlier release, and it does not have the turn before the send.
+    const opened = end.cause !== "left" && (refusal?.moved === true || before?.reference === undefined)
+      ? current?.conversationId : undefined;
+    // The next send waits for the read after a refusal.
+    const ended = { sending: refusal !== undefined && opened === undefined, trying: false, shownSend: undefined, status };
+    if (current === undefined) set(ended);
+    else record(before?.reference, { ...ended, run: before?.run });
+    publish();
+    const noSkills = refusal?.reads === "skills";
+    // `unavailable` comes first, so refused Skills do not go back.
+    if (noSkills) notify(() => origin?.unavailable?.());
+    if (origin !== undefined) notify(origin.onReturned);
+    else if (current !== undefined && !isVersion) {
+      notify(() => onMessageBack(current.message, noSkills ? []
+        : current.request?.create_agent_run_input.skill_selections ?? []));
+    }
+    if (opened !== undefined) await open(opened, CONVERSATION_OPEN_FAILED_SENTENCE, { after: status });
+    else if (end.cause === "refused") {
+      await refused(end.error, refusal!.reads);
+      change({ sending: false });
+    }
+  };
+
+  /** True when the record shows the place where a stopped message went, so that its Run is the next turn. */
+  const isAtPlace = ({ sent, left }: StoppedMessage) => {
+    const at = state.reference;
+    const place = sent.request.create_agent_run_input.conversation;
+    if (state.opening !== undefined) return false;
+    if (place.kind === "new") return !left && (at === undefined || at.conversationChoice === "new");
+    if (place.kind === "branch") return !left && at?.conversationChoice === "branch" && at.runId === place.run_id;
+    return at?.conversationChoice === undefined && at?.conversationId === place.conversation_id
+      && at.runId === (place.kind === "version" ? place.run_id : place.after_run_id);
+  };
+  /** The outcome of the key of a stopped message. Its cancelled Run is the last turn of its Conversation. */
+  const stoppedOutcome = (message: StoppedMessage, run: StoppedRun | undefined) => {
+    const { request: _, replaced: __, ...sent } = message.sent;
+    const shows = run !== undefined && isAtPlace(message);
+    const replaced = replacedBy(message);
+    if (replaced !== undefined) set({ stopped: { ...replaced, admitted: run !== undefined } });
+    if (shows) {
+      const { run_id: runId, conversation_id: conversationId, status } = run;
+      // A message that waits goes before the read of the Run. A Run that ended before the cancellation shows after its read.
+      const next = { ...withRun(sent, runId, conversationId), runId, ...(status !== "cancelled" && !state.sending ? {}
+        : { shownRun: { run_id: runId, status, conversation_id: conversationId, decision: { kind: "absent" as const },
+          unknown_create_successor: { kind: "absent" as const } } }) };
+      record(next, { run: undefined });
+      if (!state.sending) void startFollow(next, "idle").read("share").catch(() => {});
+    }
+    publish();
+    // The follow of the record reads its current turn.
+    if (run !== undefined && (!shows || state.sending)) void readStoppedRun(run).catch(reportError);
+  };
+
+  const sends = createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network: page,
+    kept, ending: ending.signal, reportError, onEnd: sendEnded, onOutcome: stoppedOutcome,
+    onStopped: (message) => set({ stopped: replacedBy(message) }),
+    onAdmitted: async ({ origin }, current, { run_id: runId, conversation_id: conversationId }) => {
+      const { request: _, replaced: __, ...known } = current;
+      const admitted = { ...withRun(known, runId, conversationId), runId };
+      record(admitted, { trying: false });
+      const reading = startFollow(admitted, "idle").read("share");
+      publish();
+      // The Run exists, so its references go from the composer also after the end of the module.
+      notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
+      notify(() => origin?.onAdmitted());
+      await reading;
+      change({ sending: false });
+    } });
+
+  /** The author ends a message that waits for the save, or a send with no answer. */
+  const endByAuthor = (cause: "stopped" | "left") => {
+    if (closed || sends.end({ cause }) || held === undefined) return;
+    const returned = takeHeld();
+    change({ shownSend: undefined });
+    returned();
+  };
+
   const send = (input: SendInput): boolean => {
-    const { message, chapterId, model, chosen, references: sent, selected, onAdmitted, onRecorded, onReturned,
-      regenerate } = input;
+    const { message, chapterId, onAdmitted, onRecorded, onReturned, regenerate, selected } = input;
     if (closed || chapterId === undefined || !input.canSubmit || !input.available || state.sending
       || state.opening !== undefined || unresolved(state)
       || (regenerate === true ? !regenerable(state) : message.length === 0)) return false;
     addressTaken = true;
-    const from = mark();
-    // The record before the send. A read of its Run during the wait replaces it until the command goes (#2408).
-    let { reference: previous, run: previousRun } = state;
-    let commandSent = false;
-    let sentRecord: string | undefined;
-    // True after the admission or after the message went back into the composer.
-    let ended = false;
-    const giveBack = (recorded = false) => {
-      if (ended) return;
-      ended = true;
-      notify(() => onReturned(recorded));
-    };
-    /** Shows the earlier record again with `status`, after the Server refused the command. */
-    const restorePrevious = (status: string, error: unknown, cause: "skills" | "command", movedPath = false) => {
-      if (closed) {
-        settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status, error, cause,
-          moved: movedPath, message: current.versionOf === undefined ? current.message : undefined });
-      } else keep(previous, { run: previousRun, status });
-    };
-    const exchange = nextExchange({ message, chapterId, references: sent, selected,
-      ...(regenerate === true ? { regenerate } : {}) });
+    const exchangeInput = { ...input, chapterId };
+    const exchange = nextExchange(exchangeInput);
     // A send after the save takes over the exchange of its held message, which already followed the newest message.
     const takesOver = held !== undefined;
     held = undefined;
-    const current: RequestReference & { idempotencyKey: string } = {
-      scope, correlationId: uuidV7(cryptoImpl), idempotencyKey: uuidV7(cryptoImpl), ...exchange };
-    // The sentence of a refusal because the shown path is old: the Conversation is read again after the send.
-    let moved: string | undefined;
-    // True when the command of a 重新生成 went and got no answer: its Run is searched after the end of the send.
-    let lost = false;
-    // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150). A failure
-    // sentence of a read gives way to each sentence of the send, until the next outcome of the follow: a failure before
-    // the send here, and a failure during the send where the follow writes it.
-    sendBase = state.reference?.correlationId;
-    set({ sending: true, status: "", shownSend: exchange,
-      failure: state.failure && { ...state.failure, yielded: true } });
-    const work = (async () => {
-      const { references } = sent;
-      // A message goes after the last Run of the shown path (ADR 0138).
-      const afterRunId = current.conversationId === undefined ? undefined : previous?.runId;
-      const request: CreateAgentRunRequest = {
-        command_schema: RELEASE_1_OPERATIONS.createAgentRun.requestSchema,
-        create_agent_run_input: {
-          conversation: current.versionOf !== undefined && current.conversationId !== undefined
-            ? { kind: "version", conversation_id: current.conversationId, run_id: current.versionOf }
-            // The first message of a branch names the Run that the branch starts after (ADR 0140).
-            : current.conversationId === undefined ? current.branchedFrom === undefined ? { kind: "new" }
-              : { kind: "branch", run_id: current.branchedFrom.runId }
-            : { kind: "existing", conversation_id: current.conversationId,
-              ...(afterRunId === undefined ? {} : { after_run_id: afterRunId }) },
-          ...(current.versionOf !== undefined ? {} : {
-            author_message: { text: current.message },
-            working_target: references.length === 0 ? { kind: "current_chapter", chapter_id: current.chapterId }
-              : { kind: "selection_references", source_chapter_id: current.chapterId, references },
-          }),
-          instruction: { kind: "absent" },
-          cause: { kind: "author_request" },
-          ...(selected === undefined || current.versionOf !== undefined ? {}
-            : { skill_selections: selected.references }),
-          ...(model === undefined ? {} : { reasoning_effort: chosenEffort(model, chosen) }),
-          client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-          security_policy_revision: SECURITY_POLICY_REVISION,
-          correlation_id: current.correlationId,
-        },
-      };
-      const tree = await getManuscriptTree({ baseUrl, fetchImpl, projectId: scope.project_id });
-      if (tree.project_scope.owner_user_id !== scope.owner_user_id
-        || tree.project_scope.project_id !== scope.project_id
-        || tree.snapshot.project_scope.owner_user_id !== scope.owner_user_id
-        || tree.snapshot.project_scope.project_id !== scope.project_id) {
-        throw new Error("Working Target Scope mismatch");
-      }
-      // The module ended during the read, so no command goes.
-      if (!shows(from)) return;
-      current.snapshotId = tree.snapshot.snapshot_id;
-      if (state.reference !== previous || state.run !== previousRun) {
-        // A read of the shown Run answered during the wait: the turn of that Run and a restore take the newest Run.
-        ({ reference: previous, run: previousRun } = state);
-        const { history } = nextExchange({ message, chapterId, references: sent, selected });
-        if (regenerate !== true && history !== undefined) current.history = history;
-      }
-      // The record and its command are one step, with no callback between them (rule 1 of #2150). Only this write must
-      // pass: without the record, a reload cannot find the Run of the command.
-      store(current);
-      set({ reference: current, run: undefined, shownSend: undefined });
-      const command = createAgentRun({
-        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey, request,
-      });
-      sentRecord = current.correlationId;
-      commandSent = true;
-      // The follow of the record lives from here to the end of the record, also after a lost acknowledgement. It
-      // starts before the subscribers, so that an end of the module in a subscriber closes it.
-      startFollow(current, "idle");
-      publish();
-      notify(() => onRecorded?.(), "evenAfterClose");
-      let admitted: CreateAgentRunResponse;
-      try {
-        admitted = await command;
-      } catch (error) {
-        if (historicalAcknowledgementUnavailable(error)) {
-          const sentence = { status: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE };
-          if (closed) settleLate({ kind: "sentence", correlationId: current.correlationId, ...sentence });
-          else change(sentence);
-          giveBack(true);
-          return;
-        }
-        // The message and its references go back into the composer, and the author selects again or sends it.
-        if (current.versionOf === undefined && skillSelectionUnavailable(error)) {
-          restorePrevious(SKILL_UNAVAILABLE_SENTENCE, error, "skills");
-          // A subscriber of the restored record or `unavailable` can end the module (rule 6 of #2150).
-          if (closed) return;
-          notify(() => selected?.unavailable());
-          if (closed) return;
-          // `unavailable` came first, so the Skills do not go back.
-          giveBack();
-          if (closed) return;
-          await refused(error, "skills");
-          return;
-        }
-        // The earlier record shows again with the sentence. A 重新生成 has no message to give back.
-        const refusal = current.versionOf === undefined ? messageRefusal(error) : versionRefusal(error);
-        if (refusal === undefined) throw error;
-        restorePrevious(refusal.sentence, error, refusal.reads, refusal.moved);
-        if (closed) return;
-        giveBack();
-        if (closed) return;
-        if (refusal.moved) moved = refusal.sentence;
-        else await refused(error, refusal.reads);
+    const steps = { onAdmitted, onReturned, unavailable: selected?.unavailable };
+    const sending = sends.begin({ reference: state.reference, run: state.run, ...steps });
+    set({ sending: true, trying: true, status: "", failure: undefined, shownSend: exchange });
+    const firstRequest = async () => {
+      // The caller takes the message from the composer first, and the key of a stopped message closes.
+      const known = await sends.settled();
+      if (closed || !sends.goes(sending)) return;
+      if (!known) {
+        sends.end({ cause: "not_started" });
         return;
       }
-      if (admitted.project_scope.owner_user_id !== current.scope.owner_user_id
-        || admitted.project_scope.project_id !== current.scope.project_id
-        || (current.conversationId !== undefined && admitted.conversation_id !== current.conversationId)) {
-        throw new Error("Run admission Scope mismatch");
+      const { reference, run } = state;
+      const idempotencyKey = uuidV7(cryptoImpl);
+      // The Run of the stopped message can be the last turn now, which this message then follows.
+      const next: RequestReference = { scope, correlationId: uuidV7(cryptoImpl), idempotencyKey,
+        ...nextExchange(exchangeInput), sentAt: exchange.sentAt! };
+      const request = requestOf(next, reference?.runId, input);
+      const current = { ...next, idempotencyKey, request };
+      // Only this write must pass: without the record, a reload cannot go on with the send.
+      try {
+        store(current);
+      } catch {
+        sends.end({ cause: "not_started" });
+        return;
       }
-      ended = true;
-      const ids = { runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
-      const acknowledged = withRun(current, ids.runId, ids.conversationId);
-      if (closed) settleLate({ kind: "admitted", correlationId: current.correlationId, ...ids });
-      else record(acknowledged);
-      const reading = followOf(acknowledged).read("admission");
+      Object.assign(sending.origin!, { reference, run });
+      set({ reference: current, run: undefined, shownSend: undefined,
+        ...(regenerate === true ? { stopped: undefined } : {}) });
+      const answered = sends.go(sending, current, true);
       publish();
-      // The Run exists, so its references go from the composer also after the end of the module.
-      notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
-      notify(onAdmitted);
-      await reading;
-    })();
+      notify(() => onRecorded?.(), "evenAfterClose");
+      await answered;
+    };
+    void firstRequest().catch(reportError);
     publish();
     if (!takesOver) notify(() => onNewExchange("send"));
-    void work.catch(() => {
-      if (!commandSent) {
-        change({ status: current.versionOf === undefined ? SEND_FAILED_SENTENCE : REGENERATE_FAILED_SENTENCE,
-          shownSend: undefined });
-      } else if (answeredRecord !== sentRecord) {
-        // The sentence of a send with no answer shows only while the module applied no answer of its Run.
-        change({ status: RESULT_UNCONFIRMED_SENTENCE });
-        lost = current.versionOf !== undefined;
-      } else if (!ended) {
-        // The module applied an answer of the Run, so the Run exists: for the composer, the send is admitted.
-        ended = true;
-        notify(onAdmitted);
-      }
-      giveBack(commandSent);
-    }).finally(() => {
-      // A send with no answer whose follow stopped during the wait leaves a record that reads no more (#2177).
-      const record = state.reference;
-      change({ sending: false, ...(follow?.stopped === true && follow.correlationId === record?.correlationId
-        && record.runId === undefined ? { notFound: true } : {}) });
-      // The Server refused the message or the 重新生成 because the shown path is old: the newest path shows.
-      if (moved !== undefined && record?.conversationId !== undefined) {
-        void open(record.conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { after: moved });
-      }
-      // The search of the Run of a lost 重新生成 starts in this page (`readRun`).
-      if (lost && record?.correlationId === current.correlationId && record.runId === undefined) {
-        void followOf(record).read("fresh");
-      }
-    });
     return true;
   };
 
@@ -1286,18 +1131,15 @@ export function createAssistantRequestRecord({
     },
     start() {
       if (closed) return;
-      // Before the join, a late answer of an ended module changes only the storage (#2155). The read of the storage
-      // and the join are one step, with no `await` and no callback between them. A change of the memory wins.
+      // A change of the memory wins over the storage.
       const stored = storage.getItem(key);
       const taken = !changed && stored !== created;
       if (taken) set({ reference: readReference(stored, scope) });
       storedRuns = state.reference?.history?.map((exchange) => exchange.runId) ?? [];
-      const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
-      openModules.set(storage, pageModules.set(key, adopt));
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
+      sends.start();
       if (state.reference === undefined) {
-        // A late refusal of the first send left no record, so no Run read comes before the address.
         storedReadDone = true;
         openAddress();
         if (taken) publish();
@@ -1309,8 +1151,24 @@ export function createAssistantRequestRecord({
         if (taken) publish();
         return;
       }
-      const started = startFollow(state.reference, "idle");
       readOldRuns(state.reference);
+      const { runId, idempotencyKey, request } = state.reference;
+      if (runId === undefined) {
+        // The send of an earlier page view has no answer. It takes the place of the address, and goes on.
+        addressTaken = true;
+        storedReadDone = true;
+        const current = state.reference;
+        if (idempotencyKey === undefined || request === undefined) {
+          // A record of an earlier release has no request to send again.
+          void sendEnded({ current }, { cause: "stopped" }).catch(reportError);
+          return;
+        }
+        set({ sending: true, trying: true });
+        void sends.go(sends.begin(undefined), { ...current, idempotencyKey, request }, false).catch(reportError);
+        publish();
+        return;
+      }
+      const started = startFollow({ ...state.reference, runId }, "idle");
       // A read that `pagehide` ended is neither an answer nor a failure, so the open of the address waits for the read
       // of `pageshow` (#2166). A closed or replaced follow gives "none" and ends the wait.
       const first = (): void => void started.read("share").catch(() => "failure" as const).then((outcome) => {
@@ -1329,6 +1187,7 @@ export function createAssistantRequestRecord({
     },
     select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { chosen: true }),
     send,
+    stop: () => endByAuthor("stopped"),
     hold(input) {
       if (closed || state.sending || state.opening !== undefined || unresolved(state)
         || (input.regenerate === true ? !regenerable(state) : input.message.length === 0)) {
@@ -1356,22 +1215,18 @@ export function createAssistantRequestRecord({
       void open(conversationId, VERSION_READ_FAILED_SENTENCE, { through: runId, chosen: true });
     },
     newConversation() {
+      if (closed || exitsLocked(state) || state.opening !== undefined) return;
+      endByAuthor("left");
       const { reference } = state;
-      if (closed || exitsLocked(state) || state.sending || state.opening !== undefined
-        || held === undefined && reference === undefined) return;
+      if (closed || reference === undefined) return;
       addressTaken = true;
-      const returned = takeHeld();
-      // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
-      // from the memory and the storage, and the state is the state of a reload with no record (#2177). So does a
-      // branch view, which can have no Run read (ADR 0140).
-      if (reference === undefined) change({ status: "", shownSend: undefined });
-      else if (unresolved(state) || reference.conversationChoice === "branch") {
+      // A branch view can have no Run read (ADR 0140), so it goes from the memory and the storage.
+      if (reference.conversationChoice === "branch") {
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
       } else {
         const { branchedFrom: _branch, ...kept } = reference;
         keep({ ...kept, conversationChoice: "new" }, { status: "", shownSend: undefined });
       }
-      returned();
     },
     branch(runId) {
       const { reference } = state;
@@ -1382,7 +1237,7 @@ export function createAssistantRequestRecord({
       // The new identity is in each mark from now, so the answers and the controls of the earlier record change nothing.
       // The view shows its turn from the data of the page, with no request. A reload reads its Run.
       keep(view, { run: undefined, status: "", failure: undefined });
-      startFollow(view, "end");
+      startFollow({ ...view, runId }, "end");
     },
     runControl(runId) {
       const from = mark();
@@ -1413,12 +1268,10 @@ export function createAssistantRequestRecord({
     setStatus: (status) => change({ status }),
     close() {
       closed = true;
+      ending.abort();
       selection += 1;
       follow?.follow.close();
       follow = undefined;
-      const pageModules = openModules.get(storage);
-      if (pageModules?.get(key) === adopt) pageModules.delete(key);
-      if (pageModules?.size === 0) openModules.delete(storage);
       page.removeEventListener("pagehide", hide);
       page.removeEventListener("pageshow", show);
       held = undefined;

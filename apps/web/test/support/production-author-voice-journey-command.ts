@@ -237,7 +237,7 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     assert.deepEqual(errors, []);
 
     await assertProjectReceipts([setup.projectId], { projects: 1, receipts: { createProject: 1,
-      updateProjectAssistance: 1, createVolume: 1, createChapter: 1, setCurrentChapter: 1,
+      updateProjectAssistance: 1, createVolume: 1, createChapter: 1,
       // Three edits of the manuscript and one edit of the candidate.
       applyAuthorEdit: 4, createAgentRun: 2, acceptProposal: 1, rejectProposalOperations: 1 } });
   } finally {

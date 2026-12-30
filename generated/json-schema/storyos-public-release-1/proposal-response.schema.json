@@ -316,7 +316,7 @@
     },
     "ProposalOperationInspect": {
       "additionalProperties": false,
-      "description": "`base_text` is the text of the Block in the base Revision, or null when that Revision does not have the Block.",
+      "description": "`base_text` is the text of the Block in the base Revision, or null when that Revision does not have the Block.\n`text_run_id` is the Run that gave the candidate text of an open suggestion, when the author did not edit it since.",
       "properties": {
         "base_text": {
           "type": [
@@ -346,6 +346,12 @@
         },
         "resolution": {
           "type": "string"
+        },
+        "text_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

@@ -2,13 +2,11 @@ import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { composerPortOf } from "../../src/composer-port.ts";
-import { openPanelHost } from "./assistant-panel-harness.ts";
+import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 useArrivalWorkspace();
@@ -16,9 +14,13 @@ useArrivalWorkspace();
 const MESSAGE = "Help with this passage.";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
+const STOPPED_KEY = "018f0000-0000-7001-8000-000000000c91";
 
-/** Where `MESSAGE` is: in the field, in a wait for the save, in the wait for its tree read, or on its way to the Server. */
-type Place = "field" | "save" | "tree read" | "command" | "lost command";
+/**
+ * Where `MESSAGE` is: in the field, in a wait for the save, in the wait for the close of the key of a stopped message, or
+ * on its way to the Server.
+ */
+type Place = "field" | "save" | "close" | "command" | "lost command";
 
 /** Puts `MESSAGE` with a Skill at `place`. No answer of the Server comes for the step of that place. */
 async function messageAt(place: Place) {
@@ -30,26 +32,21 @@ async function messageAt(place: Place) {
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/conversations`) return jsonResponse(noConversations(scope));
-    if (request === `GET ${PREFIX}/manuscript/tree`) {
-      return place === "tree read" ? new Promise<Response>(() => {}) : jsonResponse({ ...treeFixture,
-        project_scope: scope, snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    }
+    if (request === `POST ${PREFIX}/agent-run-outcomes/${STOPPED_KEY}/close`) return new Promise<Response>(() => {});
     if (request === `POST ${PREFIX}/agent-runs`) {
       routes.push("agent-runs");
       if (place === "lost command") throw new TypeError("Failed to fetch");
       return new Promise<Response>(() => {});
     }
-    if (request === `GET ${PREFIX}/activity`) {
-      return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
     unexpected.push(request);
     throw new Error(`Unexpected request ${request}`);
   };
+  if (place === "close") sessionStorage.setItem(`stopped_message:${OWNER}:${PROJECT}`, JSON.stringify({
+    left: true, sent: { scope, message: "Stopped.", chapterId: CHAPTER, correlationId: STOPPED_KEY,
+      idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
+        create_agent_run_input: { author_message: { text: "Stopped." } } } } }));
   const panel = openPanelHost();
   const { host } = panel;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   const show = (view: string) => act(async () => {
     panel.root.render(createElement(WritingAssistantPanel, {
       key: view,
@@ -90,14 +87,6 @@ async function messageAt(place: Place) {
       message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
     }),
     settle,
-    /** The author types `text` as the text of the field. */
-    async types(text: string) {
-      const field = host.querySelector("textarea")!;
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    },
     async close() {
       await panel.close();
       expect(unexpected).toEqual([]);
@@ -106,8 +95,7 @@ async function messageAt(place: Place) {
 }
 
 // Issue 2623: the view of a Project with a Chapter and the view of one with none have two composers.
-it("puts a sent message with no command into the field of the next view when the only Chapter goes", async () => {
-  const TREE = `GET ${P}/manuscript/tree`;
+it("puts the message of the field into the field of the next view when the only Chapter goes", async () => {
   const DELETE = `DELETE ${P}/chapters/${CHAPTER_C}`;
   const workspace = await openWorkspace((server) => {
     Reflect.deleteProperty(server.texts, CHAPTER);
@@ -128,68 +116,34 @@ it("puts a sent message with no command into the field of the next view when the
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
   await expect.poll(() => workspace.server.isHeld(DELETE)).toBe(true);
-  workspace.server.hold(TREE);
   await click("textarea");
   await userEvent.keyboard("$");
   await expect.poll(() => document.querySelector("[data-skill-picker]")).not.toBeNull();
-  await userEvent.keyboard("{Enter}ask{Enter}");
-  // The command of the message goes only after its tree read.
-  await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
-  await userEvent.keyboard("later");
-  expect(composer()).toEqual(["later", 0]);
+  await userEvent.keyboard("{Enter}ask");
+  expect(composer()).toEqual(["ask", 1]);
 
   workspace.server.release(DELETE);
   await expect.poll(() => document.querySelector(".no-chapter-line")).not.toBeNull();
-  await expect.poll(composer).toEqual(["ask\nlater", 1]);
-  const reads = () => workspace.server.answered.filter((name) => name === TREE).length;
-  const before = reads();
-  workspace.server.release(TREE);
-  await expect.poll(reads).toBeGreaterThan(before);
-  // The harness records that it gave the answer, and not that the page read it.
-  await frames(5);
-  expect([composer(), workspace.server.requests.filter((request) => request === `POST ${P}/agent-runs`)])
-    .toEqual([["ask\nlater", 1], []]);
+  await expect.poll(composer).toEqual(["ask", 1]);
 });
 
-// #2634: a message with no command is in the field of the next composer of the Project, one time. The Server has a message
-// whose command went, so it does not come back, and its turn shows it.
+// #2634: a message with no command is in the field of the next composer of the Project, one time. The Server can have
+// a message whose command went, so its turn shows it, and the next view sends the same request again.
 const BACK = { composer: MESSAGE, skills: 1, message: null };
 const WENT = { composer: "", skills: 0, message: MESSAGE };
-it.each((["field", "save", "tree read", "command"] as const).flatMap((place) =>
-  (["nextView", "reload"] as const).map((step) => ({ place, step, after: place === "command" ? WENT : BACK }))))(
+it.each((["field", "save", "close", "command", "lost command"] as const).flatMap((place) =>
+  (["nextView", "reload"] as const).map((step) => ({ place, step, after: place.endsWith("command") ? WENT : BACK }))))(
   "shows a message at $place one time after $step", async ({ place, step, after }) => {
     const message = await messageAt(place);
     try {
       const before = message.view();
       await message[step]();
-      expect({ before, after: message.view(), routes: message.routes }).toEqual({
-        before: place === "field" ? BACK : WENT, after, routes: place === "command" ? ["agent-runs"] : [] });
+      expect({ before, after: message.view(), sent: message.routes.length > 1 }).toEqual({
+        before: place === "field" ? BACK : WENT, after, sent: place.endsWith("command") });
     } finally {
       await message.close();
     }
   });
-
-// The turn has the message, so the field of the next view has it only after an edit of the author.
-it.each([
-  ["no edit", async () => {}, { composer: "", skills: 0 }],
-  ["the removal of a Skill", async () => { await act(async () => { document.querySelector<HTMLElement>("[data-remove-skill]")!.click(); }); },
-    { composer: MESSAGE, skills: 0 }],
-  ["the same text typed again", async (message: Awaited<ReturnType<typeof messageAt>>) => {
-    await message.types("");
-    await message.types(MESSAGE);
-  }, { composer: MESSAGE, skills: 1 }],
-])("keeps the field after a command with no answer and %s", async (_, edits, field) => {
-  const message = await messageAt("lost command");
-  try {
-    await expect.poll(async () => { await message.settle(); return message.view(); }).toEqual({ ...BACK, message: MESSAGE });
-    await edits(message);
-    await message.nextView();
-    const { composer, skills } = message.view();
-    expect({ composer, skills }).toEqual(field);
-  } finally {
-    await message.close();
-  }
-});
 
 it("keeps the message for the next view of the page when the browser refuses its storage", async () => {
   const set = Storage.prototype.setItem;

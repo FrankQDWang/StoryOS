@@ -25,7 +25,7 @@ A Chapter block next to the Proposal of the referenced candidates. All of these 
 _Avoid_: Covered block, adjacent target, join candidate
 
 **Proposal Generation**:
-One durably identified Agent write of the new versions of one or more open candidates of one Proposal into one new Proposal Revision. The new text takes the place of each changed candidate, and the other candidates stay ([ADR 0117](../adr/0117-let-propose-edit-change-each-block-of-each-chapter-that-the-run-got.md)). A Proposal Growth also writes one. A Proposal opens complete, and each Proposal Revision is `ready`. Release 1 has no streamed generation, no pause of a generation, and no command that continues or completes a generation ([ADR 0092](../adr/0092-remove-streamed-proposal-generation.md)).
+One durably identified Agent write of the new versions of one or more open candidates of one Proposal into one new Proposal Revision. The new text takes the place of each changed candidate, and the other candidates stay ([ADR 0117](../adr/0117-let-propose-edit-change-each-block-of-each-chapter-that-the-run-got.md)). A Proposal Growth also writes one, and so does a version of a turn that puts candidates back ([ADR 0139](../adr/0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)). A Proposal opens complete, and each Proposal Revision is `ready`. Release 1 has no streamed generation, no pause of a generation, and no command that continues or completes a generation ([ADR 0092](../adr/0092-remove-streamed-proposal-generation.md)).
 _Avoid_: Network stream, resumable socket, mutable generator session
 
 **Proposal State Axes**:

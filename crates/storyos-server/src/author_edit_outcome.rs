@@ -1,11 +1,7 @@
-use axum::body::to_bytes;
 use storyos_application::ApplyAuthorEditOutcome as ApplicationOutcome;
 
 use super::author_edit::{AuthorEditResponseIdentity, author_edit_error, author_edit_response};
-use super::command_admission::client_binding;
-use super::request_checks::{
-    canonical_digest, valid_command_digest, valid_uuid_v7, validate_json_content_type,
-};
+use super::command_key_close::{KeyToClose, key_to_close};
 use super::*;
 
 /// Closes the idempotency key of one Author Edit, and gives its outcome after the close (ADR 0159).
@@ -14,30 +10,22 @@ pub(super) async fn close_author_edit_key(
     Path((project_id, idempotency_key)): Path<(String, String)>,
     request: Request,
 ) -> Result<Json<contracts::CloseAuthorEditKeyResponse>, ApiError> {
-    let (parts, body) = request.into_parts();
-    let headers = parts.headers;
-    let scope = authenticate_scope(
+    let KeyToClose {
+        scope,
+        client,
+        digest,
+    } = key_to_close(
         &state,
-        &headers,
         &project_id,
-        RequestOriginPolicy::StateChanging,
-    )?;
-    validate_json_content_type(&headers)?;
-    let bytes = to_bytes(body, 1024 * 1024)
-        .await
-        .map_err(|_| payload_too_large())?;
-    let digest = serde_json::from_slice::<contracts::CloseAuthorEditKeyRequest>(&bytes)
-        .map_err(|_| invalid_request_shape())?
-        .canonical_command_digest;
-    let command_kind = contracts::CommandKind::ApplyAuthorEdit.as_str();
-    if !valid_uuid_v7(&idempotency_key) || !valid_command_digest(&digest, command_kind) {
-        return Err(invalid_request());
-    }
-    let client_binding = client_binding(&state, &headers)?;
-    let digest = canonical_digest(&digest);
+        &idempotency_key,
+        request,
+        contracts::CommandKind::ApplyAuthorEdit,
+        |body: contracts::CloseAuthorEditKeyRequest| body.canonical_command_digest,
+    )
+    .await?;
     let outcome = project_reader(&state)
         .await?
-        .close_author_edit_key(&scope, &client_binding, &idempotency_key, digest)
+        .close_author_edit_key(&scope, &client, &idempotency_key, digest)
         .await
         .map_err(author_edit_error)?;
     Ok(Json(contracts::CloseAuthorEditKeyResponse {

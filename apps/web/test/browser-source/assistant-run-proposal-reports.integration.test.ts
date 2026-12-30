@@ -343,7 +343,7 @@ async function openWorkspace(server: Server) {
   const scenario = createBrowserScenario();
   await deleteJournal(scenario.journalName);
   sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify({ scope, message: "Help.",
-    chapterId: CHAPTER, correlationId: id("701"), idempotencyKey: id("702"), snapshotId: id("703"), runId: RUN,
+    chapterId: CHAPTER, correlationId: id("701"), idempotencyKey: id("702"), runId: RUN,
     conversationId: agentRunFixture.conversation_id }));
   document.body.innerHTML = '<main id="app"></main>';
   const loaded = await loadStoryOSWebState({ documentImpl: document,

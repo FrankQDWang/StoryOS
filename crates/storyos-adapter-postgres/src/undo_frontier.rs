@@ -6,6 +6,7 @@ use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::command_sequence::unavailable;
 use crate::open_author_action::OpenAuthorAction;
+use crate::put_back::put_back_revision;
 use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
 use crate::statement_cache::Client;
 use crate::structural_authority_settlement::{ObservedStructureFrontier, StructureCompensation};
@@ -176,6 +177,7 @@ pub(crate) async fn head_lineage_revision(
 ///   itself made each Revision between. An Author Undo must not replace a Revision of the Agent.
 /// - A Rejection changes no candidate, so its Compensation goes to its own parent (ADR 0157).
 /// - The reopen Revision of an Acceptance Compensation goes to the accepted Revision.
+/// - A Revision that put suggestions back for a version of a turn goes to its parent (ADR 0139).
 pub(crate) async fn proposal_head_restores(
     client: &Client,
     command: &UndoRequest,
@@ -183,7 +185,8 @@ pub(crate) async fn proposal_head_restores(
 ) -> Result<bool, ProjectCommandError> {
     let row = client
         .query_one(
-            "WITH RECURSIVE changed AS (
+            concat!(
+                "WITH RECURSIVE changed AS (
                  SELECT head.proposal_id, head.current_revision_id AS head_revision_id,
                         target.revision_id AS target_revision_id
                    FROM storyos.author_action_entries AS action
@@ -272,7 +275,9 @@ pub(crate) async fn proposal_head_restores(
                            WHERE between_revisions.revision_id <> resulting.revision_id
                       )
                       SELECT 1 FROM between_revisions
-                       WHERE NOT EXISTS (
+                       WHERE NOT ",
+                put_back_revision!("between_revisions.revision_id"),
+                " AND NOT EXISTS (
                          SELECT 1
                            FROM storyos.author_action_entries AS action
                            JOIN storyos.domain_receipts AS made
@@ -293,6 +298,16 @@ pub(crate) async fn proposal_head_restores(
                                 CASE WHEN made.command_kind = 'undoLatestAuthorAction'
                                      THEN made.result_payload->>'proposal_revision_id' END,
                                 undone.proposal_revision_id::text))))
+               UNION ALL
+                 SELECT revision.parent_revision_id
+                   FROM storyos.proposal_revisions AS revision
+                  WHERE revision.owner_user_id = $1::text::uuid
+                    AND revision.project_id = $2::text::uuid
+                    AND revision.proposal_id = (SELECT proposal_id FROM changed)
+                    AND revision.revision_id = lineage.revision_id
+                    AND ",
+                put_back_revision!("revision.revision_id"),
+                "
                UNION ALL
                  SELECT acceptance.proposal_revision_id
                    FROM storyos.proposal_revisions AS reopened
@@ -330,7 +345,8 @@ pub(crate) async fn proposal_head_restores(
              SELECT EXISTS (
                SELECT 1 FROM lineage
                 WHERE NOT looped AND revision_id = (SELECT target_revision_id FROM changed)
-             )",
+             )"
+            ),
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),

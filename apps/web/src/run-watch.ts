@@ -79,10 +79,9 @@ export type ReadOutcome = "answer" | "failure" | "none";
 
 /**
  * A request for a Run read. `share` (the first read of a record) gets the outcome of an open read. `fresh` (a run
- * control) gets a read that started after the request. `admission` (the admitted send) asks for no read when the
- * follow has an applied answer, and else is `share`. The follow opens a Run Watch only after an applied answer.
+ * control) gets a read that started after the request. The follow opens a Run Watch only after an applied answer.
  */
-export type ReadRequest = "share" | "fresh" | "admission";
+export type ReadRequest = "share" | "fresh";
 
 /** The follow of one request record: the one owner of its Run reads and of its Run Watch (ADR 0112). */
 export type Follow = {
@@ -117,8 +116,8 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
   start: "watch" | "idle" | "end";
   /** True when the follow starts between `pagehide` and `pageshow`: a start `watch` waits for `pageshow`. */
   hidden: boolean;
-  /** The Run read, with the search of the Run ID when the record has none. `undefined` when no Run was found. */
-  read: (signal: AbortSignal) => Promise<GetAgentRunResponse | undefined>;
+  /** The Run read. */
+  read: (signal: AbortSignal) => Promise<GetAgentRunResponse>;
   /** True when the answer is of the Project, the Run, and the Conversation of the record that the panel shows now. */
   check: (run: GetAgentRunResponse) => boolean;
   /** Shows a checked answer. Its Proposal reads continue after this, and they change no step. */
@@ -132,8 +131,6 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
   let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = hidden && start === "watch" ? "hidden" : start;
   let turn = 0;
   const waits = retryWaits();
-  // True after the follow applied an answer of the Run.
-  let answered = start === "watch" || start === "end";
   const { setTimeoutImpl, clearTimeoutImpl } = timers;
   let timer: TimerHandle | undefined;
   let quiet: TimerHandle | undefined;
@@ -162,24 +159,16 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
     } else step("end");
     fail(error);
   };
-  const applied = (run: GetAgentRunResponse) => {
-    answered = true;
-    apply(run);
-  };
   const readStep = (): Promise<ReadOutcome> => {
     const { live, signal } = step("read");
     const ended = (): Promise<ReadOutcome> | ReadOutcome => latest !== outcome && latest !== undefined ? latest : "none";
     const outcome: Promise<ReadOutcome> = read(signal).then((run) => {
       if (!live()) return ended();
-      if (run === undefined) {
-        step("idle");
-        return "none";
-      }
       if (!check(run)) {
         failed(undefined);
         return "failure";
       }
-      applied(run);
+      apply(run);
       // An answer of a settled Run ends the follow. `apply` can hide the page or end the follow (rule 6 of #2150).
       if (settledRun(run)) step("end");
       else if (live()) open();
@@ -210,7 +199,7 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
       if (!live() || !check(run)) return;
       evented = true;
       waits.reset();
-      applied(run);
+      apply(run);
       if (settledRun(run)) step("end");
     }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => {
       if (live()) ended(error);
@@ -240,7 +229,6 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
   return {
     read: (request) => {
       if (state === "end") return Promise.resolve("none");
-      if (request === "admission" && answered) return Promise.resolve("answer");
       if (hidden) {
         // The step ends, and the request gets the read of `pageshow`.
         if (state !== "hidden") step("hidden");

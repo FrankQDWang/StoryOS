@@ -41,7 +41,6 @@ impl ProjectCommand for DeleteVolumeInput {
         activity_kind: "volume_deleted",
         replay_effect: ReplayEffect::NoQuery,
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: "{}",
     };
     type Error = ProjectCommandError;

@@ -201,7 +201,6 @@ impl ProjectCommand for RejectProposalOperationsInput {
                 AND rejection.rejection_receipt_id = $3::text::uuid",
         ),
         response: CommandResponse::Project,
-        contention_refusal: None,
         receipt_payload: r#"{"rejection_reason":"author_declined"}"#,
     };
     type Error = ProjectCommandError;

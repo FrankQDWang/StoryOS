@@ -7,20 +7,19 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
   SkillUseInspect, UnknownResearchCallInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";
 import {
-  CONVERSATION_BUSY_SENTENCE, WritingAssistantPanel, type ConversationOpener, type OpenResult,
+  WritingAssistantPanel, type ConversationOpener, type OpenResult,
 } from "../../src/writing-assistant-panel.tsx";
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost } from "./assistant-panel-harness.ts";
+import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { baseColour } from "./base-colour.ts";
 import { frames } from "./frames.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, emptyActivityStream, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
 
 // The author opens an earlier Project Conversation in the panel and continues it (ADR 0094).
@@ -59,7 +58,7 @@ type Setup = {
   saving?: boolean;
   /** The list read answers after this promise. */
   listHeld?: Promise<void>;
-  /** A record of this browser session of a send in this Conversation whose answer was lost: it has no Run ID. */
+  /** A record of this browser session of a send in this Conversation with no answer. Each copy of it gets none. */
   lost?: string;
   /** The panel is in the writing workspace, which gives this function the opener of a Conversation. */
   workspace?: (open: ConversationOpener | undefined) => void;
@@ -96,18 +95,24 @@ async function openPanel(setup: Setup) {
     runs.push(setup.stored);
     sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({
       scope, message: setup.stored.message, chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"),
-      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId,
+      runId: setup.stored.runId, conversationId: setup.stored.conversationId,
       ...setup.history === undefined ? {} : { history: setup.history } }));
   }
   if (setup.lost !== undefined) {
-    // The search of the Activity finds no Run, and the panel says that the result waits (#2177).
+    const correlation = id("f91");
     sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope, message: "Lost.",
-      chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"), snapshotId: id("f93"),
-      conversationId: setup.lost }));
+      chapterId: CHAPTER, correlationId: correlation, idempotencyKey: id("f92"), conversationId: setup.lost,
+      request: { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
+        conversation: { kind: "existing", conversation_id: setup.lost }, author_message: { text: "Lost." },
+        working_target: { kind: "current_chapter", chapter_id: CHAPTER }, instruction: { kind: "absent" },
+        cause: { kind: "author_request" }, client_contract_revision: "web", security_policy_revision: "policy",
+        correlation_id: correlation } } }));
   }
   const started = setup.started ?? "2026-11-16T09:30:00.000Z";
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
+  // The key of the stored message, and each key that went to the Server.
+  const keys = new Set([id("f92")]);
   const watch = runWatchFake();
   const unexpected: string[] = [];
   // A settled Run has an advisory decision, and its results end with the final answer, as the Server gives them.
@@ -136,8 +141,6 @@ async function openPanel(setup: Setup) {
     requests.push(name);
     if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [] });
-    if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (name === "GET /conversations") {
       await setup.listHeld;
       if (setup.list === "failed") return problem("project_store_unavailable", 503);
@@ -169,7 +172,11 @@ async function openPanel(setup: Setup) {
       await setup.runHeld;
       return jsonResponse(runRead(read));
     }
-    if (setup.lost !== undefined && name === "GET /activity") return emptyActivityStream();
+    if (name === "POST /agent-runs") keys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
+    if ([...keys].some((key) => name === `POST /agent-run-outcomes/${key}/close`)) return jsonResponse({
+      schema_id: "storyos.command.close-agent-run-key.response.v1", correlation_id: id("f94"), project_scope: scope,
+      outcome: { outcome_kind: "closed" } });
+    if (setup.lost !== undefined && name === "POST /agent-runs") throw new TypeError("Failed to fetch");
     if (name !== "POST /agent-runs") {
       unexpected.push(name);
       throw new Error(`unexpected request ${name}`);
@@ -187,9 +194,6 @@ async function openPanel(setup: Setup) {
   };
   const panelHost = openPanelHost();
   const host = panelHost.host;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   const mount = async (requested?: string) => {
     const context = { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
       fetchImpl, cryptoImpl: crypto };
@@ -374,27 +378,29 @@ it("shows 正在读取… until the list answers, scrolls a list of 50 to the op
     focused: B, next: A, closed: null, back: true, outside: [] });
 });
 
-// After a send whose answer was lost, the author cannot send in the open Conversation. A choice of that Conversation
-// in 历史对话 reads it again, and the author can send again.
-it("reads the open Conversation again when the author chooses it in 历史对话", async () => {
+// A send with no answer goes on with its tries. A choice in 历史对话, also of the same Conversation, works as 停止: the
+// message goes back into the input, and the author can send again.
+it("reads the open Conversation again when the author chooses it in 历史对话 during a send with no answer", async () => {
   const panel = await openPanel({ runs: [...earlier, current], lost: B,
     list: [entry(B, "B first", "2026-11-16T10:15:00.000Z")] });
   panel.host.querySelector("textarea")!.focus();
   await applyTrustedInput({ operation: "insert_text", text: "Again." });
   const before = { send: panel.sendable(), status: panel.status() };
-  panel.requests.length = 0;
   await panel.open(B);
   await expect.poll(panel.sendable).toBe(true);
+  const reads = panel.requests.filter((name) => name.startsWith(`GET /conversations/`)
+    || name.startsWith("GET /agent-runs") || name.endsWith("/close"));
 
-  expect({ before, requests: panel.requests, exchanges: panel.exchanges(), text: panel.text() }).toEqual({
-    before: { send: false, status: expect.toSatisfy((status: string | null) => status !== null) },
-    requests: ["GET /conversations", `GET /conversations/${B}`, `GET /agent-runs/${current.runId}`],
-    exchanges: [["B first", "Answer to B first"]], text: "Again." });
+  expect({ before, reads: reads.sort(), exchanges: panel.exchanges(), text: panel.text() }).toEqual({
+    before: { send: false, status: null },
+    reads: [`GET /conversations/${B}`, `GET /agent-runs/${current.runId}`, `POST /agent-run-outcomes/${id("f92")}/close`]
+      .sort(),
+    exchanges: [["B first", "Answer to B first"]], text: "Lost.\nAgain." });
 });
 
 // The workspace gives the function that opens a Conversation in the panel with no page load (the settings card uses
-// it). It opens a collapsed panel, keeps the draft, and refuses during a send, as 历史对话 is locked then: it gives
-// false and changes nothing, so that the settings card shows its own sentence.
+// it). It opens a collapsed panel, keeps the draft, and works during a send with no answer as 历史对话 does: the message
+// goes back into the input.
 it("opens a Conversation with the function of the workspace, from a collapsed panel, and keeps the draft", async () => {
   let release = () => {};
   const createHeld = new Promise<void>((resolve) => { release = resolve; });
@@ -416,9 +422,7 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
   await act(async () => { panel.host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
   await expect.poll(() => panel.creates.length).toBe(1);
   panel.requests.length = 0;
-  const before = { status: panel.status(), exchanges: panel.exchanges() };
-  const sending = { started: await panel.openWith(open, B), status: panel.status(), exchanges: panel.exchanges(),
-    requests: [...panel.requests] };
+  const sending = { started: await panel.openWith(open, A), text: panel.text(), exchanges: panel.exchanges().length };
   release();
   await expect.poll(panel.runStatus).toBe(null);
   const replaced: Array<ConversationOpener | undefined> = [];
@@ -431,7 +435,7 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
       ["A second", "Answer to A second"]], text: "Draft.",
       requests: [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`] },
     missing: "无法打开这段对话，请稍后再试。",
-    sending: { started: { opened: false, sentence: CONVERSATION_BUSY_SENTENCE }, ...before, requests: [] },
+    sending: { started: { opened: true }, text: "Draft.", exchanges: 2 },
     // The earlier function gets `undefined` when the new one gets the opener.
     given: ["function", "undefined"], replaced: ["function"] });
 });

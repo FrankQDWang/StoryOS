@@ -183,6 +183,7 @@ mod author_edit_proposal;
 mod cancel_agent_run;
 mod chapter_capture_schedule;
 mod chapter_query;
+mod command_key_close;
 mod command_replay;
 mod command_response_assistance;
 mod command_response_project;
@@ -504,6 +505,7 @@ pub(crate) fn read_error(source: tokio_postgres::Error) -> ProjectReadError {
 mod grow_block_proposal;
 mod joinable_blocks;
 mod open_candidates;
+mod put_back;
 mod research_artifact;
 mod research_artifact_decision;
 mod research_source;
