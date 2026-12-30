@@ -32,7 +32,6 @@ fn got(chapter_id: &str, revision_id: &str, block_ids: &[&str]) -> GotChapterBlo
         chapter_id: chapter_id.to_owned(),
         revision_id: revision_id.to_owned(),
         block_ids: block_ids.iter().map(|block| (*block).to_owned()).collect(),
-        open_candidates: Vec::new(),
     }
 }
 
@@ -74,6 +73,7 @@ fn a_got_chapter_gives_each_block_in_block_order_and_keeps_a_joinable_block_at_i
             got("fog", "r9", &["f1", "f2"]),
             got("a", "r1", &["a1", "a2", "a3"]),
         ],
+        &[],
     );
 
     assert_eq!(
@@ -97,7 +97,7 @@ fn a_later_revision_of_a_chapter_replaces_the_base_of_its_request_targets() {
     ];
 
     assert_eq!(
-        open_set(&request, &[got("a", "r2", &["a2", "a1"])]),
+        open_set(&request, &[got("a", "r2", &["a2", "a1"])], &[]),
         [
             chapter_block("a", "a2", "r2"),
             chapter_block("a", "a1", "r2")
@@ -110,18 +110,16 @@ fn with_no_got_chapter_the_open_set_is_the_request() {
     let candidate = target("a", "a1", "c1", DeclaredTargetKind::PendingCandidate);
     let request = [candidate.clone(), chapter_block("b", "b1", "r2")];
 
-    assert_eq!(open_set(&request, &[]), request);
+    assert_eq!(open_set(&request, &[], &[]), request);
 }
 
 #[test]
 fn a_block_with_an_open_suggestion_keeps_the_base_of_its_proposal_in_the_open_set() {
-    let chapter = GotChapterBlocks {
-        open_candidates: vec![suggestion("a", "a2", "Fog.")],
-        ..got("a", "r2", &["a1", "a2"])
-    };
+    let chapter = got("a", "r2", &["a1", "a2"]);
+    let candidates = [suggestion("a", "a2", "Fog.")];
 
     assert_eq!(
-        open_set(&[], &[chapter]),
+        open_set(&[], &[chapter], &candidates),
         [
             chapter_block("a", "a1", "r2"),
             target("a", "a2", "earlier", DeclaredTargetKind::PendingCandidate),
@@ -144,21 +142,19 @@ fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
     let request = GotChapters::Request {
         decision_position: 1,
         chapters: vec![told("Fog.")],
+        open_candidates: Vec::new(),
     };
 
     assert_eq!(
-        last_got_chapters(vec![
+        last_got(vec![
             result(1, shown("a", "r2")),
             request,
             result(0, told("Mist.")),
         ]),
-        BTreeMap::from([(
-            "a".to_owned(),
-            GotChapter {
-                revision_id: "r2".to_owned(),
-                open_candidates: vec![suggestion("a", "a2", "Mist.")],
-            }
-        )])
+        LastGot {
+            revisions: BTreeMap::from([("a".to_owned(), "r2".to_owned())]),
+            open_candidates: vec![suggestion("a", "a2", "Mist.")],
+        }
     );
 }
 
@@ -177,13 +173,9 @@ fn the_newest_read_of_each_block_gives_its_open_suggestion() {
     };
     let open = |block: &str, text: &str| suggestion("a", block, text);
     let texts = |facts| -> Vec<(String, String)> {
-        (last_got_chapters(facts)
-            .remove("a")
-            .unwrap()
-            .open_candidates
-            .into_iter())
-        .map(|candidate| (candidate.manuscript_block_id, candidate.candidate_text))
-        .collect()
+        (last_got(facts).open_candidates.into_iter())
+            .map(|candidate| (candidate.manuscript_block_id, candidate.candidate_text))
+            .collect()
     };
     let pair = |block: &str, text: &str| (block.to_owned(), text.to_owned());
     let first = read(
@@ -212,6 +204,36 @@ fn the_newest_read_of_each_block_gives_its_open_suggestion() {
     );
 }
 
+/// A request gives a referenced suggestion of a Chapter that is not in its Working text. The newest
+/// of that request and a read counts, in both orders.
+#[test]
+fn the_newer_of_a_request_and_a_read_gives_a_referenced_suggestion() {
+    let request = |decision_position, text| GotChapters::Request {
+        decision_position,
+        chapters: vec![shown("a", "r1")],
+        open_candidates: vec![suggestion("fog", "f1", text)],
+    };
+    let read = GotChapters::ToolResult {
+        decision_position: 0,
+        call_position: 0,
+        chapters: vec![ShownChapter {
+            open_candidates: Some(vec![suggestion("fog", "f1", "Mist.")]),
+            ..shown("fog", "r9")
+        }],
+    };
+
+    assert_eq!(
+        [
+            last_got(vec![read.clone(), request(1, "Hail.")]).open_candidates,
+            last_got(vec![read, request(0, "Fog.")]).open_candidates,
+        ],
+        [
+            vec![suggestion("fog", "f1", "Hail.")],
+            vec![suggestion("fog", "f1", "Mist.")],
+        ]
+    );
+}
+
 #[test]
 fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
     let facts = vec![
@@ -228,17 +250,17 @@ fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
         GotChapters::Request {
             decision_position: 1,
             chapters: vec![shown("a", "a1"), shown("fog", "f1")],
+            open_candidates: Vec::new(),
         },
         GotChapters::Request {
             decision_position: 2,
             chapters: vec![shown("a", "a3")],
+            open_candidates: Vec::new(),
         },
     ];
 
     assert_eq!(
-        (last_got_chapters(facts).into_iter())
-            .map(|(chapter_id, got)| (chapter_id, got.revision_id))
-            .collect::<Vec<_>>(),
+        last_got(facts).revisions.into_iter().collect::<Vec<_>>(),
         [
             ("a".to_owned(), "a3".to_owned()),
             ("fog".to_owned(), "f3".to_owned())

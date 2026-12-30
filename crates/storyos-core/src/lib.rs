@@ -862,8 +862,7 @@ mod request_targets;
 pub use request_targets::{listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
-    GotChapter, GotChapterBlocks, GotChapters, in_open_set_order, last_got_chapters, open_set,
-    request_chapters,
+    GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
 };
 mod proposal_changes;
 pub use proposal_changes::{
