@@ -7,5 +7,4 @@ DROP INDEX storyos.agent_runs_one_live_conversation;
 
 CREATE UNIQUE INDEX agent_runs_one_live_conversation ON storyos.agent_runs (owner_user_id, project_id, conversation_id)
  WHERE status IN ('queued', 'claimed')
-    OR (status IN ('waiting', 'paused')
-        AND COALESCE(settlement->>'kind', '') NOT IN ('outcome_unknown', 'unknown_create_successor'));
+    OR (status = 'paused' AND COALESCE(settlement->>'kind', '') <> 'unknown_create_successor');

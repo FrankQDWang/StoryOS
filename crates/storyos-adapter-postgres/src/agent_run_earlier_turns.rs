@@ -4,35 +4,52 @@
 use storyos_application::{CreateAgentRunError, ProjectScope, RunPlace};
 use storyos_core::{
     AgentRunStatus, EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource,
-    NoAnswer,
+    EndedRunFacts, NoAnswer,
 };
 
-use super::agent_run_database_error;
+use super::{agent_run_database_error, agent_run_parse_error};
 
-/// Whether a later request sends the ended Run with the alias `$run` as an earlier turn: each one,
-/// but not a Run that the destination refused with HTTP 400. That is its refusal of a text, and it
-/// would refuse each later request with the same text.
-macro_rules! sent_turn {
+/// The columns `(status, capability, rejection)` of the ended Run with the alias `$run`, for
+/// `turn_is_sent`.
+macro_rules! ended_run_facts {
     ($run:literal) => {
         concat!(
-            "NOT (",
             $run,
-            ".status = 'refused' AND ",
+            ".status, ",
             $run,
-            ".settlement->>'capability' = 'destination_refused' AND EXISTS (
-                  SELECT 1 FROM storyos.model_attempts AS rejected
-                   WHERE (rejected.owner_user_id, rejected.project_id, rejected.run_id) = (",
+            ".settlement->>'capability',
+             CASE WHEN ",
+            $run,
+            ".status = 'refused' THEN (
+               SELECT rejected.payload->>'rejection' FROM storyos.model_attempts AS rejected
+                WHERE (rejected.owner_user_id, rejected.project_id, rejected.run_id) = (",
             $run,
             ".owner_user_id, ",
             $run,
             ".project_id, ",
             $run,
             ".run_id)
-                     AND rejected.payload->>'rejection' LIKE 'http\\_400%'))"
+                  AND rejected.payload->>'rejection' IS NOT NULL
+                ORDER BY rejected.model_attempt_id DESC LIMIT 1) END"
         )
     };
 }
-pub(crate) use sent_turn;
+pub(crate) use ended_run_facts;
+
+/// The status of the Run of `row` when a later request sends its turn. The first three columns of
+/// `row` are the `ended_run_facts`.
+pub(crate) fn sent_status(
+    row: &tokio_postgres::Row,
+) -> Result<Option<AgentRunStatus>, std::io::Error> {
+    let status = AgentRunStatus::parse(row.get(/*idx*/ 0))
+        .ok_or_else(|| std::io::Error::other("the AgentRun status is unknown"))?;
+    let facts = EndedRunFacts {
+        status,
+        capability: row.get(/*idx*/ 1),
+        rejection: row.get(/*idx*/ 2),
+    };
+    Ok(facts.turn_is_sent().then_some(status))
+}
 
 /// The rows `(message_id, text, position)` of the messages of the author in the ended Run with the
 /// alias `$run`: its author message and its steering inputs. A completed Run gives only the
@@ -75,10 +92,10 @@ pub(crate) enum TurnsBefore<'a> {
     Place(Option<&'a str>, &'a RunPlace),
 }
 
-/// The turn of each earlier Run on the path that ends at `before` (ADR 0137, `sent_turn`), oldest
-/// first: the messages of the author, and the final answer text or the reason for none. After a
-/// compaction of the Run is installed, the summary is in the place of the earlier turns, so there
-/// is none.
+/// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
+/// sends, oldest first: the messages of the author, and the final answer text or the reason for
+/// none. After a compaction of the Run is installed, the summary is in the place of the earlier
+/// turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -96,8 +113,9 @@ pub(crate) async fn read(
     let rows = client
         .query(
             concat!(
-                "SELECT earlier.run_id::text, message.message_id, message.author, message.text,
-                    earlier.status
+                "SELECT ",
+                ended_run_facts!("earlier"),
+                ", earlier.run_id::text, message.message_id, message.author, message.text
                FROM ",
                 crate::agent_run_path::run_path_rows!(
                     "$1::text::uuid",
@@ -118,9 +136,6 @@ pub(crate) async fn read(
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
                     ($1::text::uuid, $2::text::uuid, path.run_id)
-                AND ",
-                sent_turn!("earlier"),
-                "
               CROSS JOIN LATERAL (
                 SELECT written.message_id, true AS author, written.text, written.position
                   FROM (",
@@ -155,26 +170,23 @@ pub(crate) async fn read(
         .map_err(agent_run_database_error)?;
     let mut turns: Vec<EarlierTurn> = Vec::new();
     for row in rows {
+        let Some(status) = sent_status(&row).map_err(agent_run_parse_error)? else {
+            continue;
+        };
         let message = EarlierTurnMessage {
             source: EarlierTurnSource {
-                run_id: row.get(/*idx*/ 0),
-                message_id: row.get(/*idx*/ 1),
-                message_kind: match row.get(/*idx*/ 2) {
+                run_id: row.get(/*idx*/ 3),
+                message_id: row.get(/*idx*/ 4),
+                message_kind: match row.get(/*idx*/ 5) {
                     true => EarlierMessageKind::Author,
                     false => EarlierMessageKind::Answer,
                 },
             },
-            text: row.get(/*idx*/ 3),
+            text: row.get(/*idx*/ 6),
         };
-        let no_answer = match (
-            message.source.message_kind,
-            AgentRunStatus::parse(row.get(4)),
-        ) {
-            (EarlierMessageKind::Answer, _) => None,
-            (EarlierMessageKind::Author, Some(AgentRunStatus::Cancelled)) => {
-                Some(NoAnswer::Stopped)
-            }
-            (EarlierMessageKind::Author, _) => Some(NoAnswer::NotReceived),
+        let no_answer = match message.source.message_kind {
+            EarlierMessageKind::Answer => None,
+            EarlierMessageKind::Author => Some(NoAnswer::of(status)),
         };
         match turns.last_mut() {
             // The answer is the last message of its turn.

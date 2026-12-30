@@ -130,9 +130,9 @@ pub use accept_proposal::{
 };
 pub use accepted_chapter::{AcceptedChange, ProposalOperationKind, accepted_chapter_blocks};
 pub use agent_run_control::{
-    AgentRunStatus, CancelAgentRunConflict, CancelAgentRunNoEffect, PauseAgentRunConflict,
-    PauseAgentRunNoEffect, SteerAgentRunConflict, SteerAgentRunNoEffect, SteeringReader,
-    classify_cancel_agent_run, classify_pause_agent_run, classify_steer_agent_run,
+    AgentRunStatus, CancelAgentRunConflict, CancelAgentRunNoEffect, ConversationPlace,
+    PauseAgentRunConflict, PauseAgentRunNoEffect, SteerAgentRunConflict, SteerAgentRunNoEffect,
+    SteeringReader, classify_cancel_agent_run, classify_pause_agent_run, classify_steer_agent_run,
 };
 pub use agent_run_kind::{
     AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yields_to_author,
@@ -222,8 +222,9 @@ pub use earlier_author_messages::{
 };
 pub use earlier_turns::{
     EARLIER_TURNS_TOKEN_LIMIT, EarlierMessageKind, EarlierTurn, EarlierTurnMessage,
-    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, HeldTurns, NoAnswer, UnansweredTurn,
-    assemble_earlier_turns, earlier_turns_of, is_earlier_turn, select_earlier_turns,
+    EarlierTurnSource, EarlierTurns, EarlierTurnsRecord, EndedRunFacts, HeldTurns, NoAnswer,
+    UnansweredTurn, assemble_earlier_turns, earlier_turns_of, is_earlier_turn,
+    select_earlier_turns,
 };
 pub use embedding_request::{
     AGENT_PLAN_EMBEDDING_REGISTRATION, EMBEDDING_DIMENSIONS, EMBEDDING_REQUEST_BOUNDS,

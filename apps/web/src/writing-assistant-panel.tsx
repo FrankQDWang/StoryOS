@@ -23,7 +23,7 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { shownPreview } from "./assistant-run-preview.ts";
 import type { TimerHandle } from "./page-timers.ts";
 import {
-  answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
+  answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, runResults, settledRun,
   type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
@@ -669,7 +669,7 @@ export function WritingAssistantPanel({
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
               {currentRun !== undefined || !waiting ? null
-                : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
+                : shownOpening !== undefined && (newestRow === undefined || settledRun(newestRow))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                   : held && context?.textSavesSlowly === true ? <SendWaitsLine />
                   // The time of the row is the start of its Run. A send has no Run yet.

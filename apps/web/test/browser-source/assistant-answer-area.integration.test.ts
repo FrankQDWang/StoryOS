@@ -66,7 +66,6 @@ const working = { decision: { kind: "absent" }, current: [FOLDED, "正在处理�
 const ROWS: readonly Row[] = [
   { name: "works", run: { status: "claimed", decision: working.decision }, current: working.current },
   { name: "is paused", run: { status: "paused", decision: working.decision }, current: working.current },
-  { name: "waits with a Decision", run: { status: "waiting", decision: request("settled") }, current: working.current },
   { name: "completed with an Artifact and answer",
     run: { status: "completed", decision: advisory }, results: (runId) => [research(runId), answer, memory],
     current: [WORK, ...ARTIFACT, ANSWER, "已记住：伏笔 · 铜铃"], history: [WORK, ...ARTIFACT, ANSWER, "已记住：伏笔 · 铜铃"],
@@ -80,6 +79,8 @@ const ROWS: readonly Row[] = [
   { name: "was cancelled", run: { status: "cancelled", decision: { kind: "absent" } },
     current: [WORK, CANCELLED_SENTENCE], history: [WORK, CANCELLED_SENTENCE] },
   { name: "stopped with no result", run: { status: "waiting", decision: { kind: "absent" } },
+    current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
+  { name: "stopped with no result after its Tool calls", run: { status: "waiting", decision: request("settled") },
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
     unknownCalls: [{ ...UNKNOWN_CALL, decision_id: id(0xd02) }],

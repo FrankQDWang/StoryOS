@@ -5,7 +5,7 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AgentRunControlRefusal, ProjectCommandError, ProjectScope, RefusableCommandError,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus};
+use storyos_core::{AgentRunKind, AgentRunStatus, ConversationPlace};
 
 use crate::command_sequence::unavailable;
 
@@ -18,8 +18,7 @@ pub(crate) struct LockedAgentRun {
     pub conversation_id: String,
     pub author_message: String,
     pub active_decision_position: String,
-    /// Whether the Conversation has a newer Run of the author.
-    pub newer_run: bool,
+    pub place: ConversationPlace,
 }
 
 /// The status that a pause or a cancel fences the Run at.
@@ -70,7 +69,10 @@ pub(crate) async fn lock_agent_run(
         active_decision_position: run.get(/*idx*/ 3),
         run_id: run.get(/*idx*/ 4),
         next_fence: u64::try_from(run.get::<_, i64>(/*idx*/ 5)).map_err(unavailable)?,
-        newer_run: run.get(/*idx*/ 6),
+        place: match run.get(/*idx*/ 6) {
+            true => ConversationPlace::BeforeNewerRun,
+            false => ConversationPlace::Newest,
+        },
     })
 }
 

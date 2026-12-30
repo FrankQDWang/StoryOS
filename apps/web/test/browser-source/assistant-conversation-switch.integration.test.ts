@@ -125,8 +125,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
       ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
-        : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
-      unknown_create_successor: { kind: "absent" } })) });
+        : { decision: { kind: "absent" }, results: [] },
+      unknown_create_successor: { kind: "absent" }, ...more[stored.runId] })) });
   const current = (stored: StoredRun): [string, () => Response] => [runRoute(stored), () => runRead(stored)];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
@@ -384,6 +384,26 @@ it.each(["queued", "claimed", "paused"] as const)(
       unused: [],
     });
   });
+
+// The row of a Run whose recovery paused tells that the Run ended (#2656).
+it("shows the line of a result that loads for the newest Run whose row has a paused recovery", async () => {
+  const run = RUNS[2]!.runId;
+  const unknown_create_successor = { kind: "present", recovery_id: id("ea1"), disposition: "paused",
+    pause_reason: "budget_insufficient", predecessor_model_attempt_id: id("ea2"), model_invocation_id: id("ea3"),
+    predecessor_fenced: false, allowance_consumed: false, predecessor_usage_kind: "unknown",
+    predecessor_reservation_released: false, successor_settles_predecessor: false, supplies_tool_call: false,
+    advances_predecessor_continuation: false, reuses_changed_context: false };
+  const panel = await openPanel({ conversations: [A], rows: { [run]: "paused" },
+    shown: { [run]: { status: "paused", decision: { kind: "absent" }, results: [], unknown_create_successor } } });
+  panel.hold(A3);
+  await panel.select(A);
+  await expect.poll(panel.exchanges)
+    .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third", LOADING]]);
+  await panel.release(A3);
+
+  expect({ opened: panel.exchanges().at(-1), unexpected: panel.unexpected }).toEqual({
+    opened: ["A third", "没有收到这次的结果，正文没有改动。请重新发送。"], unexpected: [] });
+});
 
 // Until the Run read of the newest Run answers, the newest exchange shows only the author message and the status
 // line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112).

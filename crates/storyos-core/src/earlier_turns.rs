@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::assemble_context::{
     CONTEXT_ITEM_TOKEN_LIMIT, ConsideredSource, SelectedProjection, count_context_item_tokens,
 };
-use crate::{ContextSourceClass, CurrentPassageAssemblyRecord, ProjectionMode};
+use crate::{AgentRunStatus, ContextSourceClass, CurrentPassageAssemblyRecord, ProjectionMode};
 
 /// The limit of the earlier turns of one request, in counted tokens (ADR 0052).
 pub const EARLIER_TURNS_TOKEN_LIMIT: u64 = 100_000;
@@ -33,6 +33,30 @@ pub struct EarlierTurnSource {
     pub message_kind: EarlierMessageKind,
 }
 
+/// The stored facts of an ended Run of the author.
+#[derive(Clone, Copy, Debug)]
+pub struct EndedRunFacts<'a> {
+    pub status: AgentRunStatus,
+    /// The capability of the refusal.
+    pub capability: Option<&'a str>,
+    /// The last rejection of a Model Attempt of the Run.
+    pub rejection: Option<&'a str>,
+}
+
+impl EndedRunFacts<'_> {
+    /// Whether a later request sends the turn of the Run: each turn, but not one that the
+    /// destination refused with HTTP 400. That is its refusal of a text, and it would refuse each
+    /// later request with the same text.
+    pub fn turn_is_sent(self) -> bool {
+        let refused_text = self.status == AgentRunStatus::Refused
+            && self.capability == Some("destination_refused")
+            && self
+                .rejection
+                .is_some_and(|rejection| rejection.starts_with("http_400"));
+        !refused_text
+    }
+}
+
 /// Why an earlier turn has no final answer.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +68,19 @@ pub enum NoAnswer {
 }
 
 impl NoAnswer {
+    /// The reason of a Run with no final answer that ended with `status`.
+    pub fn of(status: AgentRunStatus) -> Self {
+        match status {
+            AgentRunStatus::Cancelled => Self::Stopped,
+            AgentRunStatus::Queued
+            | AgentRunStatus::Claimed
+            | AgentRunStatus::Waiting
+            | AgentRunStatus::Paused
+            | AgentRunStatus::Completed
+            | AgentRunStatus::Refused => Self::NotReceived,
+        }
+    }
+
     /// The Host sentence that takes the place of the final answer.
     pub fn sentence(self) -> &'static str {
         match self {
