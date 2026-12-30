@@ -13,14 +13,14 @@ use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, Fixture, SENTENCES};
 use crate::shared_tests::agent_run_steering::{
-    AuthorAction, AuthorAt, Moment, cancellation, settle, steering,
+    AuthorAction, AuthorAt, Moment, cancellation, settle, steering, step_references,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, advance_chapter_head};
 use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
 use crate::shared_tests::command_sequence_proposal_undo_chain::undo_call;
 use crate::shared_tests::command_sequence_support::{issued, stores};
-use crate::shared_tests::command_sequence_undo::undo;
+use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::test_leads::lead_prefix;
@@ -594,8 +594,7 @@ async fn a_reference_of_a_version_keeps_its_range_in_the_suggestion_that_goes_ba
         assert_ne!(changed[1], before[1]);
         assert_eq!(back[1], before[1]);
         let count = |state: &Value| state[0].as_u64().unwrap();
-        let steps =
-            crate::shared_tests::agent_run_steering::step_references(&admin, &turn.newest).await;
+        let steps = step_references(&admin, &turn.newest).await;
         let current = turn.fixture.candidates(&admin).await;
         let ranges: Vec<Value> = (steps[0][1].as_array().unwrap().iter())
             .zip(order)
@@ -780,14 +779,31 @@ async fn each_version_of_a_turn_starts_from_the_suggestions_of_before_the_replac
         waits(3, &still)
     ]);
     let message = change(&turn.fixture, "propose_block", &[2, 3]);
-    turn.answer(&store, &admin, 3, &message).await;
+    // A reference to a removal has no text, so the request names it in no Selection Reference.
+    let mut references = turn.fixture.candidates(&admin).await;
+    let kept = references.pop().unwrap();
+    let references = Some(vec![references.pop().unwrap(), kept]);
+    (turn.admit(
+        &store,
+        3,
+        &message,
+        references.clone(),
+        RunPlace::AfterNewest,
+    ))
+    .await;
+    let named = async |turn: &Turn| step_references(&admin, &turn.newest).await[0][1].clone();
+    assert_eq!(named(&turn).await.as_array().unwrap().len(), 1);
+    turn.complete(&store, &admin).await;
     let mut observed = vec![suggestions(&admin, &turn.fixture).await];
     let opened = Some(turn.fixture.source_run.clone());
     let answer = Some(turn.newest.clone());
     let given_by = vec![opened.clone(), answer.clone(), answer];
     assert_eq!(turn.text_runs(&store, &admin).await, given_by);
     for offset in [4, 5] {
-        turn.replace(&store, offset, &message, None).await;
+        turn.replace(&store, offset, &message, references.clone())
+            .await;
+        let kept = turn.fixture.candidates(&admin).await.pop().unwrap();
+        assert_eq!(named(&turn).await, json!([kept]));
         // The author edited the last one before the answer.
         let given_by = vec![opened.clone(), Some(removal.clone()), None];
         assert_eq!(turn.text_runs(&store, &admin).await, given_by);
@@ -862,8 +878,8 @@ async fn a_version_of_a_turn_keeps_each_later_change_and_decision() {
 }
 
 /// 重新生成 of an answer that grew a Proposal: the joined Block goes out of it and is free again, the
-/// bundle policy goes back, and the author can decide one part. The new answer can join the Block
-/// again. When the author changed the joined text, that part stays (ADR 0071, ADR 0139).
+/// bundle policy goes back, and the author can decide one part. The first answer grew it in two
+/// calls. The new answer can join the Block again. When the author changed the joined text, that part stays (ADR 0071, ADR 0139).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
@@ -875,10 +891,14 @@ async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
         turn.fixture.candidates(&admin).await.remove(1),
         turn.fixture.chapter_text(3, 3),
     ];
-    let message = change(&turn.fixture, "propose_block", &[2, 3]);
+    let message = "make these lines one tight scene. SCRIPT:grow_proposal";
     let next = RunPlace::AfterNewest;
-    (turn.admit(&store, 2, &message, Some(references.clone()), next)).await;
-    turn.complete(&store, &admin).await;
+    (turn.admit(&store, 2, message, Some(references.clone()), next)).await;
+    let scope = &turn.fixture.scope;
+    let more = Some(vec![turn.fixture.chapter_text(0, 0)]);
+    let input = turn.steering(&store, 0x2ac9, message, more).await;
+    let author = AuthorAt::new(&store, Moment::DuringRequest(1), input);
+    (settle(&store, &admin, scope, &turn.newest, &author).await).unwrap();
     let state = async |turn: &Turn| {
         let (policy, open) = read(&store, &turn.fixture, &proposal_id).await;
         let texts: Vec<_> = (open.into_iter())
@@ -887,48 +907,136 @@ async fn a_version_of_a_turn_takes_the_joined_block_out_of_the_proposal() {
         json!([policy, texts])
     };
     let mut observed = vec![state(&turn).await];
-    (turn.replace(&store, 3, &message, Some(references.clone()))).await;
+    (turn.replace(&store, 3, message, Some(references.clone()))).await;
     observed.push(state(&turn).await);
     turn.decide(&store, &admin, ("reject", 0x2ac6), 0).await;
     turn.complete(&store, &admin).await;
     observed.push(state(&turn).await);
-    turn.edit(&store, &admin, 2, 2).await;
-    turn.replace(&store, 4, &message, Some(references)).await;
+    turn.edit(&store, &admin, 1, 2).await;
+    turn.replace(&store, 4, message, Some(references)).await;
     observed.push(state(&turn).await);
     let rest = Selection::Undecided;
     assert!(accept(&store, &admin, &turn.fixture, &proposal_id, rest, 0x2ac7).await);
 
     let first = PROSE_CHANGE_TEXT;
     let again = format!("{first}{AGAIN}");
-    let still = format!("Still, {first}");
+    let joined = |index: usize| format!("{} Join the scene.", SENTENCES[index]);
+    let changed = format!("{}{AGAIN}", joined(3));
+    let still = format!("Still, {}", joined(3));
     assert_eq!(
         observed,
         [
             json!([
                 "atomic",
                 [
+                    [0, joined(0), "pending"],
                     [1, first, "pending"],
                     [2, again, "pending"],
-                    [3, first, "pending"]
+                    [3, changed, "pending"]
                 ]
             ]),
-            json!(["none", [[1, first, "pending"], [2, first, "pending"]]]),
+            json!([
+                "none",
+                [
+                    [0, joined(0), "rejected"],
+                    [1, first, "pending"],
+                    [2, first, "pending"],
+                    [3, changed, "rejected"]
+                ]
+            ]),
             json!([
                 "atomic",
                 [
+                    [0, joined(0), "rejected"],
                     [1, first, "rejected"],
                     [2, again, "pending"],
-                    [3, first, "pending"]
+                    [3, changed, "rejected"],
+                    [3, joined(3), "pending"]
                 ]
             ]),
             json!([
                 "atomic",
                 [
+                    [0, joined(0), "rejected"],
                     [1, first, "rejected"],
                     [2, first, "pending"],
+                    [3, changed, "rejected"],
                     [3, still, "pending"]
                 ]
             ]),
+        ]
+    );
+}
+
+/// ⌘Z after 重新生成. The author changed or decided one suggestion of the answer, which stays, and the
+/// other one goes back in a new Revision of the same Proposal. ⌘Z takes the last act of the
+/// author back, in that Proposal, and it stops at a Revision of the Agent (ADR 0067).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_passes_the_suggestions_that_a_version_put_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut turn = Turn::new(&store, &admin, 0xc91, &[1, 2]).await;
+    turn.edit(&store, &admin, 0, 2).await;
+    let message = change(&turn.fixture, "propose_block", &[1, 2]);
+    turn.answer(&store, &admin, 2, &message).await;
+    let first = PROSE_CHANGE_TEXT;
+    let texts = async |turn: &Turn| {
+        let proposals = suggestions(&admin, &turn.fixture).await;
+        let texts: Vec<Value> = (proposals.as_array().unwrap().iter())
+            .map(|proposal| proposal[1].clone())
+            .collect();
+        json!(texts)
+    };
+
+    // Two edits, and the save that takes the second one back after the 重新生成 (ADR 0150).
+    turn.edit(&store, &admin, 0, 3).await;
+    let edited = texts(&turn).await;
+    turn.edit(&store, &admin, 0, 4).await;
+    let last = latest_forward(&admin, &turn.fixture.scope).await;
+    turn.replace(&store, 3, &message, None).await;
+    let reference = turn.fixture.candidates(&admin).await.remove(0);
+    let text = edited[0][0][2].as_str().unwrap();
+    let back = CandidateChange::ReplaceAll(text);
+    let mut save = (turn.fixture)
+        .candidate_edit(&store, &admin, &reference, 5, back)
+        .await;
+    save.compensated_source_sequence = Some(last);
+    store.apply_author_edit(&save).await.unwrap();
+    let mut observed = vec![texts(&turn).await];
+    turn.undo(&store, &admin, 0x2aca).await;
+    observed.push(texts(&turn).await);
+    // The edit of before the answer is under the Revision of the Agent.
+    assert!(!turn.undone(&store, &admin, 0x2acb).await);
+    assert_eq!(texts(&turn).await, observed[1]);
+    turn.complete(&store, &admin).await;
+
+    for (offset, decision, index) in [(4, ("accept", 0x2acc), 1), (5, ("reject", 0x2ace), 0)] {
+        let shown = texts(&turn).await;
+        turn.decide(&store, &admin, decision, index).await;
+        turn.replace(&store, offset, &message, None).await;
+        turn.undo(&store, &admin, decision.1 + 1).await;
+        let undone = texts(&turn).await;
+        assert_eq!(undone[0][index], shown[0][index], "{decision:?}");
+        // The Proposal has the text of its first Block.
+        let proposal_id = proposal_of(&admin, &turn.fixture.source_run).await;
+        let read = (store.open_proposal(&turn.fixture.scope, &proposal_id)).await;
+        assert_eq!(read.unwrap().unwrap().candidate_text, undone[0][0][2]);
+        observed.push(undone);
+        turn.complete(&store, &admin).await;
+    }
+
+    let shown = |one: &str, count: usize, two: &str| {
+        let one = format!("{one}{first}{}", AGAIN.repeat(count));
+        json!([[waits(1, &one), waits(2, two)]])
+    };
+    assert_eq!(
+        observed,
+        [
+            shown("Still, Still, ", 1, first),
+            shown("Still, ", 1, first),
+            shown("Still, ", 0, &format!("{first}{AGAIN}")),
+            shown("Still, ", 1, first),
         ]
     );
 }
@@ -1061,14 +1169,36 @@ impl Turn {
         settle_decision(store, admin, &self.fixture, decision, &proposal_id, one).await;
     }
 
+    /// The steering input `message` for the newest answer.
+    async fn steering(
+        &self,
+        store: &PostgresProjectReader,
+        suffix: u16,
+        message: &str,
+        references: Option<Vec<storyos_core::SelectionReference>>,
+    ) -> AuthorAction {
+        let scope = &self.fixture.scope;
+        let mut call = steering(store, scope, suffix, &self.newest, message, references).await;
+        call.input.conversation_id = format!(
+            "018f0000-0000-7001-8000-00000006{}6",
+            lead_prefix(self.fixture.lead(), self.first)
+        );
+        AuthorAction::Steer(vec![call])
+    }
+
     /// ⌘Z of the last action of the author.
     async fn undo(&self, store: &PostgresProjectReader, admin: &Client, suffix: u16) {
+        assert!(self.undone(store, admin, suffix).await);
+    }
+
+    /// Whether ⌘Z took the last action of the author back.
+    async fn undone(&self, store: &PostgresProjectReader, admin: &Client, suffix: u16) -> bool {
         let head = chapter_head(admin, &self.fixture.chapter_id).await;
         let session = self.fixture.writer().0;
         let scope = &self.fixture.scope;
         let call = undo_call(store, admin, scope, session.as_ref(), &head, suffix).await;
         let undone = undo(store, &call).await.unwrap().outcome;
-        assert!(matches!(undone, TransitionOutcome::Applied(_)));
+        matches!(undone, TransitionOutcome::Applied(_))
     }
 }
 

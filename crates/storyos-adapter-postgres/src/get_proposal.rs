@@ -101,17 +101,15 @@ impl PostgresProjectReader {
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
             let kind: String = row.get(1);
-            // A version of a turn took such an Operation out of the open Proposal (ADR 0139).
-            if row.get::<_, &str>(5) == "open" {
-                operations.retain(|operation| {
-                    operation.resolution != "pending" || operation.reservation_state != "resolved"
-                });
-            }
+            let closure: String = row.get(5);
             // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision
             // is not its reason.
-            if kind == "reversal" {
-                for operation in &mut operations {
+            let reversal = kind == "reversal";
+            for operation in &mut operations {
+                if reversal {
                     operation.explanation.clear();
+                }
+                if reversal || closure != "open" {
                     operation.text_run_id = None;
                 }
             }
@@ -121,7 +119,7 @@ impl PostgresProjectReader {
                 revision_id: row.get(2),
                 generation: row.get(3),
                 validation: row.get(4),
-                closure: row.get(5),
+                closure,
                 operation_id: row.get(6),
                 operation_resolution: row.get(7),
                 operations,

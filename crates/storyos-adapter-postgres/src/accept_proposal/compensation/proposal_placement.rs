@@ -140,7 +140,7 @@ impl<'a> Placement<'a> {
         one_row(receipt, "the Validation Receipt has no row")
     }
 
-    /// Appends a copy of the accepted Revision to the head, and opens the selected Operations again.
+    /// Appends a copy of the head Revision to it, and opens the selected Operations again.
     async fn reopen(
         &self,
         client: &Client,
@@ -269,6 +269,7 @@ impl<'a> Placement<'a> {
         facts: &AcceptanceFacts,
         base_revision_id: &str,
     ) -> Result<(), ProjectCommandError> {
+        // An earlier part can have gone back after the Acceptance, so the head gives the text.
         let (parent_revision_id, first_operation_id, reversed_text) = match &self.opens {
             Opens::Head(head) => (Some(*head), None, None),
             Opens::New {
@@ -311,7 +312,7 @@ impl<'a> Placement<'a> {
                     &base_revision_id,
                     &parent_revision_id,
                     &facts.proposal_id,
-                    &facts.proposal_revision_id,
+                    &parent_revision_id.unwrap_or(&facts.proposal_revision_id),
                     &first_operation_id,
                 ],
             )
