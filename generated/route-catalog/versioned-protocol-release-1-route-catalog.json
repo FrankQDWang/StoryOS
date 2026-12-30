@@ -100,6 +100,12 @@
       ]
     },
     {
+      "event_kind": "manuscript_object_restored",
+      "schema_ids": [
+        "storyos.event.manuscript-object-restored.v1"
+      ]
+    },
+    {
       "event_kind": "human_readable_manuscript_export_settled",
       "schema_ids": [
         "storyos.event.human-readable-manuscript-export-settled.v1"
@@ -262,6 +268,12 @@
       "operation_id": "deleteChapter",
       "path": "/api/v1/projects/{project_id}/chapters/{chapter_id}",
       "response_schema": "storyos.command.delete-chapter.response.v1"
+    },
+    {
+      "method": "POST",
+      "operation_id": "restoreManuscriptObject",
+      "path": "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations",
+      "response_schema": "storyos.command.restore-manuscript-object.response.v1"
     },
     {
       "method": "PUT",

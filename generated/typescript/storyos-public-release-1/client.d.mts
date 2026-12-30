@@ -239,6 +239,20 @@ export type DeleteChapterEffect = { "kind": "authoritative_applied", chapter_id:
 
 export type DeleteChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: DeleteChapterEffect, };
 
+export type RestoreManuscriptObjectInput = { expected_tree_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type RestoreManuscriptObjectRequest = { command_schema: string, restore_manuscript_object_input: RestoreManuscriptObjectInput, };
+
+export type RestoreManuscriptObjectNoEffectReason = "not_removed";
+
+export type RestoreManuscriptObjectConflictReason = "stale_tree_revision";
+
+export type RestoreManuscriptObjectRefusalReason = "invalid_object_join";
+
+export type RestoreManuscriptObjectEffect = { "kind": "authoritative_applied", manuscript_object_id: string, volume_id: string, tree_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: RestoreManuscriptObjectNoEffectReason, } | { "kind": "conflicted", reason: RestoreManuscriptObjectConflictReason, } | { "kind": "refused", reason: RestoreManuscriptObjectRefusalReason, };
+
+export type RestoreManuscriptObjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: RestoreManuscriptObjectEffect, };
+
 export type SetCurrentChapterInput = { chapter_id: string, expected_current_chapter_id: string, expected_target_revision_id: string, editor_session_id: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type SetCurrentChapterRequest = { command_schema: string, set_current_chapter_input: SetCurrentChapterInput, };
@@ -263,7 +277,7 @@ export type AuthorEditProposalTarget = { proposal_id: string, operation_id: stri
 
 export type ApplyAuthorEditRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, editor_session_id: string, chapter_id: string, expected_authoritative_revision_id: string, expected_proposal_head_revision_ids: Array<string>, proposal_target?: AuthorEditProposalTarget | null, target_refs: Array<string>, observed_ownership_partition: string, editor_contract_revision: string, undo_group_id: string, compensated_source_sequence?: string | null, completed_intent_record_id: string, local_intent_sequence: string, author_edit_units: Array<AuthorEditUnit>, };
 
-export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
+export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "restoreManuscriptObject" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
 
 export type DomainReceiptProducerCause = "author_command_admission";
 
@@ -609,7 +623,13 @@ export type ManuscriptChapterNode = { chapter_id: string, title: string, order: 
 
 export type ManuscriptVolumeNode = { volume_id: string, title: string, order: string, chapters: Array<ManuscriptChapterNode>, };
 
-export type GetManuscriptTreeResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, tree_revision: string, snapshot: SnapshotDescriptor, volumes: Array<ManuscriptVolumeNode>, author_undo_frontier_sequence?: string, };
+export type DeletedChapterNode = { chapter_id: string, volume_id: string, title: string, character_count: string, deleted_at: string, next_chapter_id?: string, };
+
+export type DeletedVolumeNode = { volume_id: string, title: string, next_volume_id?: string, };
+
+export type DeletedManuscriptNodes = { chapters: Array<DeletedChapterNode>, volumes: Array<DeletedVolumeNode>, };
+
+export type GetManuscriptTreeResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, tree_revision: string, snapshot: SnapshotDescriptor, volumes: Array<ManuscriptVolumeNode>, author_undo_frontier_sequence?: string, deleted?: DeletedManuscriptNodes, };
 
 export type GetChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project_activity_position: string, chapter: CurrentChapter, };
 
@@ -720,6 +740,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly createChapter: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters"; readonly requestSchema: "storyos.command.create-chapter.request.v1" };
   readonly updateChapter: { readonly method: "PATCH"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}"; readonly requestSchema: "storyos.command.update-chapter.request.v1" };
   readonly deleteChapter: { readonly method: "DELETE"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}"; readonly requestSchema: "storyos.command.delete-chapter.request.v1" };
+  readonly restoreManuscriptObject: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations"; readonly requestSchema: "storyos.command.restore-manuscript-object.request.v1" };
   readonly setCurrentChapter: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/current-chapter"; readonly requestSchema: "storyos.command.set-current-chapter.request.v1" };
   readonly applyAuthorEdit: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edits"; readonly requestSchema: "storyos.command.apply-author-edit.request.v2" };
   readonly acceptProposal: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances"; readonly requestSchema: "storyos.command.accept-proposal.request.v1" };
@@ -796,6 +817,8 @@ export declare function digestUpdateChapter(request: UpdateChapterRequest, crypt
 export declare function updateChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: UpdateChapterRequest; idempotencyKey: string }): Promise<UpdateChapterResponse>;
 export declare function digestDeleteChapter(request: DeleteChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function deleteChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: DeleteChapterRequest; idempotencyKey: string }): Promise<DeleteChapterResponse>;
+export declare function digestRestoreManuscriptObject(request: RestoreManuscriptObjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function restoreManuscriptObject(options: StoryOSQueryOptions & { projectId: string; manuscriptObjectId: string; request: RestoreManuscriptObjectRequest; idempotencyKey: string }): Promise<RestoreManuscriptObjectResponse>;
 export declare function digestSetCurrentChapter(request: SetCurrentChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function setCurrentChapter(options: StoryOSQueryOptions & { projectId: string; request: SetCurrentChapterRequest; idempotencyKey: string }): Promise<SetCurrentChapterResponse>;
 export declare function digestApplyAuthorEdit(request: ApplyAuthorEditRequest, cryptoImpl?: Crypto): Promise<DigestValue>;

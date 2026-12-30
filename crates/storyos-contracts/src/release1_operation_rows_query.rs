@@ -16,7 +16,8 @@ use crate::release1_manuscript_statistics::{
     ManuscriptTotals,
 };
 use crate::release1_manuscript_tree::{
-    GET_MANUSCRIPT_TREE, GetManuscriptTreeResponse, ManuscriptChapterNode, ManuscriptVolumeNode,
+    DeletedChapterNode, DeletedManuscriptNodes, DeletedVolumeNode, GET_MANUSCRIPT_TREE,
+    GetManuscriptTreeResponse, ManuscriptChapterNode, ManuscriptVolumeNode,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_wire::U64_WIRE;
@@ -34,6 +35,9 @@ pub(super) const GET_MANUSCRIPT_TREE_ROW: OperationRow = OperationRow {
     typescript: &[
         ManuscriptChapterNode::decl,
         ManuscriptVolumeNode::decl,
+        DeletedChapterNode::decl,
+        DeletedVolumeNode::decl,
+        DeletedManuscriptNodes::decl,
         GetManuscriptTreeResponse::decl,
     ],
     fixture: Fixture::Json(
@@ -242,6 +246,11 @@ const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
         &[
             "/$defs/ManuscriptChapterNode/properties/chapter_id",
             "/$defs/ManuscriptVolumeNode/properties/volume_id",
+            "/$defs/DeletedChapterNode/properties/chapter_id",
+            "/$defs/DeletedChapterNode/properties/next_chapter_id",
+            "/$defs/DeletedChapterNode/properties/volume_id",
+            "/$defs/DeletedVolumeNode/properties/next_volume_id",
+            "/$defs/DeletedVolumeNode/properties/volume_id",
             "/$defs/ProjectScope/properties/owner_user_id",
             "/$defs/ProjectScope/properties/project_id",
             "/$defs/SnapshotDescriptor/properties/snapshot_id",
@@ -251,6 +260,7 @@ const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
     Patch(
         U64,
         &[
+            "/$defs/DeletedChapterNode/properties/character_count",
             "/$defs/ManuscriptChapterNode/properties/order",
             "/$defs/ManuscriptVolumeNode/properties/order",
             "/$defs/SnapshotDescriptor/properties/project_activity_position",
@@ -261,6 +271,8 @@ const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MinLength(1),
         &[
+            "/$defs/DeletedChapterNode/properties/title",
+            "/$defs/DeletedVolumeNode/properties/title",
             "/$defs/ManuscriptChapterNode/properties/title",
             "/$defs/ManuscriptVolumeNode/properties/title",
         ],
@@ -268,6 +280,8 @@ const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MaxUtf8Bytes(1024),
         &[
+            "/$defs/DeletedChapterNode/properties/title",
+            "/$defs/DeletedVolumeNode/properties/title",
             "/$defs/ManuscriptChapterNode/properties/title",
             "/$defs/ManuscriptVolumeNode/properties/title",
         ],
@@ -275,6 +289,7 @@ const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
     Patch(
         DATE_TIME,
         &[
+            "/$defs/DeletedChapterNode/properties/deleted_at",
             "/$defs/SnapshotDescriptor/properties/created_at",
             "/$defs/SnapshotDescriptor/properties/expires_at",
         ],

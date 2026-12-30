@@ -6,9 +6,10 @@ use storyos_core::{
     CreateChapterConflict, CreateChapterCurrent, CreateChapterPlacement, CreateChapterRefusal,
     CreateVolumeConflict, CreateVolumeRefusal, DeleteChapterConflict, DeleteChapterCurrent,
     DeleteChapterNoEffect, DeleteChapterRefusal, DeleteVolumeConflict, DeleteVolumeNoEffect,
-    DeleteVolumeRefusal, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
-    UpdateChapterRefusal, UpdateVolumeApplied, UpdateVolumeConflict, UpdateVolumeNoEffect,
-    UpdateVolumeRefusal,
+    DeleteVolumeRefusal, RestoreCurrent, RestoreManuscriptObjectConflict,
+    RestoreManuscriptObjectNoEffect, RestoreManuscriptObjectRefusal, UpdateChapterApplied,
+    UpdateChapterConflict, UpdateChapterNoEffect, UpdateChapterRefusal, UpdateVolumeApplied,
+    UpdateVolumeConflict, UpdateVolumeNoEffect, UpdateVolumeRefusal,
 };
 
 use crate::{ChapterId, RefusableCommandError, StructureSettlement, VolumeId};
@@ -148,4 +149,26 @@ pub type DeleteChapterSettlement = StructureSettlement<
     DeleteChapterNoEffect,
     DeleteChapterConflict,
     DeleteChapterRefusal,
+>;
+
+/// The restore of a removed Chapter, with its removed Volume, or of a removed Volume.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RestoreManuscriptObjectInput {
+    pub manuscript_object_id: String,
+    pub expected_tree_revision: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManuscriptObjectRestored {
+    /// The Volume of the restored Chapter, or the restored Volume.
+    pub volume_id: String,
+    pub tree_revision: u64,
+    pub current: RestoreCurrent,
+}
+
+pub type RestoreManuscriptObjectSettlement = StructureSettlement<
+    ManuscriptObjectRestored,
+    RestoreManuscriptObjectNoEffect,
+    RestoreManuscriptObjectConflict,
+    RestoreManuscriptObjectRefusal,
 >;

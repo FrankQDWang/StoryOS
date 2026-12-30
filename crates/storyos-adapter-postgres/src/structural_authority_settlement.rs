@@ -56,7 +56,7 @@ impl StructureTransitionSequences {
     }
 }
 
-/// The kind of a tree row that a command renames.
+/// The kind of a tree row that a command renames or restores.
 #[derive(Clone, Copy)]
 pub(crate) enum TreeObject {
     Volume,
@@ -91,6 +91,96 @@ pub(crate) async fn rename_object(
         )
         .await;
     one_row(renamed, changed)
+}
+
+/// Removes the Chapter of `removal` from the tree, with its Volume. The storage key of its place stays.
+pub(crate) async fn insert_chapter_removal(
+    client: &Client,
+    scope: &ProjectScope,
+    (chapter_id, volume_id): (&str, Option<&str>),
+    receipt_id: &str,
+    tree_revision: u64,
+) -> Result<(), ProjectCommandError> {
+    let inserted = client
+        .execute(
+            "INSERT INTO storyos.chapter_removal_decisions
+               (owner_user_id, project_id, chapter_removal_decision_id, receipt_id,
+                chapter_id, volume_id, tree_revision)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                     $5::text::uuid, $6::text::uuid, $7::text::bigint)",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &Uuid::now_v7().to_string(),
+                &receipt_id,
+                &chapter_id,
+                &volume_id,
+                &tree_revision.to_string(),
+            ],
+        )
+        .await;
+    one_row(inserted, "the removal of the Chapter has no row")
+}
+
+/// Removes the Volume `volume_id` from the tree. The storage key of its place stays.
+pub(crate) async fn insert_volume_removal(
+    client: &Client,
+    scope: &ProjectScope,
+    volume_id: &str,
+    receipt_id: &str,
+    tree_revision: u64,
+) -> Result<(), ProjectCommandError> {
+    let inserted = client
+        .execute(
+            "INSERT INTO storyos.volume_removal_decisions
+               (owner_user_id, project_id, volume_removal_decision_id, receipt_id,
+                volume_id, tree_revision)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                     $5::text::uuid, $6::text::bigint)",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &Uuid::now_v7().to_string(),
+                &receipt_id,
+                &volume_id,
+                &tree_revision.to_string(),
+            ],
+        )
+        .await;
+    one_row(inserted, "the removal of the Volume has no row")
+}
+
+/// Takes the removal of the Volume or the Chapter `object_id` away, so that it is live again at the
+/// place of its storage key. The Undo of a deletion and a restore both write it.
+pub(crate) async fn take_removal_away(
+    client: &Client,
+    scope: &ProjectScope,
+    kind: TreeObject,
+    object_id: &str,
+) -> Result<(), ProjectCommandError> {
+    let statement = match kind {
+        TreeObject::Volume => {
+            "DELETE FROM storyos.volume_removal_decisions
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND volume_id = $3::text::uuid"
+        }
+        TreeObject::Chapter => {
+            "DELETE FROM storyos.chapter_removal_decisions
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND chapter_id = $3::text::uuid"
+        }
+    };
+    let taken = client
+        .execute(
+            statement,
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &object_id,
+            ],
+        )
+        .await;
+    one_row(taken, "the removal decision of the tree row did not change")
 }
 
 /// Marks the changed Chapters for the passage index, and inserts the Authoritative Commit. The rows of

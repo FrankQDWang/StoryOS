@@ -51,6 +51,41 @@ pub struct ManuscriptVolumeNode {
     pub chapters: Vec<ManuscriptChapterNode>,
 }
 
+/// One Chapter that the author can restore.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DeletedChapterNode {
+    pub chapter_id: String,
+    pub volume_id: String,
+    pub title: String,
+    pub character_count: String,
+    pub deleted_at: String,
+    // The Chapter directly after it in its Volume. It can be a deleted Chapter too. The last one has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_chapter_id: Option<String>,
+}
+
+/// One Volume that the author can restore. It comes back empty, or with a Chapter of it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DeletedVolumeNode {
+    pub volume_id: String,
+    pub title: String,
+    // The Volume directly after it, also a deleted one. The last one has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_volume_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DeletedManuscriptNodes {
+    // The latest delete comes first.
+    pub chapters: Vec<DeletedChapterNode>,
+    pub volumes: Vec<DeletedVolumeNode>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct GetManuscriptTreeResponse {
@@ -66,4 +101,8 @@ pub struct GetManuscriptTreeResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub author_undo_frontier_sequence: Option<String>,
+    // Only for a Project with a deleted Chapter or Volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub deleted: Option<DeletedManuscriptNodes>,
 }

@@ -112,6 +112,10 @@ project_command_request!(contracts::DeleteVolumeRequest, nested delete_volume_in
 project_command_request!(contracts::CreateChapterRequest, nested create_chapter_input);
 project_command_request!(contracts::UpdateChapterRequest, nested update_chapter_input);
 project_command_request!(contracts::DeleteChapterRequest, nested delete_chapter_input);
+project_command_request!(
+    contracts::RestoreManuscriptObjectRequest,
+    nested restore_manuscript_object_input
+);
 project_command_request!(contracts::UpdateProjectRequest, nested update_project_input);
 project_command_request!(contracts::DeleteProjectRequest, nested delete_project_input);
 project_command_request!(contracts::SetCurrentChapterRequest, nested set_current_chapter_input);

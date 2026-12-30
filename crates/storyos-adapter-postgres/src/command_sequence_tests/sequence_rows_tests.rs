@@ -25,7 +25,8 @@ macro_rules! sequence_rows {
      cancel_agent_run: $cancel_agent_run:literal,
      create_agent_run: $(call $create_agent_run_call:ident)? $($create_agent_run:literal)?,
      steer_agent_run: $steer_agent_run:literal,
-     accept_proposal: $accept_proposal:literal $(,)?) => {{
+     accept_proposal: $accept_proposal:literal,
+     restore_manuscript_object: $restore_manuscript_object:literal $(,)?) => {{
         use $crate::command_sequence::tests::sequence_rows::{row, SEQUENCE_KINDS};
         use $crate::shared_tests::{
             command_sequence_acceptance as acceptance, command_sequence_agent_run as agent_run,
@@ -74,6 +75,8 @@ macro_rules! sequence_rows {
                 $store, $admin, $steer_agent_run).await)).await,
             $check($($arg,)* row(18, &acceptance::accept_proposal_call(
                 $store, $admin, $accept_proposal).await)).await,
+            $check($($arg,)* row(19, &structure::restore_manuscript_object_call(
+                $store, $restore_manuscript_object).await)).await,
         ];
         assert_eq!(
             rows.len(),
@@ -101,7 +104,7 @@ pub(super) fn row<C: ProjectCommand>(index: usize, call: &CommandCall<C>) -> &Co
 }
 
 /// The command kinds of the rows of `sequence_rows!`, in the same order.
-pub(super) const SEQUENCE_KINDS: [CommandKind; 19] = [
+pub(super) const SEQUENCE_KINDS: [CommandKind; 20] = [
     CommandKind::CreateVolume,
     CommandKind::UpdateVolume,
     CommandKind::DeleteVolume,
@@ -121,6 +124,7 @@ pub(super) const SEQUENCE_KINDS: [CommandKind; 19] = [
     CommandKind::CreateAgentRun,
     CommandKind::SteerAgentRun,
     CommandKind::AcceptProposal,
+    CommandKind::RestoreManuscriptObject,
 ];
 
 /// Each command kind that has no row, with the reason.

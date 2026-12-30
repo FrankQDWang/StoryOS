@@ -152,12 +152,14 @@ pub use manuscript_structure::{
     ChapterCreated, ChapterDeleted, CreateChapterInput, CreateChapterPublicOrder,
     CreateChapterSettlement, CreateStructureError, CreateVolumeInput, CreateVolumePublicOrder,
     CreateVolumeSettlement, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
-    DeleteVolumeSettlement, NewChapterIdentity, NewIdentityInUse, UpdateChapterInput,
+    DeleteVolumeSettlement, ManuscriptObjectRestored, NewChapterIdentity, NewIdentityInUse,
+    RestoreManuscriptObjectInput, RestoreManuscriptObjectSettlement, UpdateChapterInput,
     UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement, VolumeCreated,
     VolumeDeleted,
 };
 pub use manuscript_tree::{
-    CanonicalManuscriptTree, ChapterNode, GetManuscriptTree, VolumeId, VolumeNode,
+    CanonicalManuscriptTree, ChapterNode, DeletedChapter, DeletedManuscript, DeletedVolume,
+    GetManuscriptTree, VolumeId, VolumeNode,
 };
 pub use memory_capture::{MemoryCaptureSource, MemoryCaptureStartRefusal, StartedMemoryCapture};
 pub use memory_consolidation::{StartedIntentPass, StartedMemoryConsolidation};

@@ -9,16 +9,17 @@ use storyos_core::{
     DeleteChapterCurrent, delete_chapter as classify_delete_chapter,
 };
 use tokio_postgres::{Row, types::ToSql};
-use uuid::Uuid;
 
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
-    StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
+    StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
-use crate::structural_authority_settlement::{StructureTransitionSequences, sessions_on_chapter};
+use crate::structural_authority_settlement::{
+    StructureTransitionSequences, insert_chapter_removal, sessions_on_chapter,
+};
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
 
 impl PostgresProjectReader {
@@ -170,7 +171,7 @@ impl ProjectCommand for DeleteChapterInput {
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let volume_id = removal.volume_id;
         let removed_from = volume_id.clone();
-        let tree_revision = applied.tree_revision.to_string();
+        let tree_revision = applied.tree_revision;
         let (current_chapter, resulting_current) = match &applied.current {
             DeleteChapterCurrent::PreserveExisting => (
                 CurrentChapterChange::Preserve,
@@ -202,26 +203,15 @@ impl ProjectCommand for DeleteChapterInput {
             },
             move |input: &Self, client, envelope| {
                 Box::pin(async move {
-                    let scope = &envelope.project_scope;
-                    let inserted = client
-                        .execute(
-                            "INSERT INTO storyos.chapter_removal_decisions
-                               (owner_user_id, project_id, chapter_removal_decision_id, receipt_id,
-                                chapter_id, volume_id, tree_revision)
-                             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                                     $5::text::uuid, $6::text::uuid, $7::text::bigint)",
-                            &[
-                                &scope.owner_user_id.as_ref(),
-                                &scope.project_id.as_ref(),
-                                &Uuid::now_v7().to_string(),
-                                &envelope.ids.receipt_id,
-                                &input.chapter_id.as_ref(),
-                                &removed_from,
-                                &tree_revision,
-                            ],
-                        )
-                        .await;
-                    one_row(inserted, "the removal of the Chapter has no row")
+                    let removal = (input.chapter_id.as_ref(), Some(removed_from.as_str()));
+                    insert_chapter_removal(
+                        client,
+                        &envelope.project_scope,
+                        removal,
+                        &envelope.ids.receipt_id,
+                        tree_revision,
+                    )
+                    .await
                 })
             },
         ))

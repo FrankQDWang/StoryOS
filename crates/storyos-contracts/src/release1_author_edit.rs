@@ -170,6 +170,9 @@ pub enum DomainReceiptCommandKind {
     #[serde(rename = "deleteVolume")]
     #[ts(rename = "deleteVolume")]
     DeleteVolume,
+    #[serde(rename = "restoreManuscriptObject")]
+    #[ts(rename = "restoreManuscriptObject")]
+    RestoreManuscriptObject,
     #[serde(rename = "setCurrentChapter")]
     #[ts(rename = "setCurrentChapter")]
     SetCurrentChapter,

@@ -15,8 +15,10 @@ pub(crate) struct ObservedStructureFrontier {
 }
 
 pub(crate) enum ObservedStructureIdentity {
+    /// A creation or a restore. The Undo of each one removes the Volume.
     Volume {
         volume_id: String,
+        removal_receipt_id: Option<String>,
     },
     VolumeDelete {
         volume_id: String,
@@ -25,14 +27,17 @@ pub(crate) enum ObservedStructureIdentity {
         volume_id: String,
         prior: PriorSibling,
     },
+    /// A creation or a restore. The Undo of each one removes the Chapter.
     Chapter {
         chapter_id: String,
         volume_id: Option<String>,
-        /// The Editor Sessions with their base Snapshot on the Chapter. Only the commit of a creation
-        /// names a Manuscript Object, so the read gives none for another command.
+        /// The Editor Sessions with their base Snapshot on the Chapter.
         editor_session_ids: Vec<String>,
-        /// The Current Chapter at the creation. The first Chapter of a Project has none.
+        /// The Current Chapter at the command. A Project with no Chapter has none.
         prior_current_chapter_id: Option<String>,
+        removal_receipt_id: Option<String>,
+        /// The Receipt of the removal of the Volume that the restore took away with that of the Chapter.
+        volume_removal_receipt_id: Option<String>,
     },
     ChapterDelete {
         chapter_id: String,
@@ -120,10 +125,12 @@ pub(super) async fn load_structure_frontier(
                             FROM storyos.editor_session_base_snapshots AS base
                            WHERE (base.owner_user_id, base.project_id, base.chapter_object_id) =
                                  (commit.owner_user_id, commit.project_id,
-                                  commit.manuscript_object_id)
+                                  commit.affected_chapter_id)
                            ORDER BY base.editor_session_id),
                     payload.payload->>'prior_volume_id',
-                    payload.payload->>'prior_next_chapter_id'
+                    payload.payload->>'prior_next_chapter_id',
+                    payload.payload->>'chapter_removal_receipt_id',
+                    payload.payload->>'volume_removal_receipt_id'
                FROM storyos.author_action_entries AS action
                JOIN storyos.authoritative_commits AS commit
                  ON (commit.owner_user_id, commit.project_id, commit.receipt_id,
@@ -161,7 +168,8 @@ pub(super) async fn load_structure_frontier(
                 StructureCommand::CreateVolume
                 | StructureCommand::DeleteVolume
                 | StructureCommand::CreateChapter
-                | StructureCommand::DeleteChapter => Ok(None),
+                | StructureCommand::DeleteChapter
+                | StructureCommand::RestoreManuscriptObject => Ok(None),
             }
         },
         async {
@@ -173,7 +181,8 @@ pub(super) async fn load_structure_frontier(
                 | StructureCommand::CreateVolume
                 | StructureCommand::DeleteVolume
                 | StructureCommand::CreateChapter
-                | StructureCommand::DeleteChapter => Ok(VolumeChapters::default()),
+                | StructureCommand::DeleteChapter
+                | StructureCommand::RestoreManuscriptObject => Ok(VolumeChapters::default()),
             }
         },
     );
@@ -216,9 +225,14 @@ pub(super) async fn load_structure_frontier(
         row.get::<_, Option<String>>(/*idx*/ 6),
         row.get::<_, Option<String>>(/*idx*/ 7),
     ) {
-        (StructureCommand::CreateVolume, Some(volume_id), None) if tree_only => {
-            ObservedStructureIdentity::Volume { volume_id }
-        }
+        (
+            StructureCommand::CreateVolume | StructureCommand::RestoreManuscriptObject,
+            Some(volume_id),
+            None,
+        ) if tree_only => ObservedStructureIdentity::Volume {
+            volume_id,
+            removal_receipt_id: row.get(/*idx*/ 17),
+        },
         (StructureCommand::DeleteVolume, Some(volume_id), None) if tree_only => {
             ObservedStructureIdentity::VolumeDelete { volume_id }
         }
@@ -241,13 +255,19 @@ pub(super) async fn load_structure_frontier(
                 resulting_current_chapter_id: row.get(/*idx*/ 11),
             }
         }
-        (StructureCommand::CreateChapter, None, Some(chapter_id))
-            if object_id.as_deref() == Some(chapter_id.as_str())
-                && resulting_revision_id.is_some()
-                && prior_revision_id.is_none()
-                && head_revision_id.is_some() =>
+        (forward, None, Some(chapter_id))
+            if match forward {
+                StructureCommand::CreateChapter => {
+                    object_id.as_deref() == Some(chapter_id.as_str())
+                        && resulting_revision_id.is_some()
+                        && prior_revision_id.is_none()
+                        && head_revision_id.is_some()
+                }
+                StructureCommand::RestoreManuscriptObject => tree_only,
+                _ => false,
+            } =>
         {
-            // A creation keeps the Current Chapter, or makes the first Chapter current.
+            // The command keeps the Current Chapter, or makes the Chapter of a Project with none current.
             let prior_current_chapter_id = row
                 .get::<_, Option<String>>(/*idx*/ 11)
                 .filter(|current| *current != chapter_id);
@@ -256,6 +276,8 @@ pub(super) async fn load_structure_frontier(
                 volume_id: row.get(/*idx*/ 12),
                 editor_session_ids: row.get(/*idx*/ 13),
                 prior_current_chapter_id,
+                removal_receipt_id: row.get(/*idx*/ 16),
+                volume_removal_receipt_id: row.get(/*idx*/ 17),
             }
         }
         _ => return Ok(None),

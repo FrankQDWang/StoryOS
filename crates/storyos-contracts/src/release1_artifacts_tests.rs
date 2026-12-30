@@ -674,6 +674,7 @@ fn assert_receipt_sequence_documents(generated: &GeneratedFiles) {
             "delete-memory-entry",
             "delete-volume",
             "pause-agent-run",
+            "restore-manuscript-object",
             "set-current-chapter",
             "steer-agent-run",
             "update-chapter",

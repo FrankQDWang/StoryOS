@@ -39,6 +39,8 @@ mod proposal_rows;
 mod query_rows;
 #[path = "release1_operation_rows_research_artifact.rs"]
 mod research_artifact_rows;
+#[path = "release1_operation_rows_restore.rs"]
+mod restore_rows;
 #[path = "release1_operation_rows_run_control.rs"]
 mod run_control_rows;
 #[path = "release1_operation_rows_run_watch.rs"]
@@ -335,6 +337,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &chapter_rows::CREATE_CHAPTER_ROW,
     &chapter_rows::UPDATE_CHAPTER_ROW,
     &chapter_rows::DELETE_CHAPTER_ROW,
+    &restore_rows::RESTORE_MANUSCRIPT_OBJECT_ROW,
     &project_settings_rows::SET_CURRENT_CHAPTER_ROW,
     &author_edit_rows::APPLY_AUTHOR_EDIT_ROW,
     &proposal_rows::ACCEPT_PROPOSAL_ROW,

@@ -13,7 +13,8 @@ use crate::shared_tests::command_sequence_acceptance::{
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
     create_chapter_call, create_volume_call, delete_chapter_call, delete_volume_call,
-    set_current_chapter_call, update_chapter_call, update_volume_call,
+    restore_manuscript_object_call, set_current_chapter_call, update_chapter_call,
+    update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{
     SequenceError, create_project_command, create_project_issue, seed_project, settlement_rows,
@@ -86,14 +87,15 @@ async fn a_rejection_with_a_failed_or_skipped_write_gives_its_error_and_writes_n
     assert!(settled.is_ok(), "{settled:?}");
 }
 
-/// Settles a tree command while the `event` (`INSERT` or `UPDATE`) of its row in `table` changes no
+/// Settles a tree command while the `event` (`INSERT`, `UPDATE`, or `DELETE`) of its row in `table` changes no
 /// row, and then settles it again. Gives the first error, the rows after it, and the second result.
 macro_rules! with_a_skipped_write {
     ($store:ident, $admin:ident, $call:ident($base:literal), $method:ident, $event:literal $table:literal) => {{
         let call = $call(&$store, $base).await;
         let event = format!("BEFORE {} ON storyos.{}", $event, $table);
         let project_id = call.envelope.project_scope.project_id.as_ref();
-        let when = format!("NEW.project_id = '{project_id}'::uuid");
+        let row = if $event == "DELETE" { "OLD" } else { "NEW" };
+        let when = format!("{row}.project_id = '{project_id}'::uuid");
         let trigger = ["storyos_skip_tree_write", &event, &when, "RETURN NULL;"];
         let skipped = with_trigger(
             &$admin,
@@ -129,6 +131,8 @@ async fn a_tree_command_with_a_skipped_write_gives_its_fault_and_writes_no_row()
             "INSERT" "volume_removal_decisions"),
         with_a_skipped_write!(store, admin, delete_chapter_call(0x1310), delete_chapter,
             "INSERT" "chapter_removal_decisions"),
+        with_a_skipped_write!(store, admin, restore_manuscript_object_call(0x5fd0), restore_manuscript_object,
+            "DELETE" "chapter_removal_decisions"),
     ];
     let faults = [
         "the new Volume has no row",
@@ -137,6 +141,7 @@ async fn a_tree_command_with_a_skipped_write_gives_its_fault_and_writes_no_row()
         "a canonical Snapshot has no row",
         "the removal of the Volume has no row",
         "the removal of the Chapter has no row",
+        "the removal decision of the tree row did not change",
     ];
     assert_eq!(
         observed,

@@ -1,15 +1,16 @@
 use crate::statement_cache::GenericClient;
 use storyos_application::{
-    CanonicalManuscriptTree, ChapterId, ChapterNode, GetManuscriptTree, ProjectReadError,
-    ProjectScope, VolumeId, VolumeNode,
+    CanonicalManuscriptTree, ChapterId, ChapterNode, DeletedManuscript, GetManuscriptTree,
+    ProjectReadError, ProjectScope, VolumeId, VolumeNode,
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
+use crate::deleted_manuscript::read_deleted_manuscript;
 use crate::open_author_action::latest_open_author_action;
 use crate::snapshot::CanonicalSnapshotQuery;
 
 impl PostgresProjectReader {
-    /// Reads the live tree with the latest Snapshot.
+    /// Reads the live tree and the deleted Chapters and Volumes, with the latest Snapshot.
     pub async fn get_manuscript_tree(
         &self,
         scope: &ProjectScope,
@@ -38,7 +39,13 @@ impl PostgresProjectReader {
                 CanonicalSnapshotQuery::Missing => Ok(GetManuscriptTree::Missing),
                 CanonicalSnapshotQuery::Expired => Ok(GetManuscriptTree::SnapshotExpired),
                 CanonicalSnapshotQuery::Available(snapshot) => {
-                    let mut facts = load_live_tree_facts(&*client, scope, snapshot).await?;
+                    let (facts, deleted) = tokio::join!(
+                        biased;
+                        load_live_tree_facts(&*client, scope, snapshot),
+                        read_deleted_manuscript(&*client, scope),
+                    );
+                    let mut facts = facts?;
+                    facts.deleted = deleted?;
                     if project.get(/*idx*/ 0) {
                         facts.author_undo_frontier_sequence =
                             latest_open_author_action(&client, scope)
@@ -145,6 +152,7 @@ pub(crate) async fn load_live_tree_facts(
         tree_revision,
         volumes,
         author_undo_frontier_sequence: None,
+        deleted: DeletedManuscript::default(),
     })
 }
 
