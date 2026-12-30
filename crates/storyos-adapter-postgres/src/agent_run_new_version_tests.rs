@@ -336,6 +336,50 @@ async fn a_change_of_the_author_on_the_suggestion_during_the_request_stays_and_r
     );
 }
 
+/// Criterion 4: when the author changes one of two suggestions of a Proposal after the request read
+/// them, a call that changes both gives the other one its new version, and the text of the author
+/// stays.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_stale_suggestion_does_not_refuse_the_new_version_of_another_one_of_its_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut fixture = Fixture::chapter(&store, &admin, 0xc08, TOOL_LOOP).await;
+    fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2, 3]).await;
+    let reference = fixture.candidates(&admin).await.remove(0);
+    let prefix = CandidateChange::Prefix("Still, ");
+    let edit = (fixture.candidate_edit(&store, &admin, &reference, 2, prefix)).await;
+    let message = change(&fixture, "propose_block", &[1, 2]);
+    let run_id = fixture.admit(&store, 2, &message, Vec::new()).await;
+    let action = AuthorAction::Edit(Box::new(edit));
+    let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+    (settle(&store, &admin, &fixture.scope, &run_id, &author).await).unwrap();
+
+    let first = PROSE_CHANGE_TEXT;
+    let stays = waits(1, &format!("Still, {first}"));
+    let version = waits(2, &format!("{first}{AGAIN}"));
+    let reasons = json_of(
+        &admin,
+        "SELECT jsonb_path_query_array(payload, '$.proposed_edit.locations[*].outcome.reason')::text
+           FROM storyos.model_attempts
+          WHERE run_id = $1::text::uuid AND payload ? 'proposed_edit'",
+        &[&run_id],
+    )
+    .await;
+    assert_eq!(
+        (
+            outcomes(&admin, &run_id).await,
+            reasons,
+            suggestions(&admin, &fixture).await,
+        ),
+        (
+            json!(["refused", "revised"]),
+            json!(["stale_candidate"]),
+            json!([[3, [stays, version, waits(3, first)]]]),
+        )
+    );
+}
+
 /// Criterion 7: 接受, 拒绝, and ⌘Z work on the text of the new version, also after a new version
 /// that removes the Block. A request after the decision opens a new suggestion.
 #[tokio::test]
