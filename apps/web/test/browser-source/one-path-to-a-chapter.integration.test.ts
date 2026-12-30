@@ -110,6 +110,18 @@ it.each([
   await expect.poll(page.saveState).toBe("saved");
 });
 
+it("tells that a change is gone at a click from before the first list of the open changes", async () => {
+  const list = openProposals(CHAPTER);
+  const page = await start("the location of a change", (server) => { server.holdsAnswers = (name) => name === list; },
+    { chapterId: CHAPTER, changes: (server) => { server.derived.splice(0); } });
+  // The read of the change comes before the list, so its card shows.
+  await expect.poll(card).not.toBeNull();
+  target(page, "the location of a change").click();
+  await frames(3);
+  page.server.releaseAll();
+  await expect.poll(() => [page.shown().alert, card()]).toEqual([GONE, null]);
+});
+
 it("does not tell that a change is gone when its read fails and the list of the open changes is not complete", async () => {
   const page = await start("the location of a change", () => {}, { changes: (server) => {
     server.derived.splice(0);

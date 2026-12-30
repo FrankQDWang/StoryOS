@@ -502,7 +502,7 @@ export function BlockProposalDisplay({
   const focus = editorProps.focusProposal?.chapterId === chapterId ? editorProps.focusProposal : undefined;
   // The candidate of a jump can be later than the last list, so only a complete list from after the jump tells that it is gone.
   const focusAfter = useRef(0);
-  /** The page has the open candidate of the jump, also while it draws no card. */
+  /** The page has the open candidate of the jump, also while it draws no card. A read from before the first list does not tell it. */
   const hasFocus = useRef(false);
   useEffect(() => {
     focusAfter.current = listReadStarts.current;
@@ -779,11 +779,11 @@ export function BlockProposalDisplay({
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
-  hasFocus.current = focus !== undefined && blockCounts.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
+  hasFocus.current = focus !== undefined && openList.kind !== "reading" && blockCounts.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
     && openCandidates.some((item) => item.proposalId === focus.proposalId && item.operationId === focus.operationId);
   useEffect(() => {
     if (focus === undefined) return;
-    if (projections.some((card) => card.focused)) onFocusSettled?.(true);
+    if (openList.kind !== "reading" && projections.some((card) => card.focused)) onFocusSettled?.(true);
     else if (!hasFocus.current && listComplete && candidatesRest() && listReadStarts.current > focusAfter.current) onFocusSettled?.(false);
   });
   // The Undo of an Acceptance puts the caret at the change. The one of a Rejection changes no text.
