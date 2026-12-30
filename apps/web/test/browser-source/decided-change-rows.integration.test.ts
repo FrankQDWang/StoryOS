@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { CHAPTER_B, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, open, reroute, suggest, useDecisionPage, withReturn, type Server }
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, askNewVersion, cards, click, keyOf, open, reroute, suggest, useDecisionPage, withReturn, type Server }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -214,37 +214,12 @@ it.each(["before", "after"])("tells until the next letter that a change went %s 
 
 // Issue 2641: a later message with no reference gives the first suggestion of the earlier turn a new version.
 it("shows the new version in the card and gives the rows of the two turns a jump to it", async () => {
-  const run = "018f0000-0000-7001-8000-000000264101";
-  const revision = "018f0000-0000-7001-8000-000000264102";
-  const text = "First again.";
-  const { server } = await openRows((fake) => {
-    fake.acceptRuns = true;
-    fake.admitRuns = true;
-    fake.runIds = [run];
-  });
+  const workspace = await openRows();
   const shown = (part: typeof FIRST_PART) => document.querySelector(`${card(part)} .block-proposal-text`)?.textContent;
   await expect.poll(() => [shown(FIRST_PART), shown(OTHER_PART)]).toEqual([FIRST_PART.candidate_text, OTHER_PART.candidate_text]);
-  await userEvent.fill(document.querySelector('[name="assistant-message"]')!, "Another version of the first one.");
-  await click(".composer button.send-button");
-  await expect.poll(() => server.watch.open).toBe(1);
-  const read = server.routes.get(PROPOSAL_READ)!;
-  server.routes.set(PROPOSAL_READ, async (init) => {
-    const answer = await (await read(init)).json() as { proposal: { operations: { operation_id: string }[] } };
-    return jsonResponse({ ...answer, proposal: { ...answer.proposal, revision_id: revision, candidate_text: text,
-      operations: answer.proposal.operations.map((operation) => operation.operation_id === FIRST_PART.operation_id
-        ? { ...operation, candidate_text: text } : operation) } });
-  });
-  server.lists[CHAPTER] = revision;
-  const decision = "018f0000-0000-7001-8000-000000264103";
-  const revised = [{ ...locations[0]!, candidate_text: text, outcome: { ...locations[0]!.outcome, kind: "revised",
-    revision_id: revision, prior_revision_id: RETURN_C.outcome.revision_id }, current: { ...locations[0]!.current, revision_id: revision } }];
-  server.run = { ...server.run!, status: "completed",
-    results: [{ kind: "proposal", decision_id: decision, proposal_id: PROPOSAL, locations: revised }],
-    decision: { kind: "prose_change", decision_id: decision, selected: true, text: "A new version.", producer_input: "[]",
-      locations: revised, continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
-  server.watch.last.send(server.run);
+  await (await askNewVersion(workspace))("First again.");
 
-  await expect.poll(() => [shown(FIRST_PART), shown(OTHER_PART)]).toEqual([text, OTHER_PART.candidate_text]);
+  await expect.poll(() => [shown(FIRST_PART), shown(OTHER_PART)]).toEqual(["First again.", OTHER_PART.candidate_text]);
   await expect.poll(jumps).toEqual([true, true, true]);
   // The row of the earlier turn goes to the paragraph with the new version.
   await click(`[data-assistant-history-run] [data-proposal-location="${FIRST_PART.operation_id}"]`);

@@ -117,8 +117,8 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_the_open_suggestions_one
          author has not accepted it. When the author wants a new version of that block, change \
          the block with propose_edit: your text takes the place of the open suggestion. Work \
          from the text of the suggestion, and do not tell the author to accept or reject it \
-         first. Keep each open suggestion that the request is not about: do not change its \
-         block. One propose_edit call can change blocks with an open suggestion and other \
+         first. Change a block that has an open suggestion only when the author request is about \
+         that block or that suggestion. One propose_edit call can change blocks with an open suggestion and other \
          blocks together. A target block that is marked as joinable is next to an open \
          suggestion that the author selected with it: when one call changes both, they become \
          one suggestion.";

@@ -8,7 +8,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, SECOND, THIRD, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, ONE, SECOND, THIRD, askNewVersion, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, createBrowserScenario, jsonResponse, requestResult } from "./scenario.ts";
@@ -23,8 +23,8 @@ const kept = () => [...document.querySelectorAll("[data-local-recovery] article"
   [row.querySelector("p")!.textContent, row.querySelector("[data-local-recovery-text]")!.textContent]);
 const candidate = () => document.querySelector(".block-proposal-text")?.textContent;
 const pause = () => new Promise((resolve) => { setTimeout(resolve, AUTHOR_EDIT_BATCH_IDLE_MS + 50); });
-const open = () => openPage(ONE, (server) => {
-  Object.assign(server, { undoEdits: true, sessionBases: true });
+const open = (assistance = false) => openPage(ONE, (server) => {
+  Object.assign(server, { undoEdits: true, sessionBases: true, assistance });
 });
 const isHeld = ({ server }: Workspace, name: string) => expect.poll(() => server.isHeld(name)).toBe(true);
 const typeInCandidate = async (text: string) => {
@@ -152,6 +152,59 @@ it("shows the candidate of the other tab, and keeps the letter of this tab in th
   await workspace.server.editCandidateElsewhere(FIRST_PART.operation_id, "X");
   await typeInCandidate("a");
   await goesOn(workspace, BASE, "XFirst new.", [[CANDIDATE, "First new.a"]]);
+});
+
+// Issue 2641: a message with no reference can change a candidate while the author types in it.
+/** The letters that the page did not save when the new version of the candidate arrives. */
+const LETTERS: Record<string, (workspace: Workspace, arrive: () => Promise<void>) => Promise<void>> = {
+  "before their save starts": async (_workspace, arrive) => {
+    await typeInCandidate("a");
+    await arrive();
+  },
+  "before their save gets to the Server": async (workspace, arrive) => {
+    workspace.server.hold(AUTHOR_EDITS);
+    await typeInCandidate("a");
+    await isHeld(workspace, AUTHOR_EDITS);
+    await arrive();
+    await frames(5);
+    workspace.server.release(AUTHOR_EDITS);
+  },
+  "between the save of one and the wait of the next": async (workspace, arrive) => {
+    workspace.server.hold(AUTHOR_EDITS);
+    await typeInCandidate("a");
+    await isHeld(workspace, AUTHOR_EDITS);
+    await userEvent.keyboard("b");
+    await arrive();
+    await frames(5);
+    workspace.server.release(AUTHOR_EDITS);
+  },
+};
+it.each(Object.entries(LETTERS))("keeps the letters in a candidate in the list, and shows its new version, when the version "
+  + "arrives %s", async (name, type) => {
+  const workspace = await open(true);
+  const answer = await askNewVersion(workspace);
+  await type(workspace, () => answer("Another version."));
+  await goesOn(workspace, BASE, "Another version.", [[CANDIDATE, name.startsWith("between") ? "First new.ab" : "First new.a"]]);
+});
+
+it("keeps the text of a composition in a candidate in the list, and shows its new version, when the version arrives in it", async () => {
+  const workspace = await open(true);
+  const answer = await askNewVersion(workspace);
+  await typeInCandidate("");
+  await applyImeComposition({ text: "zhong", selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(candidate).toBe("First new.zhong");
+  await answer("Another version.");
+  await frames(5);
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+  await goesOn(workspace, BASE, "Another version.", [[CANDIDATE, "First new.中"]]);
+});
+
+it("saves a letter that the author types in the new version of a candidate", async () => {
+  const workspace = await open(true);
+  await (await askNewVersion(workspace))("Another version.");
+  await expect.poll(candidate).toBe("Another version.");
+  await typeInCandidate("a");
+  await goesOn(workspace, BASE, "Another version.a", []);
 });
 
 it.each(["no load", "a load"])("saves the text of the Chapter after a letter in a candidate that stops, with %s", async (load) => {

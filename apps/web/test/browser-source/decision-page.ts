@@ -331,6 +331,34 @@ export async function open(fields: object, prepare: (server: Server) => void = (
 }
 export const count = (names: readonly string[], name: string) => names.filter((item) => item === name).length;
 export const sends = (workspace: Workspace, name: string) => count(workspace.server.requests, name);
+/**
+ * Sends a message with no reference, and gives the function of its answer: the Server has `text` as the new version of the
+ * first candidate, and the page gets the event of the Run (issue 2641).
+ */
+export async function askNewVersion({ server }: Workspace) {
+  Object.assign(server, { acceptRuns: true, admitRuns: true, runIds: ["018f0000-0000-7001-8000-000000264101"] });
+  await userEvent.fill(element('[name="assistant-message"]')!, "Another version of the first one.");
+  await click(".composer button.send-button");
+  await expect.poll(() => server.watch.open).toBe(1);
+  return async (text: string) => {
+    const { operation_id, manuscript_block_id } = FIRST_PART;
+    const { before, head } = await server.candidateEdit!(operation_id, []);
+    const { revise } = await server.candidateEdit!(operation_id,
+      [{ kind: "replace_selection", from: 0, to: before.length, text }] as unknown as Parameters<NonNullable<Server["candidateEdit"]>>[1]);
+    server.leavesHead(head);
+    const { revision } = revise();
+    const decision = "018f0000-0000-7001-8000-000000264103";
+    const locations = [{ ...RETURN_C, chapter_id: CHAPTER, manuscript_block_id, candidate_text: text,
+      outcome: { ...RETURN_C.outcome, kind: "revised", operation_id, revision_id: revision, prior_revision_id: head },
+      current: { revision_id: revision, generation: "1", validation: "valid", closure: "open", resolution: "pending",
+        reservation_state: "unresolved" } }];
+    server.run = { ...server.run!, status: "completed",
+      results: [{ kind: "proposal", decision_id: decision, proposal_id: PROPOSAL, locations }],
+      decision: { kind: "prose_change", decision_id: decision, selected: true, text: "A new version.", producer_input: "[]", locations,
+        continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
+    server.watch.last.send(server.run);
+  };
+}
 /** Clicks the control of a decision, and holds the answer of the Server. */
 export async function decide(workspace: Workspace, control: Control) {
   workspace.server.holdAnswer(ROUTES[control]);
