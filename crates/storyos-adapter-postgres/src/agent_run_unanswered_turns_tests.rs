@@ -399,8 +399,8 @@ async fn a_compaction_before_and_after_a_stopped_turn_keeps_the_message_of_the_a
 }
 
 /// The answer of the route that refuses a request with `status` and the error `code`.
-fn refusal(status: &str, code: &str) -> String {
-    let body = format!(r#"{{"error":{{"code":"{code}","message":"Refused."}}}}"#);
+fn refusal(status: &str, code: &str, message: &str) -> String {
+    let body = format!(r#"{{"error":{{"code":"{code}","message":"{message}"}}}}"#);
     format!(
         "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
          connection: close\r\n\r\n{body}",
@@ -409,7 +409,8 @@ fn refusal(status: &str, code: &str) -> String {
 }
 
 /// A text that the route refuses with HTTP 400 does not go again, because the route would refuse
-/// each next request. The message of a turn with another refusal goes with its Host sentence.
+/// each next request. The message of a turn with another refusal goes with its Host sentence, also
+/// when the input was too long.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn only_a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
@@ -417,9 +418,18 @@ async fn only_a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
     let (store, admin) = stores().await;
     let replies = vec![
         finish_stream("resp_05b"),
-        refusal("400 Bad Request", "InputTextSensitiveContentDetected"),
-        refusal("429 Too Many Requests", "RateLimitExceeded"),
-        finish_stream("resp_05e"),
+        refusal(
+            "400 Bad Request",
+            "InputTextSensitiveContentDetected",
+            "Refused.",
+        ),
+        refusal("429 Too Many Requests", "RateLimitExceeded", "Refused."),
+        refusal(
+            "400 Bad Request",
+            "InvalidParameter",
+            "Total tokens of image and text exceed max message tokens.",
+        ),
+        finish_stream("resp_05f"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "05b", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
@@ -427,7 +437,8 @@ async fn only_a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
     for (prefix, message) in [
         ("05c", "A text that it refuses."),
         ("05d", "Name the inn."),
-        ("05e", NEXT),
+        ("05e", "Name the dog."),
+        ("05f", NEXT),
     ] {
         let run_id = Admission {
             destination: plan(),
@@ -440,24 +451,30 @@ async fn only_a_turn_that_the_destination_refused_with_http_400_is_not_sent() {
         complete_plan(&store, &admin, &scope, &run_id).await;
         runs.push((status(&store, &scope, &run_id).await, run_id));
     }
-    let text = input_text(&admin, &runs[2].1).await;
+    let text = input_text(&admin, &runs[3].1).await;
 
     assert_eq!(
         runs.iter().map(|run| run.0).collect::<Vec<_>>(),
         [
             AgentRunStatus::Refused,
             AgentRunStatus::Refused,
+            AgentRunStatus::Refused,
             AgentRunStatus::Completed
         ]
     );
-    assert!(
-        text.contains(
-            "Assistant:\nKeep it.\n\n[turn 2]\nAuthor:\nName the inn.\n\nStoryOS:\nStoryOS received \
-             no answer from you for this turn.\n\nAuthor request:\nMake Mara older."
-        ),
-        "{text}"
+    let unanswered = |turn, message| {
+        format!(
+            "[turn {turn}]\nAuthor:\n{message}\n\nStoryOS:\nStoryOS received no answer from you for \
+             this turn.\n\n"
+        )
+    };
+    let sent = format!(
+        "Assistant:\nKeep it.\n\n{}{}Author request:\n{NEXT}",
+        unanswered(2, "Name the inn."),
+        unanswered(3, "Name the dog.")
     );
-    assert_eq!(served.await.unwrap().len(), 4);
+    assert!(text.contains(&sent), "{text}");
+    assert_eq!(served.await.unwrap().len(), 5);
 }
 
 /// A refusal of before #2656 still gives its capability and its recovery, and the next Run works.
