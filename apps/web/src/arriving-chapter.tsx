@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type AuthorQueue, isCommand, isDecision, shownWith } from "./author-queue.ts";
 import type { ArrivingView } from "./block-proposal-display.tsx";
 import type { ChapterCopies } from "./chapter-copies.ts";
+import { COMMAND_TRIES } from "./command-tries.ts";
 import type { ChapterEditHistory, ChapterHistories } from "./chapter-edit-history.ts";
 import { chooseJump } from "./chapter-open-focus.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
@@ -63,6 +64,8 @@ export interface ArrivingChapter extends ArrivalSink {
   /** True when its text is not the one of the Server, during a composition, or while a decision on it waits for its open. */
   hasInput(): boolean;
   composing(): boolean;
+  /** Counts a failed open that a decision waits for. False after the last try. */
+  opensAgain(): boolean;
   /** Why it takes no more input: the page does not have the text of its editor. */
   failure(): string | undefined;
   /** The page shows it. The returned function ends that. */
@@ -74,6 +77,7 @@ export interface ArrivingChapter extends ArrivalSink {
 function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories,
   decides: () => boolean): ArrivingChapter {
   const history = histories.of(chapterId);
+  let failedOpens = 0;
   let base = blocks;
   let baseCount = 0;
   let takes = copies === undefined;
@@ -135,6 +139,10 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
     textKey: () => `arriving:${chapterId}:${String(baseCount)}`,
     hasInput: () => composing || hasLetters() || decides(),
     composing: () => composing,
+    opensAgain() {
+      failedOpens += 1;
+      return failedOpens < COMMAND_TRIES;
+    },
     failure: () => failure,
     shows() {
       const over = texts.makes({ chapterId, blocks: () => base, history });
@@ -158,7 +166,7 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
 
 const noChanges = () => () => {};
 /** The decisions on a Chapter that wait for their turn. */
-export const decisionsOn = (queue: AuthorQueue, id: string) =>
+export const decisionsOn = (queue: AuthorQueue, id: string | undefined) =>
   queue.snapshot().entries.filter(isDecision).filter(({ act, phase }) => act.chapterId === id && phase === "waits");
 const createOf = (entries: ReturnType<AuthorQueue["snapshot"]>["entries"], id: string) =>
   entries.some((entry) => isCommand(entry) && isCreate(entry.act) && entry.act.target === id);

@@ -33,10 +33,12 @@ export type ProposalReadRun = {
 /**
  * One Proposal read. A read with no `proposal` failed: `again` after no answer, the status 429, or a status 5xx, and
  * `stop` after another status or an answer of another scope or another source. `startHead` is the head that the list
- * gave for the Proposal when the read started, if the list had it.
+ * gave for the Proposal when the read started, if the list had it. `ofCopy`: the copy of the page gave it, and this display
+ * did not read it.
  */
 export type ProposalRead = {
   locator: ProposalLocator;
+  ofCopy?: true;
   proposal?: BlockProposalInspect | undefined;
   failure?: "again" | "stop" | undefined;
   startHead?: string | undefined;

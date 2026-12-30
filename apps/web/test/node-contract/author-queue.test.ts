@@ -222,7 +222,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     }
     // Each draw gives a new view.
     at.queue.deciding({ ...view, arriving: "one" });
-    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    for (let step = 0; step < 5; step += 1) await Promise.resolve();
     expect([log, at.queue.snapshot().entries.length]).toEqual([[], 2]);
     if (drops) at.queue.dropDecision(at.queue.snapshot().entries[0]!.key, "gone");
     else at.queue.deciding(view);
