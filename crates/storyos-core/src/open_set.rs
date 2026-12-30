@@ -56,12 +56,14 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
                 chapter_id: target.chapter_id.clone(),
                 revision_id: target.base_authoritative_revision_id.clone(),
                 open_candidates: candidates_of(&target.chapter_id),
+                read_blocks: None,
             })
             .collect(),
         None => (requirement.chapter_id.clone())
             .zip(requirement.chapter_revision_id.clone())
             .map(|(chapter_id, revision_id)| ShownChapter {
                 open_candidates: candidates_of(&chapter_id),
+                read_blocks: None,
                 chapter_id,
                 revision_id,
             })
@@ -82,7 +84,7 @@ pub struct GotChapter {
 
 /// The last text of each Chapter that the Run got. The request of a decision position comes
 /// before the results of the calls of its response, and those results come in call order. A fact
-/// that does not tell the open suggestions keeps the ones of the fact before it.
+/// that does not tell the open suggestions of a Block keeps the one of the fact before it.
 pub fn last_got_chapters(mut facts: Vec<GotChapters>) -> BTreeMap<String, GotChapter> {
     facts.sort_by_key(|fact| match fact {
         GotChapters::Request {
@@ -102,7 +104,11 @@ pub fn last_got_chapters(mut facts: Vec<GotChapters>) -> BTreeMap<String, GotCha
             let got = last.entry(shown.chapter_id).or_default();
             got.revision_id = shown.revision_id;
             if let Some(candidates) = shown.open_candidates {
-                got.open_candidates = candidates;
+                got.open_candidates.retain(|earlier| {
+                    (shown.read_blocks.as_ref())
+                        .is_some_and(|blocks| !blocks.contains(&earlier.manuscript_block_id))
+                });
+                got.open_candidates.extend(candidates);
             }
         }
     }

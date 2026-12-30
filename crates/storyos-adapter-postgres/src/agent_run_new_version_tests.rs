@@ -612,3 +612,187 @@ async fn a_version_of_an_answer_that_changed_an_earlier_suggestion_changes_it_ag
     let version = format!("{PROSE_CHANGE_TEXT}{AGAIN}{AGAIN}");
     assert_eq!(observed, vec![json!([[3, [waits(1, &version)]]]); 2]);
 }
+
+/// 重新生成 of an answer that changed the suggestions A and B of one Proposal, or one of them: a
+/// reference covers all of a text that the answer changed, and it keeps its range in the other one.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_reference_of_a_version_covers_the_new_text_of_each_suggestion_that_the_answer_changed() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    // The answer changes A and B, only B, or only A. The calmer text is shorter.
+    for (lead, message, order) in [
+        (
+            0xe9f,
+            "calmer SCRIPT:propose_two_candidates",
+            [0, 1].as_slice(),
+        ),
+        (0xee9, "calmer", &[1]),
+        (0x070, "", &[1]),
+    ] {
+        let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
+        fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2]).await;
+        let candidates = fixture.candidates(&admin).await;
+        let only_a = message.is_empty();
+        let references: Vec<storyos_core::SelectionReference> = (order.iter())
+            .map(|index| {
+                let mut reference = json!(candidates[*index]);
+                if only_a {
+                    reference["end_offset"] = json!(5);
+                }
+                serde_json::from_value(reference).unwrap()
+            })
+            .collect();
+        let message = match only_a {
+            true => change(&fixture, "propose_block", &[1]),
+            false => format!("Make these passages {message}"),
+        };
+        let mut place = RunPlace::AfterNewest;
+        let mut run_id = String::new();
+        for offset in [2, 3] {
+            run_id = Admission {
+                message: &message,
+                conversation: conversation_of(&lead_prefix(lead, 1)),
+                references: Some(references.clone()),
+                place,
+                ..Default::default()
+            }
+            .admit(
+                &store,
+                &fixture.scope,
+                &fixture.chapter_id,
+                &lead_prefix(lead, offset),
+            )
+            .await;
+            if offset == 2 {
+                crate::shared_tests::agent_run_propose_edit::complete(
+                    &store,
+                    &admin,
+                    &fixture.scope,
+                    &run_id,
+                )
+                .await;
+            }
+            place = RunPlace::VersionOf {
+                run_id: run_id.clone(),
+            };
+        }
+        let steps = crate::shared_tests::agent_run_steering::step_references(&admin, &run_id).await;
+        let current = fixture.candidates(&admin).await;
+        let ranges: Vec<Value> = (steps[0][1].as_array().unwrap().iter())
+            .zip(order)
+            .map(|(reference, index)| {
+                assert_eq!(
+                    reference["revision_id"],
+                    json!(current[*index])["revision_id"]
+                );
+                json!([reference["start_offset"], reference["end_offset"]])
+            })
+            .collect();
+        observed.push(ranges);
+    }
+
+    let calm = json!([0, "Keep the narrator calm in this passage.".len()]);
+    assert_eq!(
+        observed,
+        [
+            vec![calm.clone(), calm.clone()],
+            vec![calm],
+            vec![json!([0, 5])]
+        ]
+    );
+}
+
+/// A Joinable Block joins only the suggestion that a reference names. A call that changes another
+/// suggestion of the same Proposal opens that Block in a Proposal of its own (ADR 0071).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_block_does_not_join_a_suggestion_that_no_reference_names() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (lead, changed) in [(0x078, 1), (0x08b, 2)] {
+        let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
+        fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1, 2]).await;
+        let references = vec![
+            fixture.candidates(&admin).await.remove(1),
+            fixture.chapter_text(3, 3),
+        ];
+        let message = change(&fixture, "propose_block", &[changed, 3]);
+        (fixture.run(&store, &admin, 2, &message, references)).await;
+        observed.push(suggestions(&admin, &fixture).await);
+    }
+
+    let first = PROSE_CHANGE_TEXT;
+    let again = format!("{first}{AGAIN}");
+    assert_eq!(
+        observed,
+        [
+            json!([
+                [2, [waits(1, &again), waits(2, first)]],
+                [1, [waits(3, first)]]
+            ]),
+            json!([[2, [waits(1, first), waits(2, &again), waits(3, first)]]]),
+        ]
+    );
+}
+
+/// The author edits the Chapter during a call that grows one Proposal and changes a suggestion of
+/// another one. The growth does not apply: the joined Block says that the Chapter changed, and the
+/// suggestion that nobody changed says that its group was refused. The other suggestion changes.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_growth_that_the_chapter_head_refuses_gives_each_block_its_own_reason() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut fixture = Fixture::chapter(&store, &admin, 0x027, TOOL_LOOP).await;
+    fixture.source_run = propose(&store, &admin, &fixture, 1, "propose_block", &[1]).await;
+    let mut references = fixture.candidates(&admin).await;
+    references.push(fixture.chapter_text(2, 2));
+    propose(&store, &admin, &fixture, 2, "propose_block", &[3]).await;
+    let message = change(&fixture, "propose_block", &[1, 2, 3]);
+    let run_id = fixture.admit(&store, 3, &message, references).await;
+    let primitive = AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: fixture.block(0).to_owned(),
+        from: 0,
+        to: 0,
+        text: "Soon, ".to_owned(),
+    };
+    let edit = fixture.chapter_edit(&store, 2, vec![primitive]).await;
+    let action = AuthorAction::Edit(Box::new(edit));
+    let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+    (settle(&store, &admin, &fixture.scope, &run_id, &author).await).unwrap();
+
+    let refusals = json_of(
+        &admin,
+        "SELECT jsonb_agg(jsonb_build_array(member.block_order - 1, location #> '{outcome,kind}',
+                                            location #> '{outcome,reason}')
+                          ORDER BY member.block_order)::text
+           FROM storyos.model_attempts AS attempt,
+                jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}') AS location,
+                storyos.manuscript_revision_members AS member,
+                storyos.authoritative_heads AS head
+          WHERE attempt.run_id = $1::text::uuid
+            AND head.manuscript_object_id = $2::text::uuid
+            AND member.revision_id = head.current_revision_id
+            AND member.manuscript_block_id::text = location ->> 'manuscript_block_id'",
+        &[&run_id, &fixture.chapter_id],
+    )
+    .await;
+    let first = PROSE_CHANGE_TEXT;
+    assert_eq!(
+        (refusals, suggestions(&admin, &fixture).await),
+        (
+            json!([
+                [1, "refused", "group_precondition_failed"],
+                [2, "refused", "changed_head"],
+                [3, "revised", null]
+            ]),
+            json!([
+                [1, [waits(1, first)]],
+                [2, [waits(3, &format!("{first}{AGAIN}"))]]
+            ]),
+        )
+    );
+}

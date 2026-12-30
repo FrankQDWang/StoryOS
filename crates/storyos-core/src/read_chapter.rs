@@ -130,9 +130,12 @@ pub struct ReadableChapter {
 pub struct ShownChapter {
     pub chapter_id: String,
     pub revision_id: String,
-    /// The open suggestions of the Chapter at the read. `None`: the text does not tell them.
+    /// The open suggestions that the text shows. `None`: the text does not tell them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_candidates: Option<Vec<OpenCandidate>>,
+    /// The Blocks whose suggestions the text tells. `None`: each Block of the Chapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_blocks: Option<Vec<String>>,
 }
 
 impl ShownChapter {
@@ -141,6 +144,7 @@ impl ShownChapter {
             chapter_id: chapter.chapter_id.clone(),
             revision_id: chapter.revision_id.clone(),
             open_candidates: None,
+            read_blocks: None,
         }
     }
 
@@ -259,10 +263,21 @@ pub fn admit_chapter_read(
         )
     };
     let blocks: Vec<String> = (start..end).map(block).collect();
-    let (mut result, _) =
+    let (mut result, kept) =
         bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
+    // The projection cuts one Block that is over the limit, so its text does not tell a suggestion.
+    let whole = text_cost(&result.text) <= item_budget(call_id);
+    let shown: Vec<String> = (read.blocks[start..start + kept].iter())
+        .filter(|_| whole)
+        .map(|block| block.block_id.clone())
+        .collect();
+    let open = (candidates.iter())
+        .filter(|candidate| shown.contains(&candidate.manuscript_block_id))
+        .cloned()
+        .collect();
     result.shown_chapters = vec![ShownChapter {
-        open_candidates: Some(candidates),
+        open_candidates: Some(open),
+        read_blocks: (shown.len() < count).then_some(shown),
         ..ShownChapter::of(read)
     }];
     Ok(result)
@@ -295,6 +310,13 @@ pub(crate) fn bounded_result(
     (crate::host_tool_result(&text), kept)
 }
 
+/// The counted tokens that the text of the `tool_result` item of the call `call_id` can have.
+fn item_budget(call_id: &str) -> u64 {
+    CONTEXT_ITEM_TOKEN_LIMIT.saturating_sub(count_context_item_tokens(
+        &ToolResultProjection::Ok("").continuation_text(call_id),
+    ))
+}
+
 /// The counted tokens of `text` in a `tool_result` item, after its escape. The token count is
 /// additive, so the cost of a text is the sum of the costs of its parts.
 pub(crate) fn text_cost(text: &str) -> u64 {
@@ -307,9 +329,7 @@ pub(crate) fn text_cost(text: &str) -> u64 {
 /// escape, fits in the item limit. When the first part does not fit, the result keeps it, and the
 /// bounded projection cuts the result with its mark.
 pub(crate) fn kept_prefix(costs: &[u64], frame: impl Fn(usize) -> u64, call_id: &str) -> usize {
-    let budget = CONTEXT_ITEM_TOKEN_LIMIT.saturating_sub(count_context_item_tokens(
-        &ToolResultProjection::Ok("").continuation_text(call_id),
-    ));
+    let budget = item_budget(call_id);
     let count = costs.len();
     if frame(count) + costs.iter().sum::<u64>() <= budget {
         return count;

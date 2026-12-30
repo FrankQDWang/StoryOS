@@ -354,6 +354,7 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
         chapter_id: format!("chapter-{title}"),
         revision_id: format!("revision-{title}"),
         open_candidates: None,
+        read_blocks: None,
     };
     let result = |ranked: &[PassagePlace]| {
         admit_passage_ranking(&chapters, ranked, &terms(&[]), None, "call-1").shown_chapters

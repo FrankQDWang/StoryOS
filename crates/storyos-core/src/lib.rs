@@ -864,6 +864,10 @@ pub use open_set::{
     GotChapter, GotChapterBlocks, GotChapters, in_open_set_order, last_got_chapters, open_set,
     request_chapters,
 };
+mod proposal_changes;
+pub use proposal_changes::{
+    ProposalChange, growing_proposal, proposal_change_refusals, referenced_suggestions,
+};
 mod propose_edit;
 mod propose_edit_preview;
 mod propose_edit_result;

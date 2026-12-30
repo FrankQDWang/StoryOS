@@ -21,7 +21,7 @@ One `propose_edit` call that gives a new version of a referenced candidate of a 
 _Avoid_: Proposal merge, Proposal extension, second Proposal for one passage
 
 **Joinable Block**:
-A Chapter block next to the Proposal of the referenced candidates. All of these candidates belong to one Proposal. A Chapter text reference of the Run covers it, fully or in part, and no pending Proposal reserves it. It continues the adjacent run of all pending Operations of that Proposal with no gap, also after an earlier growth. The request marks each Joinable Block for the model, and only a Proposal Growth can add it to that Proposal. When a call changes it and no candidate of that Proposal, or leaves a gap before it, it opens in a new Proposal ([ADR 0071](../adr/0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md)).
+A Chapter block next to the Proposal of the referenced candidates. All of these candidates belong to one Proposal. A Chapter text reference of the Run covers it, fully or in part, and no pending Proposal reserves it. It continues the adjacent run of all pending Operations of that Proposal with no gap, also after an earlier growth. The request marks each Joinable Block for the model, and only a Proposal Growth can add it to that Proposal. When a call changes it and no referenced candidate of that Proposal, or leaves a gap before it, it opens in a new Proposal ([ADR 0071](../adr/0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md)).
 _Avoid_: Covered block, adjacent target, join candidate
 
 **Proposal Generation**:

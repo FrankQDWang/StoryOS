@@ -61,21 +61,7 @@ async fn open_chapter(
         if let Some(receipt_result) = result.validation_receipt_result() {
             validation_result = receipt_result;
         }
-        let reason = match result {
-            storyos_core::OpenBlockProposalResult::Applied => "eligible",
-            storyos_core::OpenBlockProposalResult::Refused {
-                reason: storyos_core::OpenBlockProposalRefusal::WrongScope,
-            } => "wrong_scope",
-            storyos_core::OpenBlockProposalResult::Refused {
-                reason: storyos_core::OpenBlockProposalRefusal::UnavailableTarget,
-            } => "unavailable_target",
-            storyos_core::OpenBlockProposalResult::Conflicted {
-                reason: storyos_core::OpenBlockProposalConflict::ChangedHead,
-            } => "changed_head",
-            storyos_core::OpenBlockProposalResult::Conflicted {
-                reason: storyos_core::OpenBlockProposalConflict::ConflictingReservation,
-            } => "conflicting_reservation",
-        };
+        let reason = result.refusal_reason().unwrap_or("eligible");
         locations.push(ProseChangeLocationInspect {
             chapter_id: chapter_id.to_owned(),
             manuscript_block_id: target.block_id.clone(),

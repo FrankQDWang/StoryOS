@@ -142,7 +142,8 @@ pub(crate) async fn resolve(
 }
 
 /// Whether `target` of the Chapter `chapter_id` names a removal Operation on a Revision of its
-/// Proposal (ADR 0116). A later Revision keeps the Operation, so an earlier one also names it.
+/// Proposal (ADR 0116). A later Revision can change the kind of the Operation, so an earlier
+/// Revision gets the kind that the Operation has now.
 async fn is_removal(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

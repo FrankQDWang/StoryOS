@@ -14,7 +14,7 @@ useDecisionPage();
 
 const locations = [FIRST_PART, OTHER_PART].map(({ operation_id, manuscript_block_id, candidate_text }) => ({ ...LOCATION,
   chapter_id: CHAPTER, manuscript_block_id, candidate_text, outcome: { ...LOCATION.outcome, operation_id },
-  current: { revision_id: LOCATION.outcome.revision_id, generation: "1", validation: "valid", closure: "open", resolution: "pending",
+  current: { revision_id: LOCATION.outcome.revision_id, generation: "ready", validation: "valid", closure: "open", resolution: "pending",
     reservation_state: "unresolved" } }));
 const openRows = (prepare: (server: Server) => void = () => {}, fields: object = {}) => open({ ...TWO, ...fields }, (server) => {
   server.undoEdits = true;

@@ -1,9 +1,13 @@
 //! A new version of the open suggestions of one Proposal: one new Proposal Revision, with the new
 //! text of each changed Operation in the place of its candidate (ADR 0117).
 
+use std::collections::BTreeMap;
+
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
-use storyos_core::{OpenCandidate, ProposalOperationKind, ProseChangeCandidate, hex_sha256};
+use storyos_core::{
+    OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, hex_sha256,
+};
 use uuid::Uuid;
 
 use crate::agent_run_work::complete_unavailable;
@@ -22,9 +26,8 @@ struct LockedProposal {
     open: Vec<(String, String)>,
 }
 
-/// Revises the Proposal of `changes` and adds the changes `joined` to it (ADR 0071). A suggestion
-/// whose text is not the text that the model read stays: the author changed or decided it. When
-/// one Block of a growth cannot change, no Block of it changes.
+/// Revises the Proposal of `changes` and adds the changes `joined` to it (ADR 0071), as
+/// `storyos_core::proposal_change_refusals` decides from the locked Proposal.
 pub(crate) async fn apply(
     client: &Client,
     claim: &ClaimedAgentRun,
@@ -32,38 +35,40 @@ pub(crate) async fn apply(
     joined: &[&ProseChangeCandidate],
 ) -> Result<Vec<ProseChangeLocationInspect>, CompleteAgentRunError> {
     let locked = lock(client, claim, changes[0].1).await?;
-    let is_current = |read: &OpenCandidate| {
-        locked.as_ref().is_some_and(|locked| {
-            (locked.open.iter())
-                .any(|(id, text)| *id == read.operation_id && *text == read.candidate_text)
+    let mut facts: Vec<ProposalChange<'_>> = (changes.iter())
+        .map(|(_, read)| ProposalChange::NewVersion {
+            read: &read.candidate_text,
+            now: (locked.iter().flat_map(|locked| &locked.open))
+                .find(|(operation_id, _)| *operation_id == read.operation_id)
+                .map(|(_, text)| text.as_str()),
         })
-    };
-    let mut current: Vec<Revision<'_>> = (changes.iter().copied())
-        .filter(|(_, read)| is_current(read))
         .collect();
-    if let Some(locked) = locked.as_ref().filter(|_| !joined.is_empty())
-        && (current.len() < changes.len()
-            || !crate::grow_block_proposal::joined_blocks_are_free(
-                client,
-                claim,
-                &locked.base_revision_id,
-                joined,
-            )
-            .await?)
-    {
-        current.clear();
+    let base = (locked.as_ref()).map(|locked| locked.base_revision_id.as_str());
+    for change in joined {
+        let checked = crate::grow_block_proposal::check_joined(client, claim, base, change).await?;
+        facts.push(ProposalChange::Joined(checked));
     }
-    let mut outcomes: Vec<(&ProseChangeCandidate, ProseChangeLocationOutcome)> = Vec::new();
-    if let Some(locked) = locked.filter(|_| !current.is_empty()) {
+    let refusals = storyos_core::proposal_change_refusals(&facts);
+    let (revised, grown) = refusals.split_at(changes.len());
+    let current: Vec<Revision<'_>> = (changes.iter().zip(revised))
+        .filter(|(_, refusal)| refusal.is_none())
+        .map(|(change, _)| *change)
+        .collect();
+    let mut outcomes: BTreeMap<&str, ProseChangeLocationOutcome> = BTreeMap::new();
+    if let Some(locked) = locked.as_ref().filter(|_| !current.is_empty()) {
         let proposal_id = &current[0].1.proposal_id;
         let (revision_id, validation_receipt_id) =
-            persist(client, claim, proposal_id, &locked, &current).await?;
+            persist(client, claim, proposal_id, locked, &current).await?;
+        let joined: Vec<&ProseChangeCandidate> = (joined.iter().zip(grown))
+            .filter(|(_, refusal)| refusal.is_none())
+            .map(|(change, _)| *change)
+            .collect();
         let joined_ids =
-            crate::grow_block_proposal::join(client, claim, proposal_id, joined).await?;
-        let revised = (current.iter())
+            crate::grow_block_proposal::join(client, claim, proposal_id, &joined).await?;
+        let applied = (current.iter())
             .map(|(change, read)| (*change, read.operation_id.clone()))
             .chain(joined.iter().copied().zip(joined_ids));
-        outcomes.extend(revised.map(|(change, operation_id)| {
+        outcomes.extend(applied.map(|(change, operation_id)| {
             let outcome = ProseChangeLocationOutcome::Revised {
                 proposal_id: proposal_id.clone(),
                 operation_id,
@@ -71,26 +76,27 @@ pub(crate) async fn apply(
                 prior_revision_id: locked.revision_id.clone(),
                 validation_receipt_id: validation_receipt_id.clone(),
             };
-            (change, outcome)
+            (change.manuscript_block_id.as_str(), outcome)
         }));
     }
     let all = (changes.iter().map(|(change, _)| *change)).chain(joined.iter().copied());
     Ok(all
-        .map(|change| ProseChangeLocationInspect {
-            chapter_id: change.chapter_id.clone(),
-            manuscript_block_id: change.manuscript_block_id.clone(),
-            base_authoritative_revision_id: change.base_authoritative_revision_id.clone(),
-            candidate_text: change.candidate_text.clone(),
-            explanation: change.explanation.clone(),
-            outcome: (outcomes.iter())
-                .find(|(revised, _)| std::ptr::eq(*revised, change))
-                .map_or_else(
-                    || ProseChangeLocationOutcome::Refused {
-                        reason: "stale_candidate".to_owned(),
-                    },
-                    |(_, outcome)| outcome.clone(),
-                ),
-            current: None,
+        .zip(&refusals)
+        .map(|(change, refusal)| {
+            let refused = refusal.map(|reason| ProseChangeLocationOutcome::Refused {
+                reason: reason.to_owned(),
+            });
+            ProseChangeLocationInspect {
+                chapter_id: change.chapter_id.clone(),
+                manuscript_block_id: change.manuscript_block_id.clone(),
+                base_authoritative_revision_id: change.base_authoritative_revision_id.clone(),
+                candidate_text: change.candidate_text.clone(),
+                explanation: change.explanation.clone(),
+                outcome: refused
+                    .or_else(|| outcomes.remove(change.manuscript_block_id.as_str()))
+                    .expect("a refusal or a result for each change"),
+                current: None,
+            }
         })
         .collect())
 }
