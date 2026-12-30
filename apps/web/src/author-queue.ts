@@ -242,12 +242,26 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
   let goes = false;
   let view: QueueView | undefined;
   let decider: DecisionView | undefined;
-  let deciderChanges = () => {};
+  let asksAgain = () => {};
   let undoer: ((entry: UndoEntry | AskEntry) => Promise<void>) | undefined;
   let turn: string | undefined;
   const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
-  const tell = () => { for (const listener of [...listeners]) listener(); };
+  const tell = () => {
+    asksAgain();
+    for (const listener of [...listeners]) listener();
+  };
+  const showsWith = (next: DecisionView | undefined) => {
+    decider = next;
+    asksAgain();
+  };
+  /**
+   * The decision `entry` waits only while it is in the queue and the display that shows now has its Chapter as the arriving one.
+   * Each change of the queue and of the display asks again. At a draw, the next view is there before the answer.
+   */
+  const waitsForOpen = async (entry: DecisionEntry) => {
+    while (state.entries.includes(entry) && decider?.arriving === entry.act.chapterId) await new Promise<void>((ask) => { asksAgain = ask; });
+  };
 
   const dropUndo: AuthorQueue["dropUndo"] = (key, end) => {
     const entry = state.entries.filter(isUndo).find((each) => each.key === key);
@@ -395,7 +409,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
         continue;
       }
       if (isDecision(entry)) {
-        while (state.entries.includes(entry) && decider?.arriving === entry.act.chapterId) await new Promise<void>((next) => { deciderChanges = next; });
+        await waitsForOpen(entry);
         if (!state.entries.includes(entry)) continue;
         await decider?.run(entry).catch(() => {});
         endDecision(entry, "not_saved");
@@ -456,9 +470,8 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     },
     decide: (act, text, ended) => { enter({ act, text, key: newKey(), place: nextPlace(), phase: "waits", ended }); },
     deciding: (next) => {
-      decider = next;
-      deciderChanges();
-      return () => { if (decider === next) decider = undefined; };
+      showsWith(next);
+      return () => { if (decider === next) showsWith(undefined); };
     },
     change: (key, change, action) => {
       const entry = state.entries.filter(isDecision).find((each) => each.key === key);
@@ -495,7 +508,6 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       endDecision(entry, end);
       state = { ...state, entries: state.entries.filter((each) => each.key !== key) };
       entry.text.end();
-      deciderChanges();
       rests();
     },
     dropDecisions: () => {

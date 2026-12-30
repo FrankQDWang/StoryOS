@@ -1,17 +1,18 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, JUMP_PROPOSAL, P, RUN_START, SWITCH, openProposals, openWorkspace, seedSourceRun, suggestFromRun, LOCATION }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP_PROPOSAL, P, READ_B, RUN_START, SWITCH, UNDO, openProposals, openWorkspace, seedSourceRun, suggestFromRun, LOCATION }
   from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, OTHER_PART, P2, PROPOSAL_READ, RECOVERY, ROUTES, THIRD_PART, TWO, cards, click, count, element, open, reroute,
-  sentences, suggestOther, useDecisionPage, type Control, type Inspect, type Server, type Workspace } from "./decision-page.ts";
+import { askNewVersion, FIRST_PART, ONE, OTHER_PART, P2, PROPOSAL_READ, RECOVERY, ROUTES, THIRD_PART, TWO, cards, click, count, element, open, reroute,
+  sentences, suggestOther, useDecisionPage, type Control, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
-import { BLOCK, CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, PROJECT } from "./scenario.ts";
 
 // The cards of a Chapter show with its text, from the copy of the page, and its buttons work before the Chapter is open.
 useDecisionPage();
+afterEach(() => { vi.restoreAllMocks(); });
 
 const LIST = openProposals(CHAPTER);
 const [FIRST, OTHER, THIRD_ID] = [FIRST_PART, OTHER_PART, THIRD_PART].map(({ operation_id }) => operation_id) as [string, string, string];
@@ -23,6 +24,7 @@ const button = (control: Control, operation = FIRST) =>
   element<HTMLButtonElement>(`[data-proposal-operation-id="${operation}"] [data-proposal-${control}]`);
 const buttons = (operation = FIRST) => ({ accept: button("accept", operation)?.disabled, reject: button("reject", operation)?.disabled });
 const press = (control: Control, operation = FIRST) => click(`[data-proposal-operation-id="${operation}"] [data-proposal-${control}]`);
+const redo = () => userEvent.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
 const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
 const arriving = (workspace: Workspace) => "arriving" in workspace.ready();
 /** The paragraphs as the author sees them, also the ones that an Acceptance shows before its answer. */
@@ -147,7 +149,8 @@ it("keeps a press at one failed open, and sends it one time after the next open"
   const workspace = await away();
   await arrives(workspace);
   await press("accept");
-  workspace.server.unreachableSwitch = 1;
+  // The command goes two times in one open.
+  workspace.server.unreachableSwitch = 2;
   workspace.server.releaseAll();
   await expect.poll(() => decisions(workspace), { timeout: 8_000 }).toEqual([ROUTES.accept]);
   await rests(workspace);
@@ -275,29 +278,208 @@ it("shows the later version of a candidate, and sends no command for a press on 
   expect([decisions(workspace), text(workspace)]).toEqual([[], "Base/Second/Third"]);
 });
 
-it("shows the letters of the author in a candidate at the next click on its Chapter", async () => {
-  const workspace = await open(ONE);
-  await expect.poll(() => workspace.server.answered.includes(PROPOSAL_READ)).toBe(true);
-  await frames(3);
-  // No read gives the letter to the page before it goes away.
-  for (const read of [LIST, PROPOSAL_READ]) workspace.server.hold(read);
+// With no read from after the last letter, the copy does not have the letter. The card then shows after the open.
+it.each([["a read", [], ["First new.!"]], ["no read", [LIST, PROPOSAL_READ], [null, "First new.!"]]] as const)(
+  "shows no earlier text of a candidate at the next click on its Chapter, with %s after the letter of the author", async (_name, held, expected) => {
+    const workspace = await open(ONE);
+    await expect.poll(() => workspace.server.answered.includes(PROPOSAL_READ)).toBe(true);
+    await frames(3);
+    for (const read of held) workspace.server.hold(read);
+    await userEvent.click(element(".block-proposal-text")!);
+    await userEvent.keyboard("{End}!");
+    if (held.length === 0) {
+      await expect.poll(workspace.saveState).toBe("saved");
+      await expect.poll(() => workspace.server.answered.lastIndexOf(PROPOSAL_READ) > workspace.server.answered.lastIndexOf(AUTHOR_EDITS)).toBe(true);
+      await frames(3);
+    }
+    await userEvent.click(workspace.button(CHAPTER_B));
+    await workspace.opened("Chapter B");
+    const seen = eachFrame(() => workspace.shown().title === "Chapter A" ? [element(".block-proposal-text")?.textContent ?? null] : []);
+    await arrives(workspace);
+    await opens(workspace);
+    await expect.poll(() => element(".block-proposal-text")?.textContent).toBe("First new.!");
+    await frames(2);
+    expect(seen().flat()).toEqual(expected);
+  });
+
+it("keeps the later version of the assistant in the copy when the author changed the version before it", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { undoEdits: true, sessionBases: true, assistance: true }); });
   await userEvent.click(element(".block-proposal-text")!);
   await userEvent.keyboard("{End}!");
+  await expect.poll(workspace.saveState).toBe("saved");
+  // The new version of the assistant replaces "First new." and keeps the letter.
+  await (await askNewVersion(workspace))("Later.");
+  await expect.poll(() => element(".block-proposal-text")?.textContent).toBe("Later.!");
+  await frames(3);
   await userEvent.click(workspace.button(CHAPTER_B));
   await workspace.opened("Chapter B");
-  const seen = eachFrame(() => element(".block-proposal-text")?.textContent ?? null);
   await arrives(workspace);
-  await opens(workspace);
-  await expect.poll(() => element(".block-proposal-text")?.textContent).toBe("First new.!");
-  expect(seen().filter((frame) => frame !== null)).toEqual(["First new.!"]);
+  expect([cards(), element(".block-proposal-text")?.textContent]).toEqual([[FIRST], "Later.!"]);
 });
+
+it("sends no command from the copy alone when each read of the open fails, and sends the next press after a read", async () => {
+  const workspace = await away();
+  let lost = true;
+  const list = `${LIST}`;
+  workspace.server.routes.set(list, () => { throw new TypeError("Failed to fetch"); });
+  reroute(workspace.server, PROPOSAL_READ, (before, init) => {
+    if (lost) throw new TypeError("Failed to fetch");
+    return before(init);
+  });
+  await userEvent.click(workspace.button(CHAPTER));
+  await workspace.opened("Chapter A");
+  await expect.poll(() => count(workspace.server.requests, LIST)).toBeGreaterThan(1);
+  await frames(5);
+  await press("accept");
+  await expect.poll(sentences).toEqual(["本次请求未能执行。"]);
+  expect([decisions(workspace), cards(), text(workspace)]).toEqual([[], [FIRST], "Base/Second/Third"]);
+  lost = false;
+  workspace.server.routes.delete(list);
+  await press("accept");
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("First new.\nSecond\nThird");
+});
+
+it("keeps ⇧⌘Z of the earlier Chapter at a press before the open", async () => {
+  const workspace = await away();
+  await userEvent.click(workspace.editor().querySelector("p")!);
+  await userEvent.keyboard("{End}x");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Betax", "saved"]);
+  await undo();
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Beta", "saved"]);
+  await arrives(workspace);
+  await press("accept");
+  await opens(workspace);
+  await expect.poll(() => decisions(workspace)).toEqual([ROUTES.accept]);
+  await rests(workspace);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await workspace.opened("Chapter B");
+  await redo();
+  await expect.poll(() => workspace.shown().body).toBe("Betax");
+});
+
+it("ends ⇧⌘Z of its own Chapter at a press before the open", async () => {
+  const workspace = await open(ONE, (server) => { server.undoEdits = true; });
+  await userEvent.click(workspace.editor().querySelectorAll(":scope > p")[2]!);
+  await userEvent.keyboard("{End}x");
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Base\nSecond\nThirdx", "saved"]);
+  await undo();
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Base\nSecond\nThird", "saved"]);
+  await expect.poll(() => cards()).toEqual([FIRST]);
+  await frames(3);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await workspace.opened("Chapter B");
+  await arrives(workspace);
+  await press("accept");
+  await opens(workspace);
+  await expect.poll(() => decisions(workspace)).toEqual([ROUTES.accept]);
+  await rests(workspace);
+  await redo();
+  await frames(5);
+  expect(text(workspace)).toBe("First new./Second/Third");
+});
+
+it("copies a candidate before the open", async () => {
+  const [condition] = RECOVERY.condition_refs;
+  const workspace = await away({ ...ONE, source_condition: { kind: "proposal_conflict", proposal_conflict_ref: condition }, condition_refs: [condition] });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await arrives(workspace);
+  workspace.server.holdsAnswers = (name) => name !== PROPOSAL_READ;
+  await click("[data-proposal-copy]");
+  await expect.poll(() => [copied.mock.calls, sentences()]).toEqual([[["First new."]], ["已复制候选文字。"]]);
+  expect(arriving(workspace)).toBe(true);
+});
+
+it("shows the card of a read that the pointer started and the click did not wait for, with one read of the Proposal", async () => {
+  const [read, list] = [`GET ${P}/proposals/${P2}`, openProposals(CHAPTER_B)];
+  const workspace = await open(ONE, (server) => {
+    suggestOther(server, BLOCK, CHAPTER_B);
+    server.hold(read);
+  });
+  workspace.pointer(CHAPTER_B, true);
+  workspace.stay();
+  await expect.poll(() => [workspace.server.answered.includes(READ_B), workspace.server.isHeld(read)]).toEqual([true, true]);
+  const before = count(workspace.server.answered, list);
+  workspace.server.holdsAnswers = (name) => ![read, list, SWITCH].includes(name);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => [workspace.shown().title, count(workspace.server.answered, list)]).toEqual(["Chapter B", before + 1]);
+  await frames(3);
+  workspace.server.release(read);
+  await expect.poll(cards).toEqual([THIRD_ID]);
+  expect([arriving(workspace), count(workspace.server.requests, read)]).toEqual([true, 1]);
+});
+
+it("keeps the read that the pointer started on one Chapter when the page goes to another one during it", async () => {
+  const read = `GET ${P}/proposals/${P2}`;
+  const workspace = await open(ONE, (server) => {
+    suggestOther(server, BLOCK, CHAPTER_C);
+    server.hold(read);
+  });
+  workspace.pointer(CHAPTER_C, true);
+  workspace.stay();
+  await expect.poll(() => [workspace.server.answered.includes(`GET ${P}/chapters/${CHAPTER_C}`), workspace.server.isHeld(read)]).toEqual([true, true]);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await workspace.opened("Chapter B");
+  workspace.server.release(read);
+  await expect.poll(() => workspace.server.answered.includes(read)).toBe(true);
+  await frames(2);
+  workspace.server.holdsAnswers = () => true;
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter C", [THIRD_ID]]);
+  expect([arriving(workspace), count(workspace.server.requests, read)]).toEqual([true, 1]);
+});
+
+it("disables the buttons of the cards that ⌘Z of a delete shows, until its answer", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { sessionBases: true, deleteChapter: true, undoEdits: true }); });
+  await expect.poll(() => workspace.server.answered.includes(PROPOSAL_READ)).toBe(true);
+  await frames(3);
+  for (const row of [`[data-chapter-menu="${CHAPTER}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) await click(row);
+  await workspace.opened("Chapter B");
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  workspace.server.hold(UNDO);
+  await undo();
+  await expect.poll(() => [workspace.server.isHeld(UNDO), workspace.shown().title, cards()]).toEqual([true, "Chapter A", [FIRST]]);
+  expect(buttons()).toEqual({ accept: true, reject: true });
+  workspace.server.release(UNDO);
+  await expect.poll(buttons, { timeout: 5_000 }).toEqual(READY);
+  await press("accept");
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("First new.\nSecond\nThird");
+});
+
+it("shows no card of an earlier list when the list of the Chapter is too long to be complete", async () => {
+  const workspace = await away(ONE, suggestOther);
+  workspace.server.truncated = true;
+  const lists = count(workspace.server.answered, LIST);
+  workspace.pointer(CHAPTER, true);
+  workspace.stay();
+  workspace.pointer(CHAPTER, false);
+  await expect.poll(() => count(workspace.server.answered, LIST)).toBeGreaterThan(lists);
+  await frames(2);
+  await arrives(workspace);
+  await frames(3);
+  expect(cards()).toEqual([]);
+});
+
+it("does a press before the open, and then the delete of another Chapter from the pause after a failed open", async () => {
+  const workspace = await away(ONE, (server) => { server.deleteChapter = true; });
+  await arrives(workspace);
+  await press("accept");
+  for (const row of [`[data-chapter-menu="${CHAPTER_C}"]`, '[data-menu-row="delete"]']) await click(row);
+  workspace.server.unreachableSwitch = 2;
+  workspace.server.releaseAll();
+  await expect.poll(() => workspace.server.unreachableSwitch, { interval: 1 }).toBe(0);
+  await frames(2);
+  element("[data-confirm-delete-chapter]")!.click();
+  await frames(2);
+  expect([workspace.button(CHAPTER_C), decisions(workspace)]).toEqual([null, []]);
+  await expect.poll(() => workspace.server.requests.includes(`DELETE ${P}/chapters/${CHAPTER_C}`), { timeout: 8_000 }).toBe(true);
+  await rests(workspace);
+  const { requests } = workspace.server;
+  expect([decisions(workspace), requests.indexOf(ROUTES.accept) < requests.indexOf(`DELETE ${P}/chapters/${CHAPTER_C}`), text(workspace)])
+    .toEqual([[ROUTES.accept], true, RESULT.accept]);
+}, 15_000);
 
 it("keeps only the open suggestions of the last read of a Chapter", async () => {
   const workspace = await away(ONE, suggestOther);
-  reroute(workspace.server, `GET ${P}/proposals/${P2}`, async (before, init) => {
-    const answer = await (await before(init)).json() as { proposal: Inspect };
-    return jsonResponse(answer);
-  });
   await arrives(workspace);
   expect(cards().length).toBe(2);
   workspace.server.derived.length = 0;

@@ -27,7 +27,7 @@ import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVe
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
-import { type CardPage, cardOf, cardsOf, controlsOf, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
+import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
 import { ACCEPTANCE_REFUSED_SENTENCE } from "./proposal-recovery-surface.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
@@ -90,7 +90,7 @@ export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "in
 
 export function ArrivingEditor({ arriving, historyControls, ...props }: { arriving: ArrivingView }
   & Pick<ManuscriptEditorProps, "onEditLimit" | "historyControls" | "presses" | "onFailure" | "heldBlocks" | "proposals" | "openCandidates"
-    | "onAcceptProposal" | "onRejectProposal" | "onWithdrawProposal" | "takesBack">) {
+    | "onAcceptProposal" | "onRejectProposal" | "onWithdrawProposal" | "onCopyProposal" | "takesBack">) {
   return <ManuscriptEditor {...props} blocks={arriving.blocks} editable={arriving.editable === true} arrival={arriving.input}
     historyControls={arriving.controls ?? historyControls} initialSelection={arriving.initialSelection}
     keptCaret={arriving.keptCaret} lastPlace={arriving.lastPlace} focusPlace={arriving.place} marksLanding={false}
@@ -143,7 +143,7 @@ export function BlockProposalDisplay({
   /** The queue of the page. It has each decision from its press to its end, also after the end of this display (ADR 0164). */
   decisions: DecisionQueue;
   /** Runs at the press of each decision. */
-  onDecisionPress?: (() => void) | undefined;
+  onDecisionPress?: ((chapterId: string) => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
   onUndoShows?: UndoView["onShows"] | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
@@ -175,7 +175,7 @@ export function BlockProposalDisplay({
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
 }) {
-  const [reads, setReads] = useState<ProposalRead[]>(() => (suggestions ?? []).map((proposal) => ({ locator: locatorOf(proposal), proposal })));
+  const [reads, setReads] = useState<ProposalRead[]>(() => (suggestions ?? []).map((proposal) => ({ locator: locatorOf(proposal), proposal, ofCopy: true })));
   const writing = useSyncExternalStore(editorProps.writing?.subscribe ?? ignoreChanges,
     () => editorProps.writing?.snapshot());
   const settlements = writing?.settlements ?? 0;
@@ -360,7 +360,7 @@ export function BlockProposalDisplay({
   };
   /**
    * A read-only tab (ADR 0166), an Author Undo whose text the page does not know, or an accepted text that needs a reload:
-   * then no decision starts.
+   * then no decision starts, and no button of one is enabled.
    */
   const busy = () => !editsProject(scope.project_id) || notShown.length > 0
     || undosOf(decisions.snapshot().entries).some(({ closes }) => closes);
@@ -653,11 +653,7 @@ export function BlockProposalDisplay({
       .then(() => { setUnknownText((now) => now?.list === undefined ? undefined : now); });
   }, [suggestionList]);
 
-  const blockCounts = new Map<string, number>();
-  for (const block of editorProps.blocks) {
-    blockCounts.set(block.manuscript_block_id,
-      (blockCounts.get(block.manuscript_block_id) ?? 0) + 1);
-  }
+  const blockIds = new Set(editorProps.blocks.map((block) => block.manuscript_block_id));
   let projections: BlockProposalProjection[] = [];
   let unavailable: ProposalRead[] = [];
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
@@ -701,16 +697,15 @@ export function BlockProposalDisplay({
     // The list of the copy can be from before a Proposal that a Run reported.
     if (listedIds !== undefined && listAnsweredKey !== undefined && !listedIds.has(locator.proposalId)) continue;
     const anchored = proposal !== undefined
-      && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
-      && blockCounts.get(operation.manuscript_block_id) === 1
+      && hasPlace(proposal, operation, editorProps.blocks)
       && (safeToProject || targetsSaved(proposal)
         // An Undo that already shows changes the text of its Blocks before the save. Their cards stay.
         || undoneCards.some(({ blockId }) => blockId === operation.manuscript_block_id));
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
-        && !blockCounts.has(operation.manuscript_block_id)) {
+        && !blockIds.has(operation.manuscript_block_id)) {
         const { rejectEligible } = controlsOf(proposal, operation, cardPage);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
           blockId: operation.manuscript_block_id, rejectEligible });
@@ -729,7 +724,7 @@ export function BlockProposalDisplay({
     const own = writing?.candidates.get(`${card.proposalId}:${card.operationId}`);
     return own?.revisions.includes(card.revisionId) === true ? { ...card, text: own.text, localPending: true } : card;
   };
-  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: unknownUndoWaits,
+  const shown = withKeptCards({ cards: projections, kept: keptCards.map(withLetters), undone: givenCards, openCandidates, stops: busy(),
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: decided.length === 0 && undos.length === 0 && !editable && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true)
@@ -745,7 +740,7 @@ export function BlockProposalDisplay({
     ? shownText.map((block) => block.manuscript_block_id) : [blockId]).map((id) => ({ blockId: id, proposalId, operationId }))));
   unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
   shownCards.current = projections;
-  hasFocus.current = focus !== undefined && suggestionList !== undefined && blockCounts.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
+  hasFocus.current = focus !== undefined && suggestionList !== undefined && blockIds.has(focus.blockId) && listedIds?.has(focus.proposalId) !== false
     && openCandidates.some((item) => item.proposalId === focus.proposalId && item.operationId === focus.operationId);
   useEffect(() => {
     if (focus === undefined) return;
@@ -767,7 +762,8 @@ export function BlockProposalDisplay({
     focus: editorProps.focusProposal, local: { allRead: true, sessionOpen: true, editable: true }, isReplaced, lettersOf: () => undefined,
     isTaken: (proposal, operationId) => arrivingAway.some(({ act }) => isOf(act, proposal.proposal_id, operationId)) };
   // Its decisions wait for its open, and no letter goes into its candidates before that.
-  const arrivingCards = cardsOf(arriving?.suggestions ?? [], arrivingPage).map((card) => ({ ...card, candidateEditable: false }));
+  const { cards: arrivingCards } = withKeptCards({ cards: cardsOf(arriving?.suggestions ?? [], arrivingPage).map((card) => ({ ...card, candidateEditable: false })),
+    kept: [], undone: [], openCandidates: [], stopped: false, stops: busy(), isGone: () => false });
   /** The cards that the author sees. */
   const pressCards = arriving === undefined ? projections : arrivingCards;
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
@@ -794,8 +790,9 @@ export function BlockProposalDisplay({
     if (!saved && kind !== "withdraw") {
       return { sentence: editorProps.writing?.chapterTextWaits() ? CHAPTER_NOT_SAVED_SENTENCE : "请先保存候选文字。" };
     }
-    // A new editor part has only the copy at first. A save of the earlier part can have changed the Proposal, so this one reads it.
-    const shown = endedReadStart === 0 ? undefined : shownRead(target.proposalId);
+    // A save of the earlier part can have changed the Proposal, so no command goes from the copy or with no read.
+    const read = shownRead(target.proposalId);
+    const shown = read?.ofCopy === true ? undefined : read;
     const current = shown !== undefined && revisionsAtClick(target.proposalId, target.revisionId).every((head) => currentRead(shown, head))
       && shown.proposal.operations.every((operation) => {
         const { proposal_id: id, revision_id: revision } = shown.proposal;
@@ -895,9 +892,9 @@ export function BlockProposalDisplay({
     if (arriving === undefined) setKeptCards(cardsToKeep().filter((card) => !undoneCards.some(samePart(card))));
     histories?.proposalChapters.set(proposalId, proposal.chapter_id);
     holdCandidateReferences(scope, proposalId, operationIds);
-    onDecisionPress?.();
-    const work = shownWork?.start();
     const into = proposal.chapter_id;
+    onDecisionPress?.(into);
+    const work = shownWork?.start();
     decisions.decide({ kind, chapterId: into, target, operationIds, proposal, cards: pressCards.filter(ofDecision({ proposalId, operationIds })) },
       editorProps.persistWorkspace.texts.press(0, false, into), (end) => {
         work?.(end);
@@ -1074,9 +1071,10 @@ export function BlockProposalDisplay({
 
   const copyDisplayed = (proposalId: string) => {
     const click = clickControl(proposalId);
-    const displayed = reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal;
+    const displayed = arriving === undefined ? reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal
+      : arriving.suggestions?.find((proposal) => proposal.proposal_id === proposalId);
     // A kept card has no read.
-    if (displayed === undefined ? !projections.some((item) => item.proposalId === proposalId)
+    if (displayed === undefined ? !pressCards.some((item) => item.proposalId === proposalId)
       : displayed.candidate_text.length === 0) return;
     void (async () => {
       const current = await getProposal({ baseUrl: editorProps.baseUrl,
@@ -1104,13 +1102,22 @@ export function BlockProposalDisplay({
   const reloadIds = notShown.map(({ act }) => act.target.proposalId);
   if (arriving !== undefined) {
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
-    return <ArrivingEditor key={arriving.key} arriving={arriving} onEditLimit={editorProps.onEditLimit}
-      proposals={arrivingCards} openCandidates={openCandidatesOf(arriving.suggestions ?? [], arrivingPage)}
-      takesBack={takesBack}
-      onAcceptProposal={(target) => { decide("accept", target); }} onRejectProposal={(target) => { decide("reject", target); }}
-      onWithdrawProposal={(target) => { decide("withdraw", target); }}
-      historyControls={editorProps.historyControls} presses={histories?.presses}
-      onFailure={editorProps.onFailure} heldBlocks={arriving.input === undefined ? heldBlocks : arrivingAway.filter(({ act }) => act.kind === "accept").flatMap(heldByAcceptance)} />;
+    return (
+      <>
+        <ArrivingEditor key={arriving.key} arriving={arriving} onEditLimit={editorProps.onEditLimit}
+          proposals={arrivingCards} openCandidates={openCandidatesOf(arriving.suggestions ?? [], arrivingPage)}
+          takesBack={takesBack}
+          onAcceptProposal={(target) => { decide("accept", target); }} onRejectProposal={(target) => { decide("reject", target); }}
+          onWithdrawProposal={(target) => { decide("withdraw", target); }} onCopyProposal={copyDisplayed}
+          historyControls={editorProps.historyControls} presses={histories?.presses}
+          onFailure={editorProps.onFailure} heldBlocks={arriving.input === undefined ? heldBlocks : arrivingAway.filter(({ act }) => act.kind === "accept").flatMap(heldByAcceptance)} />
+        {(arriving.suggestions ?? []).filter(({ proposal_id: id }) => copied.includes(id) || refusedClicks[id] !== undefined).map((proposal) => (
+          <ProposalDecisionStatus key={proposal.proposal_id} proposalId={proposal.proposal_id} proposal={proposal} reload={undefined} sessionOpen
+            away={arrivingAway.some(({ act }) => act.target.proposalId === proposal.proposal_id)} accepted={false}
+            copied={copied.includes(proposal.proposal_id)} acceptanceRefusal={undefined} refusedClick={refusedClicks[proposal.proposal_id]} />
+        ))}
+      </>
+    );
   }
   return (
     <>

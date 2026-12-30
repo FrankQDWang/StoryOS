@@ -86,10 +86,15 @@ export const openCandidatesOf = (proposals: readonly BlockProposalInspect[], { c
     candidate(blockId, (pending.find((item) => item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
 });
 
-/** The cards of an Arriving Chapter: each Operation whose Block the text has one time. */
+/** True when an Operation can have a card in the text: its Block is there one time, and the page knows the kind of its Proposal. */
+export const hasPlace = ({ kind }: BlockProposalInspect, operation: Operation, blocks: CardPage["blocks"]): boolean =>
+  (kind === "block_edit" || kind === "reversal")
+  && blocks.filter((block) => block.manuscript_block_id === operation.manuscript_block_id).length === 1;
+
+/** The cards of an Arriving Chapter. */
 export const cardsOf = (proposals: readonly BlockProposalInspect[], page: CardPage): BlockProposalProjection[] =>
   proposals.filter((proposal) => proposal.chapter_id === page.chapterId).flatMap((proposal) => shownOperations(proposal, page)
-    .filter((item) => page.blocks.filter((block) => block.manuscript_block_id === item.manuscript_block_id).length === 1)
+    .filter((item) => hasPlace(proposal, item, page.blocks))
     .map((operation) => cardOf(proposal, operation, page)));
 
 /** The text of an Acceptance on the page from its press. After its answer only the accepted Operations have it. */

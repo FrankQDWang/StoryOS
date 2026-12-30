@@ -52,6 +52,9 @@ export async function untilAnswered<Answer>(send: (fetchImpl: typeof fetch) => P
 /** The end of the tries of one command. `lost`: no request got an answer, so only a read can tell the result. */
 export type TriesEnd<Answer> = { readonly answer: Answer } | { readonly error: unknown; readonly lost: boolean };
 
+/** The tries of one command, and of the open of a Chapter that a decision waits for. */
+export const COMMAND_TRIES = 3;
+
 /**
  * Sends one command that is not text until its result is known (ADR 0164). `send` sends the same request with the
  * same key each time, so the command has one effect. After no answer it goes again with a longer limit, because the Server
@@ -64,6 +67,9 @@ export async function tryCommand<Answer>(send: (limitMs: number) => Promise<Answ
     ({ error, lost: commandRefusalCode(error) === undefined && !historicalAcknowledgementUnavailable(error) }));
   const isLost = (end: TriesEnd<Answer>) => "lost" in end && end.lost;
   let end: TriesEnd<Answer> = await once(DECISION_SEND_LIMIT_MS);
-  if (isLost(end)) end = await once(DECISION_RETRY_LIMIT_MS);
-  return isLost(end) && await read() ? once(DECISION_RETRY_LIMIT_MS) : end;
+  for (let tries = 1; tries < COMMAND_TRIES && isLost(end); tries += 1) {
+    if (tries === COMMAND_TRIES - 1 && !await read()) return end;
+    end = await once(DECISION_RETRY_LIMIT_MS);
+  }
+  return end;
 }
