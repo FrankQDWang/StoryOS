@@ -165,7 +165,9 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   const known = run !== undefined && run.run_id === current?.runId
     && run.conversation_id === current.conversationId;
   // The Run of the view works, and a message is a steering input of it.
-  const active = known && !settledRun(run) && !stopping && current?.conversationChoice !== "new";
+  const active = known && !settledRun(run) && !stopping;
+  // The next message can go: the page has the Run before it, or it starts a new Conversation.
+  const hasPlace = known || current === undefined || current.conversationChoice === "new";
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
   // text. The send button does not show during the wait.
@@ -181,7 +183,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so a failure gives back only the Skills of that message. The menu and the Skill list
   // have one place above the composer, so the list shows no entry while the menu is open.
-  const takesSkill = context !== undefined && !active && (current === undefined || known) && !sending
+  const takesSkill = context !== undefined && !active && hasPlace && !sending
     && waiting === undefined;
   /** An edit of the author: a key, a Skill, or the text of a card that closed. */
   const authorEdit = () => {
@@ -206,7 +208,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   const canSendWith = (references: number) => active
     ? free && context.chapterId !== undefined && waiting === undefined
       && (context.canSubmit || (context.waitsForSave === true && references === 0))
-    : free && (context.canSubmit || canWait) && context.chapterId !== undefined && (current === undefined || known)
+    : free && (context.canSubmit || canWait) && context.chapterId !== undefined && hasPlace
       && waiting === undefined;
   const canSend = canSendWith(draftReferences.length);
   // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
@@ -452,10 +454,10 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
-    if (!unsent || (current !== undefined && !known)) return;
+    if (!unsent || !hasPlace) return;
     setUnsent(false);
     onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
-  }, [unsent, known]);
+  }, [unsent, hasPlace]);
   // The one step that puts text of another place into the field: at the start of the composer the draft of the Project
   // (message-draft.ts) and the text of a steering input that waits for its resend, and later each kept text
   // (composer-port.ts). A message that did not go is before the text of the field, and the text of a card that closed is

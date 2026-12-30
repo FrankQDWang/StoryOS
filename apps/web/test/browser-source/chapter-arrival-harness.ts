@@ -818,7 +818,10 @@ export function arrivalServer() {
         effect: { ...createRunFixture.effect, run_id: runId, conversation_id: conversation } }, 202);
     }
     for (const run of [...server.run === undefined ? [] : [server.run], ...server.earlierRuns.values()]) {
-      if (name === `GET ${P}/agent-runs/${run.run_id}`) return jsonResponse(run);
+      if (name === `GET ${P}/agent-runs/${run.run_id}`) {
+        return server.refuse.has(name) ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable",
+          message: "Not found." }, 404) : jsonResponse(run);
+      }
       if (name !== `POST ${P}/agent-runs/${run.run_id}/cancel`) continue;
       const answer = server.cancelAnswers.shift();
       if (answer === "lost") throw new TypeError("Failed to fetch");

@@ -9,8 +9,8 @@ use storyos_application::MemoryWorkOutcome;
 use storyos_core::IntentPassSkip;
 
 use super::tests::{
-    NOT_KEPT, age, change, character, claim, consolidate, file, finish, intent_due, intents,
-    make_due, memory_revision, outcomes, results, run_intent,
+    NOT_KEPT, age, change, character, claim, consolidate, file, intent_due, intents, make_due,
+    memory_revision, outcomes, results, run_intent,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -78,7 +78,7 @@ async fn a_write_and_a_delete_of_the_author_make_the_row_due() {
     let states = "SELECT jsonb_agg(state ORDER BY version)::text FROM storyos.memory_entry_versions
                    WHERE project_id = $1::text::uuid AND entry_number = 2";
     let states = json_of(&admin, states, &[&scope.project_id.as_ref()]).await;
-    finish(&store, &admin, &scope, &first).await;
+    run_capture(&store, &admin, &scope, &first).await;
     let mut files = vec![file(&admin, &first).await];
     run(&store, &admin, project, "354", &author_part("他怕水。")).await;
     due.push(intent_due(&admin, &scope).await);
@@ -318,7 +318,7 @@ async fn a_change_during_a_pass_keeps_no_result_and_a_later_pass_reads_the_new_t
     );
     let applied_first = consolidation("林舟换了船。").await;
     run_capture(&store, &admin, &scope, &applied_first).await;
-    finish(&store, &admin, &scope, &first).await;
+    run_capture(&store, &admin, &scope, &first).await;
     let between = run_intent(&store, &admin, &scope).await;
     // The part of the author gives the entry a need for the next pass.
     run(&store, &admin, project, "355", &author_part("他怕水。")).await;
@@ -326,7 +326,7 @@ async fn a_change_during_a_pass_keeps_no_result_and_a_later_pass_reads_the_new_t
     let second = started(claim(&store, &admin, &scope).await);
     let in_progress = consolidation("林舟又换了船。").await;
     let pinned = memory_revision(&admin, &scope).await;
-    finish(&store, &admin, &scope, &second).await;
+    run_capture(&store, &admin, &scope, &second).await;
     let after_intent = memory_revision(&admin, &scope).await;
     run_capture(&store, &admin, &scope, &in_progress).await;
     let third = run_intent(&store, &admin, &scope).await;
@@ -335,7 +335,7 @@ async fn a_change_during_a_pass_keeps_no_result_and_a_later_pass_reads_the_new_t
     age(&admin, &scope).await;
     let fourth = started(claim(&store, &admin, &scope).await);
     run(&store, &admin, project, "356", &author_change("他会游泳。")).await;
-    finish(&store, &admin, &scope, &fourth).await;
+    run_capture(&store, &admin, &scope, &fourth).await;
     let fifth = run_intent(&store, &admin, &scope).await;
     let first_text = "The Host did not keep the intent: a consolidation pass of the Memory is in \
                       progress.";

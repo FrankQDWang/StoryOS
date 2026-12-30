@@ -648,7 +648,9 @@ export function createAssistantRequestRecord({
   const set = (next: Partial<State>) => {
     if (closed) return;
     changed = true;
-    if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
+    // The empty view of 新对话 keeps the identity of its record, and it follows no Run.
+    if ("reference" in next && (next.reference?.correlationId !== follow?.correlationId
+      || next.reference?.conversationChoice === "new")) {
       follow?.follow.close();
       follow = undefined;
     }
@@ -1189,7 +1191,7 @@ export function createAssistantRequestRecord({
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       sends.start();
-      if (state.reference === undefined) {
+      if (state.reference === undefined || state.reference.conversationChoice === "new") {
         storedReadDone = true;
         openAddress();
         if (taken) publish();
@@ -1275,7 +1277,8 @@ export function createAssistantRequestRecord({
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
       } else {
         const { branchedFrom: _branch, ...kept } = reference;
-        keep({ ...kept, conversationChoice: "new" }, { status: "", shownSend: undefined });
+        keep({ ...kept, conversationChoice: "new" },
+          { run: undefined, status: "", failure: undefined, shownSend: undefined });
       }
     },
     branch(runId) {

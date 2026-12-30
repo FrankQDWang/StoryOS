@@ -298,6 +298,58 @@ it.each(["before", "after"])("starts a new Conversation with `新对话` during 
   expect({ places: places(), unexpected: server.unexpected }).toEqual({ places: [{ kind: "new" }], unexpected: [] });
 });
 
+const EMPTY = { field: MESSAGE, control: "发送", lines: [], status: [], messages: [] };
+
+it("follows the stopped Run no more after `新对话`, and shows no failure of its reads", async () => {
+  const { server } = await messageDuringStop();
+  const read = `GET ${P}/agent-runs/${RUN}`;
+  const { last } = server.watch;
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  const open = server.watch.open;
+  const reads = server.requests.filter((name) => name === read).length;
+  server.refuse.add(read);
+  if (!last.closed) last.end();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const after = server.requests.filter((name) => name === read).length - reads;
+  const view = shown();
+  // The read of the stopped Run for the editor goes on alone, and a failure of it shows nothing.
+  server.release(CANCEL);
+  await expect.poll(() => server.requests.filter((name) => name === read).length).toBe(reads + after + 1);
+  await quiet();
+  expect({ open, after, view, late: shown(), unexpected: server.unexpected })
+    .toEqual({ open: 0, after: 0, view: EMPTY, late: EMPTY, unexpected: [] });
+});
+
+it("shows no failure from before `新对话` in the empty view", async () => {
+  const { server } = await messageDuringStop();
+  server.refuse.add(`GET ${P}/agent-runs/${RUN}`);
+  server.watch.last.end();
+  await expect.poll(() => shown().status).toEqual(["请求结果暂不可读取，请重新加载页面。"]);
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  expect(server.unexpected).toEqual([]);
+});
+
+it("shows the empty view of `新对话` after a reload, and sends at once while a read of the stopped Run has no answer", async () => {
+  const { server, workspace, commands, places } = await messageDuringStop();
+  const read = `GET ${P}/agent-runs/${RUN}`;
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  const reads = server.requests.filter((name) => name === read).length;
+  await workspace.reload(false, { between: async () => {
+    server.hold(CANCEL);
+    server.silent = (name) => name === read;
+  } });
+  await expect.poll(shown).toEqual(EMPTY);
+  const again = server.requests.filter((name) => name === read).length - reads;
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(commands).toEqual(["cancel", "cancel", "message"]);
+  await expect.poll(shown).toEqual({ ...WAITS, messages: [MESSAGE] });
+  expect({ again, places: places(), unexpected: server.unexpected }).toEqual({ again: 0, places: [{ kind: "new" }], unexpected: [] });
+});
+
 /** Another Conversation is in 历史对话. */
 function withOther({ server }: Page) {
   const time = "2026-11-27T09:00:00.000Z";
