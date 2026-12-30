@@ -15,7 +15,7 @@ import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 import { authorCanSend } from "./send-control.ts";
@@ -748,6 +748,27 @@ it("gives the message, its references, and its Skills back with no sentence when
       ended: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null,
         status: null },
       posts: 0 });
+  });
+
+it("gives the message, its references, and its Skills back at 停止 during the wait for the save, and the save sends nothing",
+  async () => {
+    const panel = await openPanel({ saving: true });
+    addReference();
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    await panel.type("More.");
+    await panel.click('[data-cancel-agent-run]');
+    const view = panel.view();
+    const stopped = { text: view.text, chips: view.chips, references: view.references, current: view.current,
+      status: view.status };
+    await panel.saved();
+    await settle();
+
+    expect({ stopped, posts: panel.posts.length, text: panel.view().text }).toEqual({
+      stopped: { text: "Help.\nMore.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null,
+        status: null }, posts: 0, text: "Help.\nMore." });
   });
 
 it("selects no Skill while a message waits for the save or goes to the Server, and takes its Skills at the click",
