@@ -280,7 +280,7 @@ it("goes to a search match in another Chapter, and not to the last place", async
   expect([caret(), getSelection()!.toString().length, inText(page), targetShows(page)]).toEqual([["A20", 4], 2, true, true]);
 });
 
-// The Chapter opens, and the reads of its open suggestions wait, so its candidate does not show.
+// The candidate shows from the copy at the press. The Chapter opens, and the reads of its open suggestions wait.
 it.each(["no key", "a key"])("goes to no last place before the candidate of a pressed row in another Chapter, with %s during the wait", async (key) => {
   const [READ, LIST] = [`GET ${P}/proposals/${PROPOSAL}`, openProposals(CHAPTER)];
   const page = await start((server) => {
@@ -304,9 +304,9 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
   for (const held of [READ, LIST]) page.server.release(held);
   await expect.poll(() => document.querySelector(".block-proposal-text")).not.toBeNull();
   await frames(10);
-  expect({ early, inText: inText(page), shows: targetShows(page), sent: page.server.editRequests.length })
-    // The paragraph of the candidate came into view at the click.
-    .toEqual({ early: [false, false, true], inText: key === "no key", shows: true, sent: 0 });
+  expect({ early, inText: inText(page), candidate: document.querySelector(".block-proposal-text")?.textContent, shows: targetShows(page), sent: page.server.editRequests.length })
+    // The caret is in the candidate from the open.
+    .toEqual({ early: [true, true, true], inText: true, candidate: key === "a key" ? "xFirst new." : "First new.", shows: true, sent: 0 });
 });
 
 it("leaves the view of a new Chapter at its open when the author typed more than one screen", async () => {

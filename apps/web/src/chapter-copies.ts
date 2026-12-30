@@ -1,8 +1,10 @@
 import type {
+  BlockProposalInspect,
   GetChapterResponse,
   ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readOpenProposalList } from "./open-proposal-list.ts";
+import { readProposal } from "./proposal-read-cache.ts";
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
 import type { ProjectActivityEvent } from "./editor-types.ts";
@@ -42,8 +44,17 @@ export interface ChapterCopies {
   suggestionRead(chapterId: string): (heads: readonly string[] | undefined) => void;
   /** False when the last complete list of the open suggestions of the Chapter does not have the Proposal. */
   canBeOpen(chapterId: string, proposalId: string): boolean;
-  /** Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. */
+  /**
+   * Reads the open suggestions of a Chapter, with no command, and records the list as `suggestionRead` does. It then reads
+   * each Proposal of a complete list whose Revision the copy does not have.
+   */
   readSuggestions(chapterId: string): Promise<void>;
+  /** The open suggestions of the last complete read, for the cards of an Arriving Chapter and the start of its display. */
+  suggestions(chapterId: string): readonly BlockProposalInspect[] | undefined;
+  /** Keeps all open suggestions of a Chapter, in the place of the earlier ones. */
+  keepSuggestions(chapterId: string, proposals: readonly BlockProposalInspect[]): void;
+  /** Takes each Proposal that `changed` names out, for example at the end of a decision. A read in flight keeps nothing. */
+  dropSuggestions(changed: (proposal: BlockProposalInspect) => boolean): void;
   /** The tab learned of a new or changed Proposal of the Project. */
   proposalsChanged(): void;
   /**
@@ -100,6 +111,10 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
   const noSuggestion = new Set<string>();
   // The Proposals of the last complete list of each Chapter.
   const lists = new Map<string, string>();
+  const suggestions = new Map<string, readonly BlockProposalInspect[]>();
+  // The pointer and the click can read the same Proposal at one time.
+  const proposalReads = new Map<string, Promise<BlockProposalInspect | undefined>>();
+  let drops = 0;
   const listeners = new Set<() => void>();
   let version = 0;
   const changed = () => {
@@ -146,9 +161,35 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
       lists.get(chapterId)?.split("|").some((head) => head.startsWith(`${proposalId}@`)) ?? true,
     readSuggestions(chapterId) {
       const record = copies.suggestionRead(chapterId);
-      return readOpenProposalList(scope, chapterId, baseUrl, fetchImpl).then((listed) => {
-        if (listed.kind === "listed") record(listed.complete ? listed.heads : undefined);
+      const started = drops;
+      return readOpenProposalList(scope, chapterId, baseUrl, fetchImpl).then(async (listed) => {
+        if (listed.kind !== "listed") return;
+        record(listed.complete ? listed.heads : undefined);
+        if (!listed.complete) return;
+        const earlier = suggestions.get(chapterId);
+        const read = await Promise.all(listed.locators.map((locator, index) => {
+          const head = listed.heads[index]!;
+          const known = earlier?.find(({ proposal_id, revision_id }) => head === `${proposal_id}@${revision_id}`);
+          if (known !== undefined) return known;
+          const own = proposalReads.get(head) ?? readProposal(scope, locator, baseUrl, fetchImpl)
+            .then(({ proposal }) => proposal).finally(() => { proposalReads.delete(head); });
+          proposalReads.set(head, own);
+          return own;
+        }));
+        const all = read.filter((proposal) => proposal !== undefined);
+        if (started === drops && suggestions.get(chapterId) === earlier && all.length === read.length) copies.keepSuggestions(chapterId, all);
       });
+    },
+    suggestions: (chapterId) => suggestions.get(chapterId),
+    keepSuggestions(chapterId, proposals) {
+      if (closed) return;
+      suggestions.set(chapterId, proposals);
+      changed();
+    },
+    dropSuggestions(ended) {
+      drops += 1;
+      for (const [chapterId, proposals] of suggestions) suggestions.set(chapterId, proposals.filter((proposal) => !ended(proposal)));
+      changed();
     },
     proposalsChanged() {
       epoch += 1;

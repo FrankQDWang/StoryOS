@@ -58,12 +58,13 @@ import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
-import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, pressNewChapter, saveStateWith, useArrivals }
+import { type CreateChapterAct, type ArrivalPress, type Arrivals, type ArrivingChapter, arrivingView, decisionsOn, pressNewChapter, saveStateWith, useArrivals }
   from "./arriving-chapter.tsx";
 import { createRetryPauses, type RetryPauses } from "./retry-pauses.ts";
 import {
   ArrivingEditor,
   BlockProposalDisplay,
+  NOT_SENT_SENTENCE,
 } from "./block-proposal-display.tsx";
 import type { DecisionSentenceStore, ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
@@ -1056,11 +1057,15 @@ function ProjectEditorView({
   };
   /** A selection waits for the decisions before it, and for the letters that wait for an act before them. */
   const decisionsHold = () => editorState.kind === "editor-ready"
-    && authorQueue.snapshot().entries.some((entry) => isDecision(entry) && entry.phase === "waits" || isWork(entry) && editorState.texts.waitsForAct);
+    && authorQueue.snapshot().entries.some((entry) => isDecision(entry) && entry.phase === "waits" && entry.act.chapterId !== arrivals.now()?.chapterId || isWork(entry) && editorState.texts.waitsForAct);
   /** Writes the settled base of the Chapter that the tab leaves. */
   const keepsCopy = (settled: PendingEditProjection) => {
     copies.write(currentChapterId, { title: selectedChapter.chapter.title,
       revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
+    // The page can have no read from after the last letter in a candidate.
+    const candidates = writing?.snapshot().candidates;
+    copies.dropSuggestions(({ proposal_id, operations }) => operations.some(({ operation_id, candidate_text }) =>
+      (candidates?.get(`${proposal_id}:${operation_id}`)?.text ?? candidate_text) !== candidate_text));
   };
   const switchTo = ({ chapterId, contents, editorSessionId, writing }: { chapterId: string; contents: boolean;
     editorSessionId: string; writing: EditorSessionWritingController }): Promise<boolean> => {
@@ -1293,10 +1298,23 @@ function ProjectEditorView({
     return act && pressNewChapter(act, toField);
   };
   const openWaitsRef = useRef(false);
+  // The failed opens of an Arriving Chapter with a waiting decision. It has as many tries as a command (`tryCommand`).
+  const failedOpensRef = useRef<{ of: ArrivingChapter; count: number }>(undefined);
+  const decisionNotSent = () => setShownSentence((current) => current?.text.endsWith(NOT_SENT_SENTENCE) === true ? current
+    : { text: `${current?.text ?? chapterSwitchRecoveryMessage("unavailable")}${NOT_SENT_SENTENCE}`, untilAct: current?.untilAct ?? true });
   const [, setOpenTries] = useState(0);
   // One lost answer does not take the letters off the page, so the open goes again after the pause of a save.
   const openFailed = async (missing: boolean) => {
     const shown = arrivals.now();
+    const waiting = shown === undefined ? [] : decisionsOn(authorQueue, shown.chapterId);
+    if (shown !== undefined && waiting.length > 0) {
+      const count = (failedOpensRef.current?.of === shown ? failedOpensRef.current.count : 0) + 1;
+      failedOpensRef.current = { of: shown, count };
+      if (missing || count >= 3) {
+        decisionNotSent();
+        for (const { key } of waiting) authorQueue.dropDecision(key, "not_saved");
+      }
+    }
     if (missing || shown?.hasInput() !== true) {
       choiceFails();
       // With no copy the earlier text showed, and the author can have moved the caret in it.
@@ -1542,6 +1560,8 @@ function ProjectEditorView({
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
           arriving={arriving && { ...arrivingView(arriving, editorBlocks),
+            ...shownText === undefined ? {} : { chapterId: shownText.chapterId, revisionId: copies.get(shownText.chapterId)?.revisionId,
+              suggestions: copies.suggestions(shownText.chapterId) },
             ...shownText?.selected === true ? { lastPlace: lastPlaceIn(shownText.chapterId),
               place: place?.chapterId === shownText.chapterId ? place : undefined } : {} }}
           historyControls={historyControls}
@@ -1576,6 +1596,10 @@ function ProjectEditorView({
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           sentenceStore={decisionSentenceStore}
+          suggestions={copies.suggestions(selectedChapter.chapter.chapter_id)}
+          onSuggestionsRead={(read) => { copies.keepSuggestions(selectedChapter.chapter.chapter_id, read); }}
+          onSuggestionsDrop={copies.dropSuggestions}
+          onNotSent={(chapterId) => { if (chapterName(shownTree, chapterId) !== undefined) decisionNotSent(); }}
           onSuggestionsChange={() => {
             copies.proposalsChanged();
           }}

@@ -368,7 +368,7 @@ it.each(["another tab saved before 接受", "the network lost the answer of an a
   expect(shown().map(({ below, buttons: all }) => ({ below, buttons: all }))).toEqual(shown().map(() => same));
 });
 
-it("shows no card of an earlier visit when the author comes back to the Chapter", async () => {
+it("shows no card that the author decided on when the author comes back with no answer to the list", async () => {
   const workspace = await start("another Proposal");
   await acceptedBeforeReads(workspace);
   // No read gives the candidates in the time of the visit, and none at the return.
@@ -379,9 +379,14 @@ it("shows no card of an earlier visit when the author comes back to the Chapter"
   workspace.server.derived.length = 0;
   workspace.server.refuse.add(LIST);
   workspace.server.release(LIST);
-  const back = eachFrame(() => element(OTHER) !== null);
+  const back = eachFrame(() => workspace.shown().title === "Chapter A"
+    && [element(`[data-proposal-operation-id="${FIRST_PART.operation_id}"]`), element(OTHER)].map((shown) => shown !== null));
   await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   await frames(10);
-  expect(back()).toEqual([false]);
+  expect(back()).toEqual([false, [false, true]]);
+  // The page learns of the decision of the other tab from the list.
+  workspace.server.refuse.delete(LIST);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => element(OTHER)).toBeNull();
 });
