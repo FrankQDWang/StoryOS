@@ -1,0 +1,499 @@
+{
+  "labels": {
+    "01a2c569-b954-7c72-bce6-6fee04597259": "C1",
+    "01a2c569-d33e-7271-80a2-f0d0cff36e4c": "C2",
+    "01a2c56a-61de-7d62-98bf-e2cc2833538f": "C3",
+    "01a2c56a-93b2-71a1-a805-30a4ae3750cd": "C4",
+    "01a2c56a-da0b-7a70-887d-1fcb5b9598d5": "C5",
+    "01a2c56b-07ea-7311-8c88-424552b46d27": "C6",
+    "01a2c56b-3ece-74c0-b447-3a2199b04111": "C7",
+    "01a2c56b-5f55-7661-a73b-3e63141e3656": "C8"
+  },
+  "results": [
+    {
+      "label": "C1",
+      "text": "把这一章续写到八百字。",
+      "status": "cancelled",
+      "elapsed_ms": 6464,
+      "answer": "",
+      "before": [],
+      "after": []
+    },
+    {
+      "label": "C2",
+      "text": "太长了，只写两句就好。",
+      "status": "completed",
+      "elapsed_ms": 36165,
+      "answer": "当前待处理的续写建议里，我在原文结尾后只加了两句：一句写七号门在六和八之间出现，一句写门里传来老人的话。这个建议正等你决定，我暂时无法再改动它。如果你觉得这两句还是长，请拒绝后告诉我，我可以改成更短的版本（比如“身后的墙响了一声。六和八之间，多出一扇刻着七的门。”）。",
+      "before": [],
+      "after": [
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-0344-70a2-8cfb-94ccc02b033c",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n她转身走回走廊，六和八之间的墙上多出一扇门，铜号牌上刻着七。\n钥匙还没插进去，门里传来老人的声音：“船到了，就差你一个。”",
+          "revisions": 1
+        }
+      ]
+    },
+    {
+      "label": "C3",
+      "text": "再改一版。",
+      "status": "completed",
+      "elapsed_ms": 12451,
+      "answer": "已改成更短的两句：一声门轴响，六和八之间多出刻着七的门，悬念停在这里。你可以决定是否采用这一版。",
+      "before": [
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-0344-70a2-8cfb-94ccc02b033c",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n她转身走回走廊，六和八之间的墙上多出一扇门，铜号牌上刻着七。\n钥匙还没插进去，门里传来老人的声音：“船到了，就差你一个。”",
+          "revisions": 1
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    },
+    {
+      "label": "C4",
+      "text": "把第二、三、四段各改一版，写得更紧张一点。",
+      "status": "completed",
+      "elapsed_ms": 17758,
+      "answer": "已把第二、三、四段改得更紧：进门时门自行打开，钥匙自己滑到手边，走廊里摸黑数门牌并直接跳过七号。其余文字未动，你可以逐段决定是否采用。",
+      "before": [
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没抬头，把铜钥匙推过来。钥匙滑过柜台，在她手边停住，上面刻着一个数字：七。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    },
+    {
+      "label": "C5",
+      "text": "第三段那条建议再改一版，其他的不动。",
+      "status": "completed",
+      "elapsed_ms": 11536,
+      "answer": "第三段已换成更冷一点的写法：老人停手、不看人，用两根手指把钥匙推到柜台边，数字七翻面朝上。其他建议都没有改动。",
+      "before": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没抬头，把铜钥匙推过来。钥匙滑过柜台，在她手边停住，上面刻着一个数字：七。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56a-cddc-7f51-ae97-98983c6db1fe",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 1
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人这才停手，没有看她，只用两根手指把铜钥匙推到柜台边。钥匙翻了个面，数字七朝上。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    },
+    {
+      "label": "C6",
+      "text": "再改一版。",
+      "status": "completed",
+      "elapsed_ms": 13696,
+      "answer": "第三段又改了一版：老人不答话，翻扣怀表后推出钥匙，钥匙硌到林岚指节，数字七正对着她。其他段落保持原样。",
+      "before": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人这才停手，没有看她，只用两根手指把铜钥匙推到柜台边。钥匙翻了个面，数字七朝上。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56a-fc91-7232-a676-85eb32a307c1",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 2
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56b-325a-71c0-aa52-6ede3b3254ea",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 3
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56b-325a-71c0-aa52-6ede3b3254ea",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没应声，把怀表翻扣在布上，铜钥匙随即推了过来。钥匙硌在她指节上，凉得很，那个七正对着她。",
+          "revisions": 3
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56b-325a-71c0-aa52-6ede3b3254ea",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 3
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    },
+    {
+      "label": "C7",
+      "text": "再改一版，短一点。",
+      "status": "completed",
+      "elapsed_ms": 8108,
+      "answer": "第三段已缩短成两句：老人不应声，把铜钥匙推到柜台边；钥匙停住，七朝上。其他段落未动。",
+      "before": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56b-3ea2-7e92-a0fa-2a9b3981761f",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 4
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56b-3ea2-7e92-a0fa-2a9b3981761f",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没应声，把怀表翻扣在布上，铜钥匙随即推了过来。钥匙硌在她指节上，凉得很，那个七正对着她。她没有伸手。",
+          "revisions": 4
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56b-3ea2-7e92-a0fa-2a9b3981761f",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 4
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没应声，把铜钥匙推到柜台边。\n钥匙停住，七朝上。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    },
+    {
+      "label": "C8",
+      "text": "第二段和第四段的建议也各再改一版。",
+      "status": "completed",
+      "elapsed_ms": 17792,
+      "answer": "第二段和第四段各换了一版：第二段让老人直接盯着她、手压在停表上；第四段用身后地板声后门牌直接跳到八号来制造紧张。第三段和其他部分未动。",
+      "before": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "她的手刚碰到门，门就开了。柜台后面坐着一个老人，捏着块旧布，一遍一遍擦一只早就停了的怀表。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没应声，把铜钥匙推到柜台边。\n钥匙停住，七朝上。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56b-5373-77f1-817a-aafe02606c25",
+          "kind": "replacement",
+          "text": "走廊里没有灯。她扶着墙数门牌，四、五、六——再过去，是八。没有七号房。",
+          "revisions": 5
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ],
+      "after": [
+        {
+          "paragraph": 2,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde1-7d30-ba8a-21d946f661e1",
+          "block": "018f0000-0000-7001-8000-950d9ed6000c",
+          "revision": "01a2c56b-9496-7041-a128-69f05a66756a",
+          "kind": "replacement",
+          "text": "门没锁，她一推就开。柜台后，老人盯着她，手里的布还压在那只停走的怀表上。",
+          "revisions": 6
+        },
+        {
+          "paragraph": 3,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde2-7790-b17d-cf293b015037",
+          "block": "018f0000-0000-7001-8000-950d9ed6000d",
+          "revision": "01a2c56b-9496-7041-a128-69f05a66756a",
+          "kind": "replacement",
+          "text": "“只住一晚。”她说。老人没应声，把铜钥匙推到柜台边。\n钥匙停住，七朝上。",
+          "revisions": 6
+        },
+        {
+          "paragraph": 4,
+          "proposal": "01a2c56a-cddc-7f51-ae97-988e53f14e5d",
+          "operation": "01a2c56a-cde3-7e43-937f-8979544301e3",
+          "block": "018f0000-0000-7001-8000-950d9ed6000e",
+          "revision": "01a2c56b-9496-7041-a128-69f05a66756a",
+          "kind": "replacement",
+          "text": "走廊很暗。她数着门牌往前走，四、五、六。\n身后的地板响了一下。她再抬头，眼前是八号。",
+          "revisions": 6
+        },
+        {
+          "paragraph": 6,
+          "proposal": "01a2c56a-0344-70a2-8cfb-94bf11719502",
+          "operation": "01a2c56a-034e-76e1-b7a0-82163eea9c05",
+          "block": "018f0000-0000-7001-8000-950d9ed60010",
+          "revision": "01a2c56a-888c-7902-98ff-694ed4079bbf",
+          "kind": "replacement",
+          "text": "窗外传来一声船笛。林岚握紧钥匙，忽然想起来，今天晚上港口没有别的船。\n走廊里传来一声门轴响。\n她回头，六和八之间多了一扇门，铜号牌刻着七。",
+          "revisions": 2
+        }
+      ]
+    }
+  ]
+}
