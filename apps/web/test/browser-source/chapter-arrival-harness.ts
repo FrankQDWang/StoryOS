@@ -213,6 +213,10 @@ export function arrivalServer() {
     acceptRuns: false, admitRuns: false, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
+    /** The Runs before the last one that `admitRuns` admitted. */
+    earlierRuns: new Map<string, { run_id: string; status: AgentRunStatus } & Record<string, unknown>>(),
+    /** The answer of each next 停止 that is not the one of a Server that gets it and can do it. */
+    cancelAnswers: [] as ("lost" | "refused")[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
     derived: [] as (readonly [proposalId: string, revisionId: string, chapterId?: string])[],
     /** The answer of an Acceptance has no state of the Editor Session, so the page opens the Project again. */
@@ -800,22 +804,40 @@ export function arrivalServer() {
         answered: [...server.answered] });
       if (!server.admitRuns) return new Promise<Response>(() => {});
       // As the Server answers: the correlation ID of the request, and one Run and Conversation in each field.
-      const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
-      const conversation = agentRunFixture.conversation_id;
+      const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string;
+        conversation: { conversation_id?: string } };
+      const conversation = input.conversation.conversation_id
+        ?? (server.run === undefined ? agentRunFixture.conversation_id : uuidV7(crypto));
+      if (server.run !== undefined) server.earlierRuns.set(server.run.run_id, server.run);
       const runId = server.runIds.shift() ?? RUN;
       server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" },
-        started_at: new Date().toISOString() };
+        conversation_id: conversation, started_at: new Date().toISOString() };
       return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
         project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
         operation_ref: { kind: "agent_run", run_id: runId },
         effect: { ...createRunFixture.effect, run_id: runId, conversation_id: conversation } }, 202);
     }
-    if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
-    // The fake applies a cancellation of the Run.
-    if (server.run !== undefined && name === `POST ${P}/agent-runs/${server.run.run_id}/cancel`) {
-      server.run = { ...server.run, status: "cancelled" };
-      return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
-        effect: { ...cancelFixture.effect, run_id: server.run.run_id } });
+    for (const run of [...server.run === undefined ? [] : [server.run], ...server.earlierRuns.values()]) {
+      if (name === `GET ${P}/agent-runs/${run.run_id}`) {
+        return server.refuse.has(name) ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable",
+          message: "Not found." }, 404) : jsonResponse(run);
+      }
+      if (name !== `POST ${P}/agent-runs/${run.run_id}/cancel`) continue;
+      const answer = server.cancelAnswers.shift();
+      if (answer === "lost") throw new TypeError("Failed to fetch");
+      if (answer === "refused") {
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+      }
+      // As on the Server, a Run that ended stays as it is, and a repeat gets the answer of the first try.
+      const ended = !["queued", "claimed", "paused", "cancelled"].includes(run.status);
+      const timeline = run.timeline as { kind: string; subrun?: { state: string } }[] | undefined;
+      const after = ended ? run : { ...run, status: "cancelled" as const, ...timeline === undefined ? {} : {
+        timeline: timeline.map((item) => item.subrun?.state === "working" ? { ...item, subrun: { ...item.subrun, state: "stopped" } } : item) } };
+      if (run === server.run) server.run = after;
+      else server.earlierRuns.set(run.run_id, after);
+      return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope,
+        ...ended ? { result: "conflicted" } : {} },
+        effect: ended ? { kind: "conflicted", reason: "terminal_run" } : { ...cancelFixture.effect, run_id: run.run_id } });
     }
     // The fake retains a steering input as the Server does (agent_run_steering.rs): the Run read has it as the last
     // item of the Run Timeline, and no RunStep read it.

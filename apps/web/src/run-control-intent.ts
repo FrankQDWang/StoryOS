@@ -20,15 +20,28 @@ export type RunControlIntent = Target & (
     readKeys?: string[] }
 );
 
+/** The sentences after a run control: a refusal, a Run that ended before it, and a failed read of the Run after it. */
+export const CONTROL_REFUSED_SENTENCE = "这次操作未被接收。请检查当前任务和写作权限。";
+export const CONTROL_LATE_SENTENCE = "任务已结束，这次操作未执行。";
+export const CONTROL_UNREAD_SENTENCE = "操作已确认，任务状态暂不可读取。请稍后检查。";
+
 export function runControlKey(scope: ProjectScope) {
   return `run_control:${scope.owner_user_id}:${scope.project_id}`;
 }
 
-export function readRunControl(scope: ProjectScope): RunControlIntent | undefined {
+export function readRunControl(scope: ProjectScope, storage: Pick<Storage, "getItem"> | undefined = globalThis.sessionStorage)
+  : RunControlIntent | undefined {
   try {
-    const raw = globalThis.sessionStorage?.getItem(runControlKey(scope));
-    if (!raw) return undefined;
-    const intent = JSON.parse(raw) as RunControlIntent;
+    return runControlOf(JSON.parse(storage?.getItem(runControlKey(scope)) ?? "null"), scope);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The valid run control of a stored `value` of this Project. */
+export function runControlOf(value: unknown, scope: ProjectScope): RunControlIntent | undefined {
+  try {
+    const intent = value as RunControlIntent;
     if (intent.scope?.owner_user_id !== scope.owner_user_id || intent.scope.project_id !== scope.project_id
       || typeof intent.runId !== "string" || typeof intent.conversationId !== "string"
       || typeof intent.idempotencyKey !== "string") return undefined;

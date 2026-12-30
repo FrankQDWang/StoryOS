@@ -14,6 +14,9 @@ import {
 import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { createRunStops, type RunStops, type StopAnswer } from "./run-stops.ts";
+import { CONTROL_LATE_SENTENCE, CONTROL_REFUSED_SENTENCE, CONTROL_UNREAD_SENTENCE } from "./run-control-intent.ts";
+import { historicalAcknowledgementUnavailable, HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { createMessageSends, readStoppedMessage, type RunIds, type SendEnd, type StoppedMessage, type StoppedRun }
   from "./message-send.ts";
 import { untilAnswered } from "./command-tries.ts";
@@ -256,8 +259,10 @@ export interface AssistantRequestRecord {
   runControl(runId?: string): RunControl;
   /** Tells the record whether a run control of the composer waits for its answer or holds a message. */
   holdControl(held: boolean): void;
-  /** Tells the record that the author stopped the Run `runId`, or with `undefined`, that the Server refused that. */
-  runStopped(runId: string | undefined): void;
+  /** 停止 of the Run `run`. */
+  stopRun(run: RunIds): void;
+  /** Goes on with each 停止 of an earlier page view. */
+  goOnWithStops(): void;
   /** Keeps the labels and the references of a retained Steering Input in the record. */
   retainGuidance(steeringInputId: string, labels: string[], references: SelectionReference[]): void;
   setStatus(status: string): void;
@@ -479,8 +484,6 @@ type State = {
   openFailed: boolean;
   /** True while a run control of the composer waits for its answer or holds a message to send again. */
   controlHeld: boolean;
-  /** The Run that the author stopped, until the page has its end. */
-  stoppedRun: string | undefined;
   stopped?: RequestSnapshot["stopped"];
 };
 
@@ -497,8 +500,14 @@ const unresolved = (state: State) => {
     && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
 };
 /** True while the shown Run works only because its end after 停止 did not come yet. */
-const stopping = (state: State) => unresolved(state) && state.reference?.conversationChoice === undefined
-  && state.stoppedRun !== undefined && state.reference?.runId === state.stoppedRun;
+const stopping = (state: State, stops: Pick<RunStops, "has">) => unresolved(state)
+  && state.reference?.conversationChoice === undefined && stops.has(state.reference?.runId);
+/** The turn before a message that waits shows the present state of its Run. */
+const withPresentRun = (send: ShownSend, { reference, run }: State): ShownSend => {
+  const last = send.history?.at(-1);
+  return run === undefined || last?.runId !== run.run_id || reference?.runId !== run.run_id ? send
+    : { ...send, history: [...send.history!.slice(0, -1), exchangeOf(reference, run, run.conversation_id)] };
+};
 /**
  * True when the shown path ends at a settled Run of the shown Conversation, and no step works.
  * A turn whose next version gets the same refusal has no 重新生成.
@@ -523,10 +532,11 @@ const stoppable = (state: State) => state.trying || (state.shownSend !== undefin
 /** True while the record refuses `新对话` and a selection: its Run works, or its Run read has no answer yet. */
 const exitsLocked = (state: State) => unresolved(state) && !stoppable(state);
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
-const snapshotOf = (state: State): RequestSnapshot => {
+const snapshotOf = (state: State, stops: Pick<RunStops, "has">): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
-  return { reference, shownSend, run: recordRun(state), textGrew: state.run !== undefined && state.textGrew,
-    answer: state.answer.place, sending, stoppable: stoppable(state), stopping: stopping(state), opening, openFailed,
+  return { reference, shownSend: shownSend && withPresentRun(shownSend, state), run: recordRun(state),
+    textGrew: state.run !== undefined && state.textGrew,
+    answer: state.answer.place, sending, stoppable: stoppable(state), stopping: stopping(state, stops), opening, openFailed,
     unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state), stopped: state.stopped,
@@ -568,12 +578,13 @@ export function createAssistantRequestRecord({
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
     answer: { place: 0 }, status: "",
     failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
-    stoppedRun: undefined,
     // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
     stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };
   // True after the first change of the memory. Before it, `start` takes a stored record that changed.
   let changed = false;
-  let shown: RequestSnapshot = snapshotOf(state);
+  const stops = createRunStops({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network: page, ending: ending.signal,
+    reportError, onAnswer: (run, answer) => stopAnswered(run, answer) });
+  let shown: RequestSnapshot = snapshotOf(state, stops);
   const listeners = new Set<() => void>();
   // The number of the last Conversation selection. A later selection and the end of the module win.
   let selection = 0;
@@ -637,15 +648,15 @@ export function createAssistantRequestRecord({
   const set = (next: Partial<State>) => {
     if (closed) return;
     changed = true;
-    if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
+    // The empty view of 新对话 keeps the identity of its record, and it follows no Run.
+    if ("reference" in next && (next.reference?.correlationId !== follow?.correlationId
+      || next.reference?.conversationChoice === "new")) {
       follow?.follow.close();
       follow = undefined;
     }
     state = { ...state, ...next };
-    if (state.run !== undefined && settledRun(state.run) && state.run.run_id === state.stoppedRun) {
-      state = { ...state, stoppedRun: undefined };
-    }
-    shown = snapshotOf(state);
+    if (state.run !== undefined && settledRun(state.run)) stops.ended(state.run.run_id);
+    shown = snapshotOf(state, stops);
   };
   const change = (next: Partial<State>) => {
     if (closed) return;
@@ -716,6 +727,7 @@ export function createAssistantRequestRecord({
       return run;
     }, { fetchImpl, signal: ending.signal, timers, network: page });
     if (read === undefined || "error" in read) return;
+    if (settledRun(read.answer)) stops.ended(runId);
     showInHistory(read.answer);
     await showProposals(scope, read.answer, () => !closed);
   };
@@ -1080,6 +1092,29 @@ export function createAssistantRequestRecord({
       change({ sending: false });
     } });
 
+  /** The sentence of a run control shows in place of the one of its failed Run read. */
+  const yieldedFailure = () => ({ failure: state.failure && { ...state.failure, yielded: true as const } });
+  const stopAnswered = async (run: RunIds, answer: StopAnswer) => {
+    const isShown = () => state.opening === undefined && state.reference?.conversationChoice === undefined
+      && state.reference?.runId === run.run_id;
+    if (typeof answer === "object") {
+      change(isShown() ? { status: historicalAcknowledgementUnavailable(answer.refusal)
+        ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : CONTROL_REFUSED_SENTENCE } : {});
+      return;
+    }
+    const outcome = isShown() ? await followOf(state.reference).read("fresh") : "none";
+    if (closed) return;
+    if (!isShown()) {
+      // The author left the Run, which can have changed a suggestion before its end.
+      if (stops.has(run.run_id)) await readStoppedRun(run);
+      return;
+    }
+    // A message that waits for this Run tells nothing about 停止.
+    const waits = held !== undefined || state.sending;
+    if (outcome === "failure") change({ ...yieldedFailure(), ...waits ? {} : { status: CONTROL_UNREAD_SENTENCE } });
+    else if (answer === "conflicted" && !waits) change({ status: CONTROL_LATE_SENTENCE });
+  };
+
   /** The author ends a message that waits for the save, or a send with no answer. */
   const endByAuthor = (cause: "stopped" | "left") => {
     if (closed || sends.end({ cause }) || held === undefined) return;
@@ -1156,7 +1191,7 @@ export function createAssistantRequestRecord({
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       sends.start();
-      if (state.reference === undefined) {
+      if (state.reference === undefined || state.reference.conversationChoice === "new") {
         storedReadDone = true;
         openAddress();
         if (taken) publish();
@@ -1206,7 +1241,7 @@ export function createAssistantRequestRecord({
     send,
     stop: () => endByAuthor("stopped"),
     hold(input) {
-      if (closed || state.sending || state.opening !== undefined || (unresolved(state) && !stopping(state))
+      if (closed || state.sending || state.opening !== undefined || (unresolved(state) && !stopping(state, stops))
         || (input.regenerate === true ? !regenerable(state) : input.message.length === 0)) {
         return undefined;
       }
@@ -1242,7 +1277,8 @@ export function createAssistantRequestRecord({
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
       } else {
         const { branchedFrom: _branch, ...kept } = reference;
-        keep({ ...kept, conversationChoice: "new" }, { status: "", shownSend: undefined });
+        keep({ ...kept, conversationChoice: "new" },
+          { run: undefined, status: "", failure: undefined, shownSend: undefined });
       }
     },
     branch(runId) {
@@ -1258,7 +1294,6 @@ export function createAssistantRequestRecord({
     },
     runControl(runId) {
       const from = mark();
-      const conversationId = state.reference?.runId === runId ? state.reference?.conversationId : undefined;
       // A control of a Run is of the record only while the record shows that Run with no choice: a branch view and the
       // empty view of 新对话 take none.
       const own = () => shows(from) && (runId === undefined
@@ -1269,12 +1304,8 @@ export function createAssistantRequestRecord({
         // A run control gets a Run read that started after its command. After a failed read, its sentence about the
         // message shows in place of the failure sentence until the next outcome of the follow.
         refresh: async () => {
-          if (!own() && runId !== undefined && runId === state.stoppedRun && conversationId !== undefined) {
-            // The author left the stopped Run, which can have changed a suggestion before its end.
-            void readStoppedRun({ run_id: runId, conversation_id: conversationId }).catch(reportError);
-          }
           if (!own() || await followOf(state.reference).read("fresh") !== "failure") return;
-          change({ failure: state.failure && { ...state.failure, yielded: true } });
+          change(yieldedFailure());
           throw new Error("The Run read after the run control failed.");
         },
       };
@@ -1282,7 +1313,17 @@ export function createAssistantRequestRecord({
     holdControl(held) {
       if (!closed && state.controlHeld !== held) change({ controlHeld: held });
     },
-    runStopped: (runId) => change({ stoppedRun: runId }),
+    stopRun(run) {
+      if (closed) return;
+      stops.stop(run);
+      // The live line tells of 停止.
+      change({ status: "" });
+    },
+    goOnWithStops() {
+      if (closed) return;
+      stops.start();
+      change({});
+    },
     retainGuidance(steeringInputId, labels, references) {
       const latest = state.reference;
       if (closed || latest === undefined || (labels.length === 0 && references.length === 0)) return;

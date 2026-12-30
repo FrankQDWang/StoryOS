@@ -161,10 +161,10 @@ function timelineParts(run: ShownRun, skillName: (name: string) => string): Time
  * The parts of the work of `run` in the order of its Run Timeline (the UI standards give the form). After the Run
  * settles, a group has only its done Tool Uses, and the read of an entry that the answer used is in the memory line
  * (ADR 0131). The keys of a group come from its steps before that filter, so an open group stays open at the end. A
- * Skill load has the name `skillName` of its Skill.
+ * Skill load has the name `skillName` of its Skill. With `asEnded`, the work of a Run after 停止 is as after its end.
  */
-export function workParts(run: ShownRun, skillName: (name: string) => string): WorkPart[] {
-  const settled = settledRun(run);
+export function workParts(run: ShownRun, skillName: (name: string) => string, asEnded = false): WorkPart[] {
+  const settled = asEnded || settledRun(run);
   const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
   const shown = (item: WorkStep | WorkNote) => !settled || item.kind !== "tool_use" || (item.use.state === "done"
     && !(item.use.kind === "memory_read" && item.use.memory_entry_id !== undefined && used.has(item.use.memory_entry_id)));
@@ -184,7 +184,9 @@ export function workParts(run: ShownRun, skillName: (name: string) => string): W
       parts.push(part.kind === "input" ? part : { kind: "note", note: part });
       continue;
     }
-    items.push(part);
+    // The end of the Run after 停止 stops its Subruns.
+    items.push(settled && !settledRun(run) && part.kind === "subrun" && part.subrun.state === "working"
+      ? { ...part, subrun: { ...part.subrun, state: "stopped" } } : part);
   }
   close();
   return parts;

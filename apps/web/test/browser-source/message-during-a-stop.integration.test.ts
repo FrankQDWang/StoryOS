@@ -1,328 +1,413 @@
-import { act, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
-import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
-import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
-import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import { composerPortOf } from "../../src/composer-port.ts";
-import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
-import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { composerPortOf, takeKeptTexts } from "../../src/composer-port.ts";
+import { clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
+import "../support/short-poll.ts";
+import { messageField, send, sendMessage } from "./assistant-workspace.ts";
+import { AUTHOR_EDITS, JUMP, LOCATION, P, PROPOSAL, RUN, RUN_START, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // A message that the author sends while 停止 of a Run has no answer (docs/design/ui-standards.md, "Composer").
-const RUN = "018f0000-0000-7001-8000-000000000d71";
-const NEXT_RUN = createFixture.effect.run_id;
-const CONVERSATION = agentRunFixture.conversation_id;
-const OTHER = "018f0000-0000-7001-8000-000000000d61";
-const OTHER_RUN = "018f0000-0000-7001-8000-000000000d62";
+useArrivalWorkspace();
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
-const PREFIX = `/api/v1/projects/${PROJECT}`;
+beforeEach(() => {
+  takeKeptTexts(scope);
+  clearDraftReferences(scope, draftEntries(scope).map((entry) => entry.key));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+const id = (suffix: string) => `018f0000-0000-7001-8000-000000${suffix}`;
+const NEXT_RUN = id("010b01");
+// Another Conversation with one completed Run.
+const [OTHER, OTHER_RUN] = [id("010b02"), id("000b03")];
+const DECISION = id("010b04");
+const CANCEL = `POST ${P}/agent-runs/${RUN}/cancel`;
+const FIRST = "帮我看看这一段。";
 const MESSAGE = "换个写法。";
 const PROCESSING = "正在处理…";
 const STOPPING = "正在停止…";
 
-type Save = "saved" | "saving" | "not saved";
-const SAVE = { saved: { canSubmit: true, waitsForSave: false }, saving: { canSubmit: false, waitsForSave: true },
-  "not saved": { canSubmit: false, waitsForSave: false } };
-/** The answer of the Server to 停止. `conflicted`: the Run ended by itself. `lost`: no answer comes. */
-type Answer = "cancelled" | "conflicted" | "refused" | "lost";
+const panel = () => document.querySelector<HTMLElement>("[data-writing-assistant]")!;
+const control = () => panel().querySelector<HTMLButtonElement>(".composer-actions button");
+const named = (name: string) => panel().querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+const texts = (selector: string, root: Element = panel()) => [...root.querySelectorAll(selector)].map((element) => element.textContent);
+const shown = () => ({ field: messageField().value, control: control()?.getAttribute("aria-label") ?? null,
+  lines: [...panel().querySelectorAll(".work-live")].map((line) => (line.querySelector(".work-text") ?? line).textContent),
+  status: texts("[role=status]"), messages: texts(".assistant-author-message") });
+const first = () => panel().querySelector(`[data-assistant-history-run="${RUN}"]`)!;
 
-const closers: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  while (closers.length > 0) await closers.pop()!();
-  vi.useRealTimers();
-});
-
-/** The panel on the Run `RUN` that works. Each answer to 停止 waits for `answer`. */
-async function openPanel() {
-  seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER,
-    correlationId: "018f0000-0000-7001-8000-000000000d72", idempotencyKey: "018f0000-0000-7001-8000-000000000d73",
-    runId: RUN, conversationId: CONVERSATION });
-  let status = "claimed";
-  // The Conversation of the message.
-  let conversationId = CONVERSATION;
-  let save: Save = "saved";
-  const cancels: Array<(answer: Answer) => void> = [];
-  const commands: string[] = [];
-  const conversations: unknown[] = [];
-  const messages: string[] = [];
-  const unexpected: string[] = [];
-  const watch = runWatchFake();
-  const runOf = (runId: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId,
-    conversation_id: runId === OTHER_RUN ? OTHER : runId === NEXT_RUN ? conversationId : CONVERSATION,
-    status: runId === RUN ? status : runId === NEXT_RUN ? "queued" : "completed", decision: { kind: "absent" },
-    original_result_retrieval: { kind: "absent" }, unknown_create_successor: { kind: "absent" } });
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const request = `${init?.method ?? "GET"} ${path}`;
-    if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
-    if (request === `GET ${PREFIX}/conversations`) return jsonResponse({ ...listFixture, project_scope: scope,
-      completeness: "complete", conversations: [{ conversation_id: OTHER, label: "另一个对话",
-        first_run_created_at: "2026-11-27T09:00:00.000Z", newest_run_created_at: "2026-11-27T09:00:00.000Z",
-        newest_run_status: "completed" }] });
-    if (request === `GET ${PREFIX}/conversations/${OTHER}`) return jsonResponse({ ...conversationFixture,
-      project_scope: scope, conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN,
-        author_message: "另一个问题", chapter_id: CHAPTER, status: "completed", created_at: "2026-11-27T09:30:00.000Z",
-        decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] });
-    for (const runId of [RUN, NEXT_RUN, OTHER_RUN]) {
-      if (request === `GET ${PREFIX}/agent-runs/${runId}`) return jsonResponse(runOf(runId));
-      if (request === `GET ${PREFIX}/agent-runs/${runId}/watch` && runId !== OTHER_RUN) return watch.answer(init);
-    }
-    if (request === `POST ${PREFIX}/agent-runs/${RUN}/cancel`) {
-      commands.push("cancel");
-      const answer = await new Promise<Answer>((resolve) => { cancels.push(resolve); });
-      if (answer === "lost") throw new TypeError("Failed to fetch");
-      if (answer === "refused") return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable",
-        message: "No." }, 404);
-      status = answer === "cancelled" ? "cancelled" : "completed";
-      return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt,
-        project_scope: scope, result: answer === "cancelled" ? cancelFixture.receipt.result : "conflicted" },
-      effect: answer === "cancelled" ? { ...cancelFixture.effect, run_id: RUN }
-        : { kind: "conflicted", reason: "terminal_run" } });
-    }
-    if (request === `POST ${PREFIX}/agent-runs`) {
-      commands.push("message");
-      const sent = (JSON.parse(String(init?.body)) as { create_agent_run_input: {
-        conversation: { conversation_id?: string }; author_message: { text: string } } }).create_agent_run_input;
-      conversations.push(sent.conversation);
-      messages.push(sent.author_message.text);
-      conversationId = sent.conversation.conversation_id ?? createFixture.effect.conversation_id;
-      return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: conversationId,
-        effect: { ...createFixture.effect, conversation_id: conversationId } }, 202);
-    }
-    // A steering input of the stopped Run comes here.
-    unexpected.push(request);
-    throw new Error(`Unexpected request ${request}`);
-  };
-  const panel = openPanelHost();
-  const { host } = panel;
-  closers.push(async () => {
-    await panel.close();
-    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
-  });
-  const render = async (next: Save = save) => {
-    save = next;
-    await act(async () => {
-      panel.root.render(createElement(WritingAssistantPanel, { collapsed: false, context: { scope, chapterId: CHAPTER,
-        ...SAVE[save], baseUrl: location.origin, fetchImpl, cryptoImpl: crypto } }));
-    });
-    await settle();
-  };
-  await render();
-  const field = () => host.querySelector("textarea")!;
-  const control = () => host.querySelector<HTMLButtonElement>(".composer-actions button");
-  const click = async (element: Element | null) => {
-    await act(async () => { (element as HTMLElement).click(); });
-    await settle();
-  };
-  const result = {
-    host, render, click, commands, conversations, messages, watch,
-    type: async (text: string) => {
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
-        field().dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    },
-    enter: async () => {
-      await act(async () => {
-        field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      });
-      await settle();
-    },
-    press: () => click(control()),
-    named: (name: string) => click(host.querySelector(`button[aria-label="${name}"]`)),
-    /** Gives the oldest 停止 request that waits its answer. */
-    answer: async (answer: Answer) => {
-      await act(async () => { cancels.shift()!(answer); });
-      await settle();
-    },
-    /** The Run ends, and the Run Watch tells it. */
-    runEnds: async () => {
-      status = "completed";
-      await act(async () => { watch.last.send(runOf(RUN)); });
-      await settle();
-    },
-    reload: async () => {
-      await panel.reload();
-      await render();
-    },
-    view: () => ({
-      field: field().value,
-      control: control()?.getAttribute("aria-label") ?? null,
-      lines: [...host.querySelectorAll(".work-live")]
-        .map((line) => (line.querySelector(".work-text") ?? line).textContent),
-      status: [...host.querySelectorAll("[role=status]")].map((line) => line.textContent),
-      messages: [...host.querySelectorAll(".assistant-author-message")].map((message) => message.textContent),
-    }),
-  };
-  return result;
+/** The workspace with the Run `RUN` that works. The first 停止 of it waits for `release(CANCEL)`. */
+async function works(options: Parameters<typeof sendMessage>[0] = {}) {
+  const { workspace, give } = await sendMessage({ runIds: [RUN, NEXT_RUN], message: FIRST, ...options });
+  const { server } = workspace;
+  await expect.poll(() => control()?.getAttribute("aria-label")).toBe("停止");
+  server.hold(CANCEL);
+  return { workspace, server, give,
+    /** Each command about a Run after the first message, in the order of the page. */
+    commands: () => server.requests.filter((name) => name.startsWith(`POST ${P}/agent-runs`)).slice(1)
+      .map((name) => name === RUN_START ? "message" : name.split("/").at(-1)),
+    places: () => server.runRequests.slice(1).map(({ body }) =>
+      (body.create_agent_run_input as { conversation: object }).conversation),
+    stop: async () => {
+      control()!.click();
+      await expect.poll(() => server.isHeld(CANCEL)).toBe(true);
+    } };
 }
 
 /** 停止 of the Run, then the message with Enter, with no answer to 停止. */
-async function messageDuringStop() {
-  const panel = await openPanel();
-  await panel.press();
-  await panel.type(MESSAGE);
-  await panel.enter();
-  return panel;
+async function messageDuringStop(options?: Parameters<typeof sendMessage>[0]) {
+  const page = await works(options);
+  await page.stop();
+  await send(MESSAGE);
+  await expect.poll(shown).toEqual(WAITS);
+  return page;
 }
-
-const FIRST = "帮我看看这一段。";
-const AFTER = { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN };
+const AFTER = { kind: "existing", conversation_id: agentRunFixture.conversation_id, after_run_id: RUN };
 const WAITS = { field: "", control: "停止", lines: [PROCESSING], status: [], messages: [FIRST, MESSAGE] };
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 it("shows one live line from the press of 停止 to the end of the Run, and the arrow for a text", async () => {
-  const panel = await openPanel();
-  const works = panel.view();
-  await panel.press();
-  const stops = panel.view();
-  await panel.type(MESSAGE);
-  const typed = panel.view();
-  await panel.answer("cancelled");
+  const { server, stop, commands } = await works();
   const now = { field: "", control: null, status: [], messages: [FIRST] };
-
-  expect({ works, stops, typed, ended: panel.view(), commands: panel.commands }).toEqual({
-    works: { ...now, control: "停止", lines: [PROCESSING] }, stops: { ...now, lines: [STOPPING] },
-    typed: { ...now, field: MESSAGE, control: "发送", lines: [STOPPING] },
-    ended: { ...now, field: MESSAGE, control: "发送", lines: [], status: ["任务已取消。"] }, commands: ["cancel"] });
+  await expect.poll(shown).toEqual({ ...now, control: "停止", lines: [PROCESSING] });
+  await stop();
+  await expect.poll(shown).toEqual({ ...now, lines: [STOPPING] });
+  await userEvent.fill(messageField(), MESSAGE);
+  await expect.poll(shown).toEqual({ ...now, field: MESSAGE, control: "发送", lines: [STOPPING] });
+  server.release(CANCEL);
+  await expect.poll(shown).toEqual({ ...now, field: MESSAGE, control: "发送", lines: [], status: ["任务已取消。"] });
+  expect({ commands: commands(), unexpected: server.unexpected }).toEqual({ commands: ["cancel"], unexpected: [] });
 });
 
-it.each<[string, (panel: Awaited<ReturnType<typeof openPanel>>) => Promise<void>, string[]]>([
-  ["the Server cancelled the Run", (panel) => panel.answer("cancelled"), ["cancel"]],
-  ["the Run ended by itself before 停止", (panel) => panel.answer("conflicted"), ["cancel"]],
-  ["the Run Watch tells the end before the answer of 停止", (panel) => panel.runEnds(), ["cancel"]],
-])("keeps a message in its turn during 停止, and sends it after the Run when %s", async (_, end, before) => {
-  const panel = await messageDuringStop();
-  const during = { view: panel.view(), commands: [...panel.commands] };
-  await end(panel);
-  const { lines, status, messages, field } = panel.view();
+type Page = Awaited<ReturnType<typeof works>>;
+it.each<[string, (page: Page) => void]>([
+  ["the Server cancelled the Run", ({ server }) => server.release(CANCEL)],
+  ["the Run ended by itself before 停止", ({ server }) => {
+    server.run = { ...server.run!, status: "completed" };
+    server.release(CANCEL);
+  }],
+  ["the Run Watch tells the end before the answer of 停止", ({ give }) => give({ status: "completed" })],
+])("keeps a message in its turn during 停止, and sends it after the Run when %s", async (_, end) => {
+  const page = await messageDuringStop();
+  const before = page.commands();
+  end(page);
+  await expect.poll(page.commands).toEqual(["cancel", "message"]);
+  await expect.poll(shown).toEqual(WAITS);
+  expect({ before, places: page.places(), unexpected: page.server.unexpected })
+    .toEqual({ before: ["cancel"], places: [AFTER], unexpected: [] });
+});
 
-  expect({ during, commands: panel.commands, sent: panel.messages, conversations: panel.conversations, lines, status, messages, field })
-    .toEqual({ during: { view: WAITS, commands: before }, commands: [...before, "message"], sent: [MESSAGE],
-      conversations: [AFTER], lines: [PROCESSING], status: [], messages: [FIRST, MESSAGE], field: "" });
+// The end of the Run completes 停止, also when no answer to it comes.
+it.each<[string, (page: Page) => Promise<void>, string[]]>([
+  ["the Run Watch told the end of the stopped Run", async ({ give }) => { give({ status: "completed" }); }, [FIRST, MESSAGE]],
+  ["新对话", async () => {
+    named("新对话").click();
+    await expect.poll(() => shown().field).toBe(MESSAGE);
+    messageField().focus();
+    await userEvent.keyboard("{Enter}");
+  }, [MESSAGE]],
+])("gives the next Run its square and its steering input after %s, with no answer to 停止", async (_, leave, messages) => {
+  const page = await messageDuringStop();
+  const { server, commands } = page;
+  await leave(page);
+  await expect.poll(() => server.requests).toContain(`GET ${P}/agent-runs/${NEXT_RUN}/watch`);
+  await expect.poll(shown).toEqual({ ...WAITS, messages });
+  await send("短一点。");
+  await expect.poll(commands).toEqual(["cancel", "message", "steering-inputs"]);
+  await expect.poll(() => control()?.getAttribute("aria-label")).toBe("停止");
+  control()!.click();
+  await expect.poll(() => server.run!.status).toBe("cancelled");
+  server.release(CANCEL);
+  await quiet();
+  expect({ commands: commands(), unexpected: server.unexpected })
+    .toEqual({ commands: ["cancel", "message", "steering-inputs", "cancel"], unexpected: [] });
 });
 
 it("gives the message back when the Server refuses 停止, because the Run works on", async () => {
-  const panel = await messageDuringStop();
-  await panel.answer("refused");
-
-  expect({ view: panel.view(), commands: panel.commands }).toEqual({ view: { field: MESSAGE, control: "发送",
-    lines: [PROCESSING], status: ["这次操作未被接收。请检查当前任务和写作权限。"], messages: [FIRST] }, commands: ["cancel"] });
+  const { server, commands } = await messageDuringStop();
+  server.cancelAnswers.push("refused");
+  server.release(CANCEL);
+  await expect.poll(shown).toEqual({ field: MESSAGE, control: "发送", lines: [PROCESSING],
+    status: ["这次操作未被接收。请检查当前任务和写作权限。"], messages: [FIRST] });
+  expect({ commands: commands(), unexpected: server.unexpected }).toEqual({ commands: ["cancel"], unexpected: [] });
 });
 
 it("waits through a lost answer of 停止, tells of it after 30 s, and then sends the message", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const panel = await messageDuringStop();
-  await panel.answer("lost");
-  await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
-  await settle();
-  const early = panel.view().lines;
-  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-  await settle();
-  const late = panel.view();
-  await panel.answer("cancelled");
-
-  expect({ early, late, commands: panel.commands, conversations: panel.conversations }).toEqual({ early: [PROCESSING],
-    late: { ...WAITS, lines: ["暂时连不上，连上后会自动发出。"] }, commands: ["cancel", "cancel", "message"],
-    conversations: [AFTER] });
+  const { server, commands, places } = await messageDuringStop();
+  server.cancelAnswers.push("lost");
+  server.release(CANCEL);
+  server.hold(CANCEL);
+  await vi.advanceTimersByTimeAsync(28_000);
+  const early = shown();
+  await vi.advanceTimersByTimeAsync(3_000);
+  await expect.poll(shown).toEqual({ ...WAITS, lines: ["暂时连不上，连上后会自动发出。"] });
+  server.release(CANCEL);
+  await expect.poll(commands).toEqual(["cancel", "cancel", "message"]);
+  expect({ early, places: places(), unexpected: server.unexpected }).toEqual({ early: WAITS, places: [AFTER], unexpected: [] });
 });
 
-it("waits for the save too, and gives the message back when the save fails", async () => {
-  const results = [];
-  for (const end of ["saved", "not saved"] as const) {
-    const panel = await openPanel();
-    await panel.press();
-    await panel.render("saving");
-    await panel.type(MESSAGE);
-    await panel.enter();
-    await panel.answer("cancelled");
-    const during = [...panel.commands];
-    await panel.render(end);
-    results.push({ during, commands: panel.commands, field: panel.view().field });
-    await closers.pop()!();
-  }
+/** The page waits for the answer to a save, and the message waits for the save and for the end of the Run. */
+async function messageDuringSave() {
+  const page = await works();
+  await page.stop();
+  page.server.hold(AUTHOR_EDITS);
+  await page.workspace.typeAtEnd("!");
+  await expect.poll(() => page.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await send(MESSAGE);
+  await expect.poll(shown).toEqual(WAITS);
+  return page;
+}
 
-  expect(results).toEqual([{ during: ["cancel"], commands: ["cancel", "message"], field: "" },
-    { during: ["cancel"], commands: ["cancel"], field: MESSAGE }]);
+it("waits for the save too, and shows the end of the Run in the turn before", async () => {
+  const { server, commands, places } = await messageDuringSave();
+  server.release(CANCEL);
+  await expect.poll(() => texts(".assistant-result", first())).toEqual(["任务已取消。"]);
+  const during = { commands: commands(), ...shown() };
+  server.release(AUTHOR_EDITS);
+  await expect.poll(commands).toEqual(["cancel", "message"]);
+  expect({ during, places: places(), unexpected: server.unexpected })
+    .toEqual({ during: { commands: ["cancel"], ...WAITS }, places: [AFTER], unexpected: [] });
+});
+
+it.each(["before", "after"])("gives the message back at a failed save %s the answer of 停止", async (order) => {
+  const { server, commands, workspace } = await messageDuringSave();
+  if (order === "after") {
+    server.release(CANCEL);
+    await expect.poll(() => texts(".assistant-result", first())).toEqual(["任务已取消。"]);
+  }
+  server.saveAnswer = refusedSave;
+  server.release(AUTHOR_EDITS);
+  await expect.poll(workspace.saveState).toBe("needs_attention");
+  await expect.poll(() => shown().field).toBe(MESSAGE);
+  if (order === "before") {
+    server.release(CANCEL);
+    await expect.poll(() => shown().status).toContain("任务已取消。");
+  }
+  await quiet();
+  expect({ field: shown().field, messages: shown().messages, commands: commands(), unexpected: server.unexpected })
+    .toEqual({ field: MESSAGE, messages: [FIRST], commands: ["cancel"], unexpected: [] });
 });
 
 it("gives the message with its Skill back at 停止, and takes it again", async () => {
-  const panel = await openPanel();
-  await panel.press();
-  await act(async () => { composerPortOf(scope)!.addSkill(composerPortOf(scope)!.skills[0]!.reference); });
-  await panel.type(MESSAGE);
-  await panel.enter();
-  const chips = () => panel.host.querySelectorAll("[data-skill-chip]").length;
-  const during = chips();
-  await panel.press();
-  const back = { view: panel.view(), chips: chips() };
-  await panel.enter();
-  const again = { view: panel.view(), chips: chips() };
-  await panel.answer("cancelled");
-
-  expect({ during, back, again: { ...again, view: { ...again.view, messages: again.view.messages.length } },
-    commands: panel.commands, conversations: panel.conversations }).toEqual({ during: 0,
-    back: { view: { field: MESSAGE, control: "发送", lines: [STOPPING], status: [], messages: [FIRST] }, chips: 1 },
-    again: { view: { ...WAITS, messages: 2 }, chips: 0 }, commands: ["cancel", "message"], conversations: [AFTER] });
+  const { server, stop, commands, places } = await works({ skills: skillsFixture.skills });
+  await stop();
+  await expect.poll(() => composerPortOf(scope)!.skills.length).toBeGreaterThan(0);
+  composerPortOf(scope)!.addSkill(composerPortOf(scope)!.skills[0]!.reference);
+  const chips = () => panel().querySelectorAll("[data-skill-chip]").length;
+  await expect.poll(chips).toBe(1);
+  await send(MESSAGE);
+  await expect.poll(() => [shown().field, chips()]).toEqual(["", 0]);
+  control()!.click();
+  await expect.poll(() => [shown(), chips()]).toEqual([{ field: MESSAGE, control: "发送", lines: [STOPPING], status: [],
+    messages: [FIRST] }, 1]);
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => [shown().field, chips()]).toEqual(["", 0]);
+  server.release(CANCEL);
+  await expect.poll(commands).toEqual(["cancel", "message"]);
+  expect({ places: places(), unexpected: server.unexpected }).toEqual({ places: [AFTER], unexpected: [] });
 });
 
-it("takes a message of the card of selected text during 停止", async () => {
-  const panel = await openPanel();
-  await panel.press();
-  await act(async () => { composerPortOf(scope)!.send(MESSAGE, [], new Set()); });
-  await settle();
-  const during = panel.view();
-  await panel.answer("cancelled");
+// The 8 references of the stopped Run are not of the new message, which starts a new turn.
+it("takes a message with its reference from the card of selected text after 停止 of a Run with 8 references", async () => {
+  const { server, workspace, stop, commands, places } = await works();
+  const entry = (start: number, end: number) => ({ moved: false, label: { chapter: "第 1 章",
+    part: { kind: "paragraphs" as const, first: 1, last: 1 } }, reference: { kind: "chapter_text" as const, chapter_id: CHAPTER,
+    base_authoritative_revision_id: REVISION, coordinate_profile: "storyos.editor.utf16-code-unit.v1" as const,
+    start: { manuscript_block_id: BLOCK, offset: start }, end: { manuscript_block_id: BLOCK, offset: end } } });
+  const eight = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4], [2, 3]].map(([start, end]) => entry(start!, end!));
+  expect(composerPortOf(scope)!.send("看这几处。", eight, new Set())).toBe(true);
+  // The steering input has its answer.
+  await expect.poll(() => [commands(), draftEntries(scope).length]).toEqual([["steering-inputs"], 0]);
+  await stop();
 
-  expect({ during, commands: panel.commands, conversations: panel.conversations }).toEqual({ during: WAITS,
-    commands: ["cancel", "message"], conversations: [AFTER] });
+  workspace.editor().focus();
+  await userEvent.keyboard("{Shift}");
+  const text = workspace.editor().querySelector(":scope > p")!.firstChild!;
+  getSelection()!.setBaseAndExtent(text, 2, text, 4);
+  const field = () => document.querySelector<HTMLInputElement>("[data-selection-card] input");
+  await expect.poll(field).not.toBeNull();
+  await userEvent.fill(field()!, MESSAGE);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => shown().messages.at(-1)).toContain(MESSAGE);
+  server.release(CANCEL);
+  await expect.poll(commands).toEqual(["steering-inputs", "cancel", "message"]);
+  const { working_target: { references } } = server.runRequests[1]!.body.create_agent_run_input as {
+    working_target: { references: { start: { offset: number }; end: { offset: number } }[] } };
+  expect({ references: references.map(({ start, end }) => [start.offset, end.offset]), places: places(),
+    unexpected: server.unexpected }).toEqual({ references: [[2, 4]], places: [AFTER], unexpected: [] });
+});
+
+it("keeps the row of a suggestion that the Run made before 停止", async () => {
+  const { server, give, stop } = await works({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
+  give({ results: [{ kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }] });
+  const rows = () => panel().querySelectorAll(JUMP).length;
+  await expect.poll(rows).toBe(1);
+  const seen = new Set<number>();
+  const watch = new MutationObserver(() => { seen.add(rows()); });
+  watch.observe(panel(), { childList: true, subtree: true });
+  await stop();
+  await send(MESSAGE);
+  await expect.poll(() => shown().messages).toEqual([FIRST, MESSAGE]);
+  server.release(CANCEL);
+  await expect.poll(() => server.runRequests.length).toBe(2);
+  await expect.poll(() => texts(".assistant-result", first())).toContain("任务已取消。");
+  watch.disconnect();
+  expect({ rows: [...seen], unexpected: server.unexpected }).toEqual({ rows: [1], unexpected: [] });
+});
+
+it("shows the work after 停止 as the work of a cancelled Run after a reload", async () => {
+  const { server, workspace, give, stop } = await works();
+  const read = (key: string, state: object) => ({ kind: "tool_use", tool_call_id: id(key),
+    tool_use: { kind: "chapter_read", number: 1, ...state } });
+  give({ timeline: [read("010b11", { state: "done", chapter_id: CHAPTER, title: "渡口" }), read("010b12", { state: "working" }),
+    { kind: "subrun", subrun: { subrun_id: id("010b13"), title: "通读前五章", state: "working" } }] });
+  await expect.poll(() => texts(".assistant-steps > button")).toEqual(["正在做子任务「通读前五章」…"]);
+  panel().querySelector<HTMLElement>(".assistant-steps > button")!.click();
+  const work = () => [texts(".assistant-steps > button"), texts("[data-assistant-tool-uses] > li")];
+  await stop();
+  const ended = [["读了 1 章"], ["读了「渡口」", "子任务：通读前五章已停止"]];
+  await expect.poll(work).toEqual(ended);
+  await send(MESSAGE);
+  await expect.poll(() => shown().messages).toEqual([FIRST, MESSAGE]);
+  const waits = texts(".assistant-steps > button");
+  control()!.click();
+  await expect.poll(() => shown().field).toBe(MESSAGE);
+  server.release(CANCEL);
+  await expect.poll(() => shown().status).toEqual(["任务已取消。"]);
+  await workspace.reload();
+  await expect.poll(work).toEqual(ended);
+  expect({ waits, unexpected: server.unexpected }).toEqual({ waits: ["读了 1 章"], unexpected: [] });
 });
 
 it.each(["before", "after"])("starts a new Conversation with `新对话` during the wait, with the answer of 停止 %s the message", async (order) => {
-  const panel = await messageDuringStop();
-  await panel.named("新对话");
-  const fresh = panel.view();
-  if (order === "before") await panel.answer("cancelled");
-  await panel.enter();
-  const sent = [...panel.commands];
-  if (order === "after") await panel.answer("cancelled");
-  const { status, messages } = panel.view();
-
-  expect({ fresh, sent, commands: panel.commands, conversations: panel.conversations, status, messages }).toEqual({
-    fresh: { field: MESSAGE, control: "发送", lines: [], status: [], messages: [] }, sent: ["cancel", "message"],
-    commands: ["cancel", "message"], conversations: [{ kind: "new" }], status: [], messages: [MESSAGE] });
+  const { server, commands, places } = await messageDuringStop();
+  named("新对话").click();
+  await expect.poll(shown).toEqual({ field: MESSAGE, control: "发送", lines: [], status: [], messages: [] });
+  if (order === "before") server.release(CANCEL);
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(commands).toEqual(["cancel", "message"]);
+  if (order === "after") server.release(CANCEL);
+  await expect.poll(shown).toEqual({ ...WAITS, messages: [MESSAGE] });
+  await expect.poll(() => server.earlierRuns.get(RUN)!.status).toBe("cancelled");
+  expect({ places: places(), unexpected: server.unexpected }).toEqual({ places: [{ kind: "new" }], unexpected: [] });
 });
 
-it.each(["before", "after"])("sends the message in a Conversation of `历史对话`, with the answer of 停止 %s the message", async (order) => {
-  const panel = await messageDuringStop();
-  await panel.named("历史对话");
-  await panel.click(document.querySelector(`[data-assistant-conversation-entry="${OTHER}"]`));
-  const opened = panel.view();
-  if (order === "before") await panel.answer("cancelled");
-  await panel.enter();
-  if (order === "after") await panel.answer("cancelled");
+const EMPTY = { field: MESSAGE, control: "发送", lines: [], status: [], messages: [] };
 
-  expect({ opened, commands: panel.commands, conversations: panel.conversations }).toEqual({
-    opened: { field: MESSAGE, control: "发送", lines: [], status: [], messages: ["另一个问题"] },
-    commands: ["cancel", "message"],
-    conversations: [{ kind: "existing", conversation_id: OTHER, after_run_id: OTHER_RUN }] });
+it("follows the stopped Run no more after `新对话`, and shows no failure of its reads", async () => {
+  const { server } = await messageDuringStop();
+  const read = `GET ${P}/agent-runs/${RUN}`;
+  const { last } = server.watch;
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  const open = server.watch.open;
+  const reads = server.requests.filter((name) => name === read).length;
+  server.refuse.add(read);
+  if (!last.closed) last.end();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const after = server.requests.filter((name) => name === read).length - reads;
+  const view = shown();
+  // The read of the stopped Run for the editor goes on alone, and a failure of it shows nothing.
+  server.release(CANCEL);
+  await expect.poll(() => server.requests.filter((name) => name === read).length).toBe(reads + after + 1);
+  await quiet();
+  expect({ open, after, view, late: shown(), unexpected: server.unexpected })
+    .toEqual({ open: 0, after: 0, view: EMPTY, late: EMPTY, unexpected: [] });
+});
+
+it("shows no failure from before `新对话` in the empty view", async () => {
+  const { server } = await messageDuringStop();
+  server.refuse.add(`GET ${P}/agent-runs/${RUN}`);
+  server.watch.last.end();
+  await expect.poll(() => shown().status).toEqual(["请求结果暂不可读取，请重新加载页面。"]);
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  expect(server.unexpected).toEqual([]);
+});
+
+it("shows the empty view of `新对话` after a reload, and sends at once while a read of the stopped Run has no answer", async () => {
+  const { server, workspace, commands, places } = await messageDuringStop();
+  const read = `GET ${P}/agent-runs/${RUN}`;
+  named("新对话").click();
+  await expect.poll(shown).toEqual(EMPTY);
+  const reads = server.requests.filter((name) => name === read).length;
+  await workspace.reload(false, { between: async () => {
+    server.hold(CANCEL);
+    server.silent = (name) => name === read;
+  } });
+  await expect.poll(shown).toEqual(EMPTY);
+  const again = server.requests.filter((name) => name === read).length - reads;
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(commands).toEqual(["cancel", "cancel", "message"]);
+  await expect.poll(shown).toEqual({ ...WAITS, messages: [MESSAGE] });
+  expect({ again, places: places(), unexpected: server.unexpected }).toEqual({ again: 0, places: [{ kind: "new" }], unexpected: [] });
+});
+
+/** Another Conversation is in 历史对话. */
+function withOther({ server }: Page) {
+  const time = "2026-11-27T09:00:00.000Z";
+  server.conversations = [{ conversation_id: OTHER, label: "另一个对话", first_run_created_at: time, newest_run_created_at: time,
+    newest_run_status: "completed" }];
+  server.routes.set(`GET ${P}/conversations/${OTHER}`, () => jsonResponse({ ...conversationFixture, project_scope: scope,
+    conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN, author_message: "另一个问题", chapter_id: CHAPTER,
+      status: "completed", created_at: time, decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] }));
+  server.earlierRuns.set(OTHER_RUN, { ...server.run!, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed" });
+}
+async function openOther() {
+  named("历史对话").click();
+  const row = () => document.querySelector<HTMLElement>(`[data-assistant-conversation-entry="${OTHER}"]`);
+  await expect.poll(row).not.toBeNull();
+  row()!.click();
+}
+
+it.each(["before", "after"])("sends the message in a Conversation of `历史对话`, with the answer of 停止 %s the message", async (order) => {
+  const page = await messageDuringStop();
+  const { server, commands, places } = page;
+  withOther(page);
+  await openOther();
+  await expect.poll(shown).toEqual({ field: MESSAGE, control: "发送", lines: [], status: [], messages: ["另一个问题"] });
+  if (order === "before") server.release(CANCEL);
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(commands).toEqual(["cancel", "message"]);
+  if (order === "after") server.release(CANCEL);
+  await expect.poll(() => server.earlierRuns.get(RUN)!.status).toBe("cancelled");
+  expect({ control: shown().control, places: places(), unexpected: server.unexpected }).toEqual({ control: "停止",
+    places: [{ kind: "existing", conversation_id: OTHER, after_run_id: OTHER_RUN }], unexpected: [] });
+});
+
+// The Run can have made a suggestion in the last second before its end.
+it("reads the suggestion of the stopped Run when the author opens another Conversation during its last read", async () => {
+  const page = await messageDuringStop({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
+  const { server } = page;
+  withOther(page);
+  const read = `GET ${P}/agent-runs/${RUN}`;
+  server.hold(read);
+  server.run = { ...server.run!, results: [{ kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }] };
+  server.release(CANCEL);
+  await expect.poll(() => server.isHeld(read)).toBe(true);
+  await openOther();
+  await expect.poll(() => shown().messages).toEqual(["另一个问题"]);
+  server.release(read);
+  await expect.poll(() => server.requests).toContain(`GET ${P}/proposals/${PROPOSAL}`);
+  expect(server.unexpected).toEqual([]);
 });
 
 it("has the message in the field after a reload, and the same 停止 goes again", async () => {
-  const panel = await messageDuringStop();
-  await panel.reload();
-  const loaded = panel.view();
-  await panel.enter();
-  const during = panel.view();
-  await panel.answer("lost");
-  await panel.answer("cancelled");
-
-  expect({ loaded, during, commands: panel.commands, conversations: panel.conversations }).toEqual({
-    loaded: { field: MESSAGE, control: "发送", lines: [STOPPING], status: [], messages: [FIRST] }, during: WAITS,
-    commands: ["cancel", "cancel", "message"], conversations: [AFTER] });
+  const { server, workspace, commands, places } = await messageDuringStop();
+  await workspace.reload(false, { between: async () => { server.hold(CANCEL); } });
+  await expect.poll(shown).toEqual({ field: MESSAGE, control: "发送", lines: [STOPPING], status: [], messages: [FIRST] });
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(shown).toEqual(WAITS);
+  server.releaseAll();
+  await expect.poll(commands).toEqual(["cancel", "cancel", "message"]);
+  expect({ places: places(), unexpected: server.unexpected }).toEqual({ places: [AFTER], unexpected: [] });
 });

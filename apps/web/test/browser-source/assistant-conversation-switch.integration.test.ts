@@ -728,19 +728,29 @@ it("gives the sentence of a run control after an open check at the answer of its
     dispatch: "completed", unexpected: [], unused: [] });
 });
 
+const STEER = `POST /agent-runs/${RUNNING.runId}/steering-inputs`;
+/** The Server retains a steering input of the Run `RUNNING`, and no 停止 goes. */
+const STEERED = { [`POST /agent-runs/${RUNNING.runId}/cancel`]: null,
+  [STEER]: () => jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
+    effect: { ...steerFixture.effect, run_id: RUNNING.runId } }) };
+/** Sends a steering input, whose answer waits. The end of a Run completes its 停止, but not a steering input of it. */
+async function steer(panel: Panel) {
+  panel.hold(STEER);
+  await panel.type("guide");
+  await panel.click("button.send-button");
+}
+
 it.each(["the Run read", "the later selection"] as const)(
   "gives no Proposal to the editor from a Run read of a run control that started before a selection, with %s first",
   async (first) => {
-    const panel = await openPanel({ conversations: [A], stored: RUNNING });
-    const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
-    panel.hold(cancel);
-    await panel.click("button[data-cancel-agent-run]");
+    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: STEERED });
+    await steer(panel);
     // An event finds the Run completed with its Proposal, and the list of Conversations becomes usable.
     await panel.poll();
     const beforeSelection = [...panel.opened];
     panel.hold(runRoute(RUNNING), A_READ);
     // The answer of the run control makes the panel read the Run again.
-    await panel.release(cancel);
+    await panel.release(STEER);
     await panel.select(A);
     if (first === "the Run read") await panel.release(runRoute(RUNNING));
     else await panel.release(A_READ);
@@ -756,21 +766,19 @@ it.each(["before", "after"] as const)(
   "shows no result of a run control whose answer arrives after a later selection, %s the selected Conversation opens",
   async (order) => {
     let reads = 0;
-    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: {
+    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: { ...STEERED,
       [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), CANCELLED][reads++]!(),
       [PROPOSAL_READ_1]: null } });
-    const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
-    panel.hold(cancel);
-    await panel.click("button[data-cancel-agent-run]");
+    await steer(panel);
     // An event finds the Run cancelled, and the list of Conversations becomes usable.
     await panel.poll();
     if (order === "before") {
       panel.hold(A_READ);
       await panel.select(A);
-      await panel.release(cancel, A_READ);
+      await panel.release(STEER, A_READ);
     } else {
       await panel.select(A);
-      await panel.release(cancel);
+      await panel.release(STEER);
     }
 
     expect({ reads, status: panel.status(), shown: panel.exchanges(), unexpected: panel.unexpected,
@@ -879,19 +887,17 @@ it.each(["before", "after"] as const)(
   "keeps the selected Conversation when the storage refuses its record and an earlier Run read answers %s it opens",
   async (order) => {
     let reads = 0;
-    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: {
+    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: { ...STEERED,
       [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), OPENED_PROPOSAL, OPENED_PROPOSAL][reads++]!(),
       [PROPOSAL_READ_1]: null } });
-    const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
-    panel.hold(cancel);
-    await panel.click("button[data-cancel-agent-run]");
+    await steer(panel);
     // An event finds the Run completed, and the list of Conversations becomes usable. The earlier Run read is the read
     // after the run control.
     await panel.poll();
     const beforeSelection = [...panel.opened];
     const heldRead = `${runRoute(RUNNING)}#2`;
     panel.hold(heldRead);
-    await panel.release(cancel);
+    await panel.release(STEER);
     refuseRecordsOf(A);
     if (order === "before") {
       panel.hold(A_READ);
@@ -909,22 +915,15 @@ it.each(["before", "after"] as const)(
 
 it("keeps the draft that the author typed after a later selection when an earlier guidance is retained", async () => {
   let reads = 0;
-  const steer = `POST /agent-runs/${RUNNING.runId}/steering-inputs`;
-  const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: {
-    [`POST /agent-runs/${RUNNING.runId}/cancel`]: null, [PROPOSAL_READ_1]: null,
-    [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), CANCELLED][reads++]!(),
-    [steer]: () => jsonResponse({ ...steerFixture, project_scope: scope,
-      receipt: { ...steerFixture.receipt, project_scope: scope },
-      effect: { ...steerFixture.effect, run_id: RUNNING.runId } }) } });
-  panel.hold(steer);
-  await panel.type("guide");
-  await panel.click("button.send-button");
+  const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: { ...STEERED, [PROPOSAL_READ_1]: null,
+    [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), CANCELLED][reads++]!() } });
+  await steer(panel);
   // An event finds the Run settled, and the list of Conversations becomes usable.
   await panel.poll();
   await panel.select(A);
   await panel.type(" for A");
   const typed = panel.draft();
-  await panel.release(steer);
+  await panel.release(STEER);
 
   expect({ typed, draft: panel.draft(), reads, status: panel.status(), shown: panel.exchanges(),
     unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ typed: "guide for A", draft: "guide for A",

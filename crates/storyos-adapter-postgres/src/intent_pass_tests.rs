@@ -10,18 +10,13 @@ use storyos_application::{
 };
 use storyos_core::{AgentRunKind, IntentPassSkip};
 
-use storyos_adapter_fake_destination::FakeDestination;
-use storyos_application::{NoContractFaults, complete_agent_run};
-
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_background_run::claim_in_project;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
-use crate::shared_tests::memory_capture::{park_queued_author_runs, project};
+use crate::shared_tests::memory_capture::{park_queued_author_runs, project, run_capture};
 use crate::shared_tests::memory_consolidation::{capture, delete, run_pass, scripted, settled};
 use crate::shared_tests::memory_entries::{archived_rows, write_versions};
-use crate::shared_tests::model_gateway::RuntimeClock;
 
 /// A consolidation create of the character `title` with `text`.
 pub(crate) fn character(title: &str, text: &str) -> Value {
@@ -156,41 +151,8 @@ pub(crate) async fn run_intent(
     let MemoryWorkOutcome::IntentPassStarted(started) = claim(store, admin, scope).await else {
         panic!("the claim must start an intent pass");
     };
-    finish(store, admin, scope, &started.run_id).await;
+    run_capture(store, admin, scope, &started.run_id).await;
     started.run_id
-}
-
-/// Completes the intent pass Run `run_id` through the claim of the Worker, one RunStep for each
-/// claim.
-pub(super) async fn finish(
-    store: &PostgresProjectReader,
-    admin: &Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) {
-    for _ in 0..=storyos_core::INTENT_PASS_MAX_RUN_STEPS {
-        let claimed = claim_in_project(store, scope).await.unwrap();
-        assert_eq!(claimed.run_id, run_id);
-        complete_agent_run(
-            store,
-            &FakeDestination,
-            &NoContractFaults,
-            &RuntimeClock,
-            &claimed,
-        )
-        .await
-        .unwrap();
-        let status = json_of(
-            admin,
-            "SELECT to_jsonb(status)::text FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
-            &[&run_id],
-        )
-        .await;
-        if status != json!("queued") {
-            return;
-        }
-    }
-    panic!("the intent pass {run_id} did not end");
 }
 
 /// Whether the intent pass row of the Project is due.
@@ -635,7 +597,7 @@ async fn a_delete_during_a_pass_keeps_no_result_and_writes_no_version() {
     };
     consolidate(&store, &admin, &scope, &source, &[delete(1)]).await;
     let revision = memory_revision(&admin, &scope).await;
-    finish(&store, &admin, &scope, &started.run_id).await;
+    run_capture(&store, &admin, &scope, &started.run_id).await;
 
     assert_eq!(
         (

@@ -1430,14 +1430,17 @@ describe("a send with no answer", () => {
       }
     });
 
-  /** The record while the Run of 停止 works. */
+  const CANCEL_RUN = `POST ${P}/agent-runs/${RUN}/cancel`;
+  const STOPPED = { run_id: RUN, conversation_id: CONVERSATION };
+  /** The record while the Run of 停止 works, and the answer to 停止. */
   async function stoppedRun(server: Server) {
     server.serve(RUN_READ, WORKING);
     server.watched();
     const record = begin(server, { record: STORED });
     await until(() => server.watch.watches.length === 1);
-    record.module.runStopped(RUN);
-    return record;
+    const cancel = server.hold(CANCEL_RUN);
+    record.module.stopRun(STOPPED);
+    return { record, cancel };
   }
 
   it("lets a message wait only while the Run works after 停止", async () => {
@@ -1452,9 +1455,11 @@ describe("a send with no answer", () => {
       return { stopping: record.module.snapshot().stopping, waits: release !== undefined, sends: record.send() };
     };
     const works = waits();
-    record.module.runStopped(RUN);
+    const cancel = server.hold(CANCEL_RUN);
+    record.module.stopRun(STOPPED);
     const stops = waits();
-    record.module.runStopped(undefined);
+    cancel.give({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    await until(() => !record.module.snapshot().stopping);
 
     expect({ works, stops, refused: waits(), unexpected: server.unexpected }).toEqual({
       works: { stopping: false, waits: false, sends: false }, stops: { stopping: true, waits: true, sends: false },
@@ -1465,15 +1470,14 @@ describe("a send with no answer", () => {
     ["`历史对话`", (record) => record.module.select(OTHER)]])(
     "gives the suggestion of a stopped Run to the editor when %s left it before its end", async (_, leave) => {
       const server = fakeServer();
-      const record = await stoppedRun(server);
-      const control = record.module.runControl(RUN);
+      const { record, cancel } = await stoppedRun(server);
       server.hold(OPEN(OTHER));
       server.serve(RUN_READ, { ...REVISED, status: "cancelled" });
       server.serve(PROPOSAL_READ, SOURCE);
       const returned: string[] = [];
       record.hold({ onReturned: () => { returned.push("back"); } });
       leave(record);
-      await control.refresh();
+      cancel.give({ ...cancelled, effect: { ...cancelFixture.effect, run_id: RUN } });
       await until(() => record.located.length > 0);
 
       expect({ returned, located: record.located, unexpected: server.unexpected }).toEqual({ returned: ["back"],

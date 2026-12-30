@@ -7,8 +7,8 @@ use serde_json::json;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AuthorEditSettlementEffect, CreatePurpose, DestinationRequest, ModelProviderAdapter,
-    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    ProjectScope, RejectionCondition, complete_agent_run,
+    ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
+    RejectionCondition,
 };
 
 use crate::shared_tests::agent_run_read_chapter::project;
@@ -16,12 +16,11 @@ use crate::shared_tests::agent_run_write_memory::first_index;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::replace_text;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::memory_capture::{needs_a_claim, start};
+use crate::shared_tests::memory_capture::{run_to_end, start};
 use crate::shared_tests::memory_capture_loop::{record, script, settlement};
 use crate::shared_tests::memory_capture_tools::conversation_source;
 use crate::shared_tests::memory_consolidation::{capture, settled};
 use crate::shared_tests::memory_consolidation_merge::{flag_lines, seed};
-use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
 
 /// The fake destination, but it rejects each request of a capture and of a pass.
 struct RejectsMemoryWork;
@@ -71,22 +70,7 @@ impl ModelProviderAdapter for RejectsMemoryWork {
 /// Completes the background Run `run_id` with the destination that rejects Memory work.
 async fn complete_rejected(admin: &Client, scope: &ProjectScope, run_id: &str) {
     let store = stores().await.0;
-    let start = std::time::Instant::now();
-    loop {
-        let claim = claim_run(admin, scope.clone(), run_id.to_owned()).await;
-        complete_agent_run(
-            &store,
-            &RejectsMemoryWork,
-            &NoContractFaults,
-            &RuntimeClock,
-            &claim,
-        )
-        .await
-        .unwrap();
-        if !needs_a_claim(admin, run_id, start).await {
-            return;
-        }
-    }
+    run_to_end(&store, admin, scope, run_id, &RejectsMemoryWork).await;
 }
 
 /// The status of the Run `run_id`.
