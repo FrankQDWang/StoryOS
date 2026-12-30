@@ -15,7 +15,7 @@ import { freezeRunControl, submitRunControl } from "./run-control-intent.ts";
 
 /** The record of a message whose frozen request can go again. */
 export type SentMessage = RequestReference & { idempotencyKey: string; request: CreateAgentRunRequest };
-type RunIds = { run_id: string; conversation_id: string };
+export type RunIds = { run_id: string; conversation_id: string };
 /** The Run of a stopped message after its cancellation. */
 export type StoppedRun = RunIds & { status: GetAgentRunResponse["status"] };
 
@@ -45,7 +45,6 @@ export interface MessageSends<Origin> {
   go(sending: Sending<Origin>, current: SentMessage, first: boolean): Promise<void>;
   /** Ends the send. Gives false when there is none. */
   end(end: SendEnd): boolean;
-  close(): void;
 }
 
 export type Sending<Origin> = {
@@ -57,24 +56,25 @@ export type Sending<Origin> = {
   readonly request: AbortController;
 };
 
-export function createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network, read,
-  onAdmitted, onEnd, onClosing, onOutcome, reportError }: {
+export function createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network, kept, ending,
+  onAdmitted, onEnd, onStopped, onOutcome, reportError }: {
   scope: ProjectScope; baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; timers: PageTimers;
   storage: MessageStorage; network: NetworkEvents;
-  /** Gives the valid record of a stored one. */
-  read: (raw: string) => RequestReference | undefined;
+  /** The message that an earlier page view stopped. */
+  kept: StoppedMessage | undefined;
+  /** The end of the page view. A request on its way stays: the next page view sends it again. */
+  ending: AbortSignal;
   onAdmitted: (sending: Sending<Origin>, sent: SentMessage, run: RunIds) => Promise<void>;
   onEnd: (sending: Sending<Origin>, end: SendEnd) => Promise<void>;
-  /** The key of a stopped message closes. It runs before `onEnd`. */
-  onClosing: (sent: SentMessage) => void;
+  /** The author stopped a message that the Server can have. It runs before `onEnd`. */
+  onStopped: (message: StoppedMessage) => void;
   /** The key of a stopped message is closed, or the Server has its cancelled Run. */
   onOutcome: (message: StoppedMessage, run: StoppedRun | undefined) => void;
   reportError: (error: unknown) => void;
 }): MessageSends<Origin> {
   const page = { scope, baseUrl, fetchImpl, cryptoImpl };
-  const ending = new AbortController();
   let open: Sending<Origin> | undefined;
-  let stopped: StoppedMessage | undefined;
+  let stopped = kept;
   let settling: Promise<void> | undefined;
 
   /** Keeps the message for a reload, or removes it. A refused write loses it only for a reload. */
@@ -88,9 +88,8 @@ export function createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoIm
     }
   };
   const settle = ({ sent }: StoppedMessage) => {
-    onClosing(sent);
-    const mine = closeMessage(sent, page, { fetchImpl, signal: ending.signal, timers, network }).then((outcome) => {
-      if (ending.signal.aborted || outcome === undefined || stopped === undefined) return;
+    const mine = closeMessage(sent, page, { fetchImpl, signal: ending, timers, network }).then((outcome) => {
+      if (ending.aborted || outcome === undefined || stopped === undefined) return;
       const message = stopped;
       keep(undefined);
       onOutcome(message, outcome.run);
@@ -105,15 +104,17 @@ export function createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoIm
     sending.request.abort();
     // A read-only tab only leaves the view. The tab that edits has the message (ADR 0166).
     if (atServer && sending.current !== undefined && editsProject(scope.project_id)) {
-      keep({ sent: sending.current, left: why.cause === "left" });
-      settle(stopped!);
+      const message = { sent: sending.current, left: why.cause === "left" };
+      keep(message);
+      onStopped(message);
+      settle(message);
     }
     void onEnd(sending, why).catch(reportError);
     return true;
   };
+  ending.addEventListener("abort", () => { open?.loop.abort(); }, { once: true });
   return {
     start() {
-      stopped = readStopped(storage, scope, read);
       if (stopped !== undefined && editsProject(scope.project_id)) settle(stopped);
     },
     begin: (origin) => open = { origin, loop: new AbortController(), request: new AbortController() },
@@ -150,16 +151,12 @@ export function createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoIm
       if (why.cause === "left" && stopped !== undefined && editsProject(scope.project_id)) keep({ ...stopped, left: true });
       return end(why, why.cause !== "not_started");
     },
-    close() {
-      // A request on its way stays: it can still reach the Server. The next page view sends it again.
-      open?.loop.abort();
-      ending.abort();
-    },
   };
 }
 
-function readStopped(storage: MessageStorage, scope: ProjectScope, read: (raw: string) => RequestReference | undefined)
-  : StoppedMessage | undefined {
+/** The stopped message in the storage. `read` gives the valid record of a stored one. */
+export function readStoppedMessage(storage: MessageStorage, scope: ProjectScope,
+  read: (raw: string) => RequestReference | undefined): StoppedMessage | undefined {
   try {
     const { sent: raw, left } = JSON.parse(storage.getItem(stoppedMessageKey(scope)) ?? "{}") as Partial<StoppedMessage>;
     const sent = raw === undefined ? undefined : read(JSON.stringify(raw));

@@ -2,12 +2,12 @@ import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch, stoppedF
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { isNoAnswer } from "./no-answer.ts";
 import type { PageTimers } from "./page-timers.ts";
-import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import { commandRefusalCode, refusedByAnotherHop } from "./refused-command.ts";
 import { createRetryPauses, type NetworkEvents } from "./retry-pauses.ts";
 
 /** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
 export const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
-  || commandRefusalCode(error) !== undefined && !refusedByStoryOS(error);
+  || refusedByAnotherHop(error);
 
 /** The tries of a request that go on until an answer. The end of `signal` ends them, but not a request on its way. */
 export interface Tries {

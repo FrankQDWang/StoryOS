@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
-import { untilAnswered } from "../../src/command-tries.ts";
+import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { unanswered, untilAnswered } from "../../src/command-tries.ts";
 
 /** A signal that counts its listeners. */
 function counted() {
@@ -35,4 +36,10 @@ it("leaves no listener on the signals of a command after 50 tries", async () => 
 
   expect({ end, tries: tries.count, request: request.count }).toEqual({ end: { answer: 50 },
     tries: { now: 0, most: 1 }, request: { now: 0, most: 1 } });
+});
+
+it.each(["command_http_error", "query_http_error"])("takes a 4xx answer of another hop as no answer: %s", (code) => {
+  const problem = JSON.stringify({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." });
+  expect(["<html>", "{}", problem].map((responseBody) =>
+    unanswered(Object.assign(new StoryOSProtocolError(), { code, status: 403, responseBody })))).toEqual([true, true, false]);
 });

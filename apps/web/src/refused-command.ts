@@ -25,10 +25,16 @@ export function commandRefusalCode(error: unknown): string | undefined {
 }
 
 /** Whether `error` is a 4xx answer with a problem of StoryOS. Such an answer proves that the command changed nothing. */
-export function refusedByStoryOS(error: unknown): boolean {
-  if (!commandRefusalCode(error)) return false;
-  const problem = JSON.parse((error as StoryOSProtocolError).responseBody!) as { schema_id?: unknown };
-  return problem.schema_id === "storyos.problem.v1";
+export const refusedByStoryOS = (error: unknown): boolean => commandRefusalCode(error) !== undefined
+  && isProblem((error as StoryOSProtocolError).responseBody);
+
+/** A 4xx answer of a command or of a read with no problem of StoryOS, for example the page of a proxy. */
+export const refusedByAnotherHop = (error: unknown): boolean => error instanceof StoryOSProtocolError
+  && error.status !== undefined && error.status >= 400 && error.status < 500 && !isProblem(error.responseBody);
+
+function isProblem(body: string | undefined): boolean {
+  return Boolean(problemCode(body))
+    && (JSON.parse(body!) as { schema_id?: unknown }).schema_id === "storyos.problem.v1";
 }
 
 /** Whether the Server refuses the request itself, and not the login: the same request gets the same refusal later. */

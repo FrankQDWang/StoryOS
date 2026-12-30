@@ -14,7 +14,11 @@ import {
 import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
-import { createMessageSends, type SendEnd, type StoppedMessage, type StoppedRun } from "./message-send.ts";
+import { createMessageSends, readStoppedMessage, type RunIds, type SendEnd, type StoppedMessage, type StoppedRun }
+  from "./message-send.ts";
+import { untilAnswered } from "./command-tries.ts";
+import { NoAnswerError } from "./no-answer.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
   readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
@@ -431,6 +435,10 @@ function shownProposals(run: GetAgentRunResponse)
 /** The source of a Proposal revision that a Run revised, or the failure of its read. */
 type RevisedSource = { source: ProposalLocator | undefined } | { error: unknown };
 
+/** The versions that a stopped 重新生成 replaces. */
+const replacedBy = ({ sent: { versionOf, versions } }: StoppedMessage): RequestSnapshot["stopped"] =>
+  versionOf === undefined ? undefined : { versions: versions ?? [versionOf] };
+
 /** The refusal of a message or of a 重新生成, with its sentence and the reads after it. */
 function refusalOf(error: unknown, isVersion: boolean): Refusal {
   // Another tab with this record stopped the message and closed its key.
@@ -543,9 +551,14 @@ export function createAssistantRequestRecord({
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
+  const kept = readStoppedMessage(storage, scope, (raw) => readReference(raw, scope));
+  // The end of the module.
+  const ending = new AbortController();
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
     answer: { place: 0 }, status: "",
-    failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false };
+    failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
+    // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
+    stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };
   // True after the first change of the memory. Before it, `start` takes a stored record that changed.
   let changed = false;
   let shown: RequestSnapshot = snapshotOf(state);
@@ -659,16 +672,37 @@ export function createAssistantRequestRecord({
       if (runId === undefined || exchange.run === undefined
         || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
-        const now = state.reference;
-        if (now?.correlationId !== reference.correlationId || now.history === undefined
-          || run.project_scope.owner_user_id !== scope.owner_user_id
-          || run.project_scope.project_id !== scope.project_id) return;
-        const result = resultText(run);
-        const { result: _old, ...rest } = exchange;
-        keep({ ...now, history: now.history.map((item) => item.runId !== runId ? item
-          : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) }) });
+        if (state.reference?.correlationId === reference.correlationId && isScope(run.project_scope)) showInHistory(run);
       }, () => {});
     }
+  };
+  const isScope = (other: ProjectScope) => other.owner_user_id === scope.owner_user_id
+    && other.project_id === scope.project_id;
+  /** Shows the Run read `run` in its earlier turn of the record. */
+  const showInHistory = (run: GetAgentRunResponse) => {
+    const now = state.reference;
+    if (now?.history?.some(({ runId }) => runId === run.run_id) !== true) return;
+    const result = resultText(run);
+    keep({ ...now, history: now.history.map((item) => {
+      const { result: _old, ...rest } = item;
+      return item.runId !== run.run_id ? item : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) };
+    }) });
+  };
+  /**
+   * Reads the cancelled Run of a stopped message that is not the current turn: for its earlier turn, and for the editor,
+   * because the Run can have opened or changed a suggestion before its end.
+   */
+  const readStoppedRun = async ({ run_id: runId, conversation_id: conversationId }: RunIds) => {
+    const read = await untilAnswered(async (limited) => {
+      const run = await getAgentRun({ baseUrl, fetchImpl: limited, projectId: scope.project_id, runId });
+      if (!isScope(run.project_scope) || run.run_id !== runId || run.conversation_id !== conversationId) {
+        throw new NoAnswerError("The Run read is of another Run");
+      }
+      return run;
+    }, { fetchImpl, signal: ending.signal, timers, network: page });
+    if (read === undefined || "error" in read) return;
+    showInHistory(read.answer);
+    await showProposals(scope, read.answer, () => !closed);
   };
   /** `onRefused` after the status sentence. Its error goes to `reportError`. */
   const refused = async (error: unknown, cause: "skills" | "command") => {
@@ -695,10 +729,10 @@ export function createAssistantRequestRecord({
    * Gives each Proposal of the Run to the editor. Gives false and no locator when `still` became false. The Proposal
    * reads go together, and the locators go in their order in one step, so the editor refreshes one time.
    */
-  const showProposals = async (current: RequestReference, result: GetAgentRunResponse, still: () => boolean)
+  const showProposals = async (current: ProjectScope, result: GetAgentRunResponse, still: () => boolean)
     : Promise<boolean> => {
     const proposals = shownProposals(result);
-    const { owner_user_id: ownerId, project_id: projectId } = current.scope;
+    const { owner_user_id: ownerId, project_id: projectId } = current;
     const reads = proposals.map((proposal) => proposal.locations.map((location) => {
       if (location.outcome.kind !== "revised") return undefined;
       const { proposal_id: proposalId, revision_id: revisionId } = location.outcome;
@@ -778,7 +812,7 @@ export function createAssistantRequestRecord({
       status: state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
-    void showProposals(current, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
+    void showProposals(current.scope, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
     publish();
     // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     notify(onAnswer);
@@ -875,7 +909,7 @@ export function createAssistantRequestRecord({
         ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
-      void showProposals(next, run, newOutcome(mark())).catch(() => {});
+      void showProposals(scope, run, newOutcome(mark())).catch(() => {});
       publish();
     } catch {
       if (!shows(from)) return;
@@ -997,9 +1031,8 @@ export function createAssistantRequestRecord({
   const stoppedOutcome = (message: StoppedMessage, run: StoppedRun | undefined) => {
     const { request: _, replaced: __, ...sent } = message.sent;
     const shows = run !== undefined && isAtPlace(message);
-    if (sent.versionOf !== undefined) {
-      set({ stopped: { versions: sent.versions ?? [sent.versionOf], admitted: run !== undefined } });
-    }
+    const replaced = replacedBy(message);
+    if (replaced !== undefined) set({ stopped: { ...replaced, admitted: run !== undefined } });
     if (shows) {
       const { run_id: runId, conversation_id: conversationId, status } = run;
       // A message that waits goes before the read of the Run. A Run that ended before the cancellation shows after its read.
@@ -1010,13 +1043,13 @@ export function createAssistantRequestRecord({
       if (!state.sending) void startFollow(next, "idle").read("share").catch(() => {});
     }
     publish();
+    // The follow of the record reads its current turn.
+    if (run !== undefined && (!shows || state.sending)) void readStoppedRun(run).catch(reportError);
   };
 
   const sends = createMessageSends<Origin>({ scope, baseUrl, fetchImpl, cryptoImpl, timers, storage, network: page,
-    read: (raw) => readReference(raw, scope), reportError, onEnd: sendEnded, onOutcome: stoppedOutcome,
-    onClosing: ({ versionOf, versions }) => {
-      if (versionOf !== undefined) set({ stopped: { versions: versions ?? [versionOf] } });
-    },
+    kept, ending: ending.signal, reportError, onEnd: sendEnded, onOutcome: stoppedOutcome,
+    onStopped: (message) => set({ stopped: replacedBy(message) }),
     onAdmitted: async ({ origin }, current, { run_id: runId, conversation_id: conversationId }) => {
       const { request: _, replaced: __, ...known } = current;
       const admitted = { ...withRun(known, runId, conversationId), runId };
@@ -1080,8 +1113,6 @@ export function createAssistantRequestRecord({
       const answered = sends.go(sending, current, true);
       publish();
       notify(() => onRecorded?.(), "evenAfterClose");
-      // The Run of the stopped message has its read now.
-      if (reference?.shownRun !== undefined && reference.conversationChoice === undefined) readOldRuns(current);
       await answered;
     };
     void firstRequest().catch(reportError);
@@ -1237,7 +1268,7 @@ export function createAssistantRequestRecord({
     setStatus: (status) => change({ status }),
     close() {
       closed = true;
-      sends.close();
+      ending.abort();
       selection += 1;
       follow?.follow.close();
       follow = undefined;

@@ -961,6 +961,7 @@ describe("a send with no answer", () => {
     const record = await trying(server, end.fields);
     server.serve(keyOf(record), COMMITTED);
     server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED);
     serveOther(server);
 
     act(record);
@@ -1175,8 +1176,9 @@ describe("a send with no answer", () => {
         first.close();
         server.serve(RUN_READ, DONE);
         late = server.hold(key);
-        record = begin(server, { storage: first.storage });
+        record = begin(server, { storage: first.storage, start: false });
         hidden.push(replacedVersions(record.module.snapshot()));
+        record.module.start();
       }
       await until(() => late!.state.asked && !record.view().sending && record.view().opening === undefined);
       late!.give(answer);
@@ -1256,6 +1258,7 @@ describe("a send with no answer", () => {
     }
     close ??= server.hold(key);
     server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED);
     const record = reloads ? begin(server, { storage: first.storage }) : first;
     await until(() => close.state.asked);
     close.give(COMMITTED);
@@ -1331,6 +1334,48 @@ describe("a send with no answer", () => {
         .toEqual({ during: undefined, turn: DONE_NEW,
           after: waits && { kind: "existing", conversation_id: CONVERSATION, after_run_id: NEW_RUN } });
     });
+
+  it.each<[string, (record: Handle) => void]>([["shows", () => {}],
+    ["shows, and the next message waits for it", (record) => { record.send({ message: "Later." }); }],
+    ["does not show after `新对话`", (record) => record.module.newConversation()]])(
+    "gives the suggestion of the cancelled Run of a stopped message to the editor when the Run %s", async (_, act) => {
+      const server = fakeServer();
+      const record = await trying(server);
+      const close = server.hold(keyOf(record));
+      server.serve(CANCEL, cancelled);
+      server.serve(NEW_RUN_READ, { ...REVISED, run_id: NEW_RUN, status: "cancelled" });
+      server.serve(PROPOSAL_READ, SOURCE);
+      record.module.stop();
+      copies(server, offline);
+      act(record);
+      close.give(COMMITTED);
+      await until(() => record.located.length > 0);
+
+      expect({ located: record.located, unexpected: server.unexpected }).toEqual({ located: [PROPOSAL], unexpected: [] });
+    });
+
+  it("counts the cancelled version of a stopped 重新生成 in the next 重新生成 that waits for it", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    copies(server, offline);
+    record.send({ message: "", regenerate: true });
+    await until(() => record.timers.pending.size === 1);
+    const close = server.hold(keyOf(record));
+    server.serve(CANCEL, cancelled);
+    server.serve(NEW_RUN_READ, CANCELLED);
+    record.module.stop();
+    const LATER_RUN = id("104");
+    const next = copies(server, () => json({ ...admitted, effect: { ...admitted.effect, run_id: LATER_RUN } }, 202));
+    server.serve(`GET ${P}/agent-runs/${LATER_RUN}`, { ...DONE, run_id: LATER_RUN });
+    record.send({ message: "", regenerate: true });
+    close.give(COMMITTED);
+    await until(() => record.view().run === "completed" && record.view().runId === LATER_RUN);
+    await quiet();
+
+    expect({ versions: record.module.snapshot().reference?.versions, conversation: inputOf(next[0]).conversation,
+      unexpected: server.unexpected }).toEqual({ versions: [RUN, NEW_RUN, LATER_RUN],
+      conversation: { kind: "version", conversation_id: CONVERSATION, run_id: NEW_RUN }, unexpected: [] });
+  });
 
   // A refusal of the close tells nothing about the key (the protocol document, 5.2).
   it.each([[401, "authentication_required"], [403, "request_site_refused"], [404, "resource_unavailable"],
