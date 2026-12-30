@@ -16,8 +16,8 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { USER_A, admitRun, attempt, drainLeftoverWork, id, inspectFirstRunStep, inspectRun, prepare, produced, selected, settleHeld,
-  settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+import { USER_A, admitRun, attempt, drainLeftoverWork, id, inspectFirstRunStep, inspectRun, postRun, prepare, produced, runRequest,
+  selected, settleHeld, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 const FIRST = "Help with this passage.";
 const EXPIRING = `${FIRST} SCRIPT:reference-expires`;
@@ -25,6 +25,16 @@ const UNUSABLE = `${FIRST} SCRIPT:reference-unusable`;
 const CORRECTION = "I changed my mind: keep the voice.";
 
 type Conversation = CreateAgentRunRequest["create_agent_run_input"]["conversation"];
+
+/** Admits a new version of a turn: the request has no message, because the Server takes the message of the turn. */
+async function admitVersion(baseUrl: string, prepared: Awaited<ReturnType<typeof prepare>>, key: string,
+  conversation: Conversation) {
+  const request = runRequest(prepared.chapterId, id(key.slice(-4)), "", conversation);
+  const { author_message: _message, working_target: _target, ...input } = request.create_agent_run_input;
+  const created = await postRun(baseUrl, prepared.fetchImpl, prepared.projectId, key, { ...request, create_agent_run_input: input });
+  if (created.effect.kind !== "admitted") throw new Error("expected admitted");
+  return created;
+}
 
 async function admit(
   baseUrl: string,
@@ -34,7 +44,8 @@ async function admit(
   conversation: Conversation = { kind: "new" },
   settle = true,
 ) {
-  const created = await admitRun(baseUrl, prepared, key, text, conversation);
+  const created = conversation.kind === "version" ? await admitVersion(baseUrl, prepared, key, conversation)
+    : await admitRun(baseUrl, prepared, key, text, conversation);
   if (settle) await settleOnce();
   return created;
 }
