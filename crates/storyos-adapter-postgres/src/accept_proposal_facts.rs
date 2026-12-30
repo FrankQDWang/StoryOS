@@ -337,12 +337,15 @@ async fn load_operations(
 ) -> Result<Vec<LoadedOperation>, ProjectCommandError> {
     let rows = client
         .query(
-            "SELECT operation_id::text, manuscript_block_id::text, resolution, candidate_text,
-                    COALESCE(predecessor_operation_ids::text[], '{}'), operation_kind
-               FROM storyos.proposal_operations
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid
-              ORDER BY operation_id",
+            concat!(
+                "SELECT operation_id::text, manuscript_block_id::text, resolution, candidate_text,
+                        COALESCE(predecessor_operation_ids::text[], '{}'), operation_kind
+                   FROM storyos.proposal_operations AS operation
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND proposal_id = $3::text::uuid AND ",
+                crate::put_back::in_open_proposal!("operation"),
+                " ORDER BY operation_id"
+            ),
             &[&owner_user_id, &project_id, &proposal_id],
         )
         .await

@@ -1,8 +1,6 @@
 //! The current revision of each pending candidate that a Run references. When the author
 //! changes such a candidate during the Run, the next RunStep reads its current revision (ADR 0085).
 
-use std::collections::BTreeMap;
-
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ProjectScope};
 use storyos_core::{
     AdmittedSelection, CurrentCandidate, CurrentPassageAssemblyRecord, ProposalCandidateTarget,
@@ -10,6 +8,7 @@ use storyos_core::{
 };
 
 use crate::agent_run_work::complete_unavailable;
+use crate::put_back::PutBack;
 
 /// Moves the candidate references of the requirement of `retained` to the current revision of
 /// each candidate that is still pending. A candidate that is no longer pending stays at its
@@ -29,60 +28,90 @@ pub(crate) async fn follow(
     Ok(())
 }
 
-/// Moves each candidate reference of a steering input, or of a version of a turn, to the current
-/// revision of its candidate when that candidate is still pending. A moved reference covers all of
-/// the current text when the candidate text changed after the revision of the reference.
-pub(crate) async fn follow_added(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    added: &mut [SelectionReference],
-) -> Result<(), CompleteAgentRunError> {
-    let rows = current_rows(client, scope, added.iter()).await?;
+/// Moves each candidate reference of a steering input, or of a version of a turn, to its row of
+/// `rows`. A moved reference covers all of the text when the text changed after the revision of the
+/// reference.
+pub(crate) fn follow_added(rows: &[CurrentRow], added: &mut [SelectionReference]) {
     // The text of the reference revision is known only as "the current text" when no later
     // revision changed it.
-    let unchanged: BTreeMap<i64, &str> = (rows.iter())
-        .filter(|row| row.get(/*idx*/ 5))
-        .map(|row| (row.get(/*idx*/ 4), row.get(/*idx*/ 3)))
-        .collect();
     let mut admitted: Vec<AdmittedSelection> = (1..)
         .zip(added.iter())
         .map(|(place, reference)| AdmittedSelection {
             reference: reference.clone(),
             selected_text: None,
             manuscript_block_ids: Vec::new(),
-            candidate_text: unchanged.get(&place).map(|text| (*text).to_owned()),
+            candidate_text: (rows.iter())
+                .find(|row| row.place == place && row.unchanged())
+                .map(|row| row.candidate_text.clone()),
         })
         .collect();
-    storyos_core::follow_current_candidates(&mut admitted, &current_candidates(&rows));
+    storyos_core::follow_current_candidates(&mut admitted, &current_candidates(rows));
     for (reference, followed) in added.iter_mut().zip(admitted) {
         *reference = followed.reference;
     }
-    Ok(())
 }
 
-fn current_candidates(rows: &[tokio_postgres::Row]) -> Vec<CurrentCandidate<'_>> {
+/// A referenced candidate that is still pending.
+pub(crate) struct CurrentRow {
+    /// The place of the reference from 1.
+    place: i64,
+    /// The candidate at the head revision of its Proposal, and its text there.
+    target: ProposalCandidateTarget,
+    candidate_text: String,
+    since: Since,
+}
+
+/// What happened to the text after the revision of the reference.
+enum Since {
+    /// The Proposal Block has its text in each revision row: the text of that revision.
+    Text(Option<String>),
+    /// The later revisions that changed another Operation. `None` when that revision is not one of
+    /// the head.
+    Changes(Option<Vec<String>>),
+}
+
+impl CurrentRow {
+    fn unchanged(&self) -> bool {
+        match &self.since {
+            Since::Text(text) => text.as_ref() == Some(&self.candidate_text),
+            Since::Changes(changes) => changes.as_ref().is_some_and(Vec::is_empty),
+        }
+    }
+
+    /// Gives the row the state of its Proposal after `back`.
+    pub(crate) fn put_back(&mut self, back: &[PutBack]) {
+        let Some(back) = crate::put_back::of_proposal(back, &self.target.proposal_id) else {
+            return;
+        };
+        let operation_id = &self.target.operation_id;
+        if let Some(text) = back.text_of(operation_id) {
+            text.clone_into(&mut self.candidate_text);
+        }
+        if let Since::Changes(Some(changes)) = &mut self.since {
+            changes.retain(|revision_id| !back.takes_back(operation_id, revision_id));
+        }
+        back.revision_id().clone_into(&mut self.target.revision_id);
+    }
+}
+
+fn current_candidates(rows: &[CurrentRow]) -> Vec<CurrentCandidate<'_>> {
     rows.iter()
         .map(|row| CurrentCandidate {
-            target: ProposalCandidateTarget {
-                proposal_id: row.get(/*idx*/ 0),
-                operation_id: row.get(/*idx*/ 1),
-                revision_id: row.get(/*idx*/ 2),
-            },
-            candidate_text: row.get(/*idx*/ 3),
+            target: row.target.clone(),
+            candidate_text: &row.candidate_text,
         })
         .collect()
 }
 
-/// For each of `references` whose candidate is still pending: the head revision and the text of the
-/// candidate, the place of the reference from 1, and whether no revision after the revision of the
-/// reference changed that text. The Proposal Block has its text in each revision row. For another
-/// Operation, an Author Edit records the Operation that it changed, and a Run records it in the
-/// location of its `propose_edit` call. The Undo of a decision copies the head, and records none.
-async fn current_rows<'a>(
+/// The row of each of `references` whose candidate is still pending. An Author Edit records the
+/// Operation that it changed, and a Run records it in the location of its `propose_edit` call, also
+/// when a version of its turn takes the change back. The Undo of a decision copies the head, and
+/// records none.
+pub(crate) async fn current_rows<'a>(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     references: impl Iterator<Item = &'a SelectionReference>,
-) -> Result<Vec<tokio_postgres::Row>, CompleteAgentRunError> {
+) -> Result<Vec<CurrentRow>, CompleteAgentRunError> {
     let (mut places, mut proposals, mut operations, mut revisions) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (place, reference) in (1_i64..).zip(references) {
@@ -96,7 +125,7 @@ async fn current_rows<'a>(
     if places.is_empty() {
         return Ok(Vec::new());
     }
-    client
+    let rows = client
         .query(
             "WITH RECURSIVE current AS (
                SELECT named.place, named.revision_id::uuid AS named_revision_id,
@@ -135,36 +164,41 @@ async fn current_rows<'a>(
              )
              SELECT current.proposal_id::text, current.operation_id::text,
                     current.current_revision_id::text, current.candidate_text, current.place,
-                    EXISTS (SELECT 1 FROM chain
-                             WHERE chain.place = current.place
-                               AND chain.revision_id = current.named_revision_id)
-                    AND CASE WHEN current.proposal_block
-                    THEN (SELECT named.candidate_text FROM storyos.proposal_revisions AS named
-                           WHERE named.owner_user_id = $1::text::uuid AND named.project_id = $2::text::uuid
-                             AND named.proposal_id = current.proposal_id
-                             AND named.revision_id = current.named_revision_id)
-                         IS NOT DISTINCT FROM current.candidate_text
-                    ELSE NOT EXISTS (
-                      SELECT 1 FROM chain
+                    current.proposal_block,
+                    (SELECT named.candidate_text FROM storyos.proposal_revisions AS named
+                      WHERE current.proposal_block
+                        AND named.owner_user_id = $1::text::uuid AND named.project_id = $2::text::uuid
+                        AND named.proposal_id = current.proposal_id
+                        AND named.revision_id = current.named_revision_id),
+                    CASE WHEN EXISTS (SELECT 1 FROM chain
+                                       WHERE chain.place = current.place
+                                         AND chain.revision_id = current.named_revision_id)
+                    THEN ARRAY(
+                      SELECT later.revision_id::text FROM chain
                         JOIN storyos.proposal_revisions AS later
                           ON later.owner_user_id = $1::text::uuid AND later.project_id = $2::text::uuid
                          AND later.proposal_id = chain.proposal_id AND later.revision_id = chain.revision_id
                        WHERE chain.place = current.place AND chain.revision_id <> current.named_revision_id
+                         AND NOT current.proposal_block
                          AND (later.edited_operation_id = current.operation_id
                               OR EXISTS (
                                 SELECT 1 FROM storyos.proposal_generations AS generation
                                   JOIN storyos.model_attempts AS attempt
                                     ON (attempt.owner_user_id, attempt.project_id, attempt.run_id)
-                                     = (generation.owner_user_id, generation.project_id, generation.run_id),
-                                       jsonb_array_elements(
-                                         COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
-                                         || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
-                                         AS location
+                                     = (generation.owner_user_id, generation.project_id, generation.run_id)
                                  WHERE generation.owner_user_id = $1::text::uuid
                                    AND generation.project_id = $2::text::uuid
                                    AND generation.proposal_id = current.proposal_id
-                                   AND location #>> '{outcome,revision_id}' = later.revision_id::text
-                                   AND location #>> '{outcome,operation_id}' = current.operation_id::text)))
+                                   AND (attempt.payload #> '{proposed_edit,put_back}' ->> current.operation_id::text
+                                          = later.revision_id::text
+                                        OR EXISTS (
+                                          SELECT 1 FROM jsonb_array_elements(
+                                            COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
+                                            || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+                                              AS location
+                                           WHERE location #>> '{outcome,revision_id}' = later.revision_id::text
+                                             AND location #>> '{outcome,operation_id}'
+                                               = current.operation_id::text)))))
                     END
                FROM current
               ORDER BY current.place",
@@ -178,7 +212,23 @@ async fn current_rows<'a>(
             ],
         )
         .await
-        .map_err(complete_unavailable)
+        .map_err(complete_unavailable)?;
+    Ok(rows
+        .iter()
+        .map(|row| CurrentRow {
+            target: ProposalCandidateTarget {
+                proposal_id: row.get(/*idx*/ 0),
+                operation_id: row.get(/*idx*/ 1),
+                revision_id: row.get(/*idx*/ 2),
+            },
+            candidate_text: row.get(/*idx*/ 3),
+            place: row.get(/*idx*/ 4),
+            since: match row.get(/*idx*/ 5) {
+                true => Since::Text(row.get(/*idx*/ 6)),
+                false => Since::Changes(row.get(/*idx*/ 7)),
+            },
+        })
+        .collect())
 }
 
 #[cfg(test)]

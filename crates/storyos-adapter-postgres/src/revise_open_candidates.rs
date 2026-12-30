@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
 use storyos_core::{
-    OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, hex_sha256,
+    OpenCandidate, ProposalChange, ProposalOperationKind, ProseChangeCandidate, ReplacedState,
+    SuggestionState, hex_sha256,
 };
 use uuid::Uuid;
 
@@ -22,25 +23,27 @@ struct LockedProposal {
     base_revision_id: String,
     /// The Block of the Proposal and its candidate text, which each Proposal Revision repeats.
     summary: (String, String),
-    /// Each open Operation with its current text.
-    open: Vec<(String, String)>,
+    bundle_policy: String,
+    /// Each open Operation with its current state.
+    open: Vec<(String, SuggestionState)>,
 }
 
 /// Revises the Proposal of `changes` and adds the changes `joined` to it (ADR 0071), as
-/// `storyos_core::proposal_change_refusals` decides from the locked Proposal.
+/// `storyos_core::proposal_change_refusals` decides from the locked Proposal. It gives the locations,
+/// and the state that each applied change replaced.
 pub(crate) async fn apply(
     client: &Client,
     claim: &ClaimedAgentRun,
     changes: &[Revision<'_>],
     joined: &[&ProseChangeCandidate],
-) -> Result<Vec<ProseChangeLocationInspect>, CompleteAgentRunError> {
+) -> Result<(Vec<ProseChangeLocationInspect>, Vec<ReplacedState>), CompleteAgentRunError> {
     let locked = lock(client, claim, changes[0].1).await?;
     let mut facts: Vec<ProposalChange<'_>> = (changes.iter())
         .map(|(_, read)| ProposalChange::NewVersion {
             read: &read.candidate_text,
             now: (locked.iter().flat_map(|locked| &locked.open))
                 .find(|(operation_id, _)| *operation_id == read.operation_id)
-                .map(|(_, text)| text.as_str()),
+                .map(|(_, state)| state.candidate_text.as_str()),
         })
         .collect();
     let base = (locked.as_ref()).map(|locked| locked.base_revision_id.as_str());
@@ -54,6 +57,7 @@ pub(crate) async fn apply(
         .filter(|(_, refusal)| refusal.is_none())
         .map(|(change, _)| *change)
         .collect();
+    let mut replaced = Vec::new();
     let mut outcomes: BTreeMap<&str, ProseChangeLocationOutcome> = BTreeMap::new();
     if let Some(locked) = locked.as_ref().filter(|_| !current.is_empty()) {
         let proposal_id = &current[0].1.proposal_id;
@@ -69,6 +73,15 @@ pub(crate) async fn apply(
             .map(|(change, read)| (*change, read.operation_id.clone()))
             .chain(joined.iter().copied().zip(joined_ids));
         outcomes.extend(applied.map(|(change, operation_id)| {
+            replaced.push(ReplacedState {
+                proposal_id: proposal_id.clone(),
+                operation_id: operation_id.clone(),
+                revision_id: revision_id.clone(),
+                bundle_policy: locked.bundle_policy.clone(),
+                before: (locked.open.iter())
+                    .find(|(open_id, _)| *open_id == operation_id)
+                    .map(|(_, state)| state.clone()),
+            });
             let outcome = ProseChangeLocationOutcome::Revised {
                 proposal_id: proposal_id.clone(),
                 operation_id,
@@ -80,7 +93,7 @@ pub(crate) async fn apply(
         }));
     }
     let all = (changes.iter().map(|(change, _)| *change)).chain(joined.iter().copied());
-    Ok(all
+    let locations = all
         .zip(&refusals)
         .map(|(change, refusal)| {
             let refused = refusal.map(|reason| ProseChangeLocationOutcome::Refused {
@@ -98,7 +111,8 @@ pub(crate) async fn apply(
                 current: None,
             }
         })
-        .collect())
+        .collect();
+    Ok((locations, replaced))
 }
 
 /// Locks the head and the open Operations of the Proposal of `read`. `None` when it has no open
@@ -113,7 +127,8 @@ async fn lock(
             concat!(
                 "SELECT revision.revision_id::text, revision.base_authoritative_revision_id::text,
                         proposal.manuscript_block_id::text, revision.candidate_text,
-                        operation.operation_id::text, operation.candidate_text
+                        operation.operation_id::text, operation.candidate_text,
+                        operation.operation_kind, proposal.bundle_policy
                    FROM storyos.proposals AS proposal
                    JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
                    JOIN storyos.proposal_revisions AS revision
@@ -160,8 +175,15 @@ async fn lock(
         revision_id: first.get(/*idx*/ 0),
         base_revision_id: first.get(/*idx*/ 1),
         summary: (first.get(/*idx*/ 2), first.get(/*idx*/ 3)),
+        bundle_policy: first.get(/*idx*/ 7),
         open: (rows.iter())
-            .map(|row| (row.get(/*idx*/ 4), row.get(/*idx*/ 5)))
+            .map(|row| {
+                let state = SuggestionState {
+                    candidate_text: row.get(/*idx*/ 5),
+                    operation_kind: row.get(/*idx*/ 6),
+                };
+                (row.get(/*idx*/ 4), state)
+            })
             .collect(),
     }))
 }
