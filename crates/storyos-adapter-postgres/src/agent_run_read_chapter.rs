@@ -1,7 +1,8 @@
 //! The in-process execution of a `read_chapter` call (ADR 0095). It reads the live
 //! Chapters of the Project of the Run in manuscript order, with the authoritative head of each,
 //! and it settles the call with the text of the Blocks of the range of the Chapter that has the
-//! number, or refuses it with the reason. It reads no Proposal candidate, and it writes no Outbound Disclosure Event.
+//! number and of their open suggestions, or refuses it with the reason. It writes no Outbound
+//! Disclosure Event.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{BlockRange, ReadableChapter, ToolCallState};
@@ -36,8 +37,20 @@ pub(crate) async fn execute(
     range: BlockRange,
 ) -> Result<(), CompleteAgentRunError> {
     let chapters = readable_chapters(client, claim).await?;
+    let read =
+        (usize::try_from(chapter).ok()).and_then(|number| chapters.get(number.checked_sub(1)?));
+    let candidates = match read {
+        Some(read) => {
+            let texts_of = Some(&[read.chapter_id.as_str()][..]);
+            (crate::open_candidates::read(client, &claim.project_scope, texts_of).await)
+                .map_err(crate::agent_run_work::complete_unavailable)?
+                .candidates
+        }
+        None => Vec::new(),
+    };
     let (state, refusal, result) =
-        match storyos_core::admit_chapter_read(&chapters, chapter, range, &row.call_id) {
+        match storyos_core::admit_chapter_read(&chapters, chapter, range, candidates, &row.call_id)
+        {
             Ok(result) => (ToolCallState::Settled, None, result),
             Err(refusal) => (
                 ToolCallState::Refused,

@@ -231,12 +231,21 @@ impl ProjectCommand for CreateAgentRunInput {
         // request, so a version of such a turn is refused before Admission (ADR 0138). A message
         // keeps the answer of the Host.
         let working = &reads.facts.working;
-        if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
+        let is_version = matches!(self.place, storyos_application::RunPlace::VersionOf { .. });
+        let mut references = self.selection_references.clone();
+        // The replaced answer can have changed a suggestion that the message refers to, and the
+        // suggestion stays open with its new text.
+        if let Some(references) = references.as_mut().filter(|_| is_version) {
+            crate::agent_run_current_candidate::follow_added(client, scope, references)
+                .await
+                .map_err(unavailable)?;
+        }
+        if is_version
             && place::working_target_unavailable(
                 client,
                 scope,
                 working,
-                self.selection_references.as_deref(),
+                references.as_deref(),
                 self.passage_targets.as_deref(),
             )
             .await
@@ -261,8 +270,7 @@ impl ProjectCommand for CreateAgentRunInput {
             receipt_id: &envelope.ids.receipt_id,
             decision_position: "0",
             passage_targets: self.passage_targets.as_deref(),
-            candidate_target: None,
-            selection_references: self.selection_references.as_deref(),
+            selection_references: references.as_deref(),
             skill_requirements: &skill_requirements,
             memory_revision: reads.memory_revision,
             tool_results: None,

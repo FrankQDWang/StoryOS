@@ -169,7 +169,7 @@ test("steering after a growth moves the references and grows the Proposal again 
       prior_revision_id: grownRevision, validation_receipt_id: validationReceiptId } })));
 });
 
-test("a second growth over a Block that is not adjacent to the run is refused", async () => {
+test("a second growth over a Block that is not adjacent to the run opens that Block in a Proposal of its own", async () => {
   await drainLeftoverWork();
   const ns = randomBytes(3).toString("hex");
   const seeded = await seedChapter(started, ns);
@@ -177,21 +177,16 @@ test("a second growth over a Block that is not adjacent to the run is refused", 
   const added = chapterReference(seeded.chapter, [2, 0], [3, 4]);
   await growth.steerAfterDecision("Join only the far line. SCRIPT:grow_gap", id(`${ns}72`), [added]);
   const run = await growth.settle();
-  const { after, references } = await movedReferences(started, seeded, before, first);
-  assert.deepEqual((await growth.steeredStep()).context.selection_references, [
-    ...references.map((moved) => ({ ...moved, availability: { kind: "current" } })),
-    { reference: added, manuscript_block_ids: seeded.chapter.current_revision.blocks.slice(2)
-      .map((block) => block.manuscript_block_id), availability: { kind: "current" } }]);
-  // The Host refuses the `propose_edit` call and returns the reason to the model. The Run decision stays the first
-  // growth, and the final text is advice.
-  assert.equal(await queryPostgres(`SELECT string_agg(state || ':' || coalesce(refusal, ''), ' ' ORDER BY decision_position)
-    FROM storyos.tool_calls WHERE run_id = '${run.run_id}'::uuid AND function_name = 'propose_edit';`),
-  "settled: refused:change_shape");
-  if (run.decision.kind !== "prose_change") throw new Error("expected the first growth Decision");
-  assert.deepEqual(run.decision.locations?.map(({ outcome }) => outcome.kind === "revised" && outcome.revision_id),
-    [after.revision_id, after.revision_id]);
-  assert.deepEqual(operations(after), pending(seeded, [first, `${SENTENCES[1]}${JOINED}`]));
-  assert.equal(await revisions(before.proposal_id), "2 atomic");
+  const after = await readProposal(started, seeded, before.proposal_id);
+  if (run.decision.kind !== "prose_change" || run.decision.opened_proposal.kind !== "present") {
+    throw new Error("expected opened prose");
+  }
+  assert.deepEqual(run.decision.locations?.map(({ outcome }) => outcome.kind), ["revised", "opened"]);
+  assert.deepEqual(operations(after), pending(seeded, [first, `${SENTENCES[1]}${JOINED}${REVISED}`]));
+  assert.equal(await revisions(before.proposal_id), "3 atomic");
+  assert.deepEqual(operations(await readProposal(started, seeded, run.decision.opened_proposal.proposal_id)),
+    [{ manuscript_block_id: seeded.chapter.current_revision.blocks[3]!.manuscript_block_id,
+      candidate_text: `${SENTENCES[3]}${JOINED}`, resolution: "pending", reservation_state: "unresolved" }]);
 });
 
 test("a Run that references two candidates of the grown Proposal gets the joinable marks", async () => {

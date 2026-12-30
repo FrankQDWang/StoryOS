@@ -5,7 +5,6 @@ mod accepted_chapter;
 mod agent_run_control;
 mod agent_run_kind;
 mod agent_trace;
-mod append_proposal_generation_batch;
 mod apply_memory_operations;
 mod archive_path;
 mod archive_zip;
@@ -141,11 +140,6 @@ pub use agent_run_kind::{
 pub use agent_trace::{
     AgentTraceAccess, AgentTraceAssessment, AgentTraceFacts, AgentTraceOutput, AgentTraceTask,
     AgentTraceTool,
-};
-pub use append_proposal_generation_batch::{
-    AppendProposalGenerationBatch, AppendProposalGenerationBatchConflict,
-    AppendProposalGenerationBatchRefusal, AppendProposalGenerationBatchResult,
-    append_proposal_generation_batch,
 };
 pub use archive_path::{
     ARCHIVE_PATH_MAX_BYTES, ARCHIVE_PATH_MAX_SEGMENTS, ARCHIVE_PATH_PROFILE, AdmittedArchivePath,
@@ -860,13 +854,15 @@ mod undo_latest_author_action_tests;
 mod prose_change_locations;
 pub use prose_change_locations::{
     DeclaredLocation, DeclaredTargetKind, ProseChangeCandidate, ProseChangeRefusal,
-    prose_change_refusal,
+    joins_with_no_gap, prose_change_refusal,
 };
+mod open_candidate;
+pub use open_candidate::{OpenCandidate, open_suggestion_mark};
 mod request_targets;
 pub use request_targets::{listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
-    GotChapterBlocks, GotChapters, in_open_set_order, last_got_revisions, open_set,
+    GotChapter, GotChapterBlocks, GotChapters, in_open_set_order, last_got_chapters, open_set,
     request_chapters,
 };
 mod propose_edit;
@@ -890,6 +886,6 @@ pub use selection_reference::{
 };
 
 mod assemble_candidate_context;
-pub use assemble_candidate_context::{ProposalCandidateTarget, assemble_candidate_context};
+pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;
 pub use used_memory::{UsedMemoryRow, used_sentence};

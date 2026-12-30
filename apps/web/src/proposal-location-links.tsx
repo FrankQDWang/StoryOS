@@ -18,7 +18,6 @@ const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
   conflicting_reservation: "这段有待处理的建议，这次没有改。",
   changed_head: "写建议时正文有了改动，这次没有改。",
   unavailable_target: "写建议时正文有了改动，这次没有改。",
-  stale_candidate: "写建议时正文有了改动，这次没有改。",
   group_precondition_failed: "同组的另一处没能改，这一处也没有改。",
 };
 

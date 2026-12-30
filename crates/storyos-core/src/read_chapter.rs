@@ -2,16 +2,16 @@
 //! the manuscript, or a range of its Blocks. The call names the Chapter by its number in the
 //! Chapter list, and the range by the numbers of its first and last Block. The result is the
 //! authoritative head text of the Chapter at the time of the call, in the bounds of one Context
-//! item, and the next request sends it as the output of the call. The call has no external effect
-//! and gives the Agent no target.
+//! item, and the next request sends it as the output of the call. A Block with an open suggestion
+//! has the text of the suggestion after its text. The call has no external effect.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assemble_context::count_context_item_tokens;
 use crate::{
-    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
-    ToolResultProjection, ToolResultText, ToolSpec,
+    CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OpenCandidate, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake,
+    ToolOperation, ToolResultProjection, ToolResultText, ToolSpec, open_suggestion_mark,
 };
 
 pub const READ_CHAPTER_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -130,6 +130,9 @@ pub struct ReadableChapter {
 pub struct ShownChapter {
     pub chapter_id: String,
     pub revision_id: String,
+    /// The open suggestions of the Chapter at the read. `None`: the text does not tell them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_candidates: Option<Vec<OpenCandidate>>,
 }
 
 impl ShownChapter {
@@ -137,6 +140,7 @@ impl ShownChapter {
         Self {
             chapter_id: chapter.chapter_id.clone(),
             revision_id: chapter.revision_id.clone(),
+            open_candidates: None,
         }
     }
 
@@ -186,7 +190,8 @@ pub struct BlockRange {
 }
 
 /// The result of a read of the Blocks `range` of the Chapter with the number `chapter` in
-/// `chapters`, for the native call `call_id`. A last Block above the count of the Blocks reads to
+/// `chapters`, for the native call `call_id`. `candidates` has the open suggestions of that
+/// Chapter. A last Block above the count of the Blocks reads to
 /// the last Block. The result has one header line and then whole Blocks from the first Block of
 /// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
 /// the item limit. The first Block that does not fit ends the result with one line that says
@@ -196,6 +201,7 @@ pub fn admit_chapter_read(
     chapters: &[ReadableChapter],
     chapter: i64,
     range: BlockRange,
+    candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
     let read = usize::try_from(chapter)
@@ -233,10 +239,17 @@ pub fn admit_chapter_read(
     };
     let block = |index: usize| {
         let block = &read.blocks[index];
+        let suggestion = (candidates.iter())
+            .find(|candidate| candidate.manuscript_block_id == block.block_id)
+            .map(|candidate| {
+                let mark = open_suggestion_mark(&candidate.candidate_text);
+                format!("\n{mark}\n{}", candidate.candidate_text)
+            });
         format!(
-            "\n{}\n{}",
+            "\n{}\n{}{}",
             block_line(index + 1, None, &block.block_id),
-            block.text
+            block.text,
+            suggestion.unwrap_or_default()
         )
     };
     let continues = |next: usize| {
@@ -248,7 +261,10 @@ pub fn admit_chapter_read(
     let blocks: Vec<String> = (start..end).map(block).collect();
     let (mut result, _) =
         bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
-    result.shown_chapters = vec![ShownChapter::of(read)];
+    result.shown_chapters = vec![ShownChapter {
+        open_candidates: Some(candidates),
+        ..ShownChapter::of(read)
+    }];
     Ok(result)
 }
 

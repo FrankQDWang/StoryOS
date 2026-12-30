@@ -135,8 +135,8 @@ async fn the_next_run_step_reads_the_candidate_that_the_author_edited_and_a_late
         0,
         "refused",
         "stale_candidate",
-        "The Host refused this call because the candidate changed after this request read it, \
-         so no Proposal opened."
+        "The Host refused this call because the open suggestion changed after this request read \
+         it, so no Proposal opened."
     ]);
 
     // The first call is refused. The next RunStep reads the edited revision, and its call
@@ -482,7 +482,9 @@ async fn a_removed_chapter_or_a_chapter_over_the_item_limit_keeps_the_refusal_of
         let fixture = Fixture::new(&store, &admin, lead, tool_loop.clone()).await;
         let (scope, chapter_id) = (&fixture.scope, &fixture.chapter_id);
         let reference = fixture.candidates(&admin).await.remove(0);
-        let run_id = fixture.admit(&store, 2, REVISE, vec![reference]).await;
+        let run_id = fixture
+            .admit(&store, 2, REVISE, vec![reference.clone()])
+            .await;
         // The Chapter changes after the admission of the Run, before its first request.
         if change == "removed" {
             let expected_tree_revision: i64 = admin
@@ -500,7 +502,18 @@ async fn a_removed_chapter_or_a_chapter_over_the_item_limit_keeps_the_refusal_of
             let call = named_call(&store, scope, "3de0", &DELETE_CHAPTER, input).await;
             delete_chapter(&store, &call).await.unwrap();
         } else {
-            fixture.edit_chapter(&store, 2, &"a".repeat(32_001)).await;
+            // The changed candidate refuses the first call, so the Run has a request with the long text.
+            let edit = fixture
+                .candidate_edit(
+                    &store,
+                    &admin,
+                    &reference,
+                    2,
+                    CandidateChange::Prefix(EDITED),
+                )
+                .await;
+            store.apply_author_edit(&edit).await.unwrap();
+            fixture.edit_chapter(&store, 3, &"a".repeat(32_001)).await;
         }
         settle(&store, &admin, scope, &run_id, &FakeDestination)
             .await
@@ -751,8 +764,8 @@ async fn a_call_that_revises_a_candidate_of_a_replaced_answer_is_refused_as_stal
             0,
             "refused",
             "stale_candidate",
-            "The Host refused this call because the candidate changed after this request read it, \
-             so no Proposal opened."
+            "The Host refused this call because the open suggestion changed after this request \
+             read it, so no Proposal opened."
         ])
     );
     crate::shared_tests::memory_capture::park_queued_author_runs(&admin).await;

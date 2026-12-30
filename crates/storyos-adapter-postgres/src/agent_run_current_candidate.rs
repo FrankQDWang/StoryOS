@@ -1,7 +1,7 @@
 //! The current revision of each pending candidate that a Run references. When the author
 //! changes such a candidate during the Run, the next RunStep reads its current revision (ADR 0085).
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
+use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ProjectScope};
 use storyos_core::{
     AdmittedSelection, CurrentCandidate, CurrentPassageAssemblyRecord, ProposalCandidateTarget,
     SelectionReference,
@@ -9,9 +9,9 @@ use storyos_core::{
 
 use crate::agent_run_work::complete_unavailable;
 
-/// Moves the candidate target and the candidate references of the requirement of `retained` to the current
-/// revision of each candidate that is still pending. A candidate that is no longer pending stays
-/// at its revision, so the Context Assembly finds it unavailable as before.
+/// Moves the candidate references of the requirement of `retained` to the current revision of
+/// each candidate that is still pending. A candidate that is no longer pending stays at its
+/// revision, so the Context Assembly finds it unavailable as before.
 pub(crate) async fn follow(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -19,27 +19,13 @@ pub(crate) async fn follow(
 ) -> Result<(), CompleteAgentRunError> {
     let requirement = &mut retained.operation_requirement;
     let targets: Vec<ProposalCandidateTarget> = requirement
-        .candidate_target
+        .selection_references
         .iter()
-        .cloned()
-        .chain(
-            requirement
-                .selection_references
-                .iter()
-                .flatten()
-                .filter_map(|admitted| admitted.reference.candidate_target()),
-        )
+        .flatten()
+        .filter_map(|admitted| admitted.reference.candidate_target())
         .collect();
-    let rows = current_rows(client, claim, targets).await?;
+    let rows = current_rows(client, &claim.project_scope, targets).await?;
     let current = current_candidates(&rows);
-    if let Some(target) = requirement.candidate_target.as_mut()
-        && let Some(candidate) = current.iter().find(|candidate| {
-            candidate.target.proposal_id == target.proposal_id
-                && candidate.target.operation_id == target.operation_id
-        })
-    {
-        target.revision_id.clone_from(&candidate.target.revision_id);
-    }
     storyos_core::follow_current_candidates(
         requirement.selection_references.iter_mut().flatten(),
         &current,
@@ -47,19 +33,19 @@ pub(crate) async fn follow(
     Ok(())
 }
 
-/// Moves each candidate reference of a steering input to the current revision of its candidate
-/// when that candidate is still pending. A moved reference covers all of the current text when
-/// the candidate text changed after the revision of the reference.
+/// Moves each candidate reference of a steering input, or of a version of a turn, to the current
+/// revision of its candidate when that candidate is still pending. A moved reference covers all of
+/// the current text when the candidate text changed after the revision of the reference.
 pub(crate) async fn follow_added(
     client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
+    scope: &ProjectScope,
     added: &mut [SelectionReference],
 ) -> Result<(), CompleteAgentRunError> {
     let targets: Vec<ProposalCandidateTarget> = added
         .iter()
         .filter_map(SelectionReference::candidate_target)
         .collect();
-    let rows = current_rows(client, claim, targets).await?;
+    let rows = current_rows(client, scope, targets).await?;
     let current = current_candidates(&rows);
     let mut admitted = Vec::with_capacity(added.len());
     for reference in added.iter() {
@@ -75,7 +61,7 @@ pub(crate) async fn follow_added(
                 .map(|candidate| (target, candidate.candidate_text))
         });
         let candidate_text = match matched {
-            Some((target, text)) if unchanged_since(client, claim, &target).await? => {
+            Some((target, text)) if unchanged_since(client, scope, &target).await? => {
                 Some(text.to_owned())
             }
             Some(_) | None => None,
@@ -101,7 +87,7 @@ pub(crate) async fn follow_added(
 /// so it counts as a change.
 async fn unchanged_since(
     client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
+    scope: &ProjectScope,
     target: &ProposalCandidateTarget,
 ) -> Result<bool, CompleteAgentRunError> {
     client
@@ -156,8 +142,8 @@ async fn unchanged_since(
               WHERE proposal.owner_user_id = $1::text::uuid AND proposal.project_id = $2::text::uuid
                 AND proposal.proposal_id = $3::text::uuid AND operation.operation_id = $4::text::uuid",
             &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
                 &target.proposal_id,
                 &target.operation_id,
                 &target.revision_id,
@@ -184,7 +170,7 @@ fn current_candidates(rows: &[tokio_postgres::Row]) -> Vec<CurrentCandidate<'_>>
 /// The head revision and the candidate text of each of `targets` that is still pending.
 async fn current_rows(
     client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
+    scope: &ProjectScope,
     targets: Vec<ProposalCandidateTarget>,
 ) -> Result<Vec<tokio_postgres::Row>, CompleteAgentRunError> {
     if targets.is_empty() {
@@ -212,8 +198,8 @@ async fn current_rows(
               WHERE revision.closure = 'open' AND operation.resolution = 'pending'
                 AND operation.reservation_state = 'unresolved'",
             &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
                 &proposals,
                 &operations,
             ],

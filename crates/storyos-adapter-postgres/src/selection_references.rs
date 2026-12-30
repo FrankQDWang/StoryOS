@@ -79,7 +79,7 @@ pub(crate) async fn resolve(
                         storyos_core::select_chapter_text(&texts, start, end)
                     });
                 if let Some((_, covered)) = &selection {
-                    let open = covered.iter().filter(|id| !working.reserved.contains(*id));
+                    let open = working.open_blocks(covered);
                     add_blocks(targets, chapter_id, base_authoritative_revision_id, open);
                 }
                 selection.map(|(text, covered)| (text, covered, None))
@@ -91,26 +91,32 @@ pub(crate) async fn resolve(
                 ..
             } => {
                 let target = reference.candidate_target().expect("candidate reference");
-                if crate::candidate_revision_target::is_removal(client, scope, chapter_id, &target)
-                    .await?
-                {
+                let removal = is_removal(client, scope, chapter_id, &target).await?;
+                if removal {
                     removals.push(reference.clone());
                 }
-                crate::candidate_revision_target::load(client, scope, chapter_id, &target)
-                    .await?
-                    .and_then(|loaded| {
-                        let text = storyos_core::select_candidate_text(
-                            &loaded.text,
-                            *start_offset,
-                            *end_offset,
-                        )?;
-                        if !admitted.iter().any(|known: &AdmittedSelection| {
-                            known.candidate().is_some_and(|(known, _)| known == target)
-                        }) {
-                            candidate_texts.push((target.revision_id.clone(), loaded.text.clone()));
-                        }
-                        Some((text, vec![loaded.block_id], Some(loaded.text)))
-                    })
+                let named = (working.reserved.candidates.iter()).find(|candidate| {
+                    !removal
+                        && candidate.chapter_id == *chapter_id
+                        && candidate.proposal_id == target.proposal_id
+                        && candidate.operation_id == target.operation_id
+                        && candidate.revision_id == target.revision_id
+                });
+                named.and_then(|named| {
+                    let all = &named.candidate_text;
+                    let text =
+                        storyos_core::select_candidate_text(all, *start_offset, *end_offset)?;
+                    if !admitted.iter().any(|known: &AdmittedSelection| {
+                        known.candidate().is_some_and(|(known, _)| known == target)
+                    }) {
+                        candidate_texts.push((target.revision_id.clone(), all.clone()));
+                    }
+                    Some((
+                        text,
+                        vec![named.manuscript_block_id.clone()],
+                        Some(all.clone()),
+                    ))
+                })
             }
         };
         admitted.push(match selection {
@@ -133,6 +139,39 @@ pub(crate) async fn resolve(
         candidate_texts,
         removals,
     })
+}
+
+/// Whether `target` of the Chapter `chapter_id` names a removal Operation on a Revision of its
+/// Proposal (ADR 0116). A later Revision keeps the Operation, so an earlier one also names it.
+async fn is_removal(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    chapter_id: &str,
+    target: &storyos_core::ProposalCandidateTarget,
+) -> Result<bool, CreateAgentRunError> {
+    let row = client
+        .query_opt(
+            "SELECT 1 FROM storyos.proposals AS proposal
+               JOIN storyos.proposal_revisions AS revision
+                 USING (owner_user_id, project_id, proposal_id)
+               JOIN storyos.proposal_operations AS operation
+                 USING (owner_user_id, project_id, proposal_id)
+              WHERE proposal.owner_user_id=$1::text::uuid AND proposal.project_id=$2::text::uuid
+                AND proposal.chapter_id=$3::text::uuid AND proposal.proposal_id=$4::text::uuid
+                AND operation.operation_id=$5::text::uuid AND revision.revision_id=$6::text::uuid
+                AND operation.operation_kind='removal'",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &chapter_id,
+                &target.proposal_id,
+                &target.operation_id,
+                &target.revision_id,
+            ],
+        )
+        .await
+        .map_err(database_error)?;
+    Ok(row.is_some())
 }
 
 /// The current availability of each reference: its Chapter head or its candidate revision. The
@@ -203,21 +242,6 @@ pub(crate) async fn availability(
         })
     });
     crate::create_agent_run::in_statement_order(crate::statement_cache::together(reads).await)
-}
-
-/// The referenced available candidates with their Chapter and all of their text, once each.
-pub(crate) fn candidate_targets(
-    references: &[AdmittedSelection],
-) -> Vec<(&str, storyos_core::ProposalCandidateTarget, &str)> {
-    let mut targets: Vec<(&str, storyos_core::ProposalCandidateTarget, &str)> = Vec::new();
-    for admitted in references {
-        if let Some((target, text)) = admitted.candidate()
-            && !targets.iter().any(|(_, known, _)| *known == target)
-        {
-            targets.push((admitted.reference.chapter_id(), target, text));
-        }
-    }
-    targets
 }
 
 /// The head revision of a Chapter whose stored text has the Blocks of its member rows.

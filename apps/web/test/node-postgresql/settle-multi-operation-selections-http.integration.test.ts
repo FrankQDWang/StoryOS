@@ -272,8 +272,8 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
     if (first.decision.kind !== "prose_change" || first.decision.continuation.kind !== "present") throw new Error("expected resolved Decision");
     const second = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite paragraph 2 of this chapter", id(`${ns}83`), undefined, true, undefined, conversation);
-    // The first Run holds each Block of the Current Chapter, so its target has no open Block.
-    assert.deepEqual(second.context.passage_targets, [{ ...target.targets[0], manuscript_block_ids: [] }]);
+    // The first Run made a suggestion for each Block of the Current Chapter, and a call can change each one.
+    assert.deepEqual(second.context.passage_targets, [target.targets[0]]);
     // The first RunStep of the Run continues from the decision of the prior Run.
     const secondStep = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, second.run_id);
     if (secondStep.model_attempt.kind !== "present") throw new Error("expected actual Attempt");
@@ -285,7 +285,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
   } finally { await stopRealServer(started.server); }
 });
 
-test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "reservation"])("collection refuses %s before destination dispatch", async (boundary) => {
+test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "open_suggestion"])("collection with the boundary %s", async (boundary) => {
   const started = await startServer();
   try {
     const ns = randomBytes(3).toString("hex");
@@ -309,14 +309,14 @@ test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "reser
     } else if (boundary === "missing_block") {
       setup.target.targets[1]!.manuscript_block_ids = [id(`${ns}73`)];
     }
-    if (boundary === "reservation") await admitPassages(started.baseUrl, setup.fetchImpl, setup.projectId, setup.chapterId,
+    if (boundary === "open_suggestion") await admitPassages(started.baseUrl, setup.fetchImpl, setup.projectId, setup.chapterId,
       "Revise these passages: keep the voice.", id(`${ns}64`), undefined, true, { ...setup.target, targets: [setup.target.targets[1]!] });
     const run = await admitPassages(started.baseUrl, setup.fetchImpl, setup.projectId, setup.chapterId,
       "Revise these passages: keep the voice.", id(`${ns}63`), undefined, true, setup.target);
-    if (boundary === "reservation") {
+    if (boundary === "open_suggestion") {
+      // The model gets the third passage as an open suggestion, and the fake destination keeps it.
       if (run.decision.kind !== "prose_change") throw new Error("expected truthful location outcomes");
-      assert.deepEqual(run.decision.locations?.map((location) => location.outcome.kind === "opened"
-        ? { kind: "opened" } : location.outcome), [{ kind: "opened" }, { kind: "opened" }, { kind: "refused", reason: "conflicting_reservation" }]);
+      assert.deepEqual(run.decision.locations?.map((location) => location.outcome.kind), ["opened", "opened"]);
     } else {
       assert.equal(run.context.sufficiency.kind, "blocked");
       assert.deepEqual(run.model_attempt, { kind: "absent" });

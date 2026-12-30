@@ -1,11 +1,12 @@
 //! The Blocks that a `propose_edit` call can change (ADR 0117): the target blocks of the request,
-//! and each Block of the last Chapter Revision that the Run got of each Chapter.
+//! and each Block of the last Chapter Revision that the Run got of each Chapter. A Block with an
+//! open suggestion that the Run read is one of them: its change makes a new version of it.
 
 use std::collections::BTreeMap;
 
 use crate::{
     ContextSourceClass, CurrentPassageAssemblyRecord, DeclaredLocation, DeclaredTargetKind,
-    ProseChangeCandidate, ShownChapter,
+    OpenCandidate, ProseChangeCandidate, ShownChapter,
 };
 
 /// A fact of one stored step of a Run that gave the model the text of Chapters.
@@ -30,6 +31,7 @@ pub struct GotChapterBlocks {
     pub chapter_id: String,
     pub revision_id: String,
     pub block_ids: Vec<String>,
+    pub open_candidates: Vec<OpenCandidate>,
 }
 
 /// Each Chapter whose revision the Working text of the request record gives, with that revision.
@@ -43,16 +45,23 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         })
     };
     let requirement = &record.operation_requirement;
+    let candidates_of = |chapter_id: &str| {
+        let open = requirement.open_candidates.as_ref()?.iter();
+        let own = open.filter(|candidate| candidate.chapter_id == chapter_id);
+        Some(own.cloned().collect())
+    };
     let chapters: Vec<ShownChapter> = match &requirement.passage_targets {
         Some(targets) => (targets.iter())
             .map(|target| ShownChapter {
                 chapter_id: target.chapter_id.clone(),
                 revision_id: target.base_authoritative_revision_id.clone(),
+                open_candidates: candidates_of(&target.chapter_id),
             })
             .collect(),
         None => (requirement.chapter_id.clone())
             .zip(requirement.chapter_revision_id.clone())
             .map(|(chapter_id, revision_id)| ShownChapter {
+                open_candidates: candidates_of(&chapter_id),
                 chapter_id,
                 revision_id,
             })
@@ -64,40 +73,47 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         .collect()
 }
 
-/// The last revision that the Run got of each Chapter. The request of a decision position comes
-/// before the results of the calls of its response, and those results come in call order.
-pub fn last_got_revisions(facts: &[GotChapters]) -> BTreeMap<String, String> {
-    let mut last: BTreeMap<String, ((u64, u8, i32), String)> = BTreeMap::new();
+/// The last text of one Chapter that the Run got: its revision, and its open suggestions.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct GotChapter {
+    pub revision_id: String,
+    pub open_candidates: Vec<OpenCandidate>,
+}
+
+/// The last text of each Chapter that the Run got. The request of a decision position comes
+/// before the results of the calls of its response, and those results come in call order. A fact
+/// that does not tell the open suggestions keeps the ones of the fact before it.
+pub fn last_got_chapters(mut facts: Vec<GotChapters>) -> BTreeMap<String, GotChapter> {
+    facts.sort_by_key(|fact| match fact {
+        GotChapters::Request {
+            decision_position, ..
+        } => (*decision_position, 0, 0),
+        GotChapters::ToolResult {
+            decision_position,
+            call_position,
+            ..
+        } => (*decision_position, 1, *call_position),
+    });
+    let mut last: BTreeMap<String, GotChapter> = BTreeMap::new();
     for fact in facts {
-        let (key, chapters) = match fact {
-            GotChapters::Request {
-                decision_position,
-                chapters,
-            } => ((*decision_position, 0, 0), chapters),
-            GotChapters::ToolResult {
-                decision_position,
-                call_position,
-                chapters,
-            } => ((*decision_position, 1, *call_position), chapters),
-        };
-        for chapter in chapters {
-            let entry = (last.entry(chapter.chapter_id.clone()))
-                .or_insert_with(|| (key, chapter.revision_id.clone()));
-            if key >= entry.0 {
-                *entry = (key, chapter.revision_id.clone());
+        let (GotChapters::Request { chapters, .. } | GotChapters::ToolResult { chapters, .. }) =
+            fact;
+        for shown in chapters {
+            let got = last.entry(shown.chapter_id).or_default();
+            got.revision_id = shown.revision_id;
+            if let Some(candidates) = shown.open_candidates {
+                got.open_candidates = candidates;
             }
         }
     }
-    (last.into_iter())
-        .map(|(chapter_id, (_, revision_id))| (chapter_id, revision_id))
-        .collect()
+    last
 }
 
 /// The open set of the request targets `request` and the Chapters `got`. The Chapters come in
 /// the order of their first request target, and then the other Chapters of `got`. A Chapter of
-/// `got` gives each Block of its revision in Block order, as a Chapter block with that revision
-/// as its base, and a candidate block or a joinable block of the request keeps its kind and base
-/// at its place (ADR 0062, ADR 0071). Each other Chapter keeps its request targets in order.
+/// `got` gives each Block of its revision in Block order: a Block with an open suggestion, a
+/// joinable block of the request (ADR 0071), or a Chapter block with that revision as its base.
+/// Each other Chapter keeps its request targets in order.
 pub fn open_set(request: &[DeclaredLocation], got: &[GotChapterBlocks]) -> Vec<DeclaredLocation> {
     let mut chapters: Vec<&str> = Vec::new();
     for chapter_id in (request.iter().map(|target| target.chapter_id.as_str()))
@@ -124,31 +140,32 @@ fn chapter_group(
     chapter: &GotChapterBlocks,
     request: &[DeclaredLocation],
 ) -> Vec<DeclaredLocation> {
-    let kept: Vec<&DeclaredLocation> = (request.iter())
-        .filter(|target| {
+    let location = |block_id: &String| {
+        let candidate = (chapter.open_candidates.iter())
+            .find(|candidate| candidate.manuscript_block_id == *block_id);
+        // A referenced suggestion of a Chapter that a search showed is only in the request.
+        let kept = request.iter().find(|target| {
             target.chapter_id == chapter.chapter_id
+                && target.block_id == *block_id
                 && target.kind != DeclaredTargetKind::ChapterBlock
-        })
-        .collect();
-    let mut group: Vec<DeclaredLocation> = (chapter.block_ids.iter())
-        .map(
-            |block_id| match kept.iter().find(|target| target.block_id == *block_id) {
-                Some(target) => (*target).clone(),
-                None => DeclaredLocation {
-                    chapter_id: chapter.chapter_id.clone(),
-                    block_id: block_id.clone(),
-                    base_revision_id: chapter.revision_id.clone(),
-                    kind: DeclaredTargetKind::ChapterBlock,
-                },
+        });
+        match (candidate, kept) {
+            (Some(candidate), _) => DeclaredLocation {
+                chapter_id: chapter.chapter_id.clone(),
+                block_id: block_id.clone(),
+                base_revision_id: candidate.base_authoritative_revision_id.clone(),
+                kind: DeclaredTargetKind::PendingCandidate,
             },
-        )
-        .collect();
-    group.extend(
-        (kept.into_iter())
-            .filter(|target| !chapter.block_ids.contains(&target.block_id))
-            .cloned(),
-    );
-    group
+            (None, Some(kept)) => kept.clone(),
+            (None, None) => DeclaredLocation {
+                chapter_id: chapter.chapter_id.clone(),
+                block_id: block_id.clone(),
+                base_revision_id: chapter.revision_id.clone(),
+                kind: DeclaredTargetKind::ChapterBlock,
+            },
+        }
+    };
+    chapter.block_ids.iter().map(location).collect()
 }
 
 /// The changes `candidates` in the order of the open set `open`: the Chapters in the order of

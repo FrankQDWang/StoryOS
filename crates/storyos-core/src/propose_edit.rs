@@ -105,8 +105,8 @@ pub fn propose_edit_parameters() -> Value {
                     "properties": {
                         "block_id": text("The block_id of one block that you change."),
                         "candidate_text": text(
-                            "The complete new text of the block. An empty text removes a \
-                             Chapter block, and line feeds add paragraphs after the block.",
+                            "The complete new text of the block. An empty text removes the \
+                             block, and line feeds add paragraphs after the block.",
                         ),
                         "explanation": text("Why the change answers the author request."),
                     },
@@ -133,8 +133,8 @@ pub enum ProposeEditRefusal {
     Limit,
     /// A block changed or a Proposal holds it, so the opening opened no Proposal.
     NotOpened,
-    /// The referenced candidate changed after the request read it. The next RunStep reads the
-    /// current candidate when it is still pending (ADR 0085).
+    /// The author changed or decided each open suggestion of the call after the model read it. The
+    /// next RunStep reads the current text of each one that is still open (ADR 0085).
     StaleCandidate,
     /// The head of a target Chapter changed after the request read it. The next RunStep reads
     /// the head (ADR 0085).
@@ -147,10 +147,6 @@ impl ProposeEditRefusal {
         use ProseChangeRefusal as Rule;
         match self {
             Self::Validation(Rule::NoChange) => ("no_change", "it has no block change"),
-            Self::Validation(Rule::Shape) => (
-                "change_shape",
-                "it changes a pending candidate together with blocks that cannot join its Proposal",
-            ),
             Self::Validation(Rule::Targets) => (
                 "targets",
                 "the targets of this request cannot take a change",
@@ -163,11 +159,6 @@ impl ProposeEditRefusal {
             Self::Validation(Rule::UndeclaredBlock) => (
                 "unread_block",
                 "it names a block that is not in the last text of its Chapter that this Run got",
-            ),
-            Self::Validation(Rule::EmptyCandidate) => (
-                "empty_candidate",
-                "an empty candidate text removes only a Chapter block, and this candidate waits \
-                 for the decision of the author",
             ),
             Self::Validation(Rule::EmptyExplanation) => {
                 ("empty_explanation", "a block change has no explanation")
@@ -189,7 +180,7 @@ impl ProposeEditRefusal {
             Self::NotOpened => ("not_opened", "a block changed or another Proposal holds it"),
             Self::StaleCandidate => (
                 "stale_candidate",
-                "the candidate changed after this request read it",
+                "the open suggestion changed after this request read it",
             ),
             Self::ChangedHead => (
                 "changed_head",

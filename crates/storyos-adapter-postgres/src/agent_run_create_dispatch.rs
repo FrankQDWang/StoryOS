@@ -347,8 +347,12 @@ pub(crate) async fn declared_targets(
     claim: &ClaimedAgentRun,
     chapter_id: &str,
 ) -> Result<Vec<DeclaredTarget>, CompleteAgentRunError> {
+    use crate::admitted_proposal_target::{active_record, load_admitted_targets};
+    let Some(record) = active_record(client, claim).await? else {
+        return Ok(Vec::new());
+    };
     let mut declared: Vec<DeclaredTarget> =
-        crate::admitted_proposal_target::load_admitted_targets(client, claim, chapter_id)
+        load_admitted_targets(client, claim, chapter_id, &record)
             .await?
             .into_iter()
             .map(|target| DeclaredTarget {
@@ -360,8 +364,8 @@ pub(crate) async fn declared_targets(
                 block_text: target.block_text,
             })
             .collect();
-    crate::candidate_revision_target::declare(client, claim, &mut declared).await?;
-    crate::joinable_blocks::mark(client, claim, &mut declared).await?;
+    crate::open_candidates::declare(&record, &mut declared);
+    crate::joinable_blocks::mark(client, claim, &record, &mut declared).await?;
     Ok(declared)
 }
 

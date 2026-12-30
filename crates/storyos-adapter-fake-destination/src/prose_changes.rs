@@ -85,20 +85,35 @@ fn produce_fake_prose_changes(
     candidates
 }
 
+/// The declared targets with an open suggestion that a Selection Reference of the request names.
+pub(crate) fn referenced_candidates(
+    request: &CreateRequest,
+) -> impl Iterator<Item = &DeclaredTarget> {
+    let named = |target: &DeclaredTarget| {
+        (request.selection_references.iter()).any(|admitted| {
+            admitted.candidate().is_some()
+                && admitted.manuscript_block_ids == [target.block_id.as_str()]
+        })
+    };
+    (request.declared_targets.iter())
+        .filter(move |target| target.kind == DeclaredTargetKind::PendingCandidate && named(target))
+}
+
+/// The declared targets with no open suggestion. With no reference and no `SCRIPT:propose_block`,
+/// the fake keeps each open suggestion, as the Host instructions say.
+pub(crate) fn chapter_targets(request: &CreateRequest) -> impl Iterator<Item = &DeclaredTarget> {
+    (request.declared_targets.iter())
+        .filter(|target| target.kind != DeclaredTargetKind::PendingCandidate)
+}
+
 /// The changes of one fake prose change for `request`: the revision of the last referenced
 /// candidate with its growth, or else a change of each declared target.
 pub(crate) fn produce_fake_changes(
     request: &CreateRequest,
     author_message: &str,
 ) -> Vec<ProseChangeCandidate> {
-    let candidate = request
-        .declared_targets
-        .iter()
-        .rfind(|target| target.kind == DeclaredTargetKind::PendingCandidate);
-    let Some(candidate) = candidate else {
-        let targets: Vec<_> = request
-            .declared_targets
-            .iter()
+    let Some(candidate) = referenced_candidates(request).last() else {
+        let targets: Vec<_> = chapter_targets(request)
             .map(DeclaredTarget::location)
             .collect();
         return produce_fake_prose_changes(&targets, author_message);

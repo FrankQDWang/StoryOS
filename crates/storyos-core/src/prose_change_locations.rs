@@ -11,7 +11,7 @@ pub struct ProseChangeCandidate {
     pub explanation: String,
 }
 
-/// Whether a declared target is a Chapter block or the block of one pending candidate.
+/// Whether a declared target is a Chapter block or the block of an open suggestion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeclaredTargetKind {
     ChapterBlock,
@@ -37,16 +37,11 @@ pub struct DeclaredLocation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProseChangeRefusal {
     NoChange,
-    /// A change of a pending candidate is not the only change, or the other changes do not grow
-    /// its Proposal over one run of joinable blocks.
-    Shape,
     /// The declared targets repeat a block.
     Targets,
     RepeatedBlock,
     /// The change names a block that is not a declared target, or not with its declared base.
     UndeclaredBlock,
-    /// The change of a pending candidate has the empty text.
-    EmptyCandidate,
     EmptyExplanation,
     /// A candidate text or an explanation is above the token limit of one context item.
     OversizedText,
@@ -54,8 +49,6 @@ pub enum ProseChangeRefusal {
 
 /// The first rule that the prose changes break, or `None`. Each change is for a
 /// different declared target with its declared base, and one or more changes are necessary.
-/// A change of a pending candidate is the only change of its result. Or the result
-/// grows the Proposal of that candidate over joinable blocks (ADR 0071).
 pub fn prose_change_refusal(
     targets: &[DeclaredLocation],
     candidates: &[ProseChangeCandidate],
@@ -68,23 +61,12 @@ pub fn prose_change_refusal(
         .iter()
         .map(|candidate| (&candidate.chapter_id, &candidate.manuscript_block_id))
         .collect();
-    let changed_kinds: Vec<_> = candidates
-        .iter()
-        .filter_map(|candidate| {
-            declared
-                .get(&(&candidate.chapter_id, &candidate.manuscript_block_id))
-                .map(|target| target.kind)
-        })
-        .collect();
     let within_limit = |text: &str| {
         crate::assemble_context::count_context_item_tokens(text)
             <= crate::assemble_context::CONTEXT_ITEM_TOKEN_LIMIT
     };
     if candidates.is_empty() {
         return Some(ProseChangeRefusal::NoChange);
-    }
-    if !candidate_changes_are_one_revision_or_growth(&changed_kinds) {
-        return Some(ProseChangeRefusal::Shape);
     }
     // The request bounds the count of its targets. The open set of ADR 0117 also has each Block
     // of each Chapter that the Run got, so here only a repeated target refuses.
@@ -98,14 +80,8 @@ pub fn prose_change_refusal(
         let target = declared
             .get(&(&candidate.chapter_id, &candidate.manuscript_block_id))
             .filter(|target| target.base_revision_id == candidate.base_authoritative_revision_id);
-        let Some(target) = target else {
-            return Some(ProseChangeRefusal::UndeclaredBlock);
-        };
-        // The empty text of a Chapter block removes it (ADR 0116). A candidate has no removal.
-        if candidate.candidate_text.is_empty()
-            && target.kind == DeclaredTargetKind::PendingCandidate
-        {
-            Some(ProseChangeRefusal::EmptyCandidate)
+        if target.is_none() {
+            Some(ProseChangeRefusal::UndeclaredBlock)
         } else if candidate.explanation.trim().is_empty() {
             Some(ProseChangeRefusal::EmptyExplanation)
         } else if !within_limit(&candidate.candidate_text) || !within_limit(&candidate.explanation)
@@ -117,35 +93,8 @@ pub fn prose_change_refusal(
     })
 }
 
-/// With no candidate change, any shape is valid here. With one, each other change is a joinable
-/// block, and the changed blocks above and below the Proposal make one run with no gap.
-fn candidate_changes_are_one_revision_or_growth(changed_kinds: &[DeclaredTargetKind]) -> bool {
-    let mut candidate_changes = 0;
-    let mut chapter_changes = 0;
-    let mut distances = std::collections::BTreeSet::new();
-    for kind in changed_kinds {
-        match kind {
-            DeclaredTargetKind::PendingCandidate => candidate_changes += 1,
-            DeclaredTargetKind::ChapterBlock => chapter_changes += 1,
-            DeclaredTargetKind::JoinableBlock { distance } => {
-                if !distances.insert(*distance) {
-                    return false;
-                }
-            }
-        }
-    }
-    let above = distances.iter().filter(|distance| **distance < 0).count();
-    let below = distances.iter().filter(|distance| **distance > 0).count();
-    match candidate_changes {
-        0 => true,
-        1 => {
-            chapter_changes == 0
-                && !distances.contains(&0)
-                && distances
-                    .first()
-                    .is_none_or(|first| *first >= -(above as i32))
-                && distances.last().is_none_or(|last| *last <= below as i32)
-        }
-        _ => false,
-    }
+/// Whether a changed joinable block at `distance` joins the Proposal (ADR 0071): each block between
+/// it and the Proposal is also in `changed`, the distances of the changed joinable blocks.
+pub fn joins_with_no_gap(distance: i32, changed: &std::collections::BTreeSet<i32>) -> bool {
+    distance != 0 && (1..=distance.abs()).all(|step| changed.contains(&(step * distance.signum())))
 }

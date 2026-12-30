@@ -96,7 +96,7 @@ async fn the_tool_loop_mapping_sends_the_finish_rule_and_the_tool_choice_of_each
 }
 
 #[tokio::test]
-async fn the_rules_of_propose_edit_give_the_open_blocks_then_the_growth_one_proposal_and_references()
+async fn the_rules_of_propose_edit_give_the_open_blocks_the_open_suggestions_one_proposal_and_references()
  {
     let DestinationRequest::Create(request) =
         create(route("http://127.0.0.1:9"), RequestAttempt::New)
@@ -108,17 +108,20 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_then_the_growth_one_prop
     let paragraphs: Vec<&str> = instructions.split("\n\n").collect();
 
     // ADR 0071 and ADR 0062, in the words of the `propose_edit` call.
-    let open = "You can change each block of the manuscript that no other Proposal holds. Such a block \
-         is in the Working text or in a Chapter that you read in this work. Name each block \
-         by its block_id. The section Target blocks gives the blocks of the current Chapter. \
-         Before you change a block of another Chapter, read that Chapter.";
-    let growth = "A reference to a pending Proposal candidate shows candidate text that the author has \
-         not accepted, and a change of its block replaces the candidate text. One propose_edit \
-         call changes only Chapter blocks, or exactly one pending Proposal candidate block. A \
-         target block that is marked as joinable is next to the Proposal of the pending \
-         candidate: one propose_edit call can change the candidate together with joinable \
-         blocks, and then they join that Proposal. Then the call changes no other block, and it \
-         changes the joinable blocks next to the candidate first, with no gap.";
+    let open = "You can change each block of the Working text and of each Chapter that you read in \
+         this work. Name each block by its block_id. The section Target blocks gives the blocks \
+         of the current Chapter that you can change. Before you change a block of another \
+         Chapter, read that Chapter.";
+    let suggestion = "A block with the mark (open suggestion) has a suggestion that waits for the \
+         decision of the author. The text after the mark is the text of the suggestion, and the \
+         author has not accepted it. When the author wants a new version of that block, change \
+         the block with propose_edit: your text takes the place of the open suggestion. Work \
+         from the text of the suggestion, and do not tell the author to accept or reject it \
+         first. Keep each open suggestion that the request is not about: do not change its \
+         block. One propose_edit call can change blocks with an open suggestion and other \
+         blocks together. A target block that is marked as joinable is next to an open \
+         suggestion that the author selected with it: when one call changes both, they become \
+         one suggestion.";
     // The Host refuses each later call after the Run opened its Proposal.
     let one_proposal = "StoryOS accepts one propose_edit call for the author request. Put the \
          changes that answer the request into that one call. After StoryOS accepts the call, the \
@@ -128,12 +131,12 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_then_the_growth_one_prop
          are context: they do not limit the blocks that you can change. Use the author request \
          to decide if you change the referenced text with propose_edit or only use it. A change \
          replaces all of a block: keep the text outside the references unchanged unless the \
-         author request says otherwise. A change of a Chapter block with an empty candidate_text \
-         removes that block, and line feeds in a candidate_text add paragraphs after the block.";
+         author request says otherwise. A change with an empty candidate_text removes the \
+         block, and line feeds in a candidate_text add paragraphs after the block.";
     let open_at = paragraphs.iter().position(|paragraph| *paragraph == open);
     assert_eq!(
         open_at.map(|at| &paragraphs[at..at + 4]),
-        Some(&[open, growth, one_proposal, references][..]),
+        Some(&[open, suggestion, one_proposal, references][..]),
         "{instructions}"
     );
 }
@@ -307,7 +310,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v23",
+            "storyos.volcengine-agent-plan.responses.create.v24",
             &json!(
                 "Ends your work on the request and gives your complete final answer in the \
                  argument answer. A text that you write beside a function call is not given."
@@ -392,7 +395,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v23",
+            "storyos.volcengine-agent-plan.responses.create.v24",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
@@ -698,19 +701,20 @@ async fn the_mapping_declares_the_open_blocks_and_the_one_edit_form_of_propose_e
         ),
         (
             &json!(
-                "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \
-                 Working text or in a Chapter that you read in this work. Name each block by its \
-                 block_id. StoryOS validates the change and opens a Proposal that waits for the \
-                 decision of the author. Give the complete new text of each changed block. An \
-                 empty text removes a Chapter block, and line feeds add paragraphs after the \
+                "Proposes a change of blocks of the manuscript. You can change each block of the \
+                 Working text and of each Chapter that you read in this work. Name each block by \
+                 its block_id. StoryOS validates the change and opens a Proposal that waits for \
+                 the decision of the author. For a block with an open suggestion, the new text \
+                 takes the place of that suggestion. Give the complete new text of each changed \
+                 block. An empty text removes the block, and line feeds add paragraphs after the \
                  block."
             ),
             &json!("One item for each changed block."),
             &json!("The block_id of one block that you change."),
             &json!({
                 "type": "string",
-                "description": "The complete new text of the block. An empty text removes a \
-                                Chapter block, and line feeds add paragraphs after the block.",
+                "description": "The complete new text of the block. An empty text removes \
+                                the block, and line feeds add paragraphs after the block.",
             }),
         )
     );

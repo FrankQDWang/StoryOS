@@ -3,7 +3,9 @@
 //! Revision from the Working text of a request or from the result of a manuscript Host Tool.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{DeclaredLocation, GotChapterBlocks, GotChapters, ShownChapter};
+use storyos_core::{
+    DeclaredLocation, GotChapter, GotChapterBlocks, GotChapters, OpenCandidate, ShownChapter,
+};
 
 use crate::agent_run_work::complete_unavailable;
 
@@ -43,20 +45,40 @@ pub(crate) async fn record_shown(
     Ok(())
 }
 
+/// What a `propose_edit` call can change.
+pub(crate) struct OpenSet {
+    pub(crate) locations: Vec<DeclaredLocation>,
+    /// The open suggestions, with the text of each one that the Run read last.
+    pub(crate) candidates: Vec<OpenCandidate>,
+}
+
 /// The open set of a `propose_edit` call of the active decision for the request targets
 /// `request` (`storyos_core::open_set`, ADR 0117).
-pub(crate) async fn open_locations(
+pub(crate) async fn open_set(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     request: Vec<DeclaredLocation>,
-) -> Result<Vec<DeclaredLocation>, CompleteAgentRunError> {
-    let got = storyos_core::last_got_revisions(&got_facts(client, claim).await?);
+) -> Result<OpenSet, CompleteAgentRunError> {
+    let record = crate::admitted_proposal_target::active_record(client, claim).await?;
+    // The first item for a Block is the last read of it.
+    let mut candidates: Vec<OpenCandidate> = Vec::new();
+    let got = storyos_core::last_got_chapters(got_facts(client, claim).await?);
+    candidates.extend(got.values().flat_map(|got| got.open_candidates.clone()));
+    candidates.extend(
+        record
+            .and_then(|it| it.operation_requirement.open_candidates)
+            .into_iter()
+            .flatten(),
+    );
     if got.is_empty() {
-        return Ok(request);
+        return Ok(OpenSet {
+            locations: request,
+            candidates,
+        });
     }
     let (chapters, revisions): (Vec<&str>, Vec<&str>) = got
         .iter()
-        .map(|(chapter, revision)| (chapter.as_str(), revision.as_str()))
+        .map(|(chapter, got)| (chapter.as_str(), got.revision_id.as_str()))
         .unzip();
     let rows = client
         .query(
@@ -79,13 +101,23 @@ pub(crate) async fn open_locations(
         .await
         .map_err(complete_unavailable)?;
     let blocks: Vec<GotChapterBlocks> = (rows.iter())
-        .map(|row| GotChapterBlocks {
-            chapter_id: row.get(/*idx*/ 0),
-            revision_id: row.get(/*idx*/ 1),
-            block_ids: row.get(/*idx*/ 2),
+        .map(|row| {
+            let chapter_id: String = row.get(/*idx*/ 0);
+            let GotChapter {
+                open_candidates, ..
+            } = got.get(&chapter_id).cloned().unwrap_or_default();
+            GotChapterBlocks {
+                chapter_id,
+                revision_id: row.get(/*idx*/ 1),
+                block_ids: row.get(/*idx*/ 2),
+                open_candidates,
+            }
         })
         .collect();
-    Ok(storyos_core::open_set(&request, &blocks))
+    Ok(OpenSet {
+        locations: storyos_core::open_set(&request, &blocks),
+        candidates,
+    })
 }
 
 /// The stored facts of the Run that gave the model Chapter text before the response of its active

@@ -22,6 +22,7 @@ fn shown(chapter_id: &str, revision_id: &str) -> ShownChapter {
     ShownChapter {
         chapter_id: chapter_id.to_owned(),
         revision_id: revision_id.to_owned(),
+        open_candidates: None,
     }
 }
 
@@ -30,6 +31,19 @@ fn got(chapter_id: &str, revision_id: &str, block_ids: &[&str]) -> GotChapterBlo
         chapter_id: chapter_id.to_owned(),
         revision_id: revision_id.to_owned(),
         block_ids: block_ids.iter().map(|block| (*block).to_owned()).collect(),
+        open_candidates: Vec::new(),
+    }
+}
+
+fn suggestion(chapter_id: &str, block_id: &str, text: &str) -> OpenCandidate {
+    OpenCandidate {
+        chapter_id: chapter_id.to_owned(),
+        manuscript_block_id: block_id.to_owned(),
+        base_authoritative_revision_id: "earlier".to_owned(),
+        proposal_id: "proposal".to_owned(),
+        operation_id: format!("operation-{block_id}"),
+        revision_id: "proposal-revision".to_owned(),
+        candidate_text: text.to_owned(),
     }
 }
 
@@ -99,8 +113,57 @@ fn with_no_got_chapter_the_open_set_is_the_request() {
 }
 
 #[test]
+fn a_block_with_an_open_suggestion_keeps_the_base_of_its_proposal_in_the_open_set() {
+    let chapter = GotChapterBlocks {
+        open_candidates: vec![suggestion("a", "a2", "Fog.")],
+        ..got("a", "r2", &["a1", "a2"])
+    };
+
+    assert_eq!(
+        open_set(&[], &[chapter]),
+        [
+            chapter_block("a", "a1", "r2"),
+            target("a", "a2", "earlier", DeclaredTargetKind::PendingCandidate),
+        ]
+    );
+}
+
+/// A read of a Chapter gives its open suggestions, and a search does not tell them.
+#[test]
+fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
+    let told = |text: &str| ShownChapter {
+        open_candidates: Some(vec![suggestion("a", "a2", text)]),
+        ..shown("a", "r1")
+    };
+    let result = |call_position, chapter| GotChapters::ToolResult {
+        decision_position: 1,
+        call_position,
+        chapters: vec![chapter],
+    };
+    let request = GotChapters::Request {
+        decision_position: 1,
+        chapters: vec![told("Fog.")],
+    };
+
+    assert_eq!(
+        last_got_chapters(vec![
+            result(1, shown("a", "r2")),
+            request,
+            result(0, told("Mist.")),
+        ]),
+        BTreeMap::from([(
+            "a".to_owned(),
+            GotChapter {
+                revision_id: "r2".to_owned(),
+                open_candidates: vec![suggestion("a", "a2", "Mist.")],
+            }
+        )])
+    );
+}
+
+#[test]
 fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
-    let facts = [
+    let facts = vec![
         GotChapters::ToolResult {
             decision_position: 1,
             call_position: 1,
@@ -122,11 +185,13 @@ fn the_last_revision_of_each_chapter_follows_the_order_of_the_run() {
     ];
 
     assert_eq!(
-        last_got_revisions(&facts),
-        BTreeMap::from([
+        (last_got_chapters(facts).into_iter())
+            .map(|(chapter_id, got)| (chapter_id, got.revision_id))
+            .collect::<Vec<_>>(),
+        [
             ("a".to_owned(), "a3".to_owned()),
             ("fog".to_owned(), "f3".to_owned())
-        ])
+        ]
     );
 }
 

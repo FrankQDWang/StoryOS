@@ -197,7 +197,8 @@ pub(super) async fn read(
     }
     // The closure comes before the context, so each freed Block is a target (ADR 0139).
     let reserved = &mut facts.working.reserved;
-    reserved.retain(|block_id| !freed.contains(block_id));
+    reserved.held.retain(|block_id| !freed.contains(block_id));
+    (reserved.candidates).retain(|candidate| !freed.contains(&candidate.manuscript_block_id));
     Ok(StartReads {
         assistance,
         conversation,

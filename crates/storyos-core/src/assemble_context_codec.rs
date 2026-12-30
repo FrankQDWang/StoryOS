@@ -51,6 +51,9 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(references) = &record.operation_requirement.selection_references {
         payload["operation_requirement"]["selection_references"] = serde_json::json!(references);
     }
+    if let Some(candidates) = &record.operation_requirement.open_candidates {
+        payload["operation_requirement"]["open_candidates"] = serde_json::json!(candidates);
+    }
     if let Some(sources) = &record.operation_requirement.tool_results {
         payload["operation_requirement"]["cause"] = serde_json::json!("tool_result_continuation");
         payload["operation_requirement"]["tool_results"] = serde_json::json!(sources);
@@ -150,6 +153,11 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
             },
             selection_references: requirement
                 .get("selection_references")
+                .map(|value| serde_json::from_value(value.clone()))
+                .transpose()
+                .ok()?,
+            open_candidates: requirement
+                .get("open_candidates")
                 .map(|value| serde_json::from_value(value.clone()))
                 .transpose()
                 .ok()?,

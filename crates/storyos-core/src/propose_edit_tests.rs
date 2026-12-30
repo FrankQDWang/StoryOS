@@ -63,57 +63,37 @@ fn a_change_can_change_a_subset_of_the_declared_targets_once_each() {
 }
 
 #[test]
-fn a_change_of_a_pending_candidate_is_the_only_change_of_its_call() {
+fn one_call_can_change_open_suggestions_and_other_blocks_together() {
     let declared = [
         declared("block-1", DeclaredTargetKind::ChapterBlock),
         declared("block-2", DeclaredTargetKind::PendingCandidate),
         declared("block-3", DeclaredTargetKind::PendingCandidate),
+        declared("block-4", DeclaredTargetKind::JoinableBlock { distance: 2 }),
     ];
-    let accepted = |blocks: &[&str]| refusal(&declared, blocks).is_none();
 
     assert_eq!(
-        [
-            accepted(&["block-1"]),
-            accepted(&["block-2"]),
-            accepted(&["block-1", "block-2"]),
-            accepted(&["block-2", "block-3"]),
-        ],
-        [true, true, false, false]
+        refusal(&declared, &["block-1", "block-2", "block-3", "block-4"]),
+        None
     );
 }
 
 #[test]
-fn a_growth_changes_the_candidate_and_one_adjacent_run_of_joinable_blocks() {
-    let declared = [
-        declared(
-            "above-2",
-            DeclaredTargetKind::JoinableBlock { distance: -2 },
-        ),
-        declared(
-            "above-1",
-            DeclaredTargetKind::JoinableBlock { distance: -1 },
-        ),
-        declared("candidate", DeclaredTargetKind::PendingCandidate),
-        declared("below-1", DeclaredTargetKind::JoinableBlock { distance: 1 }),
-        declared("below-2", DeclaredTargetKind::JoinableBlock { distance: 2 }),
-        declared("chapter", DeclaredTargetKind::ChapterBlock),
-        declared("other-candidate", DeclaredTargetKind::PendingCandidate),
-    ];
-    let accepted = |blocks: &[&str]| refusal(&declared, blocks).is_none();
+fn a_joinable_block_joins_when_each_block_before_it_also_changes() {
+    let joined = |changed: &[i32]| -> Vec<i32> {
+        let all = changed.iter().copied().collect();
+        (changed.iter().copied())
+            .filter(|distance| crate::joins_with_no_gap(*distance, &all))
+            .collect()
+    };
 
     assert_eq!(
         [
-            accepted(&["candidate", "below-1"]),
-            accepted(&["below-2", "below-1", "candidate"]),
-            accepted(&["above-1", "candidate", "below-1", "below-2"]),
-            accepted(&["below-1", "below-2"]),
-            accepted(&["candidate", "chapter"]),
-            accepted(&["candidate", "below-1", "chapter"]),
-            accepted(&["candidate", "below-2"]),
-            accepted(&["above-2", "candidate", "below-1"]),
-            accepted(&["candidate", "other-candidate", "below-1"]),
+            joined(&[-2, -1, 1]),
+            joined(&[-2, 1, 2]),
+            joined(&[1, 3]),
+            joined(&[2]),
         ],
-        [true, true, true, true, false, false, false, false, false]
+        [vec![-2, -1, 1], vec![1, 2], vec![1], vec![]]
     );
 }
 
@@ -145,7 +125,7 @@ fn a_text_with_u0000_is_refused_and_other_control_characters_stay() {
 /// The empty candidate text of a Chapter block or a joinable block removes that block (ADR 0116).
 /// A pending candidate has no removal, and the other rules stay.
 #[test]
-fn an_empty_candidate_text_is_a_removal_of_a_chapter_block_only() {
+fn an_empty_candidate_text_is_a_removal_of_each_block_that_the_call_can_change() {
     let declared = [
         declared("block-1", DeclaredTargetKind::ChapterBlock),
         declared("block-2", DeclaredTargetKind::ChapterBlock),
@@ -186,7 +166,7 @@ fn an_empty_candidate_text_is_a_removal_of_a_chapter_block_only() {
             rule(ProseChangeRefusal::RepeatedBlock),
             rule(ProseChangeRefusal::RepeatedBlock),
             rule(ProseChangeRefusal::UndeclaredBlock),
-            rule(ProseChangeRefusal::EmptyCandidate),
+            None,
             None,
             None,
         ]

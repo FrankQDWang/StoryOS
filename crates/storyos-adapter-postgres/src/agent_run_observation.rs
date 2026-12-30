@@ -2,13 +2,10 @@ use storyos_application::{
     CacheUse, ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, ModelUsage,
     RejectionCondition,
 };
-use storyos_core::{
-    AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, ProseChangeCandidate,
-};
+use storyos_core::{AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem};
 use uuid::Uuid;
 
 use crate::agent_run_work::{RunPhaseRow, WorkPhase, complete_unavailable, update_run};
-use crate::open_block_proposal::ProseOpening;
 
 /// The validated result of one Create exchange for the active decision Model Attempt.
 pub(crate) struct CreateResult<'a> {
@@ -243,41 +240,6 @@ pub(crate) fn function_request_refusal(
             "capability": capability
         })
     })
-}
-
-/// Opens the Proposal of one selected prose change of the Run.
-pub(crate) async fn open_selected_proposal(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-    run: &RunPhaseRow,
-    decision_id: &str,
-    text: &str,
-    produced: Option<&[ProseChangeCandidate]>,
-    targets: Vec<crate::admitted_proposal_target::AdmittedTarget>,
-) -> Result<ProseOpening, CompleteAgentRunError> {
-    if let Some((record, target)) =
-        crate::candidate_revision_target::admitted(client, claim, produced).await?
-    {
-        crate::revise_candidate_generation::apply(
-            client,
-            claim,
-            &record,
-            &target,
-            produced.unwrap_or_default(),
-        )
-        .await
-    } else {
-        crate::open_block_proposal::open_selected_prose_change(
-            client,
-            claim,
-            decision_id,
-            text,
-            &run.author_message,
-            produced,
-            targets,
-        )
-        .await
-    }
 }
 
 pub(crate) fn encode_decision(

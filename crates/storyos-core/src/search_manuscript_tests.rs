@@ -286,6 +286,7 @@ fn shown(title: &str) -> ShownChapter {
     ShownChapter {
         chapter_id: format!("chapter-{title}"),
         revision_id: format!("revision-{title}"),
+        open_candidates: None,
     }
 }
 

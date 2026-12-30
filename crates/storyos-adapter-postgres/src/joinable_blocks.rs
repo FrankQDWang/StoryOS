@@ -1,34 +1,45 @@
 //! The Chapter blocks that can join the Proposal of the referenced candidate (ADR 0071).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, DeclaredTarget};
-use storyos_core::DeclaredTargetKind;
+use storyos_core::{CurrentPassageAssemblyRecord, DeclaredTargetKind, OpenCandidate};
+
+/// A referenced open suggestion of the one Proposal that a growth of the Run of `record` can change:
+/// `None` when the references name no candidate, or candidates of more than one Proposal.
+pub(crate) fn referenced_proposal(record: &CurrentPassageAssemblyRecord) -> Option<&OpenCandidate> {
+    let requirement = &record.operation_requirement;
+    let references = requirement.selection_references.iter().flatten();
+    let mut named = references.filter_map(|admitted| {
+        let (target, _) = admitted.candidate()?;
+        (requirement.open_candidates.iter().flatten()).find(|candidate| {
+            candidate.proposal_id == target.proposal_id
+                && candidate.operation_id == target.operation_id
+        })
+    });
+    let first = named.next()?;
+    named
+        .all(|candidate| candidate.proposal_id == first.proposal_id)
+        .then_some(first)
+}
 
 /// Mark each declared Chapter block that can join the Proposal of the referenced candidates. All of
 /// them are candidates of one Proposal. A Chapter text reference covers a joinable block, and the
-/// block has no reservation. The joinable blocks and the pending Operations of that `block_edit`
-/// Proposal make one adjacent run.
+/// block has no reservation and has the base of that Proposal. The joinable blocks and the pending
+/// Operations of that `block_edit` Proposal make one adjacent run.
 pub(crate) async fn mark(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
+    record: &CurrentPassageAssemblyRecord,
     declared: &mut [DeclaredTarget],
 ) -> Result<(), CompleteAgentRunError> {
-    let Some(record) = crate::candidate_revision_target::active_record(client, claim).await? else {
+    let Some(target) = referenced_proposal(record) else {
         return Ok(());
     };
+    let chapter_id = target.chapter_id.as_str();
     let references = record
         .operation_requirement
         .selection_references
         .as_deref()
         .unwrap_or_default();
-    let candidates = crate::selection_references::candidate_targets(references);
-    let Some((chapter_id, target, _)) = candidates.first().cloned() else {
-        return Ok(());
-    };
-    if candidates.iter().any(|(chapter, candidate, _)| {
-        *chapter != chapter_id || candidate.proposal_id != target.proposal_id
-    }) {
-        return Ok(());
-    }
     let covered: std::collections::BTreeSet<&str> = references
         .iter()
         .filter(|admitted| {
@@ -86,7 +97,9 @@ pub(crate) async fn mark(
         .iter()
         .enumerate()
         .filter(|(_, declared)| {
-            declared.chapter_id == chapter_id && declared.kind == DeclaredTargetKind::ChapterBlock
+            declared.chapter_id == chapter_id
+                && declared.kind == DeclaredTargetKind::ChapterBlock
+                && declared.base_revision_id == target.base_authoritative_revision_id
         })
         .map(|(position, declared)| (declared.block_id.as_str(), position))
         .rev()
