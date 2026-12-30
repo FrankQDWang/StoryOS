@@ -329,7 +329,8 @@ rate limit.
 Every state-changing request:
 
 - uses a non-safe HTTP method and a non-simple JSON content type;
-- carries an `Idempotency-Key` header, but `closeAuthorEditKey` has its key in the path;
+- carries an `Idempotency-Key` header, but `closeAuthorEditKey` and `closeAgentRunKey` have
+  their key in the path;
 - has a closed command schema and canonical command digest;
 - claims the row of its idempotency key, which has one canonical command digest;
 - for editor-bound commands, carries and validates the exact
@@ -365,6 +366,10 @@ exact `ApplyAuthorEditResponse` v3 with no Editor Session state: the state is a
 read after the command, not a part of the acknowledgement (ADR 0106). Only
 `Rejected` with `key_closed` proves that the command can never apply. A different digest conflicts and closes
 nothing. A Problem response (`404`, `409`, or `503`) or no response proves nothing.
+
+`closeAgentRunKey` does the same for a message that the author stopped with no answer:
+`POST /api/v1/projects/{project_id}/agent-run-outcomes/{idempotency_key}/close`. Its response is
+`Committed`, with the AgentRun and the Conversation of the message, or `Closed`.
 
 ### 5.3 Reads and SSE
 
@@ -509,8 +514,8 @@ This response is not the `Committed` member of
 A retry after the delete gets `404`. A retry after a stale revision is a new
 check of the same request.
 
-`closeAuthorEditKey` has its own kind, `command_key`: it settles the key of a
-command and creates no Admission and no Receipt.
+`closeAuthorEditKey` and `closeAgentRunKey` have their own kind, `command_key`: each settles
+the key of a command and creates no Admission and no Receipt.
 
 ### 7.1.2 Planned operations of later Stages
 

@@ -414,6 +414,12 @@
       "response_schema": "storyos.command.close-author-edit-key.response.v2"
     },
     {
+      "method": "POST",
+      "operation_id": "closeAgentRunKey",
+      "path": "/api/v1/projects/{project_id}/agent-run-outcomes/{idempotency_key}/close",
+      "response_schema": "storyos.command.close-agent-run-key.response.v1"
+    },
+    {
       "method": "GET",
       "operation_id": "getSnapshot",
       "path": "/api/v1/projects/{project_id}/snapshots/{snapshot_id}",

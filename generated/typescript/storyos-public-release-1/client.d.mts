@@ -665,6 +665,12 @@ export type CloseAuthorEditKeyRequest = { canonical_command_digest: DigestValue,
 
 export type CloseAuthorEditKeyResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, outcome: ApplyAuthorEditOutcome, };
 
+export type CreateAgentRunOutcome = { "outcome_kind": "committed", run_id: string, conversation_id: string, } | { "outcome_kind": "closed" };
+
+export type CloseAgentRunKeyRequest = { canonical_command_digest: DigestValue, };
+
+export type CloseAgentRunKeyResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, outcome: CreateAgentRunOutcome, };
+
 export type SnapshotKind = "canonical";
 
 export type CanonicalSnapshotMaps = Record<symbol, never>;
@@ -739,6 +745,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly getProposal: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}"; readonly requestSchema: "storyos.query.proposal.request.v1" };
   readonly listChapterOpenProposals: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals"; readonly requestSchema: "storyos.query.chapter-open-proposals.request.v1" };
   readonly closeAuthorEditKey: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close"; readonly requestSchema: "storyos.command.close-author-edit-key.request.v1" };
+  readonly closeAgentRunKey: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-run-outcomes/{idempotency_key}/close"; readonly requestSchema: "storyos.command.close-agent-run-key.request.v1" };
   readonly getSnapshot: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}"; readonly requestSchema: "storyos.query.snapshot.request.v1" };
   readonly activityStream: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/activity"; readonly requestSchema: "storyos.stream.activity-stream.request.v1" };
   readonly searchManuscript: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/queries/manuscript-search"; readonly requestSchema: "storyos.query.manuscript-search.request.v1" };
@@ -826,6 +833,7 @@ export declare function getStatistics(options: StoryOSQueryOptions & { projectId
 export declare function getProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string }): Promise<GetProposalResponse>;
 export declare function listChapterOpenProposals(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<ListChapterOpenProposalsResponse>;
 export declare function closeAuthorEditKey(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; request: CloseAuthorEditKeyRequest }): Promise<CloseAuthorEditKeyResponse>;
+export declare function closeAgentRunKey(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; request: CloseAgentRunKeyRequest }): Promise<CloseAgentRunKeyResponse>;
 export declare function getSnapshot(options: StoryOSQueryOptions & { projectId: string; snapshotId: string }): Promise<GetSnapshotResponse>;
 export declare function activityStream(options: StoryOSQueryOptions & { projectId: string; snapshotId: string; protocolRelease: string; lastEventId?: string }): Promise<string>;
 export declare function searchManuscript(options: StoryOSQueryOptions & { projectId: string; request: SearchManuscriptRequest }): Promise<SearchManuscriptResponse>;

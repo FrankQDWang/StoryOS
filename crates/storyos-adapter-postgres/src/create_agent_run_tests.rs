@@ -22,6 +22,9 @@ pub(crate) mod skill_tests;
 #[path = "create_agent_run_contention_tests.rs"]
 mod contention_tests;
 
+#[path = "create_agent_run_key_close_tests.rs"]
+mod key_close_tests;
+
 const USER_B: &str = "018f0000-0000-7001-8000-000000000101";
 const PROJECT: &str = "018f0000-0000-7001-8000-0000000007a2";
 const OTHER_PROJECT: &str = "018f0000-0000-7001-8000-0000000007a3";

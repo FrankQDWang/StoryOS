@@ -183,6 +183,7 @@ mod author_edit_proposal;
 mod cancel_agent_run;
 mod chapter_capture_schedule;
 mod chapter_query;
+mod command_key_close;
 mod command_replay;
 mod command_response_assistance;
 mod command_response_project;

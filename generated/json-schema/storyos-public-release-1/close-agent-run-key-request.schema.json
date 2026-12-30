@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "DigestAlgorithm": {
+      "enum": [
+        "sha256"
+      ],
+      "type": "string"
+    },
+    "DigestValue": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/DigestAlgorithm"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "value_hex_lowercase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "profile",
+        "value_hex_lowercase"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.close-agent-run-key.request.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The close of the idempotency key of one message, with the digest of its command.",
+  "properties": {
+    "canonical_command_digest": {
+      "$ref": "#/$defs/DigestValue"
+    }
+  },
+  "required": [
+    "canonical_command_digest"
+  ],
+  "title": "StoryOS Close Agent Run Key Request",
+  "type": "object"
+}

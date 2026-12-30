@@ -26,6 +26,32 @@ pub(super) struct ProjectCommandRoute {
     pub(super) target_validation: TargetValidation,
 }
 
+impl ProjectCommandRoute {
+    /// The binding of one command of this route to its idempotency key.
+    pub(super) fn binding(
+        &self,
+        scope: &ApplicationScope,
+        client: &EditorClientBinding,
+        command_schema: &str,
+        canonical_command_digest: String,
+        idempotency_key: &str,
+    ) -> ProjectCommandBinding {
+        ProjectCommandBinding {
+            project_scope: scope.clone(),
+            client_session_binding_digest: client.binding_ref.clone(),
+            client_session_generation: client.session_generation,
+            client_contract_revision: client.client_contract_revision.clone(),
+            security_policy_revision: client.security_policy_revision.clone(),
+            method: self.method.to_owned(),
+            route_template: self.path.to_owned(),
+            command_schema: command_schema.to_owned(),
+            command_kind: self.command_kind.as_str().to_owned(),
+            canonical_command_digest,
+            idempotency_key: idempotency_key.to_owned(),
+        }
+    }
+}
+
 /// When the command-specific body fields are validated, relative to the revision check.
 pub(super) enum BodyValidation {
     AfterRevisionCheck,
@@ -335,19 +361,13 @@ pub(super) async fn admit_body<
     let digest_hex = hex_bytes(&Sha256::digest(&canonical_command_bytes));
     // The transaction of the command reads the Storage Activation proof.
     let store = project_store(state)?.clone();
-    let command_binding = ProjectCommandBinding {
-        project_scope: scope.clone(),
-        client_session_binding_digest: client_binding.binding_ref.clone(),
-        client_session_generation: client_binding.session_generation,
-        client_contract_revision: client_binding.client_contract_revision.clone(),
-        security_policy_revision: client_binding.security_policy_revision.clone(),
-        method: route.method.to_owned(),
-        route_template: route.path.to_owned(),
-        command_schema: body.command_schema().to_owned(),
-        command_kind: route.command_kind.as_str().to_owned(),
-        canonical_command_digest: format!("sha256:{}:{digest_hex}", route.digest_profile),
-        idempotency_key: idempotency_key.to_owned(),
-    };
+    let command_binding = route.binding(
+        &scope,
+        &client_binding,
+        body.command_schema(),
+        format!("sha256:{}:{digest_hex}", route.digest_profile),
+        idempotency_key,
+    );
     let envelope = ProjectCommandEnvelope {
         project_scope: scope,
         client_binding,
