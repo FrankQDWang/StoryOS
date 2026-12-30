@@ -16,6 +16,8 @@ export type AuthorAct =
   /** The Chapter goes to the end of another Volume. */
   | { kind: "move-to-volume"; target: string; volumeId: string }
   | { kind: "delete"; item: TreeItem; target: string }
+  /** A deleted Chapter comes back with its Volume, when that one is deleted too. */
+  | { kind: "restore"; item: TreeItem; target: string }
   | { kind: "create-chapter"; target: string; firstBlockId: string; volumeId: string;
     placement?: CreateChapterPlacement | undefined; title: string }
   | { kind: "create-volume"; target: string; title: string };
@@ -23,11 +25,11 @@ export type AuthorAct =
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
 /**
- * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create leaves the
- * new Chapter, and the one of the delete of the open Chapter opens that one.
+ * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create or of a
+ * restore leaves its Chapter, and the one of the delete of the open Chapter opens that one.
  */
 export const leavesOf = (act: AuthorAct, openChapterId: string | undefined): string | true | undefined =>
-  act.kind === "create-chapter" ? act.target : act.kind === "delete" && act.target === openChapterId ? true : undefined;
+  act.kind === "create-chapter" || act.kind === "restore" && act.item === "chapter" ? act.target : act.kind === "delete" && act.target === openChapterId ? true : undefined;
 /** True when `act` names the item that `create` makes. */
 export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
   || act.kind === "move" && act.of === target
@@ -51,7 +53,7 @@ interface Kind<Act> {
 
 type Chapter = Tree["volumes"][number]["chapters"][number];
 type Row = { title: string; order: string } & ({ volume_id: string } | { chapter_id: string });
-type Place = { item: TreeItem; target: string };
+export type Place = { item: TreeItem; target: string };
 const idOf = (row: Row) => "volume_id" in row ? row.volume_id : row.chapter_id;
 const numbered = <Each extends { order: string }>(rows: readonly Each[]): Each[] =>
   rows.map((row, index) => row.order === String(index + 1) ? row : { ...row, order: String(index + 1) });
@@ -72,6 +74,43 @@ const between = <Each extends Row>(rows: readonly Each[], row: Each, next: strin
     : previous !== undefined ? rows.findIndex((each) => idOf(each) === previous) + 1 || -1 : 0;
   return at < 0 ? [...rows] : numbered([...rows.slice(0, at), row, ...rows.slice(at)]);
 };
+const takenOut = (tree: Tree, place: Place): Tree =>
+  withList(tree, place, (rows) => numbered(rows.filter((row) => idOf(row) !== place.target)));
+
+type Deleted = NonNullable<Tree["deleted"]>;
+const deletedIn = (tree: Tree): Deleted => tree.deleted ?? { chapters: [], volumes: [] };
+/** The deleted item, and for a Chapter also its Volume when that one is deleted too. */
+const deletedRows = (tree: Tree, { item, target }: Place) => {
+  const { chapters, volumes } = deletedIn(tree);
+  const chapter = item === "chapter" ? chapters.find((row) => row.chapter_id === target) : undefined;
+  const volumeId = item === "chapter" ? chapter?.volume_id : target;
+  return { chapter, volume: volumes.find((row) => row.volume_id === volumeId) };
+};
+/** The title of a deleted item, or undefined for one that is not deleted. */
+export const deletedTitle = (tree: Tree, place: Place): string | undefined => {
+  const { chapter, volume } = deletedRows(tree, place);
+  return place.item === "chapter" ? chapter?.title : volume?.title;
+};
+/** `tree` with `rows` among the deleted items, or with none of them there. The latest delete is the first one, and its time can still be unknown. */
+const withDeleted = (tree: Tree, { chapter, volume }: ReturnType<typeof deletedRows>, there: boolean): Tree => {
+  const { chapters, volumes } = deletedIn(tree);
+  const latest = ({ deleted_at: time }: Deleted["chapters"][number]) => time === "" ? Infinity : Date.parse(time);
+  return { ...tree, deleted: {
+    chapters: [...there && chapter !== undefined ? [chapter] : [], ...chapters.filter((row) => row.chapter_id !== chapter?.chapter_id)]
+      .sort((left, right) => latest(left) === latest(right) ? 0 : latest(right) - latest(left)),
+    volumes: [...there && volume !== undefined ? [volume] : [], ...volumes.filter((row) => row.volume_id !== volume?.volume_id)] } };
+};
+/** `rows` with `row` before the first live row after it, over the deleted ones between them, or at the end. */
+const putBack = <Each extends Row>(tree: Tree, rows: readonly Each[], row: Each): Each[] => {
+  const { chapters, volumes } = deletedIn(tree);
+  const after = new Map([...chapters.map((each) => [each.chapter_id, each.next_chapter_id] as const),
+    ...volumes.map((each) => [each.volume_id, each.next_volume_id] as const)]);
+  let next = after.get(idOf(row));
+  while (next !== undefined && !rows.some((each) => idOf(each) === next)) next = after.get(next);
+  const last = rows.at(-1);
+  return between(rows, row, next, last && idOf(last));
+};
+
 /** The Volume that has the Chapter `id`. */
 const volumeOf = (tree: Tree, id: string) => tree.volumes.find(({ chapters }) => chapters.some((chapter) => chapter.chapter_id === id));
 /** `tree` with the Chapter `id` out of its Volume and in the Volume `volumeId`, whose rows `put` gives. */
@@ -149,8 +188,19 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
   },
   delete: {
     // The Server refuses the delete of a Volume with Chapters.
-    apply: (tree, act) => act.item === "volume" && (chaptersOf(tree, act.target)?.length ?? 0) > 0 ? tree
-      : withList(tree, act, (rows) => numbered(rows.filter((row) => idOf(row) !== act.target))),
+    apply: (tree, act) => {
+      const rows = listOf(tree, act);
+      const at = rows.findIndex((row) => idOf(row) === act.target);
+      const row = rows[at];
+      if (row === undefined || act.item === "volume" && chaptersOf(tree, act.target)!.length > 0) return tree;
+      const [title, after] = [row.title, rows[at + 1]];
+      const next = after && idOf(after);
+      // The next read of the tree gives the time and the count.
+      return withDeleted(takenOut(tree, act), act.item === "volume"
+        ? { chapter: undefined, volume: { volume_id: act.target, title, ...next === undefined ? {} : { next_volume_id: next } } }
+        : { volume: undefined, chapter: { chapter_id: act.target, volume_id: volumeOf(tree, act.target)!.volume_id, title,
+          character_count: "", deleted_at: "", ...next === undefined ? {} : { next_chapter_id: next } } }, true);
+    },
     done: (tree, act) => rowOf(tree, act) === undefined,
     fits: (tree, act) => rowOf(tree, act) !== undefined,
     request: (tree, { item, target }) => item === "volume" ? { ...base(tree), kind: "delete-volume", volumeId: target }
@@ -160,14 +210,42 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
       const at = ids.indexOf(act.target);
       const [next, previous] = [ids[at + 1], ids[at - 1]];
       const volume = from.volumes.find((each) => each.volume_id === act.target);
+      const live = (tree: Tree, volumes: Tree["volumes"]) => ({ ...withDeleted(tree, act.item === "volume" ? { chapter: undefined, volume: deletedRows(tree, act).volume }
+        : { ...deletedRows(tree, act), volume: undefined }, false), volumes });
       if (volume !== undefined) {
-        return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: between(tree.volumes, volume, next, previous) };
+        return (tree) => KINDS.delete.fits(tree, act) ? tree : live(tree, between(tree.volumes, volume, next, previous));
       }
       const [volumeId, chapter] = from.volumes.flatMap((each) => each.chapters.map((row) => [each.volume_id, row] as const))
         .find(([, row]) => row.chapter_id === act.target) ?? [];
       if (chapter === undefined) return undefined;
-      return (tree) => KINDS.delete.fits(tree, act) ? tree : { ...tree, volumes: tree.volumes.map((each) =>
-        each.volume_id === volumeId ? { ...each, chapters: between(each.chapters, chapter, next, previous) } : each) };
+      return (tree) => KINDS.delete.fits(tree, act) ? tree : live(tree, tree.volumes.map((each) =>
+        each.volume_id === volumeId ? { ...each, chapters: between(each.chapters, chapter, next, previous) } : each));
+    },
+  },
+  restore: {
+    apply: (tree, act) => {
+      if (!KINDS.restore.fits(tree, act)) return tree;
+      const rows = deletedRows(tree, act);
+      const { chapter, volume } = rows;
+      const volumes = volume === undefined ? tree.volumes
+        : putBack(tree, tree.volumes, { volume_id: volume.volume_id, title: volume.title, order: "", chapters: [] });
+      return { ...withDeleted(tree, rows, false), volumes: chapter === undefined ? volumes : volumes.map((each) =>
+        each.volume_id !== chapter.volume_id ? each : { ...each, chapters: putBack(tree, each.chapters,
+          { chapter_id: chapter.chapter_id, title: chapter.title, order: "" }) }) };
+    },
+    done: (tree, act) => rowOf(tree, act) !== undefined,
+    fits: (tree, act) => deletedTitle(tree, act) !== undefined,
+    request: (tree, { target }) => ({ ...base(tree), kind: "restore", objectId: target }),
+    undone: (from, act) => {
+      const { chapter, volume } = deletedRows(from, act);
+      return (tree) => {
+        if (!KINDS.restore.done(tree, act)) return tree;
+        const out = takenOut(tree, act);
+        // The Volume goes back only with no other Chapter in it.
+        const empty = volume !== undefined && (act.item === "volume" || chaptersOf(out, volume.volume_id)?.length === 0);
+        return withDeleted(empty ? takenOut(out, { item: "volume", target: volume.volume_id }) : out,
+          { chapter, volume: empty ? volume : undefined }, true);
+      };
     },
   },
   "create-chapter": {
@@ -187,7 +265,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     },
     request: (tree, { target, firstBlockId, volumeId, placement, title }) =>
       ({ ...base(tree), kind: "create-chapter", chapterId: target, firstBlockId, volumeId, placement, title }),
-    undone: (_from, { target }) => (tree) => KINDS.delete.apply(tree, { kind: "delete", item: "chapter", target }),
+    undone: (_from, { target }) => (tree) => takenOut(tree, { item: "chapter", target }),
   },
   "create-volume": {
     apply: (tree, act) => KINDS["create-volume"].done(tree, act) ? tree
@@ -195,7 +273,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     done: (tree, { target }) => rowOf(tree, { item: "volume", target }) !== undefined,
     fits: () => true,
     request: (tree, { target, title }) => ({ ...base(tree), kind: "create-volume", volumeId: target, title }),
-    undone: (_from, { target }) => (tree) => KINDS.delete.apply(tree, { kind: "delete", item: "volume", target }),
+    undone: (_from, { target }) => (tree) => chaptersOf(tree, target)?.length === 0 ? takenOut(tree, { item: "volume", target }) : tree,
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];

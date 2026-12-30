@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type AuthorQueue, isCommand, type QueueEntry, type QueueView, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
@@ -33,6 +33,8 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
    * keeps its text.
    */
   refuses: () => boolean;
+  /** Its row shows below the tree (`QueueState`). */
+  lastDelete?: QueueState["lastDelete"];
   /** Shows the act at once, and sends it after the acts before it (`AuthorQueue.add`). */
   add: AuthorQueue["add"];
   /** Gives false for a read that the queue did not take. */
@@ -54,7 +56,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
 export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tree): TreeChanges {
   const { started } = queue;
-  const { confirmed: tree = initial, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
+  const { confirmed: tree = initial, entries, lastDelete } = useSyncExternalStore(queue.subscribe, queue.snapshot);
   // The end of the shown work of each entry, by its key.
   const works = useRef(new Map<string, (end: WorkEnd) => void>());
   const startWorks = () => {
@@ -95,6 +97,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     creates: () => queue.snapshot().entries.flatMap((entry) => isCommand(entry) && isCreate(entry.act) ? [entry.act] : []),
     waits: () => queue.snapshot().runs,
     refuses,
+    lastDelete,
     add: (act, pressEnded, lost) => {
       if (refuses() || !queue.add(act, pressEnded, lost)) return false;
       if (work.shown !== undefined) work.begins();

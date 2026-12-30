@@ -10,6 +10,7 @@ import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { useHoverName } from "./symbol-button.tsx";
 import type { MemorySaveOutcome } from "./update-memory-entry.ts";
 import { useReadOnlyTab } from "./read-only-line.tsx";
+import { FootStatus, UndoFoot } from "./undo-foot.tsx";
 
 // The author approved the group names, the origin lines, and the two sentences on 2026-11-16.
 export const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
@@ -78,10 +79,7 @@ function footWords(memory: MemoryEntries, section: string): { words: string; cou
   return { words: count === 0 ? RESTORED : count === 1 ? DELETED_ONE : `已删除 ${count} 条。`, count };
 }
 
-/**
- * The foot of the list, with 撤销 while deletes of the section are held. Its words are for the eye only: the
- * `FootStatus` of the section says them.
- */
+/** The foot of the list, with 撤销 while deletes of the section are held. */
 export function DeleteFoot({ memory, section, onUndo }: {
   memory: MemoryEntries;
   section: string;
@@ -90,21 +88,14 @@ export function DeleteFoot({ memory, section, onUndo }: {
   const foot = footWords(memory, section);
   if (foot === undefined) return null;
   return (
-    <div className="memory-foot" data-memory-foot={foot.count === 0 ? "restored" : foot.count}>
-      <span aria-hidden="true">{foot.words}</span>
-      {foot.count === 0 ? null : <button type="button" data-memory-undo="" onClick={onUndo}>撤销</button>}
-    </div>
+    <UndoFoot marks={{ "data-memory-foot": foot.count === 0 ? "restored" : foot.count }} undoMark="data-memory-undo"
+      onUndo={foot.count === 0 ? undefined : onUndo}>{foot.words}</UndoFoot>
   );
 }
 
-/**
- * The live region of the foot of a section. It stays in the page at one place while the section shows, and only its
- * words change, so that a screen reader says each change.
- */
-export function FootStatus({ memory, section }: { memory: MemoryEntries; section: string }) {
-  return <p role="status" className="memory-foot-status" data-memory-foot-status="">
-    {footWords(memory, section)?.words}
-  </p>;
+/** The live region of the foot of a section. */
+export function DeleteFootStatus({ memory, section }: { memory: MemoryEntries; section: string }) {
+  return <FootStatus marks={{ "data-memory-foot-status": "" }}>{footWords(memory, section)?.words}</FootStatus>;
 }
 
 /** A place for the focus after 删除 and 撤销. */
@@ -316,7 +307,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
       ref={place}>
       <h2 id="memory-heading">记忆</h2>
       <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
-      <FootStatus memory={memory} section="memory" />
+      <DeleteFootStatus memory={memory} section="memory" />
       {entries === "failed" ? <ReadFailed memory={memory} /> : null}
       {/* The fields of a change stay while a read is open or failed. */}
       {/* The foot stays while a read is open or failed. */}

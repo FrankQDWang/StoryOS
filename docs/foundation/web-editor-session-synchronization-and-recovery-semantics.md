@@ -99,6 +99,8 @@ each Editor Session on the removed Chapter to the head of that Current Chapter.
 The base of each other Editor Session stays, because its Chapter stays and each
 Editor Session writes (ADR 0107). A Delete Chapter that leaves the Project with
 no Chapter moves no base. A Delete Volume removes no Chapter and moves no base.
+A Restore Manuscript Object moves no base. Its Author Undo moves the base of each
+Editor Session on the Chapter that it removes, as the Undo of a creation does.
 
 One tab of a browser edits a Project: the tab that holds the Web Lock of the
 Project (ADR 0166). `localStorage` has the name of its Editor Session, and each

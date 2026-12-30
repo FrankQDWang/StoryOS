@@ -11,6 +11,7 @@ import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf } from "./tree-acts.ts";
 import type { ArrivingChapter } from "./arriving-chapter.tsx";
 import { TreeItemActions, useTreeItemMemory } from "./tree-item-actions.tsx";
+import { LastDelete, RecentlyDeleted } from "./recently-deleted.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
@@ -248,8 +249,10 @@ export function ManuscriptTree({
         {/* Also the form of a Chapter whose Volume another browser deleted. */}
         {forms.filter(({ place }) => place.kind === "create-volume"
           || !tree.volumes.some((volume) => volume.volume_id === place.volumeId)).map(formOf)}
+        <RecentlyDeleted chapters={tree.deleted?.chapters ?? []} changes={changes} />
       </ul>
     </nav>
+    <LastDelete tree={tree} changes={changes} hidden={hidden} />
     </>
   );
 }

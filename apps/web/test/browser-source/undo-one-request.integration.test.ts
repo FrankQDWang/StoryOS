@@ -56,7 +56,7 @@ const inMenuOf = async (chapterId: string, row: string) => {
 it.each<{ act: string; fields?: object; acts: () => Promise<unknown>; sent: string[]; next?: string[] }>([
   { act: "a rename", acts: () => rename(), sent: [RENAME_B, TREE, STATISTICS] },
   { act: "a move", acts: () => inMenuOf(CHAPTER_B, '[data-chapter-move="down"]'), sent: [RENAME_B, TREE, STATISTICS] },
-  { act: "a delete of another Chapter", acts: deletesC, sent: [REMOVE, STATISTICS] },
+  { act: "a delete of another Chapter", acts: deletesC, sent: [REMOVE, TREE, STATISTICS] },
   { act: "a create of a Volume", acts: async () => {
     await click("[data-add-chapter]");
     await click("[data-create-volume-action]");

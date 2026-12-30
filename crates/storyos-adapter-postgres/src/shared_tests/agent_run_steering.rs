@@ -58,6 +58,7 @@ pub(crate) enum AuthorAction {
     /// The admission of a Run, as a version of a turn (ADR 0139).
     CreateAgentRun(Box<CommandCall<storyos_application::CreateAgentRunInput>>),
     DeleteChapter(Box<CommandCall<storyos_application::DeleteChapterInput>>),
+    Restore(Box<CommandCall<storyos_application::RestoreManuscriptObjectInput>>),
     UpdateChapter(Box<CommandCall<storyos_application::UpdateChapterInput>>),
     CreateChapter(Box<CommandCall<storyos_application::CreateChapterInput>>),
     SetCurrentChapter(Box<CommandCall<storyos_application::SetCurrentChapterInput>>),
@@ -192,6 +193,13 @@ impl<'a> AuthorAt<'a> {
                 }
                 AuthorAction::DeleteChapter(call) => {
                     crate::shared_tests::command_sequence_structure::delete_chapter(
+                        self.store, call,
+                    )
+                    .await
+                    .unwrap();
+                }
+                AuthorAction::Restore(call) => {
+                    crate::shared_tests::command_sequence_structure::restore_manuscript_object(
                         self.store, call,
                     )
                     .await

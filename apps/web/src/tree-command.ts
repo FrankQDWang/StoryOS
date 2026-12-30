@@ -1,10 +1,11 @@
 import {
-  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS,
+  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS, restoreManuscriptObject,
   updateChapter, updateVolume,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   CreateChapterPlacement, CreateChapterRequest, CreateChapterResponse, CreateVolumeRequest, CreateVolumeResponse,
-  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, UpdateChapterRequest,
+  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, RestoreManuscriptObjectRequest,
+  RestoreManuscriptObjectResponse, UpdateChapterRequest,
   UpdateChapterResponse, UpdateVolumeRequest, UpdateVolumeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
@@ -17,9 +18,10 @@ export type TreeRequest = { projectId: string; expectedTreeRevision: string } & 
   | { kind: "update-chapter"; chapterId: string; title: string; order: string; volumeId?: string | undefined }
   | { kind: "update-volume"; volumeId: string; title: string; order: string }
   | { kind: "delete-chapter"; chapterId: string }
-  | { kind: "delete-volume"; volumeId: string });
+  | { kind: "delete-volume"; volumeId: string }
+  | { kind: "restore"; objectId: string });
 export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | UpdateChapterResponse | UpdateVolumeResponse
-  | DeleteChapterResponse | DeleteVolumeResponse;
+  | DeleteChapterResponse | DeleteVolumeResponse | RestoreManuscriptObjectResponse;
 
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it
@@ -77,6 +79,13 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.deleteVolume.requestSchema,
           delete_volume_input: { ...revision, ...envelope } }),
         send: (command) => deleteVolume({ ...command, volumeId }) });
+    }
+    case "restore": {
+      const { objectId } = request;
+      return send<RestoreManuscriptObjectRequest, RestoreManuscriptObjectResponse>({
+        request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.restoreManuscriptObject.requestSchema,
+          restore_manuscript_object_input: { ...revision, ...envelope } }),
+        send: (command) => restoreManuscriptObject({ ...command, manuscriptObjectId: objectId }) });
     }
   }
 }
