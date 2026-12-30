@@ -197,7 +197,7 @@ export async function verifyProductionSkillJourney(context: BrowserContext): Pro
     assert.equal(stale.status, 422);
     assert.deepEqual(stale.request.create_agent_run_input.skill_selections,
       [{ name: DIALOGUE.name, package_digest: EARLIER_DIGEST }]);
-    await expect(page.getByRole("status")).toHaveText(UNAVAILABLE);
+    await expect(page.locator("[data-writing-assistant]").getByRole("status")).toHaveText(UNAVAILABLE);
     await expect(page.locator('textarea[name="assistant-message"]')).toHaveValue(PLAIN);
     await expect(page.locator("[data-skill-chip]")).toHaveCount(0);
     // The author sends the same text with no chip, and the Run completes with no Skill.
