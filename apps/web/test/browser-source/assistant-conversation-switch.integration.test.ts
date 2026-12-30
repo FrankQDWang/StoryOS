@@ -10,7 +10,6 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { relativeTime } from "../../src/relative-time.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -80,8 +79,6 @@ type Setup = {
   answers?: Record<string, (() => Response) | null>;
   /** The Run of Conversation B that the browser session holds. */
   stored?: StoredRun;
-  /** The browser session holds the request with no Run ID, so the panel searches the Activity for it. */
-  searched?: boolean;
   /** The routes that are held from the start. */
   held?: readonly string[];
   /** The status of a row in the read of a Conversation, by Run. Each other row is completed. */
@@ -98,11 +95,11 @@ const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, 
  * Opens the panel on a Run of Conversation B on a fake Server. The fake serves only the requests of the panel and of
  * `conversations`, with the Project in the path. A held request answers only after `release`.
  */
-async function openPanel({ conversations, answers = {}, stored: storedRun = STORED, searched = false,
+async function openPanel({ conversations, answers = {}, stored: storedRun = STORED,
   held: heldAtStart = [], rows = {}, shown: more = {} }: Setup) {
   sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
     message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"), idempotencyKey: id("e6d"),
-    snapshotId: id("e6e"), ...searched ? {} : { runId: storedRun.runId }, conversationId: B }));
+    runId: storedRun.runId, conversationId: B }));
   const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
     text: `Answer to ${stored.message}`, continuation: { kind: "absent" } };
   // The results of a completed Run, as the Server gives them: the Proposal of a prose change decision, else the final
@@ -560,10 +557,8 @@ it.each([
 const OTHER_CONVERSATION = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
   conversation_id: B, status: "completed", results: [] });
 
-// A send after the failure: the fake answers the steps of a send up to the AgentRun command, which it holds.
-const SEND = { "GET /manuscript/tree": () => jsonResponse({ ...treeFixture, project_scope: scope,
-  snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
-"POST /agent-runs": () => jsonResponse({ code: "not_reached" }, 500) };
+// A send after the failure: the fake holds its AgentRun command.
+const SEND = { "POST /agent-runs": () => jsonResponse({ code: "not_reached" }, 500) };
 
 it.each([
   ["a failed Conversation read", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null }, []],
@@ -594,8 +589,6 @@ it.each([
 // ADR 0123: `正在打开对话…` shows in the status line from the selection until the messages show, or until the
 // sentence of a failed open.
 const OPENING = "正在打开对话…";
-/** The failure sentence of a search that ended with a 404. */
-const UNREADABLE = "请求结果暂不可读取，请重新加载页面。";
 it.each([
   ["opened", {}, [OPENING, null]],
   ["failed", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null }, [OPENING, OPEN_FAILED]],
@@ -624,24 +617,6 @@ it("shows 正在打开对话… over the failure sentence of an earlier open", a
   await expect.poll(panel.exchanges).toEqual(C_SHOWN);
   expect({ waiting, pages: pages.stop(), unexpected: panel.unexpected, unused: panel.unused() })
     .toEqual({ waiting: OPENING, pages: [OPEN_FAILED, OPENING, null], unexpected: [], unused: [] });
-});
-
-// The record has no Run ID, so its follow searches the Activity. A 404 ends the search with its failure sentence, and
-// the exits open. The failure sentence is of the record, so it stays in the status during the open of C, and the open
-// sentence shows first until the messages of C show.
-it("shows 正在打开对话… over the failure sentence of a search that ended", async () => {
-  const panel = await openPanel({ conversations: [C], searched: true, answers: {
-    [runRoute(STORED)]: null,
-    "GET /activity": () => problem("resource_unavailable", 404) } });
-  await expect.poll(panel.status).toBe(UNREADABLE);
-  panel.hold(`GET /conversations/${C}`);
-  const pages = recordPages(panel.status);
-  await panel.select(C);
-  const waiting = panel.status();
-  await panel.release(`GET /conversations/${C}`);
-  await expect.poll(panel.exchanges).toEqual(C_SHOWN);
-  expect({ waiting, pages: pages.stop(), unexpected: panel.unexpected, unused: panel.unused() })
-    .toEqual({ waiting: OPENING, pages: [UNREADABLE, OPENING, null], unexpected: [], unused: [] });
 });
 
 // A read that fails with no answer, as the reads of a page that goes away fail in Chrome.

@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "CreateAgentRunOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The message was admitted before the close.",
+          "properties": {
+            "conversation_id": {
+              "type": "string"
+            },
+            "outcome_kind": {
+              "const": "committed",
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome_kind",
+            "run_id",
+            "conversation_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No message of the key makes an AgentRun.",
+          "properties": {
+            "outcome_kind": {
+              "const": "closed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome_kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProjectScope": {
+      "additionalProperties": false,
+      "properties": {
+        "owner_user_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner_user_id",
+        "project_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.close-agent-run-key.response.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "correlation_id": {
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/$defs/CreateAgentRunOutcome"
+    },
+    "project_scope": {
+      "$ref": "#/$defs/ProjectScope"
+    },
+    "schema_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_id",
+    "correlation_id",
+    "project_scope",
+    "outcome"
+  ],
+  "title": "StoryOS Close Agent Run Key Response",
+  "type": "object"
+}

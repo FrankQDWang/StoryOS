@@ -29,7 +29,7 @@ function question(): string | undefined {
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
 const journal = (owner: string, project: string) => `storyos-local-edit-journal:${owner}:${project}`;
-const copyKeys = (project: string) => ["prose_request", "run_control", "selection_references", "message_draft",
+const copyKeys = (project: string) => ["prose_request", "stopped_message", "run_control", "selection_references", "message_draft",
   "active_session"]
   .map((name) => `${name}:${OWNER}:${project}`);
 const browserKeys = (project: string) => ["active_session", "reasoning_effort", "last_places"].map((name) => `${name}:${OWNER}:${project}`);

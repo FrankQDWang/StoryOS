@@ -26,7 +26,7 @@ function storeConversation(earlier: ReturnType<typeof synthesisRun>, current: st
   seedProseRequest({
     scope, message: "Check the ferry times of 1890.", chapterId: CHAPTER,
     correlationId: `018f0000-0000-7001-8000-000000000${suffix}1`, idempotencyKey: `018f0000-0000-7001-8000-000000000${suffix}2`,
-    snapshotId: `018f0000-0000-7001-8000-000000000${suffix}3`, runId: current, conversationId: CONVERSATION,
+    runId: current, conversationId: CONVERSATION,
     history: [{ requestId: `018f0000-0000-7001-8000-000000000${suffix}4`, chapterId: CHAPTER, conversationId: CONVERSATION,
       runId: earlier.run_id, run: earlier, message: "Check the tide tables of 1890.", status: "completed",
       result: RESEARCH_SYNTHESIS_SENTENCE }],

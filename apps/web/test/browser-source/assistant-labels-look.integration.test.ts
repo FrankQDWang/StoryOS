@@ -37,7 +37,7 @@ async function openPanel({ width = 390, height = 640, labels = [] as string[], s
   await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
   seedProseRequest({ scope, message: "节奏怎么样？", chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id,
     correlationId: "018f0000-0000-7001-8000-000000023412", idempotencyKey: "018f0000-0000-7001-8000-000000023413",
-    snapshotId: "018f0000-0000-7001-8000-000000023414", runId: RUN, sentAt: new Date().toISOString(),
+    runId: RUN, sentAt: new Date().toISOString(),
     referenceLabels: labels, skillNames: skills });
   const routes: Record<string, () => Response> = {
     [`GET ${PREFIX}/assistance`]: () => jsonResponse({ ...assistanceFixture, project_scope: scope }),

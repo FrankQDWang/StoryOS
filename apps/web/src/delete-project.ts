@@ -14,6 +14,7 @@ import { lastPlacesKey } from "./last-place.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 import { announceProjectDeleted } from "./project-deleted.ts";
 import { messageDraftKey } from "./message-draft.ts";
+import { stoppedMessageKey } from "./stopped-message.ts";
 import { leaveEdit } from "./project-edit-lock.ts";
 import { reasoningEffortKey } from "./reasoning-effort-choice.ts";
 import { runControlKey } from "./run-control-intent.ts";
@@ -64,7 +65,8 @@ export async function deleteOwnedProject(options: {
 export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalThis.indexedDB): void {
   try {
     // An earlier client kept the name of the Session in `sessionStorage`.
-    for (const key of [proseRequestKey, runControlKey, selectionReferencesKey, messageDraftKey, activeSessionKey]) {
+    for (const key of [proseRequestKey, stoppedMessageKey, runControlKey, selectionReferencesKey, messageDraftKey,
+      activeSessionKey]) {
       globalThis.sessionStorage?.removeItem(key(scope));
     }
     for (const key of [activeSessionKey, reasoningEffortKey, lastPlacesKey]) globalThis.localStorage?.removeItem(key(scope));

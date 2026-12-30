@@ -252,7 +252,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
     fake.assistance = true;
     fake.run = { ...agentRunFixture, project_scope: scope, run_id: SECOND, status: "claimed", decision: { kind: "absent" } };
     seedProseRequest({ scope, chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id, message: "这一章的节奏对吗？",
-      correlationId: id(0x10d22), idempotencyKey: id(0x10d23), snapshotId: id(0x10d24), runId: SECOND,
+      correlationId: id(0x10d22), idempotencyKey: id(0x10d23), runId: SECOND,
       versions: [FIRST, SECOND], history: [] });
   });
   await expect.poll(() => server.watch.open).toBe(1);

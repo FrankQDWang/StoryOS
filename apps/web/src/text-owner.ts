@@ -13,7 +13,8 @@ import { createServerTexts } from "./server-texts.ts";
 import { marksEnd, marksGo, ownerOf } from "./text-marks.ts";
 import { afterRevision, onCandidate, onChapter, toList } from "./text-place.ts";
 import type { TextChange, UnsavedCandidateText, UnsavedText } from "./text-record.ts";
-import { closeKey, requestOf, sendText, unanswered, unitsOf, type SaveEnd, type SentText } from "./text-save.ts";
+import { unanswered } from "./command-tries.ts";
+import { closeKey, requestOf, sendText, unitsOf, type SaveEnd, type SentText } from "./text-save.ts";
 import type { TextsPart, TextsView, UnsavedTextsOptions } from "./texts-view.ts";
 
 /**

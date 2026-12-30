@@ -19,6 +19,35 @@ interface PanelHost {
   close(): Promise<void>;
 }
 
+// The page reads the body of a command before it takes the answer (`stoppedFetch`), and the browser needs its own time for it.
+let bodyReads = 0;
+const readBody = Response.prototype.arrayBuffer;
+Response.prototype.arrayBuffer = async function (this: Response) {
+  bodyReads += 1;
+  try {
+    return await readBody.call(this);
+  } finally {
+    bodyReads -= 1;
+  }
+};
+
+/**
+ * Runs the steps of the page until only held answers and timers are left: 40 tasks with no open read of a body. A message
+ * is a task also when the test fakes `setTimeout`.
+ */
+export async function settle(): Promise<void> {
+  for (let quiet = 0; quiet < 40; quiet = bodyReads === 0 ? quiet + 1 : 0) {
+    await act(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        resolve();
+      };
+      channel.port2.postMessage(undefined);
+    }));
+  }
+}
+
 /** Stores `request` as the prose request of the test Project, as the panel does after a send. */
 export function seedProseRequest(request: object): void {
   sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify(request));

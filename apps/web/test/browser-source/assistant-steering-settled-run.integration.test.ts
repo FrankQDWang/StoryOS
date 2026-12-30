@@ -3,19 +3,19 @@ import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c51";
 const NEXT_RUN = createFixture.effect.run_id;
 const CONVERSATION = agentRunFixture.conversation_id;
+const STOPPED_KEY = "018f0000-0000-7001-8000-000000000c56";
 const MESSAGE = "Now make it shorter.";
 const EDITED = `${MESSAGE} Keep the names.`;
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -43,7 +43,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   seedProseRequest({
     scope, message: "Help with this passage.", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000000c52", idempotencyKey: "018f0000-0000-7001-8000-000000000c53",
-    snapshotId: "018f0000-0000-7001-8000-000000000c54", runId: RUN, conversationId: CONVERSATION,
+    runId: RUN, conversationId: CONVERSATION,
   });
   let completed = false;
   // The page reloads while this request waits for its reply.
@@ -54,11 +54,15 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   // The steering reply waits until the author edits the composer.
   let reply = () => {};
   const edited = new Promise<void>((resolve) => { reply = resolve; });
-  // With these two, the tree read of the resend gets no answer, and the page reloads or its view changes.
-  let holdTree = interruption === "reload-during-resend" || interruption === "view-change-during-resend";
+  // With these two, the resend waits for the close of the key of an earlier message that the author stopped, and the page
+  // reloads or its view changes.
+  const waitsForClose = interruption === "reload-during-resend" || interruption === "view-change-during-resend";
   // With `refused-resend`, the Server refuses the resend after `refuse`.
   let refuse = () => {};
   const refusing = new Promise<void>((resolve) => { refuse = resolve; });
+  if (waitsForClose) sessionStorage.setItem(`stopped_message:${OWNER}:${PROJECT}`, JSON.stringify({
+    idempotencyKey: STOPPED_KEY, request: { command_schema: "storyos.command.create-agent-run.request.v2",
+      create_agent_run_input: { author_message: { text: "Stopped." } } } }));
   const watch = runWatchFake();
   const unexpected: string[] = [];
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c55", selected: true,
@@ -70,9 +74,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `GET ${PREFIX}/manuscript/tree` && holdTree && steered()) return new Promise<Response>(() => {});
-    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    if (request === `POST ${PREFIX}/agent-run-outcomes/${STOPPED_KEY}/close`) return new Promise<Response>(() => {});
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
       if (steered() && held === "read") return new Promise<Response>(() => {});
       if (steered() && interruption === "failed-refresh") return jsonResponse({ code: "internal_error" }, 500);
@@ -83,13 +85,6 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     }
     if (request === `GET ${PREFIX}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture,
       project_scope: scope, run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
-    if (request === `GET ${PREFIX}/activity`) {
-      const created = commands.find((command) => command.route === "agent-runs")!.body
-        .create_agent_run_input as { correlation_id: string };
-      return new Response(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
-        correlation_id: created.correlation_id, payload: { run_id: NEXT_RUN } })}\n\n`,
-      { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
     const command = [`POST ${PREFIX}/agent-runs/${RUN}/steering-inputs`, `POST ${PREFIX}/agent-runs`].includes(request);
     if (!command) {
       unexpected.push(request);
@@ -99,7 +94,8 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     if (path.endsWith("/steering-inputs")) {
       if (interruption === "edit-before-reply") await edited;
       if (steering === "unknown") throw new TypeError("Failed to fetch");
-      if (steering === "refused") return jsonResponse({ code: "project_command_refused" }, 403);
+      if (steering === "refused") return jsonResponse({ schema_id: "storyos.problem.v1",
+        code: "project_command_refused", message: "No." }, 403);
       return jsonResponse({ ...steerFixture, project_scope: scope,
         receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
         effect: { kind: "conflicted", reason: "terminal_run" } });
@@ -107,16 +103,13 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     if (held === "create") return new Promise<Response>(() => {});
     if (interruption === "refused-resend") {
       await refusing;
-      return jsonResponse({ code: "conversation_busy" }, 422);
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "No." }, 422);
     }
     return jsonResponse({ ...createFixture, project_scope: scope,
       conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
   };
   const panel = openPanelHost();
   const { host } = panel;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   const mount = async (view = "first") => {
     await act(async () => {
       panel.root.render(createElement(WritingAssistantPanel, {
@@ -176,7 +169,6 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       // The author types while the resent message is on its way, and the page reloads before its request record.
       await type("x");
       await panel.reload();
-      holdTree = false;
       await mount();
     }
     if (interruption === "view-change-during-resend") {
@@ -236,12 +228,12 @@ it("keeps the message and sends no AgentRun when the Server refuses the steering
     status: "这次操作未被接收。请检查当前任务和写作权限。", composer: MESSAGE, retainedIntent: false });
 });
 
-it("keeps the steering input for recovery and sends no AgentRun when its result is unknown", async () => {
+it("sends the same steering input again and no AgentRun when its answer is lost", async () => {
   const result = await sendAfterCompletion("unknown");
 
-  expect({ routes: result.commands.map((command) => command.route), status: result.status,
+  expect({ routes: [...new Set(result.commands.map((command) => command.route))], status: result.status,
     composer: result.composer, retainedIntent: result.retainedIntent }).toEqual({ routes: ["steering-inputs"],
-    status: "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。", composer: MESSAGE, retainedIntent: true });
+    status: "正在确认任务操作…", composer: MESSAGE, retainedIntent: true });
 });
 
 const UNSENT = "上次的消息未发送，已放回输入框。请检查后重新发送。";
@@ -281,12 +273,15 @@ it("keeps an edit of the author and sends no AgentRun when the author edits befo
     status: "任务已结束，这次操作未执行。", composer: EDITED, retainedIntent: false });
 });
 
-it("sends no second AgentRun and shows no unsent message when the page reloads after the request record", async () => {
+it("sends the same request again and shows no unsent message when the page reloads after the request record", async () => {
   const result = await sendAfterCompletion("conflicted", "reload-after-record");
+  const [, first, again] = result.commands;
+
+  expect(again).toEqual(first);
 
   expect({ routes: result.commands.map((command) => command.route), status: result.status, composer: result.composer,
-    runId: result.runId, retainedIntent: result.retainedIntent }).toEqual({ routes: ["steering-inputs", "agent-runs"],
-    status: null, composer: "", runId: NEXT_RUN, retainedIntent: false });
+    runId: result.runId, retainedIntent: result.retainedIntent }).toEqual({
+    routes: ["steering-inputs", "agent-runs", "agent-runs"], status: null, composer: "", runId: NEXT_RUN, retainedIntent: false });
 });
 
 it("keeps the message and tells that it is not sent when the read after a conflicted reply fails", async () => {

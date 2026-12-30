@@ -5,7 +5,6 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import pauseFixture from "../../../../generated/golden-wire/storyos-public-release-1/pause-agent-run.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
-import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { RELEASE_1_OPERATIONS, type GetAgentRunResponse }
@@ -62,7 +61,7 @@ async function openPanel(save: Save, { steer = "retained", held = false, run = {
   { steer?: Steer; held?: boolean; run?: Partial<GetAgentRunResponse> } = {}) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000023402", idempotencyKey: "018f0000-0000-7001-8000-000000023403",
-    snapshotId: "018f0000-0000-7001-8000-000000023404", runId: RUN, conversationId: CONVERSATION });
+    runId: RUN, conversationId: CONVERSATION });
   let status = "claimed";
   const commands: Array<{ route: string; body: Record<string, unknown> }> = [];
   const watch = runWatchFake();
@@ -77,8 +76,6 @@ async function openPanel(save: Save, { steer = "retained", held = false, run = {
     for (const runId of [RUN, NEXT_RUN]) {
       if (request === `GET ${PREFIX}/agent-runs/${runId}/watch`) return watch.answer(init);
     }
-    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,
       run_id: RUN, status, decision: { kind: "absent" }, ...run });
     if (request === `GET ${PREFIX}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture,
@@ -206,7 +203,7 @@ it("sends a steering input whose Run ended during the save as the next Run after
   await expect.poll(panel.shown).toBe("发送");
   await act(async () => panel.control()!.click());
   // The Run ended, so the message waits for the save to start the next Run.
-  await expect.poll(() => [panel.routes(), panel.field(), panel.shown()]).toEqual([["steering-inputs"], "", null]);
+  await expect.poll(() => [panel.routes(), panel.field(), panel.shown()]).toEqual([["steering-inputs"], "", "停止"]);
   await panel.render("saved");
   await expect.poll(panel.sent).toEqual([MESSAGE]);
   expect(panel.routes()).toEqual(["steering-inputs", "agent-runs"]);

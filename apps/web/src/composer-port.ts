@@ -26,7 +26,7 @@ export type ComposerPort = {
 
 const ports = new Map<string, ComposerPort>();
 // The texts of the cards that closed with text in their field, for the composer of their Project.
-type KeptText = { text: string; edit: boolean };
+type KeptText = { text: string; edit: boolean; skills: readonly SkillPackageReference[] };
 const kept = new Map<string, KeptText[]>();
 const listeners = new Set<() => void>();
 
@@ -49,12 +49,13 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
 }
 
 /**
- * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message that the
- * Server gave back: as the give-back of the sending module, it is not an edit of the author, and it goes before the
- * draft.
+ * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message of an
+ * earlier page view that ended with no admission: as the give-back of the composer, it is not an edit of the author, and
+ * it goes before the draft, with its Skills.
  */
-export function keepCardText(scope: ProjectScope, text: string, { edit = true }: { edit?: boolean } = {}): void {
-  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit }]);
+export function keepCardText(scope: ProjectScope, text: string,
+  { edit = true, skills = [] }: { edit?: boolean; skills?: readonly SkillPackageReference[] } = {}): void {
+  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills }]);
   changed();
 }
 
@@ -71,7 +72,7 @@ export function takeKeptTexts(scope: ProjectScope) {
   const entries = kept.get(keyOf(scope)) ?? [];
   kept.delete(keyOf(scope));
   if (entries.length > 0) changed();
-  return { back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
+  return { skills: entries.flatMap(({ skills }) => skills), back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
     texts: entries.flatMap(({ text, edit }) => edit ? [text] : []) };
 }
 

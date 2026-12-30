@@ -34,7 +34,8 @@ import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
-import { ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
+import { LONG_SAVE_MS, useLasts } from "./save-state-line.tsx";
+import { NO_CONNECTION_SENTENCE, ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -156,7 +157,7 @@ export const CONVERSATION_BUSY_SENTENCE = "现在不能打开这段对话，请�
 
 /**
  * Opens a Conversation of the Project in the panel, as a choice in 历史对话 does, with no page load. The panel refuses
- * it during a send, and while the request record has open exits, as 历史对话 is locked then.
+ * it while a Run works, as 历史对话 is locked then.
  */
 export type ConversationOpener = (conversationId: string) => OpenResult;
 
@@ -210,7 +211,7 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
-    onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
+    onMessageBack: (message, skills) => keepCardText(context.scope, message, { edit: false, skills }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       if (follower.current === undefined) followNewest.current = true;
@@ -220,8 +221,8 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
-  const { reference, shownSend, run, textGrew, answer, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
-    branchOpen }
+  const { reference, shownSend, run, textGrew, answer, status, sending, stoppable, opening, openFailed, unresolved, exitsLocked,
+    regenerable, branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
     onRequestRecord?.(requests);
@@ -414,8 +415,7 @@ export function WritingAssistantPanel({
   useEffect(() => {
     if (requests === undefined || onOpener === undefined) return;
     onOpener((conversationId) => {
-      const { sending: sends, exitsLocked: locked } = requests.snapshot();
-      if (sends || locked) return { opened: false, sentence: CONVERSATION_BUSY_SENTENCE };
+      if (requests.snapshot().exitsLocked) return { opened: false, sentence: CONVERSATION_BUSY_SENTENCE };
       requests.select(conversationId);
       return { opened: true };
     });
@@ -458,9 +458,9 @@ export function WritingAssistantPanel({
     if (context === undefined || requests === undefined) return false;
     const sent = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
       available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen,
-      onReturned: (recorded) => {
+      onReturned: () => {
         setStarted(false);
-        send.onReturned(recorded);
+        send.onReturned();
       } });
     if (sent) {
       setRefused(false);
@@ -520,7 +520,9 @@ export function WritingAssistantPanel({
   // A message or a 重新生成 that waits before its send.
   const held = shownSend !== undefined && !sending;
   // The panel waits for the Run of the current turn: the live line shows.
-  const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
+  const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || unresolved);
+  // The send has no answer of the Server for the time after which the status line tells of a save.
+  const noConnection = useLasts(sending && stoppable, LONG_SAVE_MS);
   // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
@@ -529,8 +531,8 @@ export function WritingAssistantPanel({
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
   const read = run !== undefined && run.run_id === reference?.runId && run.conversation_id === reference.conversationId;
   if (started && (opening !== undefined || fresh || (!sending && read))) setStarted(false);
-  // A send, and a request record with open exits, lock 历史对话. The lock also closes its menu.
-  const historyLocked = context === undefined || exitsLocked || sending;
+  // A Run that works locks 历史对话. The lock also closes its menu.
+  const historyLocked = context === undefined || exitsLocked;
   if (listOpen && historyLocked) setListOpen(false);
 
   // The arrows are off while a send or a Run works (the record is unresolved); during a read the last click decides.
@@ -585,8 +587,7 @@ export function WritingAssistantPanel({
   return (
     <aside id="writing-assistant-panel" className="agent-panel" data-writing-assistant=""
       data-assistant-availability={availability}
-      data-assistant-dispatch={busy ? "sending" : reference?.runId === undefined
-        && reference !== undefined ? "uncertain" : refused ? "refused" : run?.status ?? "idle"}
+      data-assistant-dispatch={busy ? "sending" : refused ? "refused" : run?.status ?? "idle"}
       data-assistant-run-id={opening === undefined ? reference?.runId ?? "" : ""}
       data-assistant-request-id={reference?.correlationId ?? ""}
       aria-label={collapsed ? "写作助手已收起" : "写作助手对话"}>
@@ -594,7 +595,8 @@ export function WritingAssistantPanel({
         <header className="agent-header">
           <strong>写作助手</strong>
           <SymbolButton name="新对话" data-assistant-new-conversation=""
-            disabled={exitsLocked || busy || !held && (reference === undefined || reference.conversationChoice === "new")}
+            disabled={exitsLocked || opening !== undefined
+              || !stoppable && (reference === undefined || reference.conversationChoice === "new")}
             onClick={() => requests?.newConversation()}><PlusSymbol /></SymbolButton>
           <SymbolButton ref={historyControl} name="历史对话" data-assistant-conversation-history=""
             aria-haspopup="menu" aria-expanded={listOpen} disabled={historyLocked}
@@ -667,13 +669,12 @@ export function WritingAssistantPanel({
               {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
-                record with open exits that is not settled is a record that the search did not find, so the panel says
-                nothing about whether its message went (#2177). */}
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
               {currentRun !== undefined || !waiting ? null
                 : shownOpening !== undefined && (newestRow === undefined || settledRun(newestRow))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                   : held && context?.textSavesSlowly === true ? <SendWaitsLine />
+                  : noConnection ? <SendWaitsLine connection />
                   // The time of the row is the start of its Run. A send has no Run yet.
                   : <ProcessingLine startedAt={shownOpening === undefined ? undefined : newestRow?.created_at} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
@@ -734,11 +735,12 @@ export function WritingAssistantPanel({
               during the open. */}
           {opening !== undefined ? opening.read === undefined && opening.through === undefined
             ? <p role="status">正在打开对话…</p> : null
-            : status.length > 0 ? <p role="status">{status}</p> : null}
+            : status === NO_CONNECTION_SENTENCE ? <SendWaitsLine connection status />
+              : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
-          starting={sending || started} current={reference} run={run} regenerable={regenerable}
+          starting={sending || started} onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
           toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
             follower.current?.start();

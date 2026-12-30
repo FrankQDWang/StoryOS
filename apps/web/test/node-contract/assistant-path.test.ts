@@ -29,7 +29,7 @@ const turnOf = (runId: string, conversationId: string, message: string): Transcr
 const FROM_ORIGIN = turnOf(ORIGIN_RUN, ORIGIN, "Origin.");
 const EARLIER = turnOf(EARLIER_RUN, CONVERSATION, "Earlier.");
 const RECORD: RequestReference = { scope, message: "Last.", chapterId: CHAPTER, correlationId: id("401"),
-  idempotencyKey: id("402"), snapshotId: id("403"), runId: RUN, conversationId: CONVERSATION, history: [EARLIER],
+  idempotencyKey: id("402"), runId: RUN, conversationId: CONVERSATION, history: [EARLIER],
   sentAt: "2026-12-19T11:00:00.000Z", versions: [VERSION, RUN] };
 const STORED_BRANCH: RequestReference = { ...RECORD, history: [FROM_ORIGIN, EARLIER],
   branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } };

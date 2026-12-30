@@ -34,8 +34,7 @@ export function versionExchange(previous: RequestReference & { runId: string }, 
   : Omit<RequestReference, "scope" | "correlationId"> {
   const { message, chapterId, opened, conversationId, history, references, referenceLabels, skillNames, branchedFrom }
     = previous;
-  return { message, chapterId, sentAt, ...(previous.sentAt === undefined ? {} : { earlierSentAt: previous.sentAt }),
-    history: history ?? [], ...(branchedFrom === undefined ? {} : { branchedFrom }),
+  return { message, chapterId, sentAt, history: history ?? [], ...(branchedFrom === undefined ? {} : { branchedFrom }),
     ...(opened === undefined ? {} : { opened }), ...(conversationId === undefined ? {} : { conversationId }),
     ...(references === undefined ? {} : { references }),
     ...(referenceLabels === undefined ? {} : { referenceLabels }), ...(skillNames === undefined ? {} : { skillNames }),
@@ -52,33 +51,29 @@ export function turnVersions({ runId, versions, versionOf }: Pick<Versioned, "ru
   return { all, shown: all.indexOf(shown) };
 }
 
-/** The record of the earlier version of a 重新生成 that has no Run: the shown Run of its turn, with no new version. */
-export function earlierVersion(version: RequestReference, correlationId: string): RequestReference {
-  const { versionOf, versions, idempotencyKey: _key, snapshotId: _snapshot, sentAt: _click, earlierSentAt, ...rest }
-    = version;
-  // The earlier version has the time of its own message, not the time of the click.
-  return { ...rest, correlationId, ...(earlierSentAt === undefined ? {} : { sentAt: earlierSentAt }),
-    ...(versionOf === undefined ? {} : { runId: versionOf }), ...shownVersions(versions) };
-}
-
 /**
  * The versions whose candidates a 重新生成 hides from the start of its send to its outcome (ADR 0139). A 重新生成 that
  * waits for the save or for a decision hides nothing yet (#2425). After the outcome only the editor hides them, until
- * its Proposal read of the outcome answers; a record with an outcome hides nothing.
+ * its Proposal read of the outcome answers; a record with an outcome hides nothing. The outcome of a stopped 重新生成 is
+ * the one of its key.
  */
-export function replacedVersions({ reference, shownSend, sending, exitsLocked }:
-  Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "exitsLocked">): readonly string[] | undefined {
-  if (shownSend?.versionOf !== undefined) return sending ? shownSend.versions ?? [shownSend.versionOf] : undefined;
-  if (reference?.versionOf === undefined || reference.runId !== undefined || !exitsLocked) return undefined;
+export function replacedVersions({ reference, shownSend, sending, unresolved, stopped }:
+  Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "unresolved" | "stopped">): readonly string[] | undefined {
+  const hidden = stopped !== undefined && stopped.admitted === undefined ? stopped.versions : undefined;
+  if (shownSend?.versionOf !== undefined) return sending ? shownSend.versions ?? [shownSend.versionOf] : hidden;
+  if (reference?.versionOf === undefined || reference.runId !== undefined || !unresolved) return hidden;
   return reference.versions ?? [reference.versionOf];
 }
 
 /**
  * True when the outcome of a 重新生成 that hid `hidden` is an admission, whose admission closed them (ADR 0139): the
- * record after the outcome shows a new Run. A refusal, a failure, and no Run found show a Run of `hidden`.
+ * record after the outcome shows a new Run, or the key of a stopped 重新生成 has a Run. A refusal and a failure show a Run
+ * of `hidden`.
  */
-export function admittedOutcome({ reference }: Pick<RequestSnapshot, "reference">, hidden: readonly string[]): boolean {
-  return reference?.runId !== undefined && !hidden.includes(reference.runId);
+export function admittedOutcome({ reference, stopped }: Pick<RequestSnapshot, "reference" | "stopped">,
+  hidden: readonly string[]): boolean {
+  const ofKey = stopped?.versions.some((runId) => hidden.includes(runId)) === true ? stopped.admitted : undefined;
+  return ofKey ?? (reference?.runId !== undefined && !hidden.includes(reference.runId));
 }
 
 /** A refused command: its sentence, `moved` when the shown path is old, and the reads of `onRefused`. */

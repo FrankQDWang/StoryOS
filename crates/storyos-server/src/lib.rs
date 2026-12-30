@@ -30,6 +30,7 @@ mod author_edit_outcome;
 mod cancel_agent_run;
 mod chapter;
 mod command_admission;
+mod command_key_close;
 mod contract_reason;
 mod create_agent_run;
 mod create_chapter;
@@ -101,7 +102,7 @@ use author_edit::apply_author_edit;
 use author_edit_outcome::close_author_edit_key;
 use cancel_agent_run::cancel_agent_run;
 use chapter::get_chapter;
-use create_agent_run::{create_agent_run, get_agent_run};
+use create_agent_run::{close_agent_run_key, create_agent_run, get_agent_run};
 use create_chapter::create_chapter;
 use create_project::create_project;
 use create_volume::create_volume;
@@ -548,6 +549,13 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::CLOSE_AUTHOR_EDIT_KEY_METHOD),
                 close_author_edit_key,
+            ),
+        )
+        .route(
+            contracts::CLOSE_AGENT_RUN_KEY_PATH,
+            routing::on(
+                method_filter(contracts::CLOSE_AGENT_RUN_KEY_METHOD),
+                close_agent_run_key,
             ),
         )
         .route(

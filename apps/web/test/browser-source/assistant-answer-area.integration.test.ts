@@ -123,7 +123,7 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
           lineage: { ...artifactFixture.artifact.lineage, run_id: runId } } }));
     }
     seedProseRequest({ scope, message: QUESTION, chapterId: CHAPTER, correlationId: id(0xdf0), idempotencyKey: id(0xdf1),
-      snapshotId: id(0xdf2), runId: currentId, conversationId: agentRunFixture.conversation_id,
+      runId: currentId, conversationId: agentRunFixture.conversation_id,
       history: row.history === undefined ? [] : [{ requestId: id(0xdf3), chapterId: CHAPTER,
         conversationId: agentRunFixture.conversation_id, runId: historyId, run: earlier, message: EARLIER_QUESTION,
         status: row.run.status, ...row.text === undefined ? {} : { result: row.text } }] });

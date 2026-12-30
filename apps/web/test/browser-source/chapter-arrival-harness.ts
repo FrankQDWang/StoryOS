@@ -1365,7 +1365,7 @@ export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chap
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify({ scope, message: "Help.", chapterId,
     correlationId: "018f0000-0000-7001-8000-000000000c82", idempotencyKey: "018f0000-0000-7001-8000-000000000c83",
-    snapshotId: "018f0000-0000-7001-8000-000000000c84", runId: RUN, conversationId: agentRunFixture.conversation_id }));
+    runId: RUN, conversationId: agentRunFixture.conversation_id }));
   server.assistance = true;
   // The results give the Proposal of the Decision, as the Run read gives them (issue 2530).
   server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
