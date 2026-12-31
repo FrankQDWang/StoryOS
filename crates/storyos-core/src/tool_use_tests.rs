@@ -70,7 +70,9 @@ fn results() -> Results {
         read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
             .unwrap()
             .text,
-        keyword: crate::admit_manuscript_search(chapters, "林舟", "call-2").text,
+        keyword: crate::admit_manuscript_search(chapters, "林舟", None, "call-2")
+            .unwrap()
+            .text,
         hybrid: crate::hybrid_search_result(&[passages], None, &terms, "call-3").text,
         memory: memory.result().text,
         searched: crate::search_memory(

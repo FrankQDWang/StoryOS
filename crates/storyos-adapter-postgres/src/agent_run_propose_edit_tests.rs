@@ -163,12 +163,12 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
     let undeclared = |position| json!([position, "refused", "unread_block", UNREAD_BLOCK]);
     let limit = |position: u64| {
         let text = "The Host refused this call because this Run already has 3 refused \
-                    propose_edit calls, so call finish and tell the author in the final answer \
-                    that you could not make the change.";
+                    calls of propose_edit or propose_replacement, so call finish and tell the \
+                    author in the final answer that you could not make the change.";
         json!([position, "refused", "refusal_limit", text])
     };
-    let second = "one response can make only one propose_edit call";
-    let after = "The Host refused this call because this Run already opened a Proposal that waits \
+    let second = "one response can make only one call of propose_edit or propose_replacement";
+    let after = "The Host refused this call because this Run already proposed a change that waits \
                  for the decision of the author, so no Proposal opened. The author can ask for a \
                  new version in the next message, with no decision first, so do not tell the \
                  author to reject it.";

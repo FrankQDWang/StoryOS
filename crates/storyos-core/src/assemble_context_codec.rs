@@ -458,6 +458,7 @@ fn encode_source_class(class: ContextSourceClass) -> &'static str {
         ContextSourceClass::MemoryObservations => "memory_observations",
         ContextSourceClass::CharacterFile => "character_file",
         ContextSourceClass::EarlierAnswer => "earlier_answer",
+        ContextSourceClass::ReplacementSuggestion => "replacement_suggestion",
         ContextSourceClass::SubrunBrief => "subrun_brief",
     }
 }
@@ -485,6 +486,7 @@ fn decode_source_class(value: &str) -> Option<ContextSourceClass> {
         "memory_observations" => Some(ContextSourceClass::MemoryObservations),
         "character_file" => Some(ContextSourceClass::CharacterFile),
         "earlier_answer" => Some(ContextSourceClass::EarlierAnswer),
+        "replacement_suggestion" => Some(ContextSourceClass::ReplacementSuggestion),
         "subrun_brief" => Some(ContextSourceClass::SubrunBrief),
         _ => None,
     }

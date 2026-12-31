@@ -136,7 +136,8 @@ impl GrantScope {
             | ContextSourceClass::MemoryEntries
             | ContextSourceClass::MemoryObservations => 5,
             ContextSourceClass::CharacterFile => 6,
-            ContextSourceClass::EarlierAnswer => 7,
+            // A suggestion of an earlier turn is output of the assistant, as an earlier answer is.
+            ContextSourceClass::EarlierAnswer | ContextSourceClass::ReplacementSuggestion => 7,
             ContextSourceClass::SubrunBrief => 8,
         };
         self.writing_revision()

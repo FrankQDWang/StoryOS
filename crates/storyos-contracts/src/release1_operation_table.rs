@@ -37,6 +37,8 @@ mod project_settings_rows;
 mod proposal_rows;
 #[path = "release1_operation_rows_query.rs"]
 mod query_rows;
+#[path = "release1_operation_rows_replacement.rs"]
+mod replacement_rows;
 #[path = "release1_operation_rows_research_artifact.rs"]
 mod research_artifact_rows;
 #[path = "release1_operation_rows_restore.rs"]
@@ -343,6 +345,8 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &proposal_rows::ACCEPT_PROPOSAL_ROW,
     &proposal_rows::REJECT_PROPOSAL_OPERATIONS_ROW,
     &proposal_rows::WITHDRAW_PROPOSAL_ROW,
+    &replacement_rows::REFUSE_REPLACEMENT_ROW,
+    &replacement_rows::CHOOSE_REPLACEMENT_PLACE_ROW,
     &author_edit_rows::UNDO_LATEST_AUTHOR_ACTION_ROW,
     &agent_run_rows::CREATE_AGENT_RUN_ROW,
     &agent_run_rows::GET_AGENT_RUN_ROW,
@@ -367,6 +371,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &stream_rows::GET_SNAPSHOT_ROW,
     &stream_rows::ACTIVITY_STREAM_ROW,
     &query_rows::SEARCH_MANUSCRIPT_ROW,
+    &replacement_rows::READ_REPLACEMENT_PLACES_ROW,
     &export_rows::GET_EXPORT_OPERATION_ROW,
     &export_rows::GET_HUMAN_READABLE_MANUSCRIPT_EXPORT_ROW,
 ];

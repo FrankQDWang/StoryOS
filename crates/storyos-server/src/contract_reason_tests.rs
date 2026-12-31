@@ -3,12 +3,13 @@ use std::fmt::Debug;
 use serde::de::DeserializeOwned;
 use storyos_contracts as contracts;
 use storyos_core::{
-    CancelAgentRunConflict, CancelAgentRunNoEffect, CreateChapterConflict, CreateChapterRefusal,
+    CancelAgentRunConflict, CancelAgentRunNoEffect, ChooseReplacementPlaceConflict,
+    ChooseReplacementPlaceNoEffect, CreateChapterConflict, CreateChapterRefusal,
     CreateVolumeConflict, CreateVolumeRefusal, DeleteChapterConflict, DeleteChapterNoEffect,
     DeleteChapterRefusal, DeleteMemoryEntryConflict, DeleteMemoryEntryNoEffect,
     DeleteVolumeConflict, DeleteVolumeNoEffect, DeleteVolumeRefusal, PauseAgentRunConflict,
     PauseAgentRunNoEffect, ReasonCode, RejectProposalOperationsConflict,
-    RejectProposalOperationsRefusal, RestoreManuscriptObjectConflict,
+    RejectProposalOperationsRefusal, ReplacementDecisionRefusal, RestoreManuscriptObjectConflict,
     RestoreManuscriptObjectNoEffect, RestoreManuscriptObjectRefusal, SetCurrentChapterConflict,
     SetCurrentChapterNoEffect, SetCurrentChapterRefusal, SteerAgentRunConflict,
     SteerAgentRunNoEffect, UpdateChapterConflict, UpdateChapterNoEffect, UpdateChapterRefusal,
@@ -161,6 +162,22 @@ fn every_restore_reason_maps_to_its_public_reason() {
     assert_maps(vec![(
         RestoreManuscriptObjectRefusal::InvalidObjectJoin,
         contracts::RestoreManuscriptObjectRefusalReason::InvalidObjectJoin,
+    )]);
+}
+
+#[test]
+fn every_replacement_decision_reason_maps_to_its_public_reason() {
+    assert_maps(vec![(
+        ReplacementDecisionRefusal::SuggestionClosed,
+        contracts::ReplacementDecisionRefusalReason::SuggestionClosed,
+    )]);
+    assert_maps(vec![(
+        ChooseReplacementPlaceNoEffect::SideUnchanged,
+        contracts::ChooseReplacementPlaceNoEffectReason::SideUnchanged,
+    )]);
+    assert_maps(vec![(
+        ChooseReplacementPlaceConflict::TextChanged,
+        contracts::ChooseReplacementPlaceConflictReason::TextChanged,
     )]);
 }
 

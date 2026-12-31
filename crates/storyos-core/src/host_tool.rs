@@ -28,13 +28,13 @@ pub struct HostToolRegistration {
 /// `read_memory_entry`, and `search_memory`, the output Tool `record_memory_observations` of a
 /// capture, the output Tool `apply_memory_operations` of a consolidation pass (ADR 0094, ADR
 /// 0095), the output Tool `record_character_intent` of an intent pass (ADR 0101), and
-/// `update_plan` and `start_subrun` (ADR 0103). The Tools are
+/// `update_plan` and `start_subrun` (ADR 0103), and `propose_replacement` (ADR 0170). The Tools are
 /// before `finish`: the form of a Subrun, then the form of a Run of the author with the list
 /// `used_memory` (ADR 0131).
 /// `ExposureFacts::has_host_tool` decides which of them a RunStep declares.
 pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
     id: "host_tools",
-    revision: "018f0000-0000-7001-8000-0000000e0109",
+    revision: "018f0000-0000-7001-8000-0000000e0110",
     kind: ToolRegistrationKind::Host,
     adapter_revision: "storyos.host-tool.v1",
     tools: &[
@@ -54,6 +54,7 @@ pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
         &crate::RECORD_CHARACTER_INTENT_TOOL_SPEC,
         &crate::UPDATE_PLAN_TOOL_SPEC,
         &crate::START_SUBRUN_TOOL_SPEC,
+        &crate::PROPOSE_REPLACEMENT_TOOL_SPEC,
         &FINISH_TOOL_SPEC,
         &AUTHOR_FINISH_TOOL_SPEC,
     ],
@@ -74,6 +75,7 @@ pub fn host_tool_result_class(spec: &ToolSpec) -> ContextSourceClass {
         | ToolOperation::WebFetch
         | ToolOperation::Finish
         | ToolOperation::ProposeEdit
+        | ToolOperation::ProposeReplacement
         | ToolOperation::SubmitResearch
         | ToolOperation::ReadToolResult
         | ToolOperation::LoadSkill
@@ -132,10 +134,12 @@ pub fn execute_host_tool(intake: &ToolIntake, refused_beside: bool) -> Option<To
         // `apply_memory_operations`, because it writes the Memory Entries, and
         // `record_character_intent`, because the store keeps its result with the character entry,
         // `update_plan`, because the store settles a call that breaks a rule as refused, and
-        // `start_subrun`, because the store records the Subrun and the Gateway runs it.
+        // `start_subrun`, because the store records the Subrun and the Gateway runs it, and
+        // `propose_replacement`, because it reads the manuscript and keeps a record.
         ToolIntake::WebSearch { .. }
         | ToolIntake::WebFetch { .. }
         | ToolIntake::ProposeEdit(_)
+        | ToolIntake::ProposeReplacement(_)
         | ToolIntake::SubmitResearch { .. }
         | ToolIntake::ReadToolResult { .. }
         | ToolIntake::LoadSkill { .. }

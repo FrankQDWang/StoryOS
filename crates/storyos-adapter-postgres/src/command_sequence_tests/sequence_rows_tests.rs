@@ -26,9 +26,12 @@ macro_rules! sequence_rows {
      create_agent_run: $(call $create_agent_run_call:ident)? $($create_agent_run:literal)?,
      steer_agent_run: $steer_agent_run:literal,
      accept_proposal: $accept_proposal:literal,
-     restore_manuscript_object: $restore_manuscript_object:literal $(,)?) => {{
+     restore_manuscript_object: $restore_manuscript_object:literal,
+     refuse_replacement: $refuse_replacement:literal,
+     choose_replacement_place: $choose_replacement_place:literal $(,)?) => {{
         use $crate::command_sequence::tests::sequence_rows::{row, SEQUENCE_KINDS};
         use $crate::shared_tests::{
+            agent_run_propose_replacement as suggestion,
             command_sequence_acceptance as acceptance, command_sequence_agent_run as agent_run,
             command_sequence_memory_entry as memory_entry,
             command_sequence_project_session as session,
@@ -77,6 +80,10 @@ macro_rules! sequence_rows {
                 $store, $admin, $accept_proposal).await)).await,
             $check($($arg,)* row(19, &structure::restore_manuscript_object_call(
                 $store, $restore_manuscript_object).await)).await,
+            $check($($arg,)* row(20, &suggestion::refuse_replacement_call(
+                $store, $admin, $refuse_replacement).await)).await,
+            $check($($arg,)* row(21, &suggestion::choose_replacement_place_call(
+                $store, $admin, $choose_replacement_place).await)).await,
         ];
         assert_eq!(
             rows.len(),
@@ -104,7 +111,7 @@ pub(super) fn row<C: ProjectCommand>(index: usize, call: &CommandCall<C>) -> &Co
 }
 
 /// The command kinds of the rows of `sequence_rows!`, in the same order.
-pub(super) const SEQUENCE_KINDS: [CommandKind; 20] = [
+pub(super) const SEQUENCE_KINDS: [CommandKind; 22] = [
     CommandKind::CreateVolume,
     CommandKind::UpdateVolume,
     CommandKind::DeleteVolume,
@@ -125,6 +132,8 @@ pub(super) const SEQUENCE_KINDS: [CommandKind; 20] = [
     CommandKind::SteerAgentRun,
     CommandKind::AcceptProposal,
     CommandKind::RestoreManuscriptObject,
+    CommandKind::RefuseReplacement,
+    CommandKind::ChooseReplacementPlace,
 ];
 
 /// Each command kind that has no row, with the reason.

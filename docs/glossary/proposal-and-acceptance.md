@@ -88,6 +88,10 @@ _Avoid_: Proposal Invalidity, stale warning, automatic merge, silent anchor repa
 An author's non-destructive decision not to apply selected pending Proposal Operations. No command of its own opens a rejected Operation again ([ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md)). Author Undo of the Rejection opens it in a new Proposal Revision ([ADR 0157](../adr/0157-take-a-rejection-back-in-a-new-proposal-revision.md)).
 _Avoid_: Withdrawal, deletion
 
+**Replacement Suggestion**:
+A replacement of words in the whole manuscript that the assistant proposes with one `propose_replacement` call ([ADR 0170](../adr/0170-keep-the-replacement-suggestion-of-the-assistant-as-its-stored-call.md)). It has one or more pairs of an old text and a new text. A pair that can mean something else also has a result for each of its places: change, keep, or not sure. It changes nothing and reserves no Block. The author replaces with Replace All Matches, refuses it, or chooses the side of one place.
+_Avoid_: Proposal, bulk Proposal, find and replace
+
 **Proposal Withdrawal**:
 A non-destructive removal of a Proposal from active review by the author. Withdrawal is not represented as an author rejection. Author Undo of a Withdrawal opens the Proposal again in a new Revision ([ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md)).
 _Avoid_: Rejection, deletion

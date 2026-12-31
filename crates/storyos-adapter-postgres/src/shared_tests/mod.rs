@@ -7,6 +7,7 @@ pub(crate) mod agent_run_lease;
 pub(crate) mod agent_run_load_skill;
 pub(crate) mod agent_run_propose_edit;
 pub(crate) mod agent_run_propose_edit_revise;
+pub(crate) mod agent_run_propose_replacement;
 pub(crate) mod agent_run_read_chapter;
 pub(crate) mod agent_run_read_memory_entry;
 pub(crate) mod agent_run_retrieval;

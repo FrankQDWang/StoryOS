@@ -28,6 +28,7 @@ pub enum ToolOperation {
     Finish,
     /// The Host Tool with which the Agent proposes a change of Chapter blocks.
     ProposeEdit,
+    ProposeReplacement,
     /// The Host Tool with which the Agent gives one research synthesis (ADR 0091).
     SubmitResearch,
     /// The Host Tool with which the Agent reads a stored research result again (ADR 0093).
@@ -177,6 +178,7 @@ pub fn tool_spec(revision: &str) -> Option<&'static ToolSpec> {
         &crate::RECORD_CHARACTER_INTENT_TOOL_SPEC,
         &crate::UPDATE_PLAN_TOOL_SPEC,
         &crate::START_SUBRUN_TOOL_SPEC,
+        &crate::PROPOSE_REPLACEMENT_TOOL_SPEC,
     ]
     .into_iter()
     .find(|spec| spec.revision == revision)
@@ -199,6 +201,7 @@ pub enum ToolIntake {
         used_memory: Option<Vec<crate::UsedMemoryRow>>,
     },
     ProposeEdit(crate::ProposedEdit),
+    ProposeReplacement(crate::ProposedReplacement),
     SubmitResearch {
         summary: String,
         claims: Vec<crate::ClaimCandidate>,
@@ -221,6 +224,7 @@ pub enum ToolIntake {
     },
     SearchManuscript {
         query: String,
+        after_block_id: Option<String>,
     },
     HybridSearchManuscript {
         question: String,
@@ -293,8 +297,7 @@ struct AuthorFinishArguments {
     used_memory: Vec<Value>,
 }
 
-/// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
-/// `search_memory`).
+/// The strict JSON Schema of the arguments of `search_memory`.
 pub(crate) fn exact_search_parameters() -> Value {
     serde_json::json!({
         "type": "object",
@@ -409,14 +412,13 @@ impl ToolSpec {
             ToolOperation::ProposeEdit => crate::ProposedEdit::deserialize(arguments)
                 .map(ToolIntake::ProposeEdit)
                 .map_err(|_| IntakeRefusal::Malformed),
+            ToolOperation::ProposeReplacement => crate::propose_replacement::intake(arguments),
             ToolOperation::SubmitResearch => crate::submit_research::intake(arguments),
             ToolOperation::ReadToolResult => crate::read_tool_result::intake(arguments),
             ToolOperation::LoadSkill => crate::load_skill::intake(arguments),
             ToolOperation::ReadSkillResource => crate::read_skill_resource::intake(arguments),
             ToolOperation::ReadChapter => crate::read_chapter::intake(arguments),
-            ToolOperation::SearchManuscript => {
-                exact_search_query(arguments).map(|query| ToolIntake::SearchManuscript { query })
-            }
+            ToolOperation::SearchManuscript => crate::search_manuscript::intake(arguments),
             ToolOperation::HybridSearchManuscript => {
                 crate::hybrid_search_manuscript::intake(arguments)
             }
@@ -510,6 +512,7 @@ impl ServerArguments {
                 ToolIntake::WebFetch { .. }
                 | ToolIntake::Finish { .. }
                 | ToolIntake::ProposeEdit(_)
+                | ToolIntake::ProposeReplacement(_)
                 | ToolIntake::SubmitResearch { .. }
                 | ToolIntake::ReadToolResult { .. }
                 | ToolIntake::LoadSkill { .. }
@@ -531,6 +534,7 @@ impl ServerArguments {
                 ToolIntake::WebSearch { .. }
                 | ToolIntake::Finish { .. }
                 | ToolIntake::ProposeEdit(_)
+                | ToolIntake::ProposeReplacement(_)
                 | ToolIntake::SubmitResearch { .. }
                 | ToolIntake::ReadToolResult { .. }
                 | ToolIntake::LoadSkill { .. }

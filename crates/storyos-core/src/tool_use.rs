@@ -181,7 +181,7 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             number: u32::try_from(chapter).ok()?,
             read: done(result, chapter_header)?,
         },
-        ToolIntake::SearchManuscript { query } => ToolUse::KeywordSearch {
+        ToolIntake::SearchManuscript { query, .. } => ToolUse::KeywordSearch {
             state,
             query,
             matches: done(result, |text| header_number(text, "matches"))?,
@@ -218,6 +218,7 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
         ToolIntake::WebFetch { urls } => ToolUse::WebFetch { state, urls },
         ToolIntake::Finish { .. }
         | ToolIntake::ProposeEdit(_)
+        | ToolIntake::ProposeReplacement(_)
         | ToolIntake::SubmitResearch { .. }
         | ToolIntake::ReadToolResult { .. }
         | ToolIntake::ReadSkillResource { .. }

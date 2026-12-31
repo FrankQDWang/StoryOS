@@ -75,6 +75,7 @@ impl ToolEffectRequest {
             ToolIntake::WebFetch { urls } => urls.clone(),
             ToolIntake::Finish { .. }
             | ToolIntake::ProposeEdit(_)
+            | ToolIntake::ProposeReplacement(_)
             | ToolIntake::SubmitResearch { .. }
             | ToolIntake::ReadToolResult { .. }
             | ToolIntake::LoadSkill { .. }

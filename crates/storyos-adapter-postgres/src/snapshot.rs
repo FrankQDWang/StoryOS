@@ -577,6 +577,10 @@ fn payload_aggregate(
                 id: field("memory_entry_id")?,
             }
         }
+        ProjectActivityKind::ReplacementPlaceChosen => ActivityAggregateRef {
+            kind: "replacement_suggestion".to_owned(),
+            id: field("tool_call_id")?,
+        },
         ProjectActivityKind::WriterTakeoverApplied => ActivityAggregateRef {
             kind: "editor_session".to_owned(),
             id: field("resulting_editor_session_id")?,

@@ -201,6 +201,37 @@ the same letter case: it is not a question. The result gives each Block that has
 then you can read the Blocks near a match with read_chapter. The result of search_manuscript is \
 the text of the manuscript at the time of the call, as the result of read_chapter is.";
 
+/// The paragraphs of the current mapping for a request that declares `propose_replacement` and the
+/// Tools of the manuscript (ADR 0170).
+pub(crate) const PROPOSE_REPLACEMENT_INSTRUCTION: &str = "\
+Call propose_replacement when the author wants the same words changed in many places, for example \
+a new name of a character. Use propose_edit when the wording of a paragraph changes. StoryOS \
+accepts one call of the two for the author request. It shows the author a card with your summary, \
+and the manuscript changes only when the author decides. After StoryOS accepts the call, call \
+finish with an empty answer, because the summary is your answer. In the summary, say in one or two \
+sentences which names you found and which places stay. When it matters, also say what does not \
+change with the manuscript: for example, the entry of the person in the character files keeps its \
+name until the author asks.
+
+Before that call, find all names. A person or a thing can have more than one name: search for the \
+shortest part of the name, so that each name with that part comes. For a thing with unrelated \
+names, also use the search by meaning and the Memory when you have them. Give one pair for each \
+name that must change, with the complete name.
+
+Then ask one question for each name: can these words mean someone or something else? When they \
+cannot, set places to null: each match then changes. The matches of a search result are the exact \
+count of the manuscript, so you do not need to read the other parts of a result for such a name. \
+When they can, you must see each match: when a result is not complete, go on with after_block_id. \
+Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
+one result for each match: change, keep, or unsure. Use unsure also when the sentence makes no \
+sense after the change, for example a sentence about the meaning of the name. Do not guess: a \
+wrong change is worse than a place that stays.
+
+The section Replacement suggestion, when it is there, gives the last replacement that you proposed in \
+this conversation, and what the author did: replaced it, refused it, or did not decide. Each line \
+with a match gives a place that the author put on the other side: keep that result in a new call. \
+A new call with one of the same words takes the place of a suggestion that is not decided.";
+
 /// The paragraph of the current mapping for a request that declares `write_memory` (ADR 0094).
 pub(crate) const WRITE_MEMORY_INSTRUCTION: &str = "\
 Call write_memory only when the author asks you to remember something, to change what you \
@@ -427,6 +458,11 @@ pub(crate) fn create_body(
         true => format!("{instructions}\n\n{SEARCH_MANUSCRIPT_INSTRUCTION}"),
         false => instructions,
     };
+    let instructions =
+        match read_chapter && declares(storyos_core::ToolOperation::ProposeReplacement) {
+            true => format!("{instructions}\n\n{PROPOSE_REPLACEMENT_INSTRUCTION}"),
+            false => instructions,
+        };
     let memory_index = request
         .context
         .iter()
@@ -587,6 +623,7 @@ fn request_text(request: &CreateRequest) -> String {
             ContextSourceClass::SkillCatalog => "Skill catalog",
             ContextSourceClass::ChapterList => "Chapter list",
             ContextSourceClass::MemoryIndex => "Memory index",
+            ContextSourceClass::ReplacementSuggestion => "Replacement suggestion",
             ContextSourceClass::HostControl
             | ContextSourceClass::AuthorInstruction
             | ContextSourceClass::WorkingTarget
@@ -640,7 +677,8 @@ fn request_text(request: &CreateRequest) -> String {
             | ContextSourceClass::SkillCatalog
             | ContextSourceClass::SkillInstruction
             | ContextSourceClass::ChapterList
-            | ContextSourceClass::MemoryIndex => continue,
+            | ContextSourceClass::MemoryIndex
+            | ContextSourceClass::ReplacementSuggestion => continue,
             // No item of the other Stage 7 classes is selected yet. The ticket that selects one
             // adds its section to the current mapping (ADR 0093).
             ContextSourceClass::MemoryCaptureInput

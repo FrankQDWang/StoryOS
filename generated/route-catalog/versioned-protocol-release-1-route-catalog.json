@@ -106,6 +106,12 @@
       ]
     },
     {
+      "event_kind": "replacement_place_chosen",
+      "schema_ids": [
+        "storyos.event.replacement-place-chosen.v1"
+      ]
+    },
+    {
       "event_kind": "human_readable_manuscript_export_settled",
       "schema_ids": [
         "storyos.event.human-readable-manuscript-export-settled.v1"
@@ -307,6 +313,18 @@
     },
     {
       "method": "POST",
+      "operation_id": "refuseReplacement",
+      "path": "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/refusals",
+      "response_schema": "storyos.command.refuse-replacement.response.v1"
+    },
+    {
+      "method": "POST",
+      "operation_id": "chooseReplacementPlace",
+      "path": "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/place-choices",
+      "response_schema": "storyos.command.choose-replacement-place.response.v1"
+    },
+    {
+      "method": "POST",
       "operation_id": "undoLatestAuthorAction",
       "path": "/api/v1/projects/{project_id}/author-actions/undo",
       "response_schema": "storyos.command.undo-latest-author-action.response.v2"
@@ -448,6 +466,12 @@
       "operation_id": "searchManuscript",
       "path": "/api/v1/projects/{project_id}/queries/manuscript-search",
       "response_schema": "storyos.query.manuscript-search.response.v1"
+    },
+    {
+      "method": "POST",
+      "operation_id": "readReplacementPlaces",
+      "path": "/api/v1/projects/{project_id}/queries/replacement-places",
+      "response_schema": "storyos.query.replacement-places.response.v1"
     },
     {
       "method": "GET",

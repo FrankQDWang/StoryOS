@@ -11,9 +11,9 @@ use storyos_application::{
     DeclaredTarget, ProjectScope,
 };
 use storyos_core::{
-    DeclaredLocation, DeclaredTargetKind, LocationRefusal, PROPOSE_EDIT_TOOL_SPEC,
-    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ProseChangeCandidate, RequestedToolCall,
-    ToolCallBatch, ToolCallState, ValidatedEdit,
+    DeclaredLocation, DeclaredTargetKind, LocationRefusal, ProposeEditHistory, ProposeEditRefusal,
+    ProposedEdit, ProseChangeCandidate, RequestedToolCall, ToolCallBatch, ToolCallState,
+    ValidatedEdit,
 };
 
 use crate::admitted_proposal_target::AdmittedTarget;
@@ -22,8 +22,9 @@ use crate::agent_run_work::complete_unavailable;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 use crate::revise_open_candidates::Revision;
 
-/// Refuses each `propose_edit` call of `batch` from `response` that the limits of the Run or the
-/// prose change validation against `declared` refuse.
+/// Refuses each `propose_edit` and `propose_replacement` call of `batch` from `response` that the
+/// limits of the Run refuse, and each `propose_edit` call that the prose change validation against
+/// `declared` refuses.
 pub(crate) async fn screen(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -31,13 +32,16 @@ pub(crate) async fn screen(
     response: &storyos_application::ModelResponse,
     batch: ToolCallBatch,
 ) -> Result<ToolCallBatch, CompleteAgentRunError> {
-    let name = storyos_core::ToolOperation::ProposeEdit.function_name();
+    let names = [
+        storyos_core::ToolOperation::ProposeEdit.function_name(),
+        storyos_core::ToolOperation::ProposeReplacement.function_name(),
+    ];
     let ToolCallBatch::Valid(calls) = &batch else {
         return Ok(batch);
     };
     if !calls.iter().any(|call| match call {
-        RequestedToolCall::Validated(call) => call.name == name,
-        RequestedToolCall::Refused(call) => call.name == name,
+        RequestedToolCall::Validated(call) => names.contains(&&*call.name),
+        RequestedToolCall::Refused(call) => names.contains(&&*call.name),
     }) {
         return Ok(batch);
     }
@@ -65,12 +69,12 @@ pub(crate) async fn screen(
                                      AND call.decision_position >= $5::text::numeric), false)
                FROM storyos.tool_calls AS call
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                AND call.run_id = $3::text::uuid AND call.tool_spec_revision = $4",
+                AND call.run_id = $3::text::uuid AND call.tool_spec_revision = ANY($4)",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &claim.run_id,
-                &PROPOSE_EDIT_TOOL_SPEC.revision,
+                &&storyos_core::CHANGE_SPEC_REVISIONS[..],
                 &steered,
             ],
         )
@@ -113,13 +117,7 @@ pub(crate) async fn execute(
         .await
         .map_err(complete_unavailable)?;
     let (attempt_id, decision_id): (String, String) = (owner.get(0), owner.get(1));
-    let declared: Vec<DeclaredLocation> =
-        crate::agent_run_create_dispatch::declared_targets(client, claim, run.chapter()?)
-            .await?
-            .iter()
-            .map(DeclaredTarget::location)
-            .collect();
-    let open_set = crate::open_blocks::open_set(client, claim, declared).await?;
+    let open_set = open_set(client, claim, &run).await?;
     let opened = match edit.validate(&open_set.locations) {
         Err(refusal) => Err(refusal),
         Ok(validated) => {
@@ -152,6 +150,21 @@ pub(crate) async fn execute(
     };
     let resolution = Resolution::host(state, refusal.map(ProposeEditRefusal::label), Some(&result));
     resolve(client, claim, row, resolution).await
+}
+
+/// The Blocks and the open suggestions as the Run `run` got them last.
+pub(crate) async fn open_set(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    run: &crate::agent_run_work::RunPhaseRow,
+) -> Result<crate::open_blocks::OpenSet, CompleteAgentRunError> {
+    let declared: Vec<DeclaredLocation> =
+        crate::agent_run_create_dispatch::declared_targets(client, claim, run.chapter()?)
+            .await?
+            .iter()
+            .map(DeclaredTarget::location)
+            .collect();
+    crate::open_blocks::open_set(client, claim, declared).await
 }
 
 /// Applies the `candidates` of the validated call and keeps their record on the Model Attempt `attempt.0` of

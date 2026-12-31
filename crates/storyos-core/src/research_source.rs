@@ -133,6 +133,7 @@ pub fn capture_research_sources(
         ToolIntake::WebSearch { .. }
         | ToolIntake::Finish { .. }
         | ToolIntake::ProposeEdit(_)
+        | ToolIntake::ProposeReplacement(_)
         | ToolIntake::SubmitResearch { .. }
         | ToolIntake::ReadToolResult { .. }
         | ToolIntake::LoadSkill { .. }

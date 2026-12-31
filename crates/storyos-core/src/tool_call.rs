@@ -114,6 +114,7 @@ impl ToolIntake {
                 used_memory: Some(rows),
             } => json!({ "answer": answer, "used_memory": rows }),
             ToolIntake::ProposeEdit(edit) => edit.arguments(),
+            ToolIntake::ProposeReplacement(proposed) => proposed.arguments(),
             ToolIntake::SubmitResearch { summary, claims } => {
                 crate::submit_research::arguments(summary, claims)
             }
@@ -129,7 +130,14 @@ impl ToolIntake {
             } => {
                 json!({ "chapter": chapter, "first_block": first_block, "last_block": last_block })
             }
-            ToolIntake::SearchManuscript { query } => json!({ "query": query }),
+            ToolIntake::SearchManuscript {
+                query,
+                after_block_id: None,
+            } => json!({ "query": query }),
+            ToolIntake::SearchManuscript {
+                query,
+                after_block_id: Some(block_id),
+            } => json!({ "query": query, "after_block_id": block_id }),
             ToolIntake::HybridSearchManuscript { question, terms } => {
                 json!({ "question": question, "terms": terms })
             }

@@ -95,7 +95,8 @@ pub(crate) enum TurnsBefore<'a> {
 /// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
 /// sends, oldest first: the messages of the author, and the final answer text or the reason for
 /// none. After a compaction of the Run is installed, the summary is in the place of the earlier
-/// turns, so there is none.
+/// turns, so there is none. A turn with a replacement suggestion and an empty answer has the summary of
+/// the suggestion as its answer: the author saw it above the card (ADR 0170).
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -143,11 +144,18 @@ pub(crate) async fn read(
                 ") AS written
                 UNION ALL
                 (SELECT answer.model_attempt_id::text, false, answer.text, 1e30
-                   FROM (",
+                   FROM (SELECT final.model_attempt_id, final.text, 0 AS choice FROM (",
                 crate::agent_run_final_answer::final_answer_rows!("earlier"),
-                ") AS answer
+                ") AS final
+                         UNION ALL
+                         SELECT proposed.model_attempt_id,
+                                proposed.payload #>> '{proposed_replacement,summary}', 1
+                           FROM storyos.model_attempts AS proposed
+                          WHERE (proposed.owner_user_id, proposed.project_id, proposed.run_id) =
+                                (earlier.owner_user_id, earlier.project_id, earlier.run_id)
+                            AND proposed.payload ? 'proposed_replacement') AS answer
                   WHERE earlier.status = 'completed' AND COALESCE(answer.text, '') <> ''
-                  LIMIT 1)
+                  ORDER BY answer.choice LIMIT 1)
               ) AS message
               WHERE ($3::text IS NULL OR path.depth > 0)
                 AND NOT EXISTS (

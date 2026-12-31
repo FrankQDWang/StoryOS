@@ -278,3 +278,58 @@ fn a_change_with_the_text_of_its_block_is_no_candidate() {
         ]
     );
 }
+
+/// One Run makes one of the two changes: `propose_edit` and `propose_replacement` share the calls of one
+/// response, the accepted call, and the limit of the refused calls.
+#[test]
+fn a_replacement_and_an_edit_of_one_run_have_one_screen() {
+    let targets = [declared("block-1", DeclaredTargetKind::ChapterBlock)];
+    let edit = json!({"summary": "-", "changes": [
+        {"block_id": "block-1", "candidate_text": "Rain.", "explanation": "-"}]});
+    let replacement = json!({"summary": "-", "pairs": [
+        {"text": "Rain", "replacement": "Snow", "places": null}]});
+    let call = |call_id: &str, spec: &crate::ToolSpec, arguments: &serde_json::Value| {
+        RequestedToolCall::Validated(crate::ValidatedToolCall {
+            call_id: call_id.to_owned(),
+            name: spec.operation.function_name().to_owned(),
+            registration_id: "host_tools".to_owned(),
+            registration_revision: crate::HOST_TOOL_REGISTRATION.revision.to_owned(),
+            spec_revision: spec.revision.to_owned(),
+            intake: spec.intake(arguments).unwrap(),
+            work_note: None,
+        })
+    };
+    let edit = |id| call(id, &crate::PROPOSE_EDIT_TOOL_SPEC, &edit);
+    let replacement = |id| call(id, &crate::PROPOSE_REPLACEMENT_TOOL_SPEC, &replacement);
+    let screen = |calls, refused, proposal_open| -> Vec<&'static str> {
+        let history = ProposeEditHistory {
+            refused,
+            proposal_open,
+        };
+        let batch = screen_proposed_edits(ToolCallBatch::Valid(calls), &[], &targets, history);
+        let ToolCallBatch::Valid(calls) = batch else {
+            panic!("the batch is valid")
+        };
+        (calls.iter())
+            .map(|call| match call {
+                RequestedToolCall::Validated(_) => "accepted",
+                RequestedToolCall::Refused(call) => call.refusal.label(),
+            })
+            .collect()
+    };
+    let open = /*proposal_open*/ true;
+    assert_eq!(
+        [
+            screen(vec![replacement("1"), edit("2")], 0, !open),
+            screen(vec![edit("1"), replacement("2")], 2, !open),
+            screen(vec![replacement("1")], 0, open),
+            screen(vec![replacement("1")], 3, !open),
+        ],
+        [
+            vec!["accepted", "second_in_response"],
+            vec!["accepted", "second_in_response"],
+            vec!["after_proposal"],
+            vec!["refusal_limit"],
+        ]
+    );
+}

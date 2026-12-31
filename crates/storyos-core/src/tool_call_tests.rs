@@ -368,9 +368,9 @@ fn the_snapshot_record_decodes_to_the_pinned_exposure() {
             ExposureSnapshot::decode(Some(&damaged)),
         ),
         (
-            // Two research Tools and nine Host Tools (ADR 0095, ADR 0094, ADR
-            // 0103).
-            11,
+            // Two research Tools and ten Host Tools (ADR 0095, ADR 0094, ADR 0103,
+            // ADR 0170).
+            12,
             Some(ExposureSnapshot::empty()),
             Some(ExposureSnapshot::empty()),
             None

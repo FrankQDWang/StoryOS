@@ -139,6 +139,7 @@ fn tools(hybrid: bool) -> Value {
         "search_memory",
         "update_plan",
         "start_subrun",
+        "propose_replacement",
         "finish",
     ];
     (names.into_iter())

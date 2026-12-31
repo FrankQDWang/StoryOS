@@ -100,6 +100,7 @@ impl ExposureFacts<'_> {
                     | ToolOperation::UpdatePlan
                     | ToolOperation::StartSubrun
                     | ToolOperation::ProposeEdit
+                    | ToolOperation::ProposeReplacement
                     | ToolOperation::SubmitResearch
                     | ToolOperation::ReadToolResult
                     | ToolOperation::Finish
@@ -136,6 +137,7 @@ impl ExposureFacts<'_> {
                     | ToolOperation::UpdatePlan
                     | ToolOperation::StartSubrun
                     | ToolOperation::ProposeEdit
+                    | ToolOperation::ProposeReplacement
                     | ToolOperation::SubmitResearch
                     | ToolOperation::ReadToolResult
                     | ToolOperation::LoadSkill
@@ -150,6 +152,7 @@ impl ExposureFacts<'_> {
         match operation {
             ToolOperation::LoadSkill | ToolOperation::ReadSkillResource => self.skill_catalog,
             ToolOperation::ProposeEdit
+            | ToolOperation::ProposeReplacement
             | ToolOperation::SubmitResearch
             | ToolOperation::ReadToolResult
             | ToolOperation::ReadChapter
@@ -211,6 +214,7 @@ impl ToolOperation {
             Self::WebFetch => "web_fetch",
             Self::Finish => "finish",
             Self::ProposeEdit => "propose_edit",
+            Self::ProposeReplacement => "propose_replacement",
             Self::SubmitResearch => "submit_research",
             Self::ReadToolResult => "read_tool_result",
             Self::LoadSkill => "load_skill",
@@ -252,6 +256,7 @@ impl ToolOperation {
                  block. An empty text removes the block, and line feeds add paragraphs after the \
                  block."
             }
+            Self::ProposeReplacement => crate::propose_replacement::DESCRIPTION,
             Self::SubmitResearch => crate::submit_research::DESCRIPTION,
             Self::ReadToolResult => crate::read_tool_result::DESCRIPTION,
             Self::LoadSkill => crate::load_skill::DESCRIPTION,
@@ -311,12 +316,13 @@ impl ExposedTool {
         }
         let mut parameters = match self.spec.operation {
             ToolOperation::ProposeEdit => crate::propose_edit_parameters(),
+            ToolOperation::ProposeReplacement => crate::propose_replacement::parameters(),
             ToolOperation::SubmitResearch => crate::submit_research::parameters(),
             ToolOperation::ReadToolResult => crate::read_tool_result::parameters(),
             ToolOperation::LoadSkill => crate::load_skill::parameters(),
             ToolOperation::ReadSkillResource => crate::read_skill_resource::parameters(),
             ToolOperation::ReadChapter => crate::read_chapter::parameters(),
-            ToolOperation::SearchManuscript => crate::tool_spec::exact_search_parameters(),
+            ToolOperation::SearchManuscript => crate::search_manuscript::parameters(),
             ToolOperation::HybridSearchManuscript => crate::hybrid_search_manuscript::parameters(),
             ToolOperation::WriteMemory => crate::write_memory::parameters(),
             ToolOperation::ReadMemoryEntry => crate::read_memory_entry::parameters(),

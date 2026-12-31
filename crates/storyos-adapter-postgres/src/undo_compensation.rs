@@ -142,6 +142,7 @@ pub(crate) enum ForwardCommand {
     SetCurrentChapter,
     WithdrawProposal,
     RejectProposalOperations,
+    RefuseReplacement,
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
     UndoReversalRequired,
 }
@@ -172,6 +173,7 @@ pub(crate) enum UndoDisposition {
     CurrentChapter,
     AuthorWithdrawal,
     Rejection,
+    ReplacementRefusal,
     Barrier,
 }
 
@@ -197,6 +199,7 @@ impl ForwardCommand {
             CommandKind::SetCurrentChapter => Self::SetCurrentChapter,
             CommandKind::WithdrawProposal => Self::WithdrawProposal,
             CommandKind::RejectProposalOperations => Self::RejectProposalOperations,
+            CommandKind::RefuseReplacement => Self::RefuseReplacement,
             CommandKind::UndoLatestAuthorAction => Self::UndoReversalRequired,
             CommandKind::CreateProject
             | CommandKind::UpdateProject
@@ -205,6 +208,7 @@ impl ForwardCommand {
             | CommandKind::UpdateProjectInstruction
             | CommandKind::DeleteMemoryEntry
             | CommandKind::UpdateMemoryEntry
+            | CommandKind::ChooseReplacementPlace
             | CommandKind::CreateEditorSession
             | CommandKind::CreateAgentRun
             | CommandKind::SteerAgentRun
@@ -232,6 +236,7 @@ impl ForwardCommand {
             Self::SetCurrentChapter => CommandKind::SetCurrentChapter,
             Self::WithdrawProposal => CommandKind::WithdrawProposal,
             Self::RejectProposalOperations => CommandKind::RejectProposalOperations,
+            Self::RefuseReplacement => CommandKind::RefuseReplacement,
             Self::UndoReversalRequired => CommandKind::UndoLatestAuthorAction,
         }
     }
@@ -243,6 +248,7 @@ impl ForwardCommand {
             | Self::AcceptProposal
             | Self::Structure(_)
             | Self::SetCurrentChapter
+            | Self::RefuseReplacement
             | Self::UndoReversalRequired => "authoritative_applied",
             Self::AuthorEdit(AuthorEditVariant::ProposalRevised) => "proposal_revised",
             Self::WithdrawProposal => "proposal_closure_changed",
@@ -259,6 +265,7 @@ impl ForwardCommand {
             Self::SetCurrentChapter => UndoDisposition::CurrentChapter,
             Self::WithdrawProposal => UndoDisposition::AuthorWithdrawal,
             Self::RejectProposalOperations => UndoDisposition::Rejection,
+            Self::RefuseReplacement => UndoDisposition::ReplacementRefusal,
             Self::UndoReversalRequired => UndoDisposition::Barrier,
         }
     }

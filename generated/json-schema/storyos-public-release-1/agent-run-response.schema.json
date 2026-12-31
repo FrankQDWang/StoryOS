@@ -357,6 +357,50 @@
             "text"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The replacement in the whole manuscript that one `propose_replacement` call suggests, with\nwhat the author did (ADR 0170). `counts` has the places of each pair: those to change at the\ncall, or those that the author changed. `readReplacementPlaces` gives the present places.",
+          "properties": {
+            "counts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "decision_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "replacement",
+              "type": "string"
+            },
+            "pairs": {
+              "items": {
+                "$ref": "#/$defs/ReplacementPairInspect"
+              },
+              "type": "array"
+            },
+            "state": {
+              "$ref": "#/$defs/ReplacementStateInspect"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "tool_call_id",
+            "summary",
+            "pairs",
+            "counts",
+            "state"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -892,7 +936,8 @@
         "memory_observations",
         "character_file",
         "earlier_answer",
-        "subrun_brief"
+        "subrun_brief",
+        "replacement_suggestion"
       ],
       "type": "string"
     },
@@ -2234,6 +2279,32 @@
         "rebuilt",
         "blocked",
         "unknown_create"
+      ],
+      "type": "string"
+    },
+    "ReplacementPairInspect": {
+      "additionalProperties": false,
+      "properties": {
+        "replacement": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "replacement"
+      ],
+      "type": "object"
+    },
+    "ReplacementStateInspect": {
+      "description": "What the author did with the suggestion. `partly_replaced`: a paragraph with an open suggestion\nstayed.",
+      "enum": [
+        "waiting",
+        "refused",
+        "replaced",
+        "partly_replaced"
       ],
       "type": "string"
     },

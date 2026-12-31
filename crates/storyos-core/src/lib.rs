@@ -21,6 +21,7 @@ mod create_chapter;
 mod create_project;
 mod create_volume;
 mod current_intent;
+mod decide_replacement;
 mod delete_chapter;
 mod delete_memory_entry;
 mod delete_volume;
@@ -51,6 +52,7 @@ mod memory_work_schedule;
 mod model_output;
 mod model_registration;
 mod ordinary_passage_request;
+mod propose_replacement;
 mod read_chapter;
 mod read_memory_entry;
 mod read_skill_resource;
@@ -58,6 +60,9 @@ mod read_tool_result;
 mod rebuild_expired_reference;
 mod record_character_intent;
 mod record_memory_observations;
+mod replacement_card;
+mod replacement_pass;
+mod replacement_places;
 mod request_input;
 mod research_destination;
 mod research_source;
@@ -198,6 +203,11 @@ pub use create_volume::{
     CreateVolumeResult, create_volume,
 };
 pub use current_intent::{MemoryVersionFacts, MemoryVersionKind, current_intents};
+pub use decide_replacement::{
+    ChooseReplacementPlace, ChooseReplacementPlaceConflict, ChooseReplacementPlaceNoEffect,
+    ChooseReplacementPlaceResult, DecidedSuggestion, ReplacementDecisionRefusal,
+    choose_replacement_place, refuse_replacement,
+};
 pub use delete_chapter::{
     ChapterRemovalLifecycle, DeleteChapter, DeleteChapterApplied, DeleteChapterConflict,
     DeleteChapterCurrent, DeleteChapterNoEffect, DeleteChapterRefusal, DeleteChapterResult,
@@ -349,6 +359,11 @@ pub use project_export_tables::{
     ArchiveCarry, PROJECT_EXPORT_TABLES, ProjectExportTable, project_export_table_of_path,
     project_export_table_path,
 };
+pub(crate) use propose_replacement::match_number;
+pub use propose_replacement::{
+    NamedPlace, NamedPlaces, PROPOSE_REPLACEMENT_TOOL_SPEC, PlaceFaults, ProposedPair,
+    ProposedReplacement, REPLACEMENT_WAITS_RESULT, ReplacementRefusal,
+};
 pub use read_chapter::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
     ShownChapter, admit_chapter_read, block_id_mark,
@@ -386,6 +401,18 @@ pub use record_memory_observations::{
 pub use reject_proposal_operations::{
     RejectProposalOperations, RejectProposalOperationsConflict, RejectProposalOperationsRefusal,
     RejectProposalOperationsResult, reject_proposal_operations,
+};
+pub use replacement_card::{
+    EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision,
+    assemble_earlier_replacement, last_choices, replacement_card_state,
+};
+pub use replacement_pass::{
+    PairMatch, REPLACEMENT_TEXT_MAX_UTF16, ReplacementPair, pair_matches,
+    replacement_texts_are_valid, with_matches_replaced,
+};
+pub use replacement_places::{
+    JudgedBlock, PlaceChoice, PlaceReason, PlaceResult, PlaceSide, ReplacementPlace,
+    ReplacementSuggestion, SuggestedPair, block_text_digest, replacement_places, sentence_of,
 };
 pub use request_input::{
     REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,
@@ -425,8 +452,8 @@ pub use run_work_phase::{
     RunWorkPhase, run_work_phase,
 };
 pub use search_manuscript::{
-    MANUSCRIPT_SEARCH_MATCH_LIMIT, SEARCH_MANUSCRIPT_TOOL_SPEC, admit_manuscript_search,
-    exact_matches,
+    MANUSCRIPT_SEARCH_MATCH_LIMIT, SEARCH_MANUSCRIPT_TOOL_SPEC, SearchStartNotFound,
+    admit_manuscript_search, exact_matches,
 };
 pub use search_memory::{SEARCH_MEMORY_TOOL_SPEC, search_memory};
 pub use set_current_chapter::{
@@ -880,8 +907,8 @@ mod propose_edit;
 mod propose_edit_preview;
 mod propose_edit_result;
 pub use propose_edit::{
-    BlockChange, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT, ProposeEditHistory,
-    ProposeEditRefusal, ProposedEdit, ValidatedEdit, propose_edit_parameters,
+    BlockChange, CHANGE_SPEC_REVISIONS, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT,
+    ProposeEditHistory, ProposeEditRefusal, ProposedEdit, ValidatedEdit, propose_edit_parameters,
     screen_proposed_edits,
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};

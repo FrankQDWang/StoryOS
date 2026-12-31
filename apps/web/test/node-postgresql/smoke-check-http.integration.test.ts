@@ -11,6 +11,7 @@ import { BINDING, USER_A, addVolume, createProject, createStory, deleteChapterIn
   freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce, updateMemoryEntryInput,
 } from "../support/http-harness.ts";
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
+import { suggested } from "../support/replacement-suggestion.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 
@@ -27,9 +28,9 @@ const CATALOG = (JSON.parse(readFileSync(new URL(
   operations: { operation_id: string; method: string; response_schema: string }[];
 }).operations;
 const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_id, operation.response_schema]));
-/** Each route that is no GET changes state, but the search, which is a query with a body. */
+/** Each route that is no GET changes state, but the two queries with a body. */
 const STATE_CHANGING = new Set(CATALOG.filter((operation) => operation.method !== "GET"
-  && operation.operation_id !== "searchManuscript").map((operation) => operation.operation_id));
+  && operation.operation_id !== "searchManuscript" && operation.operation_id !== "readReplacementPlaces").map((operation) => operation.operation_id));
 
 const JSON_TYPE = "application/json";
 /** The Origin headers, the content type, and the answer of each request. */
@@ -447,6 +448,20 @@ const COMMANDS: CommandRows = {
     },
     expected: { effect: { kind: "resolved", undo_disposition: "forward", prior_closure: "open",
       resulting_closure: "withdrawn", preserved_generation: "ready", preserved_validation: "valid" } },  },
+  refuseReplacement: {
+    arrange: async () => {
+      const { story, refusal } = await suggested(server, "Smoke Refuse Replacement Novel");
+      return { project: story, input: refusal };
+    },
+    expected: { effect: { kind: "authoritative_applied" } },
+  },
+  chooseReplacementPlace: {
+    arrange: async () => {
+      const { story, choice } = await suggested(server, "Smoke Replacement Place Novel");
+      return { project: story, input: await choice(0, false) };
+    },
+    expected: { effect: { kind: "authoritative_applied" } },
+  },
   undoLatestAuthorAction: {
     arrange: async () => {
       const project = await createStory(server, { title: "Smoke Undo Novel" });
@@ -645,6 +660,10 @@ const READS: Record<string, ReadRow> = {
     call: ({ story }, fetchImpl) => client.searchManuscript({ ...scope(story), fetchImpl, request: {
       schema_id: "storyos.query.manuscript-search.request.v1", selection: "manuscript", query_text: "Smoke",
       required_watermark: null } }),
+  },
+  readReplacementPlaces: {
+    call: ({ story }, fetchImpl) => client.readReplacementPlaces({ ...scope(story), fetchImpl, request: {
+      schema_id: "storyos.query.replacement-places.request.v1", source: { kind: "search", text: "Smoke", replacement: "" } } }),
   },
   getExportOperation: {
     call: ({ story, archiveId }, fetchImpl) => client.getExportOperation({ ...scope(story), fetchImpl,

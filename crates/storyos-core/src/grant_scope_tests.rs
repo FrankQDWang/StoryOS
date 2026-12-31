@@ -326,13 +326,15 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
             [false, true, true, true, true, true, true, true, false]
         ]
     );
-    // The seventh scope names the final answer of an earlier turn first (ADR 0102).
+    // The seventh scope names the final answer of an earlier turn first (ADR 0102), and its
+    // replacement suggestion (ADR 0170).
     assert_eq!(
-        admitted(&with_item(
-            request.clone(),
-            ContextSourceClass::EarlierAnswer
-        )),
-        [false, false, false, false, false, false, true, true, false]
+        [
+            ContextSourceClass::EarlierAnswer,
+            ContextSourceClass::ReplacementSuggestion,
+        ]
+        .map(|class| admitted(&with_item(request.clone(), class))),
+        [[false, false, false, false, false, false, true, true, false]; 2]
     );
     // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103).
     assert_eq!(

@@ -92,7 +92,7 @@ async fn the_tool_loop_mapping_sends_the_finish_rule_and_the_tool_choice_of_each
             &json!([{"type": "function_call_output", "call_id": "call_finish", "output": output}]),
         )
     );
-    assert_eq!(declared.len(), 11);
+    assert_eq!(declared.len(), 12);
 }
 
 #[tokio::test]
@@ -310,7 +310,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v24",
+            "storyos.volcengine-agent-plan.responses.create.v25",
             &json!(
                 "Ends your work on the request and gives your complete final answer in the \
                  argument answer. A text that you write beside a function call is not given."
@@ -395,7 +395,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v24",
+            "storyos.volcengine-agent-plan.responses.create.v25",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
@@ -457,6 +457,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
                 "write_memory".to_owned(),
                 "update_plan".to_owned(),
                 "start_subrun".to_owned(),
+                "propose_replacement".to_owned(),
                 "finish".to_owned()
             ],
             &json!({

@@ -7,6 +7,9 @@ use storyos_application::{
 
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
 use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_propose_replacement::{
+    refuse_replacement, refuse_replacement_call,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{self, edit, on};
 use crate::shared_tests::command_sequence_secondary_operation::TwoOperationProposal;
@@ -246,6 +249,15 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
         undo_of!(store, admin: "RestoreChapter" restore_manuscript_object
             restore_manuscript_object_call(base))
     });
+    second_of!([0x5950, 0x5960], |base| {
+        let call = refuse_replacement_call(&store, &admin, base).await;
+        refuse_replacement(&store, &call).await.unwrap();
+        let scope = &call.envelope.project_scope;
+        let call = undo_of_the_tree_command(&store, &admin, scope, base).await;
+        let (settled, waits) = counted_groups(undo(&store, &call)).await;
+        let undone = (settled.unwrap(), waits);
+        observed(&store, &admin, "RefuseReplacement", scope, undone).await
+    });
 
     assert_eq!(
         waits,
@@ -273,6 +285,7 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
             "DeleteVolume: authoritative_applied, 4, no state",
             "DeleteChapter: authoritative_applied, 4, no state",
             "RestoreChapter: authoritative_applied, 4, state",
+            "RefuseReplacement: authoritative_applied, 3, state",
         ]
     );
 }

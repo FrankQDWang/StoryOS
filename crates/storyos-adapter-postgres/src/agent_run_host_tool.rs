@@ -28,6 +28,10 @@ pub(crate) async fn execute(
         ToolIntake::ProposeEdit(edit) => {
             return crate::agent_run_propose_edit::execute(client, claim, row, edit).await;
         }
+        ToolIntake::ProposeReplacement(proposed) => {
+            return crate::agent_run_propose_replacement::execute(client, claim, row, proposed)
+                .await;
+        }
         ToolIntake::ReadToolResult { call_id } => {
             return crate::agent_run_read_tool_result::execute(client, claim, row, call_id).await;
         }
@@ -50,8 +54,13 @@ pub(crate) async fn execute(
             return crate::agent_run_read_chapter::execute(client, claim, row, *chapter, range)
                 .await;
         }
-        ToolIntake::SearchManuscript { query } => {
-            return crate::agent_run_search_manuscript::execute(client, claim, row, query).await;
+        ToolIntake::SearchManuscript {
+            query,
+            after_block_id,
+        } => {
+            let after = after_block_id.as_deref();
+            return crate::agent_run_search_manuscript::execute(client, claim, row, query, after)
+                .await;
         }
         ToolIntake::HybridSearchManuscript { .. } => {
             return crate::agent_run_hybrid_search::execute(client, claim, row).await;

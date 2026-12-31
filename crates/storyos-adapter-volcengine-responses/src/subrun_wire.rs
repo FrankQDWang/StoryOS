@@ -124,7 +124,8 @@ fn subrun_text(request: &CreateRequest) -> String {
                 | ContextSourceClass::MemoryEntries
                 | ContextSourceClass::MemoryObservations
                 | ContextSourceClass::CharacterFile
-                | ContextSourceClass::EarlierAnswer => return None,
+                | ContextSourceClass::EarlierAnswer
+                | ContextSourceClass::ReplacementSuggestion => return None,
             };
             Some(format!("{heading}:\n{}", item.content))
         })

@@ -667,6 +667,7 @@ fn assert_receipt_sequence_documents(generated: &GeneratedFiles) {
         checked,
         [
             "cancel-agent-run",
+            "choose-replacement-place",
             "create-chapter",
             "create-project",
             "create-volume",

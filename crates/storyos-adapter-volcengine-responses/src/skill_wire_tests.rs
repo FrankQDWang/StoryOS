@@ -224,6 +224,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
             "write_memory",
             "update_plan",
             "start_subrun",
+            "propose_replacement",
             "finish"
         ]
     );

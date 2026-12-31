@@ -3,7 +3,7 @@ info:
   title: StoryOS Public Release 1
   version: storyos.public.release.1
   x-storyos-contract-revision: release1-wire-catalog-2026-09-27-expiry-rebuild
-  x-storyos-implemented-slice: getProtocolProfile,createProject,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,restoreManuscriptObject,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,closeAuthorEditKey,closeAgentRunKey,getSnapshot,activityStream,searchManuscript,getExportOperation,getHumanReadableManuscriptExport
+  x-storyos-implemented-slice: getProtocolProfile,createProject,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,restoreManuscriptObject,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,refuseReplacement,chooseReplacementPlace,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,closeAuthorEditKey,closeAgentRunKey,getSnapshot,activityStream,searchManuscript,readReplacementPlaces,getExportOperation,getHumanReadableManuscriptExport
 paths:
   /api/v1/protocol:
     get:
@@ -1548,6 +1548,138 @@ paths:
           description: Precondition required
         '503':
           description: Service unavailable
+  /api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/refusals:
+    post:
+      operationId: refuseReplacement
+      summary: Refuse one replacement that the assistant suggests
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tool_call_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uri
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../json-schema/storyos-public-release-1/refuse-replacement-request.schema.json'
+      responses:
+        '200':
+          description: Suggestion refused
+          content:
+            application/json:
+              schema:
+                $ref: '../json-schema/storyos-public-release-1/refuse-replacement-response.schema.json'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Request origin refused
+        '404':
+          description: Resource unavailable
+        '405':
+          description: Method not allowed
+        '409':
+          description: Idempotency binding conflict
+        '412':
+          description: Session binding refused
+        '413':
+          description: Request too large
+        '415':
+          description: Unsupported content type
+        '422':
+          description: Refusal refused
+        '428':
+          description: Precondition required
+        '503':
+          description: Service unavailable
+  /api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/place-choices:
+    post:
+      operationId: chooseReplacementPlace
+      summary: Put one place of a suggested replacement on the other side
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tool_call_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uri
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../json-schema/storyos-public-release-1/choose-replacement-place-request.schema.json'
+      responses:
+        '200':
+          description: Side of the place settled
+          content:
+            application/json:
+              schema:
+                $ref: '../json-schema/storyos-public-release-1/choose-replacement-place-response.schema.json'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Request origin refused
+        '404':
+          description: Resource unavailable
+        '405':
+          description: Method not allowed
+        '409':
+          description: Idempotency binding conflict
+        '412':
+          description: Session binding refused
+        '413':
+          description: Request too large
+        '415':
+          description: Unsupported content type
+        '422':
+          description: Choice refused
+        '428':
+          description: Precondition required
+        '503':
+          description: Service unavailable
   /api/v1/projects/{project_id}/author-actions/undo:
     post:
       operationId: undoLatestAuthorAction
@@ -2776,6 +2908,50 @@ paths:
           description: Request refused
         '503':
           description: Projection not ready
+  /api/v1/projects/{project_id}/queries/replacement-places:
+    post:
+      operationId: readReplacementPlaces
+      summary: Read the places of a replacement in the manuscript
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../json-schema/storyos-public-release-1/replacement-places-request.schema.json'
+      responses:
+        '200':
+          description: Places of the replacement
+          content:
+            application/json:
+              schema:
+                $ref: '../json-schema/storyos-public-release-1/replacement-places-response.schema.json'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Request origin refused
+        '404':
+          description: Resource unavailable
+        '405':
+          description: Method not allowed
+        '409':
+          description: Active release conflict
+        '413':
+          description: Request too large
+        '415':
+          description: Unsupported content type
+        '422':
+          description: Request refused
+        '503':
+          description: Service unavailable
   /api/v1/projects/{project_id}/exports/{export_id}:
     get:
       operationId: getExportOperation

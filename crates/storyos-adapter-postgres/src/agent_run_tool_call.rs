@@ -281,6 +281,7 @@ pub(crate) fn call_inspect(
         // The public list holds only research calls.
         storyos_core::ToolIntake::Finish { .. }
         | storyos_core::ToolIntake::ProposeEdit(_)
+        | storyos_core::ToolIntake::ProposeReplacement(_)
         | storyos_core::ToolIntake::SubmitResearch { .. }
         | storyos_core::ToolIntake::ReadToolResult { .. }
         | storyos_core::ToolIntake::LoadSkill { .. }

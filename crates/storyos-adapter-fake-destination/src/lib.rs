@@ -7,6 +7,7 @@ mod embedding;
 mod intent_plan;
 mod load_plan;
 mod propose_edit_plan;
+mod propose_replacement_plan;
 mod prose_changes;
 mod read_chapter_plan;
 mod read_memory_entry_plan;

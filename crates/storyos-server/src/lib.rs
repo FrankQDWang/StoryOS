@@ -58,6 +58,7 @@ mod project_export;
 mod public_origin;
 mod readable_export;
 mod reject_proposal_operations;
+mod replacement_suggestion;
 mod request_checks;
 mod request_origin;
 mod request_span;
@@ -129,6 +130,9 @@ use readable_export::{
     export_human_readable_manuscript, get_human_readable_manuscript_export_query,
 };
 use reject_proposal_operations::reject_proposal_operations;
+use replacement_suggestion::{
+    choose_replacement_place, read_replacement_places, refuse_replacement,
+};
 use request_origin::{RequestOriginPolicy, TupleOrigin, request_origin};
 use research_source::get_research_artifact;
 use restore_manuscript_object::restore_manuscript_object;
@@ -472,6 +476,27 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::WITHDRAW_PROPOSAL_METHOD),
                 withdraw_proposal,
+            ),
+        )
+        .route(
+            contracts::REFUSE_REPLACEMENT_PATH,
+            routing::on(
+                method_filter(contracts::REFUSE_REPLACEMENT_METHOD),
+                refuse_replacement,
+            ),
+        )
+        .route(
+            contracts::CHOOSE_REPLACEMENT_PLACE_PATH,
+            routing::on(
+                method_filter(contracts::CHOOSE_REPLACEMENT_PLACE_METHOD),
+                choose_replacement_place,
+            ),
+        )
+        .route(
+            contracts::READ_REPLACEMENT_PLACES_PATH,
+            routing::on(
+                method_filter(contracts::READ_REPLACEMENT_PLACES_METHOD),
+                read_replacement_places,
             ),
         )
         .route(

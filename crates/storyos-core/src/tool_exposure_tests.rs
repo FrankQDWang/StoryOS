@@ -162,7 +162,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
         });
         exposure
     };
-    // The current mapping and the fake tool loop mapping declare `…0e0109`. Each declares
+    // The current mapping and the fake tool loop mapping declare `…0e0110`. Each declares
     // `load_skill` and `read_skill_resource` only for a Run whose pinned catalog has a Skill (ADR
     // 0089), `read_memory_entry` and `search_memory` only for a Run whose captured settings have
     // use (ADR 0094), and `hybrid_search_manuscript` only when the search by meaning is possible
@@ -193,6 +193,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             "search_memory",
             "update_plan",
             "start_subrun",
+            "propose_replacement",
             "finish"
         ]
     );
@@ -201,13 +202,13 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             HOST_TOOL_REGISTRATION.revision,
             HOST_TOOL_REGISTRATION.tools.len(),
         ),
-        ("018f0000-0000-7001-8000-0000000e0109", 18)
+        ("018f0000-0000-7001-8000-0000000e0110", 19)
     );
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
         (
             crate::shared_tests::without_work_note(declared.tools[4].declaration().parameters),
-            declared.tools[13].declaration().parameters["required"].clone(),
+            declared.tools[14].declaration().parameters["required"].clone(),
         ),
         (
             json!({
@@ -481,6 +482,7 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
         "web_search",
         "web_fetch",
         "propose_edit",
+        "propose_replacement",
         "submit_research",
         "finish",
         "read_tool_result",

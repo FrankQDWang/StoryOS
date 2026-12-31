@@ -5,20 +5,29 @@
 //! Disclosure Event.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
+use storyos_core::ToolCallState;
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 
-/// Searches the manuscript for `query` for the pending call `row`, and settles `row`. A search
-/// with no match also settles.
+/// Searches the manuscript for `query` for the pending call `row`, from its start or after the Block
+/// `after_block_id`, and settles or refuses `row`. A search with no match also settles.
 pub(crate) async fn execute(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     row: &ToolCallRow,
     query: &str,
+    after_block_id: Option<&str>,
 ) -> Result<(), CompleteAgentRunError> {
     let chapters = crate::agent_run_read_chapter::readable_chapters(client, claim).await?;
-    let result = storyos_core::admit_manuscript_search(&chapters, query, &row.call_id);
-    resolve(client, claim, row, Resolution::settled(&result)).await
+    let refusal =
+        match storyos_core::admit_manuscript_search(&chapters, query, after_block_id, &row.call_id)
+        {
+            Ok(result) => return resolve(client, claim, row, Resolution::settled(&result)).await,
+            Err(refusal) => refusal,
+        };
+    let result = refusal.result();
+    let refused = Resolution::host(ToolCallState::Refused, Some(refusal.label()), Some(&result));
+    resolve(client, claim, row, refused).await
 }
 
 #[cfg(test)]

@@ -154,6 +154,7 @@ pub(super) async fn read(
         instruction,
         memory,
         earlier_turns,
+        earlier_replacement,
         working,
         back,
         referenced,
@@ -171,6 +172,7 @@ pub(super) async fn read(
         project_instruction_binding(client, envelope),
         read_memory_index(client, scope, NEWEST_MEMORY_REVISION, AgentRunKind::Author),
         earlier_turns::read(client, scope, TurnsBefore::Place(existing, place)),
+        crate::replacement_card::read_earlier(client, scope, TurnsBefore::Place(existing, place)),
         WorkingChapters::read(
             client,
             scope,
@@ -203,6 +205,7 @@ pub(super) async fn read(
         instruction: instruction?,
         memory: memory.map_err(unavailable)?,
         earlier_turns: earlier_turns.map_err(sequence_error)?,
+        earlier_replacement: earlier_replacement.map_err(sequence_error)?,
         working: working.map_err(sequence_error)?,
         offered: Arc::clone(&command.skills),
     };

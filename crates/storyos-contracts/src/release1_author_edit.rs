@@ -185,6 +185,12 @@ pub enum DomainReceiptCommandKind {
     #[serde(rename = "exportProjectArchive")]
     #[ts(rename = "exportProjectArchive")]
     ExportProjectArchive,
+    #[serde(rename = "refuseReplacement")]
+    #[ts(rename = "refuseReplacement")]
+    RefuseReplacement,
+    #[serde(rename = "chooseReplacementPlace")]
+    #[ts(rename = "chooseReplacementPlace")]
+    ChooseReplacementPlace,
     #[serde(rename = "updateProjectAssistance")]
     #[ts(rename = "updateProjectAssistance")]
     UpdateProjectAssistance,

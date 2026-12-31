@@ -88,6 +88,9 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     if let Some(planned) = crate::search_manuscript_plan::plan(request) {
         return planned;
     }
+    if let Some(planned) = crate::propose_replacement_plan::plan(request) {
+        return planned;
+    }
     if let Some(planned) = crate::read_memory_entry_plan::plan(request) {
         return planned;
     }
