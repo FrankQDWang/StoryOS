@@ -9,6 +9,7 @@ import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import { frames } from "./frames.ts";
 import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 
 // The Memory section of the settings card (ADR 0094).
@@ -843,18 +844,17 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
       list: true, file: true });
     const list = document.querySelector<HTMLElement>("[data-character-names]")!;
     const search = document.querySelector<HTMLElement>("[data-character-search]")!;
-    const edge = (element: HTMLElement) => getComputedStyle(element, "::after").opacity;
     const searchTop = search.getBoundingClientRect().top;
-    const start = { edge: edge(list), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
+    const start = { edge: await softEdgeOf(list), file: await softEdgeOf(document.querySelector(".character-file")!), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
     list.scrollTop = list.scrollHeight;
-    await expect.poll(() => edge(list)).toBe("0");
     const areas = ["[data-character-names]", ".character-file", '[data-settings-panel="characters"]']
       .map((selector) => getComputedStyle(document.querySelector(selector)!).overscrollBehaviorY);
     expect({ start, searchStays: search.getBoundingClientRect().top === searchTop, areas }).toEqual({
-      start: { edge: "1", gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
+      start: { edge: SOFT_EDGE, file: SOFT_EDGE, gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
     document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
     const field = () => document.querySelector("[data-project-instruction]")!.getBoundingClientRect().height;
     await expect.poll(field).toBeGreaterThanOrEqual(120);
+    expect(await softEdgeOf(document.querySelector('[data-settings-panel="instruction"]')!)).toEqual(SOFT_EDGE);
   } finally {
     styles.remove();
     await page.viewport(width, height);
@@ -1513,7 +1513,7 @@ it("ends the change and keeps 编辑 usable when the send of 保存 throws", asy
   expect([shownEntry().title, changes(server).length, shownCard!.failures.count]).toEqual(["语气", 0, 1]);
 });
 
-it("starts the column at the top for each chosen entry", async () => {
+it("starts the column at the top for each chosen entry, and has the soft edge at the bottom of the column and of the list", async () => {
   const [width, height] = [innerWidth, innerHeight];
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
@@ -1525,6 +1525,8 @@ it("starts the column at the top for each chosen entry", async () => {
     await settingsPage(fakeServer([listed([{ ...ENTRIES[0]!, text: long }, { ...ENTRIES[1]!, text: long }])]).fetchImpl);
     await expect.poll(() => actions(4)).toEqual(["删除"]);
     const file = () => document.querySelector<HTMLElement>("[data-memory-file]")!;
+    expect({ file: await softEdgeOf(file()), list: await softEdgeOf(document.querySelector("[data-memory-list]")!) })
+      .toEqual({ file: SOFT_EDGE, list: SOFT_EDGE });
     file().scrollTop = 200;
     const scrolled = file().scrollTop;
     await choose(2);

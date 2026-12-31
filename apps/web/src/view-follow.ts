@@ -126,14 +126,17 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
     /**
      * A change of a size that no change of the content gave: of the view (the window, the composer), or of the content
      * (a late font, a scroll bar). With the follow on, the view goes to the end at once, unless a move runs and the view
-     * keeps its size. With the follow off, the view does not move, and the follow goes on when the end shows.
+     * keeps its size. With the follow off, the follow does not move the view, and it goes on when the end shows.
      */
     resized() {
       const before = box;
       box = `${view.offsetWidth} ${view.offsetHeight}`;
       if (view.clientHeight === 0) return;
-      if (!following.current) follow(distance() < 2);
-      else if (loop === undefined || box !== before) {
+      if (!following.current) {
+        // The browser kept the place of the text, so the scroll event of this place is not a move of the author.
+        lastSet = view.scrollTop;
+        follow(distance() < 2);
+      } else if (loop === undefined || box !== before) {
         stop();
         place(view.scrollHeight);
         pos = view.scrollTop;

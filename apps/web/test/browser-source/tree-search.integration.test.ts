@@ -7,6 +7,7 @@ import {
 } from "./chapter-arrival-harness.ts";
 import { openSearch, showMatches, typeSearch } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 // The search of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -712,8 +713,7 @@ it("starts each new answer at the top of the list, and keeps 8 px free below it 
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe("b");
 
   await expect.poll(edge).toBe("1");
-  expect({ free, scroll: list().scrollTop, common: list().classList.contains("soft-edge") })
-    .toEqual({ free: 8, scroll: 0, common: true });
+  expect({ free, scroll: list().scrollTop, ...await softEdgeOf(list()) }).toEqual({ free: 8, scroll: 0, ...SOFT_EDGE });
 });
 
 // #2653: the list has the matches of its read, and a save after it can move them.
