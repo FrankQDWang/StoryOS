@@ -1,4 +1,4 @@
-//! The Run Preview of the Run read (ADR 0109). Test prefixes `e8b`, `e8d`, and `e8f`.
+//! The Run Preview of the Run read (ADR 0109). Test prefixes `e8b` and `e8d`.
 
 use std::sync::Mutex;
 
@@ -460,32 +460,6 @@ pub(super) async fn reads_between_the_store_and_the_settlement(
         [writing, stored, read().await],
         matches!(settled, NextDispatchWork::Settled(_)),
     )
-}
-
-/// Issue 2524, finding 1 of the review of pull request 2529: the answer of a `finish` call is in
-/// the Run Preview between the commit of its Decision and the settlement. The Decision of the read
-/// is then a `tool_request`, which shows no answer, and the answer result comes only when the Run
-/// is `completed` (ADR 0111). Issue 2752, row 9: the text beside the call shows in no read.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_answer_of_finish_is_in_the_run_preview_between_the_decision_and_the_settlement() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let answer = "雾港在海湾最北端。";
-
-    let items = vec![text_item("我写完了。"), answer_item("call_finish", answer)];
-    let (reads, settled) = reads_between_the_store_and_the_settlement("e8f", false, items).await;
-    let read = |kind| {
-        let answer = Some(answer.to_owned());
-        (AgentRunStatus::Claimed, kind, None, answer, None)
-    };
-
-    assert_eq!(
-        (reads.each_ref().map(texts), settled),
-        (
-            [read("absent"), read("tool_request"), read("tool_request")],
-            false,
-        )
-    );
 }
 
 /// Issue 2524: the Run Preview gives no answer that the Decision of the same read gives. The

@@ -186,8 +186,8 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
 }
 
 /// ADR 0111: the started `answer` of the first `finish` call is the answer text, as only that
-/// call can give the final answer of the Run, and the message text beside it gives none (issue
-/// 2524). The preview decodes it up to the last complete character, so it shows no JSON syntax
+/// call can give the final answer of the Run, and the message text beside it is the Work Note (issue
+/// 2752). The preview decodes it up to the last complete character, so it shows no JSON syntax
 /// and no escape sequence.
 #[test]
 fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
@@ -204,17 +204,20 @@ fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
     assert_eq!(
         [of_items(&items), of_items(&cut_in_escape),],
         [
-            preview(Some("Line one.\n\"Run,\" she said. 中"), None),
+            with_note(
+                "I checked the Chapter.",
+                preview(Some("Line one.\n\"Run,\" she said. 中"), None)
+            ),
             preview(Some("Rain"), None),
         ]
     );
 }
 
 /// ADR 0172: the message text of a response is its Work Note from its first letter, and it stays the
-/// same text when a call starts and when a second call starts. With `finish` as the first call, only
-/// the answer shows. A response with no text has no note.
+/// same text when a call starts and when a second call starts. With `finish`, the started answer is
+/// beside it. A response with no text has no note.
 #[test]
-fn the_message_text_is_the_work_note_until_a_finish_call_starts() {
+fn the_message_text_is_the_work_note_from_its_first_letter() {
     let read = |arguments| call("read_chapter", arguments);
     let text = || message("我先读第三章。");
     let note = |items: &[NativeStreamItem]| of_items(items);
@@ -225,18 +228,8 @@ fn the_message_text_is_the_work_note_until_a_finish_call_starts() {
             note(&[text()]),
             note(&[text(), read(r#"{"chap"#)]),
             note(&[text(), read(r#"{"chapter":3}"#), call("web_search", "")]),
-            note(&[
-                text(),
-                read(r#"{"chapter":3}"#),
-                call("finish", r#"{"answer":"雾"#)
-            ]),
             note(&[text(), call("finish", "")]),
             note(&[text(), call("finish", r#"{"answer":"雾"#)]),
-            note(&[
-                text(),
-                call("finish", r#"{"answer":"雾"#),
-                read(r#"{"chapter":3}"#)
-            ]),
             note(&[read(r#"{"chapter":3}"#)]),
             note(&[message(" \n"), read(r#"{"chapter":3}"#)]),
         ],
@@ -245,10 +238,8 @@ fn the_message_text_is_the_work_note_until_a_finish_call_starts() {
             with_note("我先读第三章。", preview(None, None)),
             with_note("我先读第三章。", preview(None, None)),
             with_note("我先读第三章。", preview(None, None)),
+            with_note("我先读第三章。", preview(None, None)),
             with_note("我先读第三章。", preview(Some("雾"), None)),
-            None,
-            preview(Some("雾"), None),
-            preview(Some("雾"), None),
             None,
             None,
         ]
@@ -302,12 +293,17 @@ fn a_stored_call_gives_no_work_note() {
         [
             of(&[text.clone(), read.clone()], &["call_read_chapter"]),
             of(&[text.clone(), read], &["call_other"]),
-            of(&[text, edit], &["call_propose_edit"]),
+            of(&[text.clone(), edit], &["call_propose_edit"]),
+            of(
+                &[text, call("finish", r#"{"answer":"雾"}"#)],
+                &["call_finish"]
+            ),
         ],
         [
             None,
             with_note("我先读第三章。", preview(None, None)),
             preview(None, Some(&["Rain."])),
+            preview(Some("雾"), None),
         ]
     );
 }

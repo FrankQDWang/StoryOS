@@ -210,12 +210,13 @@ export type ShownAnswer = { readonly place: number; readonly after?: string; rea
  * Run and the read gives an answer text or another stored answer: a request after a Steering Input answers again. Its
  * text then starts at its first character, and the earlier answer keeps its own pace (issue 2524). The place goes up
  * one time for each new answer, and no place is of two Runs, because the pace key also has the Run. The text of a response
- * that ended with no call goes from the Work Note to the answer, so it starts with the text of that note.
+ * that ended with no call goes from the Work Notes to the answer, so it starts with the text of the note that is gone.
  */
 export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, result: GetAgentRunResponse): ShownAnswer {
   const earlier = shown?.run_id === result.run_id ? shown : undefined;
   const text = result.run_preview?.answer_text ?? "";
-  const note = earlier?.run_preview?.work_notes?.at(-1);
+  const note = earlier !== undefined && runNotes(result).texts.length < runNotes(earlier).texts.length
+    ? earlier.run_preview?.work_notes?.at(-1) : undefined;
   const whole = text !== "" && ((note !== undefined && text.startsWith(note))
     || (answer.whole && text === earlier?.run_preview?.answer_text));
   const before = earlier?.decision.kind === "advisory" ? earlier.decision.decision_id : undefined;

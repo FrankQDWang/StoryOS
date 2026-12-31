@@ -91,23 +91,47 @@ it("shows a text with no call at the place of the answer, and does not start it 
     .toEqual({ one: true, falls: false, whole: true, live: new Set([null]), unexpected: [] });
 });
 
-// Row 9: the model writes a text beside `finish`. The text goes when the call starts, and the answer grows.
-it("removes the text when finish starts, and then shows only the answer from its first character", async () => {
+// Row 9: the model writes a text beside `finish`, and its answer starts with the same words. The line keeps its place from
+// the start of the call to the end of the Run, and the answer grows below it. After the end the group of the step has it.
+it("keeps the line of the text when finish starts, and the answer grows below it", async () => {
   const { workspace, give } = await sendMessage();
-  give({ run_preview: { work_notes: [TEXT] } });
+  const answer = `${TEXT}${ANSWER}`;
+  const step = { kind: "tool_use", tool_call_id: id(0x10f04),
+    tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: id(0x10f03), title: "渡口" } };
+  const shownAnswer = () => answers()[0]?.textContent ?? "";
+  give({ timeline: [step], run_preview: { work_notes: [TEXT] } });
   await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
-  const sampled = eachFrame();
-  give({ run_preview: { answer_text: ANSWER.slice(0, 24) } });
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
-  give({ run_preview: { answer_text: ANSWER } });
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThan(30);
-  await sampled.stop();
-  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.answers.length > 0));
-  const lengths = shown.map((sample) => sample.answers.join("").length);
+  const line = notes()[0]!;
+  const place = () => line.getBoundingClientRect().top - turn()!.getBoundingClientRect().top;
+  const top = place();
+  const samples: Array<{ top: number; notes: number; text: number; answer: number; below: boolean }> = [];
+  let sampling = true;
+  const next = () => {
+    if (!sampling) return;
+    const at = answers()[0]?.getBoundingClientRect().top ?? Infinity;
+    samples.push({ top: place(), notes: line.isConnected ? notes().length : 0, text: line.textContent!.length,
+      answer: shownAnswer().length, below: at >= line.getBoundingClientRect().bottom });
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+  give({ run_preview: { work_notes: [TEXT], answer_text: answer } });
+  await expect.poll(() => shownAnswer().length, { interval: 1 }).toBeGreaterThan(10);
+  give({ timeline: [step, { kind: "work_note", tool_call_id: CALL, text: TEXT }], run_preview: { answer_text: answer } });
+  await expect.poll(shownAnswer, { timeout: 5000 }).toBe(answer);
+  await frames(3);
+  sampling = false;
+  const first = samples.find((sample) => sample.answer > 0)!.answer;
+  give({ status: "completed", decision: { ...advisory, text: answer }, run_preview: undefined,
+    results: [{ kind: "answer", decision_id: DECISION, text: answer }] });
+  await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
 
-  expect({ notes: Math.max(...shown.map((sample) => sample.notes.length)), start: lengths[0]! <= 3,
-    falls: falls(lengths), text: ANSWER.startsWith(shown.at(-1)!.answers[0]!), unexpected: workspace.server.unexpected })
-    .toEqual({ notes: 0, start: true, falls: false, text: true, unexpected: [] });
+  expect({ tops: new Set(samples.map((sample) => sample.top)), lines: new Set(samples.map((sample) => sample.notes)),
+    below: samples.every((sample) => sample.below), start: first <= 3,
+    falls: falls(samples.map((sample) => sample.text)) || falls(samples.map((sample) => sample.answer)),
+    end: { text: samples.at(-1)!.text, answer: shownAnswer(), group: notes().map((note) => note.closest("[hidden]") !== null) },
+    unexpected: workspace.server.unexpected })
+    .toEqual({ tops: new Set([top]), lines: new Set([1]), below: true, start: true, falls: false,
+      end: { text: TEXT.length, answer, group: [true] }, unexpected: [] });
 });
 
 // Row 10: the Model Attempt fails while its text grows, and the text of the new attempt comes in one line.
