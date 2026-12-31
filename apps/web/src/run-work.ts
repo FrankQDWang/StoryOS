@@ -10,7 +10,7 @@ export type WorkStep =
   | { kind: "tool_use"; key: string; use: ToolUseInspect }
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
-/** A Work Note of the model before the step of its call (ADR 0144). */
+/** A Work Note of the model before the step of its call (ADR 0172). */
 export type WorkNote = { kind: "note"; key: string; text: string };
 
 /**

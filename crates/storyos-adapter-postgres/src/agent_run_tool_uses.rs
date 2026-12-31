@@ -1,6 +1,6 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
 //! Tool Uses, Skill Uses, the plan, the Work Notes, and the research calls with an unknown
-//! outcome (ADRs 0119, 0089, 0103, 0144, and 0086).
+//! outcome (ADRs 0119, 0089, 0103, 0172, and 0086).
 
 use storyos_application::{
     CallPlace, CreateAgentRunError, PlacedToolUse, PlacedWorkNote, ProjectScope,
@@ -44,7 +44,7 @@ pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<PlacedToolUse> {
         .collect()
 }
 
-/// The Work Note of each call of `stored` that has one, with the place of the call (ADR 0144).
+/// The Work Note of each call of `stored` that has one, with the place of the call (ADR 0172).
 pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
     (stored.iter())
         .filter_map(|call| {
@@ -116,6 +116,7 @@ pub(crate) struct StoredCall {
     /// The RunStep of the call and its position in the RunStep.
     pub(crate) decision_position: u64,
     pub(crate) call_position: u64,
+    /// Empty for a refused call whose name is no Tool of the Run: only its Work Note shows.
     pub(crate) tool_spec_revision: String,
     pub(crate) state: ToolCallState,
     /// The settlement of the Destination Attempt of a call with an unknown outcome, and of its
@@ -130,7 +131,7 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
-    /// The Work Note of the call (ADR 0144).
+    /// The Work Note of the response, at its first call (ADR 0172).
     pub(crate) work_note: Option<String>,
     /// The search results of a settled `web_search` call, from its Source Snapshots.
     pub(crate) web_sources: Vec<storyos_core::WebSource>,
@@ -151,7 +152,7 @@ impl StoredCall {
 
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and each call
 /// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
-/// has a Work Note (ADR 0144), so a Subrun gets only the calls of `revisions`. Each result is only
+/// has a Work Note (ADR 0172), so a Subrun gets only the calls of `revisions`. Each result is only
 /// its part that the rules read, and only a dispatched, settled, or unknown call of `revisions`
 /// whose arguments a rule reads has its arguments.
 pub(crate) async fn stored_calls(
@@ -170,7 +171,7 @@ pub(crate) async fn stored_calls(
         .collect();
     let rows = client
         .query(
-            "SELECT call.tool_spec_revision, call.state,
+            "SELECT COALESCE(call.tool_spec_revision, ''), call.state,
                     CASE WHEN call.tool_spec_revision = ANY($8::text[])
                           AND call.state IN ('dispatched', 'settled', 'unknown')
                          THEN call.arguments::text END,

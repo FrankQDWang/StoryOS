@@ -169,9 +169,8 @@ export function refusesAgain(run: Pick<ShownRun, "decision">): boolean {
 
 /**
  * The Work Notes of `run` by their place among the notes of the Run (issue 2524): the notes of its Run Timeline in
- * Timeline order, then the notes of its Run Preview in call order. The place is the key of the pacing of a note, so a
- * note keeps its pacing when its call is stored. A call that its validation refuses keeps no note (ADR 0144), so the
- * notes after it move up one place.
+ * Timeline order, then the note of its Run Preview. The place is the key of the line of a note and of its pacing, so the
+ * two stay when its call is stored (ADR 0172).
  */
 export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
   const stored = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [item.text] : []);
@@ -181,8 +180,9 @@ export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
 
 /**
  * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
- * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run. A text that
- * `keptRun` keeps from an earlier read (a decision) is not new, and a note that only went into the Run Timeline is not new.
+ * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run, or the answer of a
+ * decision that the read before it did not have: that text was the Work Note until then (ADR 0172). A text that `keptRun`
+ * keeps from an earlier read (a decision) is not new, and a note that only went into the Run Timeline is not new.
  */
 export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
   if (settledRun(result)) return false;
@@ -192,7 +192,9 @@ export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | und
   const changed = (text: string | undefined, earlier: string | undefined) => (text ?? "") !== "" && text !== earlier;
   const notes = runNotes(result);
   const wasNotes = earlier === undefined ? [] : runNotes(earlier).texts;
-  return changed(now?.answer_text, was?.answer_text)
+  const answer = (run: Pick<ShownRun, "decision"> | undefined) =>
+    run?.decision.kind === "advisory" ? run.decision.decision_id : undefined;
+  return (earlier !== undefined && changed(answer(result), answer(earlier))) || changed(now?.answer_text, was?.answer_text)
     || (now?.change_texts ?? []).some((text, at) => changed(text, was?.change_texts?.[at]))
     || notes.texts.slice(notes.stored).some((text, at) => changed(text, wasNotes[notes.stored + at]));
 }

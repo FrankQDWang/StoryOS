@@ -6,9 +6,9 @@
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{
-    CurrentToolAuthority, ExposureSnapshot, RequestedToolCall, StreamItemRole,
-    ToolAttemptSettlement, ToolCallBatch, ToolCallClass, ToolCallState, ToolRegistrationLifecycle,
-    tool_call_class,
+    AgentRunKind, CurrentToolAuthority, ExposureSnapshot, NativeStreamItem, RequestedToolCall,
+    StreamItemRole, ToolAttemptSettlement, ToolCallBatch, ToolCallClass, ToolCallState,
+    ToolRegistrationLifecycle, tool_call_class,
 };
 use uuid::Uuid;
 
@@ -18,17 +18,20 @@ use crate::agent_run_work::complete_unavailable;
 /// The caller route of a ToolCall that a model requested.
 const MODEL_CALLER_ROUTE: &str = "model";
 
-/// The Decision and the Attempt that the rows belong to.
+/// The Decision, the Attempt, and the response that the rows belong to.
 pub(crate) struct ToolCallOwner<'a> {
     pub run_id: &'a str,
+    pub run_kind: AgentRunKind,
+    pub response_items: &'a [NativeStreamItem],
     pub decision_position: &'a str,
     pub model_attempt_id: &'a str,
     pub decision_id: &'a str,
 }
 
 /// Inserts one `pending` row for each validated call, and one `refused` row with its result and
-/// its `tool_call_settled` Activity Run Event for each refused call. An existing row of the same
-/// Attempt and call identifier stays as it is.
+/// its `tool_call_settled` Activity Run Event for each refused call. The row of the first call has
+/// the Work Note of the response, also when the call is refused (ADR 0172). An existing row of the
+/// same Attempt and call identifier stays as it is.
 pub(crate) async fn insert_tool_calls(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -45,8 +48,17 @@ pub(crate) async fn insert_tool_calls(
             .await
             .map_err(complete_unavailable)?;
     }
+    // No author reads the work of another kind of Run while it runs.
+    let mut work_note = match owner.run_kind {
+        AgentRunKind::Author => storyos_core::work_note(owner.response_items),
+        AgentRunKind::Subrun
+        | AgentRunKind::MemoryCapture
+        | AgentRunKind::MemoryConsolidation
+        | AgentRunKind::IntentPass => None,
+    };
     for (position, call) in (0_i32..).zip(calls) {
-        let (name, pin, arguments, argument_digest, refusal, work_note) = match call {
+        let work_note = work_note.take();
+        let (name, pin, arguments, argument_digest, refusal) = match call {
             RequestedToolCall::Validated(call) => (
                 &call.name,
                 Some((
@@ -57,7 +69,6 @@ pub(crate) async fn insert_tool_calls(
                 call.arguments(),
                 call.argument_digest(),
                 None,
-                call.work_note.as_deref(),
             ),
             RequestedToolCall::Refused(call) => (
                 &call.name,
@@ -71,7 +82,6 @@ pub(crate) async fn insert_tool_calls(
                 call.arguments(),
                 call.argument_digest(),
                 Some(call.refusal),
-                None,
             ),
         };
         let tool_call_id = Uuid::now_v7().to_string();

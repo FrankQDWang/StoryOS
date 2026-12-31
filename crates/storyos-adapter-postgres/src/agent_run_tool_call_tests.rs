@@ -1,6 +1,8 @@
 use crate::statement_cache::Client;
 use serde_json::json;
-use storyos_application::{NoContractFaults, complete_agent_run};
+use storyos_application::{
+    AgentRunReadSelection, NoContractFaults, RunTimelineItem, complete_agent_run,
+};
 use storyos_core::{
     BoundTool, CallValidationRefusal, CurrentToolAuthority, EXA_TOOL_REGISTRATION, ExposureFacts,
     ExposureSnapshot, NativeStreamItem, RESEARCH_TOOL_OFFER, StreamItemRole, StreamItemState,
@@ -65,9 +67,9 @@ async fn decision_facts(admin: &Client, run_id: &str) -> serde_json::Value {
     .await
 }
 
-/// The one member of the batch of a complete `web_search` call, validated against the pinned
-/// research Exposure.
-fn validated_search_call() -> storyos_core::RequestedToolCall {
+/// The item of a complete `web_search` call, and the one member of its batch, validated against the
+/// pinned research Exposure.
+fn validated_search_call() -> (NativeStreamItem, storyos_core::RequestedToolCall) {
     let exposure = ToolExposure::compute(&ExposureFacts {
         bound: &[BoundTool {
             registration_revision: EXA_TOOL_REGISTRATION.revision.to_owned(),
@@ -92,9 +94,9 @@ fn validated_search_call() -> storyos_core::RequestedToolCall {
         native_type: Some("function_call".to_owned()),
         name: Some("web_search".to_owned()),
     };
-    match validate_tool_call_batch(
+    let call = match validate_tool_call_batch(
         StreamItemState::Complete,
-        &[item],
+        std::slice::from_ref(&item),
         &ExposureSnapshot::decode(Some(&exposure.snapshot())).unwrap(),
         &[CurrentToolAuthority {
             registration_id: "web_research".to_owned(),
@@ -104,7 +106,8 @@ fn validated_search_call() -> storyos_core::RequestedToolCall {
     ) {
         ToolCallBatch::Valid(mut calls) => calls.remove(0),
         ToolCallBatch::Invalid(refusal) => panic!("{}", refusal.label()),
-    }
+    };
+    (item, call)
 }
 
 #[tokio::test]
@@ -133,13 +136,15 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
     let rows = tool_call_rows(&admin, &run_id).await;
     let decision_id = facts["decision_id"].as_str().unwrap().to_owned();
     let attempt_id = facts["model_attempt_id"].as_str().unwrap().to_owned();
-    let call = validated_search_call();
+    let (item, call) = validated_search_call();
     // A second delivery of the same batch, and a row of another identity for the same call.
     crate::agent_run_tool_call::insert_tool_calls(
         &admin,
         &claim,
         &crate::agent_run_tool_call::ToolCallOwner {
             run_id: &run_id,
+            run_kind: storyos_core::AgentRunKind::Author,
+            response_items: std::slice::from_ref(&item),
             decision_position: "0",
             model_attempt_id: &attempt_id,
             decision_id: &decision_id,
@@ -214,7 +219,7 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
                 "argument_digest": SEARCH_DIGEST,
                 "state": "refused",
                 "refusal": "destination_request_unsupported",
-                "work_note": null,
+                "work_note": "Looking it up.",
                 "destination_attempt_id": null,
                 "attempt": null,
                 "effect_outcome": null,
@@ -289,6 +294,48 @@ async fn an_intake_violation_is_a_refused_call_and_the_run_continues() {
             vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 2],
         )
     );
+}
+
+/// Issue 2752, row 4: the text beside a call stays a Work Note of the Run read when StoryOS refuses
+/// the call, for its arguments and for a name that is no Tool of the Run.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_text_beside_a_refused_call_stays_a_work_note() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut timelines = Vec::new();
+    for (prefix, name, arguments) in [("35c", "web_fetch", SIX_URLS), ("35d", "read_poem", "{}")] {
+        let reference = format!("resp_{prefix}");
+        let (base, served) = destination(vec![
+            text_and_call_stream(&reference, "call_01", name, arguments, "completed"),
+            finish_stream(&format!("{reference}b")),
+        ])
+        .await;
+        let (scope, run_id) = research_run(&store, &admin, prefix, &base).await;
+        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+            .await
+            .unwrap();
+        served.await.unwrap();
+        let run = store
+            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        let states: Vec<_> = (tool_call_rows(&admin, &run_id).await.into_iter())
+            .map(|row| row["state"].clone())
+            .collect();
+        let notes: Vec<_> = (run.timeline.unwrap_or_default().into_iter())
+            .map(|item| match item {
+                RunTimelineItem::WorkNote { text, .. } => text,
+                item => format!("{item:?}"),
+            })
+            .collect();
+        timelines.push((states, notes));
+    }
+
+    let expected = (vec![json!("refused")], vec!["Looking it up.".to_owned()]);
+    assert_eq!(timelines, [expected.clone(), expected]);
 }
 
 #[tokio::test]

@@ -24,7 +24,7 @@ use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::model_registration::keeping_agent_plan_head;
 use crate::statement_cache::Client;
 
-/// The Agent Plan Registration of the instance that the upgrade to `fa38` removed (ADR 0144).
+/// The Agent Plan Registration of the instance that the upgrade to `fa38` removed.
 const REMOVED_HEAD: &str = "018f0000-0000-7001-8000-00000000fa36";
 
 /// The most claims that one step of a test expects.

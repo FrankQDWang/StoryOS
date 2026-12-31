@@ -4,15 +4,18 @@
 use serde_json::Value;
 use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
 use storyos_contracts::RunPreviewInspect;
-use storyos_core::{DecisionShows, NativeStreamItem, RunPreview, StreamItemState};
+use storyos_core::{
+    AgentRunKind, DecisionShows, NativeStreamItem, RunPreview, RunStepLimit, StreamItemState,
+};
 
 use crate::model_attempt_items::{ItemText, StoredRole};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The stored parts of the Run Preview of one Model Attempt: its items, the `call_id` of each of its
-/// stored calls and of each of its resolved calls, and its stored Decision.
+/// The stored parts of the Run Preview of one Model Attempt: the limit of its RunStep, its items, the
+/// `call_id` of each of its stored calls and of each of its resolved calls, and its stored Decision.
 pub(crate) struct LoadedPreview {
+    limit: RunStepLimit,
     items: Vec<NativeStreamItem>,
     stored_calls: Vec<String>,
     resolved_calls: Vec<String>,
@@ -68,7 +71,12 @@ pub(crate) async fn load(
         .map(serde_json::from_str)
         .transpose()
         .map_err(agent_run_parse_error)?;
+    // Only the read of a Run of the author has a Run Preview.
+    let limit = (decision_position.parse())
+        .map(|position| AgentRunKind::Author.run_step_limit(position))
+        .map_err(agent_run_parse_error)?;
     Ok(Some(LoadedPreview {
+        limit,
         items: preview_items(items.as_ref()),
         stored_calls: row.get(1),
         resolved_calls: row.get(2),
@@ -92,6 +100,7 @@ pub(crate) fn inspect(
     };
     RunPreview::of_attempt(
         &loaded.items,
+        loaded.limit,
         &loaded.stored_calls,
         &loaded.resolved_calls,
         shown,

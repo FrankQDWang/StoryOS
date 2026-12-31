@@ -244,7 +244,7 @@ function Group({ group, label, live, startedAt, open, steps, notePace, onToggle,
 }
 
 /**
- * The work of a Run (ADR 0144; the UI standards give the form). While the model writes a change, its live line
+ * The work of a Run (ADR 0172; the UI standards give the form). While the model writes a change, its live line
  * is the last part. With `processing`, the line `正在处理…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */
@@ -313,13 +313,14 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
   const processingLine = processing && changes.length === 0 && !groups.some((group) => live(group) !== undefined);
   // Only the last live line shows the time.
   const timed = processingLine || changes.length > 0 ? undefined : groups.filter((group) => live(group) !== undefined).at(-1);
-  // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
-  // note is its place among the notes of the Run (`runNotes`).
+  // The Work Note of the Run Preview is the last part of the work until its call arrives (ADR 0172). The place of a note
+  // among the notes of the Run (`runNotes`) is the key of its line and of its pace, so it stays one line when it is stored.
   const { stored: storedCount, texts: noteTexts } = runNotes(run);
   const previewNotes = asEnded ? [] : noteTexts.slice(storedCount);
   const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
   const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
   const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
+  const noteLine = (text: string, pace: NotePace) => <NoteLine key={pace.key} element="p" text={text} pace={pace} />;
   if (parts.length === 0 && !processingLine && previewNotes.length === 0 && changes.length === 0) return null;
   const last = groups.at(-1);
   return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
@@ -332,15 +333,14 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
       if (element.isConnected && focused.current?.element === element) focused.current = undefined;
     });
   }}>
-    {parts.map((part) => part.kind === "input"
+    {[...parts.map((part) => part.kind === "input"
       ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
-      : part.kind === "note" ? <NoteLine key={part.note.key} element="p" text={part.note.text} pace={stored(part.note)} />
+      : part.kind === "note" ? noteLine(part.note.text, stored(part.note))
       : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
         startedAt={part.group === timed ? run.started_at : undefined} notePace={stored}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
-        onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
-    {previewNotes.map((text, at) =>
-      <NoteLine key={`preview ${storedCount + at}`} element="p" text={text} pace={notePace(storedCount + at, false)} />)}
+        onToggle={() => toggle(part.group)} onSubrun={onSubrun} />),
+    ...previewNotes.map((text, at) => noteLine(text, notePace(storedCount + at, false)))]}
     {changes.length === 0 ? null
       : <ChangeLine key={changeKey} texts={changes} startedAt={run.started_at} paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />}
     {processingLine ? <ProcessingLine startedAt={run.started_at} /> : null}

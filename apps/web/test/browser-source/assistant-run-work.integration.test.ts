@@ -44,7 +44,7 @@ const searched = (key: number, sources?: readonly object[]) =>
 const INPUT = { steering_input_id: id(0x10a03), input_position: "1", author_message: "短一点。",
   input_snapshot_id: id(0x10a04), model_attempt_id: id(0x10a05) };
 const steering = { kind: "steering_input", steering_input: INPUT };
-/** The Work Note `text` of the call `key` (ADR 0144). */
+/** The Work Note `text` of the call `key` (ADR 0172). */
 const note = (key: number, text: string) => ({ kind: "work_note", tool_call_id: id(key), text });
 
 /** Opens the workspace, sends one message, and gives the workspace when the panel shows the admitted Run `RUN`. */
@@ -719,58 +719,21 @@ it("names the dispatched web search in the live line while the second search of 
   expect(resultLines()).toEqual([]);
 });
 
-// Issue 2524, finding 10 (rows N1 to N3): one response has two calls with a Work Note. The note of the first call stays
-// when the second starts. When the two calls are stored, each note is an item of the Run Timeline in a new element, and
-// it goes on from its place: the key of a note is its place among the notes of the Run. The animation frames wait
-// during the store, so the pace does not move: each note has the same length before and after it.
-it("keeps the first Work Note when the second call of the response starts, and starts no note again at the store",
-  async () => {
-    const { workspace, give } = await sendMessage();
-    const first = "我先读第三章，看林舟在渡口等船的那一段写得怎么样。";
-    const second = "再上网查一下明代的渡船是什么样子，船上能坐几个人。";
-    const notes = () => [...turn()?.querySelectorAll<HTMLElement>("[data-assistant-work] > p.work-say") ?? []];
-    const lengths = () => notes().map((item) => item.textContent!.length);
-    give({ run_preview: { work_notes: [first] } });
-    await expect.poll(() => notes()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
-    const firstNote = notes()[0]!;
-    give({ run_preview: { work_notes: [first, second] } });
-    await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
-    const kept = notes()[0] === firstNote;
-    const frames: FrameRequestCallback[] = [];
-    const animate = window.requestAnimationFrame;
-    window.requestAnimationFrame = (callback) => frames.push(callback);
-    try {
-      // The frame that the pace asked before the hold comes first.
-      await new Promise((resolve) => animate(resolve));
-      const before = lengths();
-      // The two calls are stored. The line of the Chapter read comes only from the Run Timeline.
-      give({ run_preview: undefined, timeline: [note(0x53, first), chapter(0x53, "working"), note(0x54, second),
-        web(0x54, "working")] });
-      await expect.poll(() => turn()?.querySelector(".assistant-steps") !== null).toBe(true);
-      const stored = notes();
-
-      expect({ kept, before: before.map((length, at) => length < [first, second][at]!.length), after: lengths(),
-        moved: stored.every((item, at) => item.textContent === [first, second][at]!.slice(0, before[at])),
-        unexpected: workspace.server.unexpected })
-        .toEqual({ kept: true, before: [true, true], after: before, moved: true, unexpected: [] });
-    } finally {
-      window.requestAnimationFrame = animate;
-      for (const callback of frames) animate(callback);
-    }
-  });
-
-// Issue 2524, review of pull request 2529, row 16: a read compares each note of the Run Preview with the note at its
-// place among the notes of the Run. When the first call of a response is stored, the second note of the Run Preview
-// has the same place as before, so it is not new text, and `正在处理…` shows when no step works.
-it("shows 正在处理… when the first call of a response is stored and the second note did not change", async () => {
+// Issue 2524, review of pull request 2529, row 16: a read compares the note of the Run Preview with the note at its
+// place among the notes of the Run. When the call of the note is stored, the note has the same place as before, so it is
+// not new text, and `正在处理…` shows when no step works. The next note then has the next place.
+it("shows 正在处理… when the call of a note is stored and when the next note did not change", async () => {
   const { workspace, give } = await sendMessage();
   const first = "我先读第三章。";
   const second = "再查一下渡船。";
-  give({ run_preview: { work_notes: [first, second] } });
-  await expect.poll(() => [...turn()?.querySelectorAll("[data-assistant-work] > p.work-say") ?? []]
-    .map((item) => item.textContent)).toEqual([first, second]);
-  give({ run_preview: { work_notes: [second] }, timeline: [note(0x58, first), chapter(0x58, "done")] });
-  await expect.poll(() => turn()?.querySelector(".assistant-steps") !== null).toBe(true);
+  give({ run_preview: { work_notes: [first] } });
+  await expect.poll(work).toEqual([first]);
+  const timeline = [note(0x58, first), chapter(0x58, "done")];
+  give({ run_preview: undefined, timeline });
+  await expect.poll(work).toEqual([first, "读了 1 章", "正在处理…"]);
+  give({ run_preview: { work_notes: [second] }, timeline });
+  await expect.poll(work).toEqual([first, "读了 1 章", second]);
+  give({ run_preview: { work_notes: [second] }, timeline });
 
   await expect.poll(processing).toBe("正在处理…");
   expect({ work: work(), unexpected: workspace.server.unexpected })

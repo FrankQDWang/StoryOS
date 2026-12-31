@@ -36,7 +36,7 @@ pub(crate) const BOAT: &str = "小舟说，小舟靠岸了。";
 
 /// The script of one `propose_replacement` call with `pairs`.
 pub(crate) fn script(pairs: &Value) -> String {
-    let arguments = json!({"summary": "全书找到两种叫法。", "pairs": pairs, "note": null});
+    let arguments = json!({"summary": "全书找到两种叫法。", "pairs": pairs});
     format!("SCRIPT:propose_replacement {arguments}")
 }
 

@@ -1,0 +1,142 @@
+import { expect, it } from "vitest";
+import "../support/short-poll.ts";
+import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { sendMessage } from "./assistant-workspace.ts";
+import { frames } from "./frames.ts";
+
+// The text that the model writes beside its calls is the Work Note of the response (ADR 0172). Each test gives the
+// reads of the Run Watch in the order of the Server, and takes one sample in each animation frame.
+useArrivalWorkspace();
+
+const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
+const CALL = id(0x10f01);
+const DECISION = id(0x10f02);
+const TEXT = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
+const ANSWER = "第三章的等船写得太长，船夫的话可以只留两句，林舟的铜铃要早一点出现，这样读者会更快担心他。";
+const advisory = { kind: "advisory", decision_id: DECISION, selected: true, text: TEXT, continuation: { kind: "absent" } };
+
+const turn = () => document.querySelector("[data-assistant-current-run]");
+const notes = () => [...turn()?.querySelectorAll<HTMLElement>("[data-work-note]") ?? []];
+const answers = () => [...turn()?.querySelectorAll<HTMLElement>(".assistant-answer") ?? []];
+const length = () => notes()[0]?.textContent?.length ?? 0;
+const live = () => turn()?.querySelector(".work-live .work-text")?.textContent ?? null;
+
+/** One sample in each animation frame: the lines of the Work Notes, their texts, the answer texts, and the live line. */
+function eachFrame() {
+  const samples: Array<{ lines: HTMLElement[]; notes: string[]; answers: string[]; live: string | null }> = [];
+  let sampling = true;
+  const next = () => {
+    if (!sampling) return;
+    samples.push({ lines: notes(), notes: notes().map((line) => line.textContent ?? ""),
+      answers: answers().map((answer) => answer.textContent ?? ""), live: live() });
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+  return { samples, stop: async () => {
+    await frames(3);
+    sampling = false;
+  } };
+}
+
+/** True when a length of `lengths` is less than the one before it. */
+const falls = (lengths: readonly number[]) => lengths.some((length, at) => at > 0 && length < lengths[at - 1]!);
+
+// Rows 1 to 3 of issue 2752: the text grows, then a call of the response starts, then the call is stored.
+it("keeps one line that only grows from the first character of the text to the stored call", async () => {
+  const { workspace, give } = await sendMessage();
+  const sampled = eachFrame();
+  give({ run_preview: { work_notes: [TEXT.slice(0, 20)] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(3);
+  const line = notes()[0]!;
+  give({ run_preview: { work_notes: [TEXT.slice(0, 32)], change_texts: ["林舟把"] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(20);
+  give({ run_preview: { work_notes: [TEXT], change_texts: ["林舟把铜铃攥紧。"] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(32);
+  const atStore = length();
+  give({ run_preview: { change_texts: ["林舟把铜铃攥紧。"] }, timeline: [
+    { kind: "work_note", tool_call_id: CALL, text: TEXT },
+    { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
+  await expect.poll(() => notes()[0]?.getAttribute("aria-busy") ?? null).toBe(null);
+  await sampled.stop();
+  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.lines.length > 0));
+  const lengths = shown.map((sample) => sample.notes.join("").length);
+
+  expect({ start: lengths[0]! <= 3, atStore: atStore < TEXT.length, falls: falls(lengths),
+    lines: shown.every((sample) => sample.lines.length === 1 && sample.lines[0] === line),
+    answers: Math.max(...shown.map((sample) => sample.answers.length)), end: shown.at(-1)!.notes,
+    unexpected: workspace.server.unexpected })
+    .toEqual({ start: true, atStore: true, falls: false, lines: true, answers: 0, end: [TEXT], unexpected: [] });
+});
+
+// Row 7: the response is complete with no call, so its text is the answer. The Server stores the Decision, and then the
+// Run settles. In each frame the text shows one time, and it does not start again at the place of the answer.
+it("shows a text with no call at the place of the answer, and does not start it again", async () => {
+  const { workspace, give } = await sendMessage();
+  const sampled = eachFrame();
+  give({ run_preview: { work_notes: [TEXT] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
+  give({ status: "claimed", decision: advisory, run_preview: undefined });
+  await expect.poll(() => answers().length, { interval: 1 }).toBe(1);
+  await frames(3);
+  give({ status: "completed", results: [{ kind: "answer", decision_id: DECISION, text: TEXT }] });
+  await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await sampled.stop();
+  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.lines.length > 0));
+  const first = shown.findIndex((sample) => sample.answers.length > 0);
+
+  expect({ one: shown.every((sample) => sample.notes.length + sample.answers.length === 1),
+    falls: falls(shown.map((sample) => [...sample.notes, ...sample.answers].join("").length)),
+    whole: shown.slice(first).every((sample) => sample.answers[0] === TEXT), live: new Set(shown.map((sample) => sample.live)),
+    unexpected: workspace.server.unexpected })
+    .toEqual({ one: true, falls: false, whole: true, live: new Set([null]), unexpected: [] });
+});
+
+// Row 9: the model writes a text beside `finish`. The text goes when the call starts, and the answer grows.
+it("removes the text when finish starts, and then shows only the answer from its first character", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { work_notes: [TEXT] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
+  const sampled = eachFrame();
+  give({ run_preview: { answer_text: ANSWER.slice(0, 24) } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
+  give({ run_preview: { answer_text: ANSWER } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThan(30);
+  await sampled.stop();
+  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.answers.length > 0));
+  const lengths = shown.map((sample) => sample.answers.join("").length);
+
+  expect({ notes: Math.max(...shown.map((sample) => sample.notes.length)), start: lengths[0]! <= 3,
+    falls: falls(lengths), text: ANSWER.startsWith(shown.at(-1)!.answers[0]!), unexpected: workspace.server.unexpected })
+    .toEqual({ notes: 0, start: true, falls: false, text: true, unexpected: [] });
+});
+
+// Row 10: the Model Attempt fails while its text grows, and the text of the new attempt comes in one line.
+it("shows only the text of the new attempt after an attempt failed", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { work_notes: [TEXT] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
+  const sampled = eachFrame();
+  give({ run_preview: { work_notes: [ANSWER.slice(0, 4)] } });
+  give({ run_preview: { work_notes: [ANSWER] } });
+  // With no end of the text, its last characters show at the least rate.
+  await expect.poll(() => notes().map((line) => line.textContent), { timeout: 5000 }).toEqual([ANSWER]);
+  await sampled.stop();
+  const texts = sampled.samples.map((sample) => sample.notes);
+  const later = texts.slice(texts.findIndex(([text]) => text !== undefined && !TEXT.startsWith(text)));
+
+  expect({ lines: texts.every((shown) => shown.length === 1), later: later.every(([text]) => ANSWER.startsWith(text!)),
+    unexpected: workspace.server.unexpected }).toEqual({ lines: true, later: true, unexpected: [] });
+});
+
+// Row 11: 停止 shows the work as after its end, so the text whose call never came goes at the press.
+it("removes the text that grows at the press of 停止", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { work_notes: [TEXT] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
+  workspace.server.hold(`POST ${P}/agent-runs/${RUN}/cancel`);
+  document.querySelector<HTMLButtonElement>('[data-writing-assistant] button[aria-label="停止"]')!.click();
+  await expect.poll(live).toBe("正在停止…");
+
+  expect({ notes: notes().length, answers: answers().length, unexpected: workspace.server.unexpected })
+    .toEqual({ notes: 0, answers: 0, unexpected: [] });
+});

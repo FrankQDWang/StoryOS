@@ -15,7 +15,7 @@ use storyos_core::{NativeStreamItem, StreamItemState, ToolOperation};
 use crate::create_plan::{FakeCreate, assistant_item};
 
 const STREAM_PREVIEW_SCRIPT: &str = "SCRIPT:stream_preview";
-const STREAM_PREVIEW_ANSWER: &str = "I revise the passage and keep the narrator voice.";
+const STREAM_PREVIEW_NOTE: &str = "I revise the passage and keep the narrator voice.";
 
 /// Adds the message item of the script to `planned`, and returns the partial items that the
 /// fake commits first: none when the script does not apply.
@@ -29,7 +29,7 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
     let message = assistant_item(
         "msg_stream_preview",
         StreamItemState::Complete,
-        STREAM_PREVIEW_ANSWER,
+        STREAM_PREVIEW_NOTE,
     );
     let proposed = (planned.items.iter().rev())
         .find(|item| item.name.as_deref() == Some(ToolOperation::ProposeEdit.function_name()))
@@ -40,7 +40,7 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
     planned.items.insert(0, message.clone());
     once(NativeStreamItem {
         state: StreamItemState::Provisional,
-        text: Some(first_half(STREAM_PREVIEW_ANSWER)),
+        text: Some(first_half(STREAM_PREVIEW_NOTE)),
         ..message
     })
     .chain(proposed)

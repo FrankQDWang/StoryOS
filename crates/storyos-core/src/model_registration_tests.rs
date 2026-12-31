@@ -133,11 +133,11 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
             vec![
                 (revision("fa16"), &PROBE_FIXTURE_REGISTRATION),
                 (revision("fa32"), &HOST_FAKE_TOOL_LOOP_REGISTRATION),
-                (revision("fa41"), &AGENT_PLAN_REGISTRATION),
+                (revision("fa42"), &AGENT_PLAN_REGISTRATION),
             ],
             "doubao-seed-2-1-pro-260915",
             "豆包 Seed 2.1 Pro",
-            "storyos.volcengine-agent-plan.responses.create.v26",
+            "storyos.volcengine-agent-plan.responses.create.v27",
             "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
         )
     );

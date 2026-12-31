@@ -140,7 +140,7 @@ Memory index:\ncharacter\n1 林舟: 船夫。"}]}]),
             (
                 &json!(
                     "Ends your work on the request and gives your complete final answer in the \
-                     argument answer. A text that you write beside a function call is not given."
+                     argument answer. A text that you write beside this call is not given."
                 ),
                 &json!("The complete final answer, also a question that you must ask.")
             ),

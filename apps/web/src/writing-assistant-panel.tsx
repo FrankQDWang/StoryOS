@@ -690,12 +690,12 @@ export function WritingAssistantPanel({
                     history={false} closed={closedCards}
                     tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
-                : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
-                    when the Run settles (issue 2524). */}
+                : <>{/* The answer of a stored Decision is complete. It goes on from the place of its Run Preview (issue
+                    2524), and a text that was the Work Note until then shows at once (ADR 0172). */}
                   {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
                   {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
                     : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
-                      pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
+                      pace={answerPace(currentRun.run_id, answer, true)} />
                   // The results give the sentence of each Proposal of a read that has them.
                   : resultText(currentRun) === undefined
                     || (currentRun.decision.kind === "prose_change" && currentRun.results !== undefined) ? null
