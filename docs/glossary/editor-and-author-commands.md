@@ -56,5 +56,5 @@ The immediate author-facing editor view composed from one durable Server Snapsho
 _Avoid_: Optimistic authority, hidden pending state, network acknowledgement as domain truth
 
 **Arriving Chapter**:
-The Chapter that the author made, selected, or gets back with ⌘Z, on the page from that press until its editor is open, or until the page goes to another Chapter. The page shows it at once, a selected one from a copy in the memory of the tab. Its letters go into the Local Edit Journal at once ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
+The Chapter that the author made, selected, or gets back with ⌘Z, or the next one after a delete, on the page from that press until its editor is open, or until the page goes to another Chapter. The page shows it at once, a selected one from a copy in the memory of the tab. Its letters go into the Local Edit Journal at once ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
 _Avoid_: Current Chapter, provisional Chapter, preview Chapter

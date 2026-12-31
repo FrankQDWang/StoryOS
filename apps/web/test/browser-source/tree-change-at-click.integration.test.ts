@@ -150,11 +150,12 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
  * another tab that gives a conflict, and a command with the idempotency key of an applied one gets the stored answer. The
  * rename of the other tab has no tree revision of its own: it shows that a tree read came. With `holdIntent`, the
  * command of that number waits in place of the first one. A command that the page sends again waits no second time. With
- * `holdOpen`, the open of a new Chapter waits for `treeGate.release`.
+ * `holdOpen`, the open of a new Chapter waits for `treeGate.release`. With `readsNext`, the page can read Chapter B, which it shows at the
+ * confirm of the delete of the open one, and it is not there.
  */
 async function open(end: End = "applied",
   options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean;
-    holdIntent?: number; holdOpen?: boolean } = {}) {
+    holdIntent?: number; holdOpen?: boolean; readsNext?: boolean } = {}) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   let volumes: Volume[] = [
@@ -250,6 +251,9 @@ async function open(end: End = "applied",
     if (end === "unopened" && commanded && [`GET ${API}`, `GET ${API}/chapters/${CHAPTER_B}`].includes(route)) throw new TypeError("Failed to fetch");
     const response = await base(method, path);
     if (response !== undefined) return response;
+    if (options.readsNext === true && [`GET ${API}/chapters/${CHAPTER_B}`, `GET ${API}/chapters/${CHAPTER_B}/open-proposals`].includes(route)) {
+      return jsonResponse(NOT_FOUND, 404);
+    }
     unexpected.push(route);
     return jsonResponse(NOT_FOUND, 404);
   };
@@ -428,15 +432,15 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       await expect.poll(names).toEqual([after, after, after]);
     });
 
-  it("keeps the new name of the shown Chapter in the heading and the tab title during its delete, and after a refusal", async () => {
-    const page = await open("applied", { ends: ["applied", "refused"], holdIntent: 2 });
+  it("shows the next Chapter in the heading and the tab title during the delete of the shown one, and its new name after a refusal", async () => {
+    const page = await open("applied", { ends: ["applied", "refused"], holdIntent: 2, readsNext: true });
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
     await type(page, "New");
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "B", "C2"]], ["Volume B", []]]);
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-delete-chapter]");
     click(page.root, `[data-confirm-delete-chapter="${CHAPTER}"]`);
     await page.gate.reached;
-    expect(namesOf(page)).toEqual([undefined, "New", "New"]);
+    expect(namesOf(page)).toEqual([undefined, "B", "B"]);
     page.gate.release();
     await expect.poll(() => page.sentence()).toBe("无法删除章节。");
     expect(namesOf(page)).toEqual(["New", "New", "New"]);
@@ -573,7 +577,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
   });
 
   it("sends a delete after the end of the composition that is open at its click", async () => {
-    const page = await open("refused");
+    const page = await open("refused", { readsNext: true });
     const editor = page.root.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR)!;
     focusManuscriptEnd(editor, window);
     editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -588,7 +592,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
   });
 
   it("shows the blocked page, as before, when the open after an applied delete of the open Chapter fails", async () => {
-    const page = await open("unopened");
+    const page = await open("unopened", { readsNext: true });
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-delete-chapter]");
     click(page.root, `[data-confirm-delete-chapter="${CHAPTER}"]`);
     await page.gate.reached;
@@ -914,7 +918,7 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     await settles(page, outline);
     expect({ atPress, sentences: page.sentences() }).toEqual({ atPress: { outline, commands: 0 }, sentences: [] });
   });
-  it.each(ON_NEW.filter(({ name }) => name.startsWith("a delete")))("opens nothing after $name and the answer of its create", async ({ create, act }) => {
+  it.each(ON_NEW.filter(({ name }) => name === "a delete of the new Volume"))("opens nothing after $name and the answer of its create", async ({ create, act }) => {
     const page = await open();
     await action(`a create of a ${create}`).act(page);
     await page.gate.reached;

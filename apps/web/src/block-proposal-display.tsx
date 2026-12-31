@@ -13,14 +13,14 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
-import type { ChapterHistories } from "./chapter-edit-history.ts";
+import type { ChapterHistories, HistoryMove } from "./chapter-edit-history.ts";
 import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
-import { type DecisionEntry, type DecisionQueue, isDecision, isReplace, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
+import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isReplace, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
 import { changeOf, type DecidedChange, heldAs, textWith } from "./undone-decision.ts";
-import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
+import { latestUndo, type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
 import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
@@ -82,6 +82,8 @@ export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "in
   /** The open suggestions of its copy. */
   suggestions?: readonly BlockProposalInspect[] | undefined;
   editable?: boolean;
+  /** The Chapter whose delete shows it. */
+  left?: string | undefined;
   input?: ArrivalSink;
   place?: ManuscriptEditorProps["focusPlace"];
   /** Its own ones in the place of the ones of the view. */
@@ -90,7 +92,7 @@ export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "in
 
 export function ArrivingEditor({ arriving, historyControls, ...props }: { arriving: ArrivingView }
   & Pick<ManuscriptEditorProps, "onEditLimit" | "historyControls" | "presses" | "onFailure" | "heldBlocks" | "proposals" | "openCandidates"
-    | "onAcceptProposal" | "onRejectProposal" | "onWithdrawProposal" | "onCopyProposal" | "takesBack">) {
+    | "onAcceptProposal" | "onRejectProposal" | "onWithdrawProposal" | "onCopyProposal" | "takesPress" | "canRedo">) {
   return <ManuscriptEditor {...props} blocks={arriving.blocks} editable={arriving.editable === true} arrival={arriving.input}
     historyControls={arriving.controls ?? historyControls} initialSelection={arriving.initialSelection}
     keptCaret={arriving.keptCaret} lastPlace={arriving.lastPlace} focusPlace={arriving.place} marksLanding={false}
@@ -99,7 +101,7 @@ export function ArrivingEditor({ arriving, historyControls, ...props }: { arrivi
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  installs, onAccepted, pageLeft, checkText, onSuggestionsChange, suggestions, onSuggestionsRead, onSuggestionsDrop, onNotSent, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, onFocusSettled, arriving,
+  installs, onAccepted, pageLeft, checkText, onSuggestionsChange, suggestions, onSuggestionsRead, onSuggestionsDrop, onNotSent, sentenceStore, shownWork, decisions, onDecisionPress, onUndoPress, onUndoShows, onUndoGone, onUndoTree, onUndoOpens, onUndoMoved, startSuggestionRead, onSuggestionReads, onFocusSettled, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -146,6 +148,8 @@ export function BlockProposalDisplay({
   onDecisionPress?: ((chapterId: string, decision: readonly string[]) => void) | undefined;
   onUndoPress?: UndoView["onPress"] | undefined;
   onUndoShows?: UndoView["onShows"] | undefined;
+  /** ⇧⌘Z took a ⌘Z away. `opened` is the Chapter that the Server opened after the act of that one. */
+  onUndoGone?: ((opened: string | undefined) => void) | undefined;
   onUndoTree?: UndoView["onTree"] | undefined;
   onUndoOpens?: UndoView["onOpens"] | undefined;
   onUndoMoved?: UndoView["onMoved"] | undefined;
@@ -1017,16 +1021,42 @@ export function BlockProposalDisplay({
       await decisionFailed(act, { failure: "no_answer", answers: false });
     }
   };
-  /** ⌘Z in the Arriving Chapter takes back the latest act, a decision with no command yet. `after` is the place of the latest letter. */
-  const takesBack = (after: number): boolean => {
+  /** The ⌘Z that ⇧⌘Z in the Arriving Chapter takes away. `step` is the place of the next step of its text. */
+  const redoes = (step = Infinity): UndoEntry | undefined => {
+    const last = latestUndo(undosOf(decisions.snapshot().entries), histories?.of(chapterId).acts.last ?? 0);
+    return last !== undefined && last.out !== true && last.at <= step ? last : undefined;
+  };
+  /**
+   * A press in the Arriving Chapter. ⌘Z takes back the latest act: the delete that shows it, or a decision with no command yet.
+   * ⇧⌘Z takes a ⌘Z away. `step` is the place of the next step of its text, which its editor does.
+   */
+  const takesPress = (move: HistoryMove, step: number | undefined, pressed: Element | null): boolean => {
     const { entries: now } = decisions.snapshot();
-    const last = openWorks(now, undosOf(now)).at(-1);
-    if (last === undefined || !isDecision(last) || last.phase !== "waits" || last.act.chapterId !== arriving?.chapterId || last.place < after) return false;
-    decisions.dropDecision(last.key, "gone");
+    const acts = histories?.of(chapterId).acts;
+    if (move === "redo") {
+      const undone = redoes(step);
+      if (undone === undefined) return false;
+      onUndoPress?.();
+      const leaves = acts?.of(undone.action)?.leaves;
+      decisions.dropUndo(undone.key, "gone");
+      onUndoGone?.(typeof leaves === "string" ? leaves : undefined);
+      return true;
+    }
+    const entry = openWorks(now, undosOf(now)).at(-1);
+    const act = entry === undefined ? acts?.latest(chapterId, new Set(undosOf(now).map(({ action }) => action)), Infinity) : undefined;
+    const last = entry ?? act;
+    if (last === undefined || last.place < (step ?? 0)) return false;
+    const deleted = act !== undefined ? act.deleted : isCommand(entry!) && entry.act.kind === "delete" ? entry.act.target : undefined;
+    if (deleted !== undefined && deleted === arriving?.left) {
+      undo.takesBack(entry === undefined ? { act: act! } : { entry }, pressed);
+      return true;
+    }
+    if (entry === undefined || !isDecision(entry) || entry.phase !== "waits" || entry.act.chapterId !== arriving?.chapterId) return false;
+    decisions.dropDecision(entry.key, "gone");
     return true;
   };
   const undoEditor = useRef<UndoEditor>(null);
-  const undo = useAuthorUndo({ queue: decisions, projectId: scope.project_id, chapterId, history: histories?.of(chapterId),
+  const undo = useAuthorUndo({ queue: decisions, projectId: scope.project_id, chapterId, left: arriving?.left, history: histories?.of(chapterId),
     writing: editorProps.writing, workspace: editorProps.persistWorkspace, shownWork, editor: undoEditor, openCandidates,
     baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
     // A card that shows from the press of a waiting ⌘Z is not open at the Server.
@@ -1111,7 +1141,7 @@ export function BlockProposalDisplay({
       <>
         <ArrivingEditor key={arriving.key} arriving={arriving} onEditLimit={editorProps.onEditLimit}
           proposals={arrivingCards} openCandidates={openCandidatesOf(arriving.suggestions ?? [], arrivingPage)}
-          takesBack={takesBack}
+          takesPress={takesPress} canRedo={redoes() !== undefined}
           onAcceptProposal={(target) => { decide("accept", target); }} onRejectProposal={(target) => { decide("reject", target); }}
           onWithdrawProposal={(target) => { decide("withdraw", target); }} onCopyProposal={copyDisplayed}
           historyControls={editorProps.historyControls} presses={histories?.presses}

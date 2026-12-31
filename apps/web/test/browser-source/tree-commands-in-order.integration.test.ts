@@ -124,7 +124,7 @@ it("does not open a new Chapter that the author deleted before its answer", asyn
   await rests();
   await frames(20);
   expect({ requests: workspace.server.requests.filter((name) => name.includes(id)), switches: workspace.server.switches, title: workspace.shown().title, page: page() })
-    .toEqual({ requests: [deletes(id)], switches: [], title: "Chapter A", page: { volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: [] } });
+    .toEqual({ requests: [deletes(id)], switches: [[CHAPTER, CHAPTER_C]], title: "Chapter C", page: { volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: [] } });
 });
 
 it.each(["before", "after"])("goes to the Chapter of a click during the open of a new Chapter: %s the next new Chapter lands", async (order) => {

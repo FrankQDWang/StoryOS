@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, REPLACE, SWITCH, UNDO, searchMatch } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, REPLACE, SWITCH, UNDO, searchMatch } from "./chapter-arrival-harness.ts";
 import { ONE, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
@@ -12,6 +12,7 @@ import { body, count, eachFrame, end, opens, redo, rests, serverText, start, und
 // 全部替换 of the search (issue 2653). The paragraph `BLOCK` of Chapter A has the open suggestion of `start`.
 useDecisionPage();
 
+const DELETE = `DELETE ${P}/chapters/${CHAPTER}`;
 const TEXT = "Base\n林舟来了\nThird";
 const CHANGED = "Base\n林晚来了\nThird";
 /** Chapter A has a match in its second paragraph, and Chapter B two matches. The search reads the texts of the Server. */
@@ -260,6 +261,25 @@ it("shows no old word in a Chapter that opens during the act, and takes the act 
   await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual(["林舟和林舟", TEXT]);
   await opens(workspace, "Chapter A");
   expect(body(workspace)).toBe(TEXT);
+});
+
+it("waits for the open of the next Chapter after a delete of the open one, and keeps the deleted text", async () => {
+  const workspace = await start(ONE, (server) => { named()(server); server.deleteChapter = true; });
+  const { server } = workspace;
+  await writes(workspace);
+  server.hold(DELETE);
+  await click(`[data-chapter-menu="${CHAPTER}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(() => [workspace.shown().title, server.isHeld(DELETE), all()?.disabled]).toEqual(["Chapter B", true, true]);
+  server.release(DELETE);
+  await workspace.opened("Chapter B");
+  await rests(workspace);
+  await press();
+  await expect.poll(() => [body(workspace), server.texts[CHAPTER_B]!.body, status()]).toEqual(["林晚和林晚", "林晚和林晚", "已替换 2 处。"]);
+  await undo();
+  await expect.poll(() => [body(workspace), server.texts[CHAPTER_B]!.body]).toEqual(["林舟和林舟", "林舟和林舟"]);
+  expect([server.texts[CHAPTER], workspace.shown().alert]).toEqual([undefined, undefined]);
 });
 
 it("shows the earlier text and one sentence when the act gets no answer, and the next press goes", async () => {

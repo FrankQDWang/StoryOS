@@ -72,6 +72,8 @@ export interface ServerAct {
   readonly opens?: string | undefined;
   /** 全部替换 (`UndoEntry.ofReplace`). */
   readonly ofReplace?: boolean | undefined;
+  /** The Chapter that the command deleted. */
+  readonly deleted?: string | undefined;
   /** The names of a decision (`decisionNames`). */
   readonly decision?: readonly string[] | undefined;
 }
@@ -107,7 +109,8 @@ export class ServerActs {
   }
   /** Adds an applied command of the tree. */
   addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
-    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace" });
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace",
+      deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
   at(place: number): ServerAct | undefined { return this.#acts.find((act) => act.place === place); }

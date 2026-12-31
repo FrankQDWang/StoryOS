@@ -243,15 +243,16 @@ it("takes the new Chapter back after its answer when no letter is left in it", a
   expect([count(workspace, UNDO), workspace.server.texts[CHAPTER]!.body, recovery()]).toEqual([1, "Basex", NONE]);
 });
 
-it("puts the letters into the list, and shows the open Chapter at once, when the author deletes the new Chapter", async () => {
+it("puts the letters into the list, and shows the next Chapter at once, when the author deletes the new Chapter", async () => {
   const workspace = await open();
   await creates(workspace);
   await userEvent.keyboard("new");
   await deletes(lastRow());
-  expect([workspace.shown().title, chapters()]).toEqual(["Chapter A", TREE]);
+  expect([workspace.shown().title, chapters()]).toEqual(["Chapter C", TREE]);
   workspace.server.release(CREATE);
   await expect.poll(recovery).toEqual({ texts: ["new"], removed: true });
-  expect([workspace.server.switches, workspace.server.editRequests]).toEqual([[], []]);
+  await workspace.opened("Chapter C");
+  expect([workspace.server.switches, workspace.server.editRequests]).toEqual([[[CHAPTER, CHAPTER_C]], []]);
 });
 
 it("opens the second of two new Chapters after the first one has its letters, and takes letters in it at once", async () => {
@@ -519,7 +520,7 @@ it("puts the letters into the list when another tab deleted the new Chapter befo
   await expect.poll(recovery).toEqual({ texts: ["new"], removed: true });
 });
 
-it.each([["with no new Chapter", false], ["with a new Chapter", true]])("goes to a clicked Chapter at the end of a delete, %s", async (_name, isNew) => {
+it.each([["with no new Chapter", false], ["with a new Chapter", true]])("shows a clicked Chapter at once during a delete, and opens it after the delete, %s", async (_name, isNew) => {
   const workspace = await open();
   const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
   workspace.server.hold(remove);
@@ -528,7 +529,7 @@ it.each([["with no new Chapter", false], ["with a new Chapter", true]])("goes to
   if (isNew) await presses();
   await userEvent.click(workspace.button(CHAPTER_B));
   await frames(5);
-  expect(workspace.shown().title).toBe(isNew ? "New" : "Chapter A");
+  expect(workspace.shown().title).toBe("Chapter B");
   workspace.server.release(remove);
   await workspace.opened("Chapter B");
   await expect.poll(() => element("[aria-busy]")).toBeNull();
