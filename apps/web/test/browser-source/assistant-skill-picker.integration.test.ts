@@ -885,7 +885,8 @@ it.each([
   const names = [CHECK, PLAN].slice(0, skills).map(({ description }) => description.split("：")[0]!);
   const labels = [...references ? [REFERENCE_LABEL] : [], ...names];
   expect({ creates: sentCreates(panel.posts), sent, reloaded: [panel.view().current, panel.exchange().message] }).toEqual({
-    creates: [[names.join("、"), [CHECK, PLAN].slice(0, skills).map(({ reference: package_ }) => package_),
+    // The Server gives the Skills of a message in the order of their package names, and the text has this order.
+    creates: [[(skills === 1 ? names : [names[1], names[0]]).join("、"), [CHECK, PLAN].slice(0, skills).map(({ reference: package_ }) => package_),
       references ? "selection_references" : "current_chapter"]],
     sent: { text: "", chips: [], labels, message: null }, reloaded: [labels, null] });
 });

@@ -85,8 +85,8 @@ function editOf(editor: Editor, id: string, kind: BlockEditKind) {
  * `blockEdit`, the rule of the keys, so it is the same Author Edit with the same Undo step. A control whose edit has no
  * effect, or names a Block with an open candidate, is disabled and stays.
  */
-function BlockControls({ editor, block: { node }, count, onClose }: {
-  editor: Editor; block: Block; count: ReactNode; onClose: () => void }) {
+function BlockControls({ editor, block: { node }, count, giveText, onClose }: {
+  editor: Editor; block: Block; count: ReactNode; giveText: () => void; onClose: () => void }) {
   const id = node.attrs.id as string;
   const can = (kind: BlockEditKind) => editOf(editor, id, kind) !== undefined;
   const run = (kind: BlockEditKind) => {
@@ -103,6 +103,8 @@ function BlockControls({ editor, block: { node }, count, onClose }: {
       onClick={() => { if (!pressed) run(kind); }}>{symbol}</SymbolButton>;
   const act = (name: string, kind: BlockEditKind, symbol: ReactNode) =>
     <button type="button" className="menu-row" data-paragraph-action={kind} disabled={!can(kind)} onClick={() => {
+      // The reference of the text follows only an edit that comes after it.
+      giveText();
       run(kind);
       onClose();
       editor.view.focus();
@@ -173,12 +175,15 @@ export function TextCard({ editor, source, tracked, target, label, focused = fal
     field()?.focus();
     field()?.setSelectionRange(...given.field);
   }, []);
-  useEffect(() => () => {
+  /** Gives the text of the field with the references to the composer. */
+  const giveText = () => {
     const { text: typed, entries: references, source: at } = latest.current;
     if (at === undefined || typed.trim() === "") return;
+    latest.current.text = "";
     addFittingReferences(at.scope, references, tracked);
     keepCardText(at.scope, typed);
-  }, []);
+  };
+  useEffect(() => giveText, []);
   // An edit, a candidate, and a new default of the Project change what the controls of the Block show and permit.
   const [, readAgain] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
@@ -187,7 +192,7 @@ export function TextCard({ editor, source, tracked, target, label, focused = fal
       if (event.target !== dom || !latest.current.inView) return;
       if (event.key === "Escape") latest.current.onClose();
       else if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-        // Tab goes into the card before the controls of a candidate in the editor.
+        // Tab goes into the card before the controls of a candidate in the editor, and it changes no first line.
         const first = card.current?.querySelector<HTMLElement>(CONTROLS);
         if (first == null) return;
         event.preventDefault();
@@ -195,10 +200,10 @@ export function TextCard({ editor, source, tracked, target, label, focused = fal
       }
     };
     editor.on("transaction", readAgain);
-    dom.addEventListener("keydown", keys);
+    dom.addEventListener("keydown", keys, true);
     return () => {
       editor.off("transaction", readAgain);
-      dom.removeEventListener("keydown", keys);
+      dom.removeEventListener("keydown", keys, true);
     };
   }, [editor]);
 
@@ -248,7 +253,7 @@ export function TextCard({ editor, source, tracked, target, label, focused = fal
     // A press on the card keeps the focus and the selection in the editor. Only the field takes the focus.
     onMouseDown={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}>
     {block === undefined ? <div className="menu-group text-card-kinds">{count}</div>
-      : <BlockControls editor={editor} block={block} count={count} onClose={onClose} />}
+      : <BlockControls editor={editor} block={block} count={count} giveText={giveText} onClose={onClose} />}
     {entries.length === 0 ? null : <>
       <div className="menu-group">
         <button type="button" className="menu-row" data-add-selection-reference="" disabled={!draftCanAdd(draft, references)}

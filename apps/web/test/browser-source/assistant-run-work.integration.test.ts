@@ -610,7 +610,7 @@ it("shows the Work Note of the Run Preview above its paced answer text", async (
   give({ run_preview: { answer_text: text, work_notes: [said] } });
   const shown = () => turn()!.querySelector<HTMLElement>(".assistant-run-preview-answer");
   await expect.poll(() => shown()?.textContent).toBe(text);
-  const note = turn()!.querySelector("[data-assistant-work] > p.work-say")!;
+  const note = turn()!.querySelector("[data-assistant-work] > .work-say")!;
 
   expect({ work: work(), above: Boolean(note.compareDocumentPosition(shown()!) & Node.DOCUMENT_POSITION_FOLLOWING) })
     .toEqual({ work: [said], above: true });

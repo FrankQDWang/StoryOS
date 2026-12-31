@@ -9,7 +9,7 @@ import { clearDraftReferences, draftEntries } from "../../src/selection-referenc
 import { useWorkspaceColumns, type WorkspaceColumns } from "../../src/workspace-columns.ts";
 import "../support/short-poll.ts";
 import { CHAPTER_B, P, openWorkspace } from "./chapter-arrival-harness.ts";
-import { SCOPE, click, element, useDecisionPage } from "./decision-page.ts";
+import { FIRST_PART, ONE, SCOPE, askNewVersion, cards, click, element, suggest, useDecisionPage } from "./decision-page.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -162,6 +162,29 @@ it.each([
   expect([state(), document.activeElement === button()]).toEqual([ONLY_TEXT, true]);
   await userEvent.click(button());
   expect(state()).toEqual(USUAL);
+});
+
+it("opens nothing when the assistant works, proposes a change, and ends, and the candidate takes 接受", async () => {
+  const workspace = await start((server) => {
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: [{ manuscript_block_id: BLOCK, text: "Base" }] };
+    suggest(server, ONE);
+  });
+  const { server } = workspace;
+  await expect.poll(cards).toEqual([FIRST_PART.operation_id]);
+  const answers = await askNewVersion(workspace);
+  await enter();
+  const states: Record<string, unknown> = {};
+  server.run = { ...server.run!, run_preview: { answer_text: "我先看渡口。", change_texts: ["短一点。"] } };
+  server.watch.last.send(server.run);
+  await expect.poll(() => element("[data-run-preview-change]")?.textContent).toBe("短一点。");
+  states.works = state();
+  await answers("Shorter.");
+  await expect.poll(() => element(".block-proposal-text")?.textContent).toBe("Shorter.");
+  states.ends = state();
+  await click("[data-proposal-accept]");
+  await expect.poll(() => manuscript().querySelector(":scope > p")?.textContent).toBe("Shorter.");
+  states.accepts = state();
+  expect(states).toEqual({ works: ONLY_TEXT, ends: ONLY_TEXT, accepts: ONLY_TEXT });
 });
 
 it("gives back the columns that showed before, and the assistant that opened in the mode", async () => {

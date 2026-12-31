@@ -4,7 +4,7 @@ import type {
   AgentRunSteeringInspect, SkillCatalogEntry, ToolUseInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import { InkedText } from "./answer-text.tsx";
+import { type AnswerPace, InkedText, useTextBlocks } from "./answer-text.tsx";
 import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { shownPreview } from "./assistant-run-preview.ts";
 import { usePacedText } from "./paced-text.ts";
@@ -140,15 +140,10 @@ function controlOf(element: HTMLElement): string | undefined {
   return assistantSubrun === undefined ? undefined : `[data-assistant-subrun="${CSS.escape(assistantSubrun)}"]`;
 }
 
-/** The pacing of a Work Note: its key, the Run of the key, and `ended` when the note is complete. */
-type NotePace = { key: string; group: string; ended: boolean };
-
-/** A Work Note, paced as the answer text. */
-function NoteLine({ element: Line, text, pace }: { element: "p" | "li"; text: string; pace: NotePace }) {
-  const shown = usePacedText(pace.key, text, text.length, pace.ended, pace.group);
-  return <Line className="work-say" data-work-note="" aria-busy={shown.busy ? true : undefined}>
-    <InkedText text={text} shown={shown} />
-  </Line>;
+/** A Work Note, with the blocks and the pace of an answer: until its end, a complete answer with no call is a Work Note. */
+function NoteLine({ element: Line, text, pace }: { element: "div" | "li"; text: string; pace: AnswerPace }) {
+  const { blocks, busy } = useTextBlocks(text, pace);
+  return <Line className="work-say text-blocks" data-work-note="" aria-busy={busy ? true : undefined}>{blocks}</Line>;
 }
 
 /** The step of a change that the model writes, for its live line. */
@@ -183,7 +178,7 @@ function ChangeLine({ texts, startedAt, paceKey, group }: { texts: readonly stri
 /** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
 function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: {
   group: WorkGroup;
-  notePace: (note: WorkNote) => NotePace;
+  notePace: (note: WorkNote) => AnswerPace;
   id: string;
   /** The identity of the line of the group, which names the list. */
   line: string;
@@ -221,7 +216,7 @@ type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
 /** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
 function Group({ group, label, live, startedAt, open, steps, notePace, onToggle, onSubrun }: {
   group: WorkGroup;
-  notePace: (note: WorkNote) => NotePace;
+  notePace: (note: WorkNote) => AnswerPace;
   label: string;
   live: WorkStep | undefined;
   startedAt: string | undefined;
@@ -319,9 +314,9 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
   const { stored: storedCount, texts: noteTexts } = runNotes(run);
   const previewNotes = asEnded ? [] : noteTexts.slice(storedCount);
   const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
-  const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
+  const notePace = (at: number, ended: boolean): AnswerPace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
   const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
-  const noteLine = (text: string, pace: NotePace) => <NoteLine key={pace.key} element="p" text={text} pace={pace} />;
+  const noteLine = (text: string, pace: AnswerPace) => <NoteLine key={pace.key} element="div" text={text} pace={pace} />;
   if (parts.length === 0 && !processingLine && previewNotes.length === 0 && changes.length === 0) return null;
   const last = groups.at(-1);
   const partLine = (part: WorkPart) => part.kind === "input"

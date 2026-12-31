@@ -1,30 +1,33 @@
-/* The blocks of an answer of the model. A line feed in a block is a line break. */
-.assistant-answer { font-size: var(--text-14); line-height: 1.75; white-space: pre-wrap; }
+.assistant-answer { font-size: var(--text-14); line-height: 1.75; }
+/* The blocks of an answer of the model and of a Work Note. A line feed in a block is a line break. */
+.text-blocks { white-space: pre-wrap; }
 /* `:where` keeps the reset below the gap rule. */
-.assistant-answer :where(p, ul, ol, blockquote) { margin: 0; }
-.assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
-.assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
-.assistant-answer li + li { margin-top: .45em; }
-.assistant-answer blockquote {
+.text-blocks :where(p, ul, ol, blockquote) { margin: 0; }
+.text-blocks > * + *, .text-blocks blockquote > * + * { margin-top: 0.6em; }
+.text-blocks ul, .text-blocks ol { padding-left: 1.4em; }
+/* The steps of a Run are a list too, and the points of a list in a list are hollow. */
+.text-blocks > ul { list-style-type: disc; }
+.text-blocks li + li { margin-top: .45em; }
+.text-blocks blockquote {
   padding-left: 0.8em; border-left: 3px solid var(--line-strong); color: var(--muted);
 }
 /* Inline code, a link, and a table, in the forms of sample 13 (docs/design/ui-standards.md, "Writing assistant"). */
-.assistant-answer code {
+.text-blocks code {
   padding: 2px 5px; border-radius: var(--radius-4); background: var(--fill); font-family: var(--font-ui);
   font-size: var(--text-12);
 }
-.assistant-answer a {
+.text-blocks a {
   color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px;
 }
-.assistant-answer-table { overflow-x: auto; }
-.assistant-answer table { width: 100%; border-collapse: collapse; white-space: normal; line-height: 20px; }
-.assistant-answer th {
+.text-blocks-table { overflow-x: auto; }
+.text-blocks table { width: 100%; border-collapse: collapse; white-space: normal; line-height: 20px; }
+.text-blocks th {
   padding: 0 12px 5px 0; border-bottom: 1px solid var(--line-strong); color: var(--muted); font-size: var(--text-12);
   font-weight: 400; text-align: left; white-space: nowrap;
 }
-.assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line-strong); vertical-align: top; }
-.assistant-answer :is(th, td):last-child { padding-right: 0; }
-.assistant-answer tr:last-child td { border-bottom: 0; }
+.text-blocks td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line-strong); vertical-align: top; }
+.text-blocks :is(th, td):last-child { padding-right: 0; }
+.text-blocks tr:last-child td { border-bottom: 0; }
 /* The fade of the characters of one release of a text that grows. Only the opacity changes: a transform
    changes the line breaks of Chinese text. */
 .answer-ink { animation: answer-ink 180ms ease-out both; }
