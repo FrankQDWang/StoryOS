@@ -16,12 +16,12 @@ export interface FirstLineSetting {
 }
 
 const CHOICES: readonly { value: FirstLine; label: string }[] = [
-  { value: "indented", label: "空两格" },
-  { value: "flush", label: "顶格" },
+  { value: "indented", label: "紧凑" },
+  { value: "flush", label: "舒展" },
 ];
 
 /**
- * The section 正文 of the settings card: the default first line of the paragraphs of the Project (ADR 0126). A press
+ * The section 正文 of the settings card: the paragraph layout of the Project, which is its default first line (ADR 0126). A press
  * shows in the manuscript at the click; a failure shows the earlier choice and a sentence here. The section tells the
  * card the wait and the end of a change, as 项目指令 does for a save.
  */
@@ -42,8 +42,8 @@ export function BodyTextSection({ firstLine, onCommand }: SettingsSectionProps) 
       <h2 id="body-text-heading">正文</h2>
       <div className="settings-row">
         <div>
-          <h3 id="paragraph-first-line-heading">段落首行</h3>
-          <p className="settings-hint">用于这本书的所有段落。你单独改过的段落不变。</p>
+          <h3 id="paragraph-first-line-heading">段落排版</h3>
+          <p className="settings-hint">紧凑：首行空两格，段距小。舒展：顶格，段距大。你单独改过首行的段落不变。</p>
         </div>
         <div className="settings-choice" role="group" aria-labelledby="paragraph-first-line-heading">
           {CHOICES.map(({ value, label }) => (

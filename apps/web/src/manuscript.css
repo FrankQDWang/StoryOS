@@ -76,9 +76,11 @@
 
 .manuscript-editor ::selection { background: var(--selection); }
 
-/* A first-line indent of two characters and a gap of half a line. */
+/* The two paragraph layouts of a book: 紧凑 has an indent of two characters and a small gap, 舒展 has no indent and a large gap. */
+.manuscript-editor { --paragraph-gap: .3em; }
+.manuscript-editor[data-paragraph-first-line="flush"] { --paragraph-gap: 1em; }
 .manuscript-editor > p {
-  margin-bottom: 1em;
+  margin-bottom: var(--paragraph-gap);
   text-indent: 2em;
 }
 
@@ -98,7 +100,7 @@
 .manuscript-editor[data-paragraph-first-line="flush"] .block-proposal[data-first-line="indented"] .block-proposal-text::before { margin-left: 2em; content: ""; }
 
 /* The border of two lines: the last line box of a paragraph also has the space after it, and the text keeps its place. */
-.manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + 1em); content: ""; vertical-align: top; }
+.manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + var(--paragraph-gap)); content: ""; vertical-align: top; }
 
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;

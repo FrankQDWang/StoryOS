@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
 STANDARD = "docs/design/ui-standards.md"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-panel-width",
-                     "--tree-width"}
+                     "--paragraph-gap", "--tree-width"}
 PLACE_NAMES = {"left", "top", "right", "bottom", "inset", "width", "height", "minWidth", "maxWidth", "minHeight",
                "maxHeight", "transform", "visibility", "zIndex"}
 # The CSS names of the place names, for `setProperty` and `removeProperty`.
