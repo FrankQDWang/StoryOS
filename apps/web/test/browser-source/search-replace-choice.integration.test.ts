@@ -8,7 +8,7 @@ import { ONE, click, element, lostAnswer, useDecisionPage, type Workspace } from
 import { drawer, foot, placeButton, PLACES, presses } from "./replacement-page.ts";
 import { CHAPTER } from "./scenario.ts";
 import { named, rows } from "./search-manuscript-page.ts";
-import { body, count, end, rests, serverText, start, undo } from "./undo-decision-page.ts";
+import { body, count, end, opens, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
 // 换 and 不换 for one place of the search of the author (issue 2744, points 2, 3, 4, and 7 of the drawer).
 useDecisionPage();
@@ -62,6 +62,20 @@ it("changes the other places in one act, and one ⌘Z gives the text and the cho
   await expect.poll(labels).toEqual([["替换 2 处", true]]);
   await showMatches(workspace.root);
   expect(sides()).toEqual(["change", "keep", "keep", "change"]);
+});
+
+it("shows at ⌘Z in another Chapter the text from before an act that kept a match (S5 and S6)", async () => {
+  const workspace = await drawn();
+  await presses(2, "不换");
+  await userEvent.click(all()!);
+  await rests(workspace);
+  await opens(workspace, "Chapter B");
+  expect(body(workspace)).toBe("林舟和林晚");
+  workspace.server.hold(UNDO);
+  await undo();
+  expect([body(workspace), workspace.footer()]).toEqual([OTHER, ""]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => texts(workspace)).toEqual([TEXT, OTHER]);
 });
 
 it("keeps each place of a paragraph that the author edits after 不换, before and after its save (S7)", async () => {
@@ -127,6 +141,22 @@ it("ends the choices with the search, and keeps them while the drawer closes (S1
   await searchManuscriptFor(workspace.root, "林舟");
   await expect.poll(sides).toEqual(["change", "change", "change", "change"]);
   expect(labels()[0]).toEqual(["全部替换", true]);
+});
+
+it("opens the drawer again at the place that the author opened last (S11)", async () => {
+  await drawn(named("Base", "林舟。".repeat(60)));
+  const { replacementPlace: key } = document.querySelectorAll<HTMLElement>("[data-replacement-place]")[40]!.dataset;
+  const opened = () => element(`[data-replacement-place="${key}"] .replacement-sentence`)!;
+  const inView = () => {
+    const [row, list] = [opened(), element("[data-replacement-list]")!].map((each) => each.getBoundingClientRect()) as [DOMRect, DOMRect];
+    return row.top >= list.top && row.bottom <= list.bottom;
+  };
+  expect(inView()).toBe(false);
+  await userEvent.click(opened());
+  expect(drawer()).toBeNull();
+  await click("[data-search-each]");
+  await expect.poll(() => element("[data-replacement-list]")).not.toBeNull();
+  await expect.poll(inView).toBe(true);
 });
 
 it("shows a place in the manuscript, and has its keys (S11, S12, and S14)", async () => {

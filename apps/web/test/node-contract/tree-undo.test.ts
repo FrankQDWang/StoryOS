@@ -57,6 +57,12 @@ describe("the undo of a command of the tree", () => {
     expect(rows(kindOf(act).undone(tree("V:a", "W:w"), act)!(tree("V:", "W:w a")))).toEqual(["V:a", "W:w"]);
   });
 
+  it("gives a Chapter back also when the Chapter that it went before is gone", () => {
+    const act: AuthorAct = { kind: "move-to-volume", target: "a", volumeId: "W", before: "w" };
+    expect(rows(kindOf(act).undone(tree("V:a b", "W:w x"), act)!(tree("V:b", "W:a x")))).toEqual(["V:a b", "W:x"]);
+    expect(rows(kindOf(act).undone(tree("V:a b", "W:w x"), act)!(tree("V:b", "W:w a x")))).toEqual(["V:a b", "W:w x"]);
+  });
+
   it.each<[string, string, string[]]>([
     ["the prior Volume of a move", "a move of a middle Chapter to another Volume", ["U:b", "W:"]],
     ["the neighbour of a move to another Volume", "a move of a middle Chapter to another Volume", ["U:b", "V:a", "W:"]],

@@ -11,8 +11,8 @@ pub struct RunPreview {
     /// The text of each started `candidate_text` of each `propose_edit` call by the rule of ADR
     /// 0109, in call order, with no empty lines, as its candidate.
     pub change_texts: Option<Vec<String>>,
-    /// The started Work Note of each function call that is not stored, in the order of the calls
-    /// (ADR 0144, issue 2524). A call with no note gives none.
+    /// The started Work Note of the first function call, when that call is not stored (ADR 0144,
+    /// issue 2524).
     pub work_notes: Option<Vec<String>>,
 }
 
@@ -36,7 +36,7 @@ impl RunPreview {
     /// by the answer rule of the UI standards, and the Decision of the read does not give it (issue
     /// 2524). It also gives the change texts of each `propose_edit` call that is not resolved, in
     /// call order (ADR 0109), because the results give the Proposal of a call that settled, and the
-    /// Work Note of each function call in call order that is not stored, because the Run Timeline
+    /// Work Note of the first function call when it is not stored, because the Run Timeline
     /// gives the note of a stored call (ADR 0144). No reasoning summary, no refusal, no JSON
     /// syntax, and no other Tool arguments. `None` when no text is there.
     pub fn of_attempt(
@@ -73,11 +73,12 @@ impl RunPreview {
             .map(|text| crate::accept_proposal::without_empty_lines(&text))
             .collect();
         let work_notes: Vec<String> = (items.iter())
-            .filter(is_function_call)
+            .find(is_function_call)
+            .into_iter()
             .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
             .filter_map(|item| item.arguments.as_deref())
             .filter_map(crate::propose_edit_preview::started_note)
-            .filter(|note| !note.trim().is_empty())
+            .filter_map(crate::work_note::work_note)
             .collect();
         let has_text = !answer_text.is_empty()
             || change_texts.iter().any(|text| !text.is_empty())

@@ -23,13 +23,16 @@ pub const PROPOSE_REPLACEMENT_TOOL_SPEC: ToolSpec = ToolSpec {
 };
 
 /// The result of an accepted call.
-pub const REPLACEMENT_WAITS_RESULT: &str = "StoryOS shows the replacement to the author, and it \
-waits for the decision of the author. The manuscript has no change yet.";
+pub const REPLACEMENT_WAITS_RESULT: &str = "StoryOS shows your summary and the card to the \
+author, and the replacement waits for the decision of the author. The manuscript has no change yet. \
+Your summary is the answer: call finish with an empty answer. Give an answer only when the author \
+also asked for something else.";
 
 pub(crate) const DESCRIPTION: &str = "Proposes to replace words in the whole manuscript, for \
 example a new name of a character. It changes nothing: the author sees one card and decides. Use \
-it when the same words change in many places. Use propose_edit when the wording of a paragraph \
-changes.";
+it each time a name, a title, or other words change to new words in more than one paragraph, also \
+when some of the places stay. Use propose_edit when the author asks you to write sentences in \
+another way.";
 
 /// One match of the old text of a pair, as the model names it: the Block, and the number of the match in
 /// the Block. Without a number it is each match in the Block.
@@ -106,7 +109,8 @@ pub(crate) fn parameters() -> Value {
             ),
             "pairs": {
                 "type": "array",
-                "description": "One item for each name or word that changes.",
+                "description": "One item for the words that the author named, and one for each \
+                                other name of the same person or thing.",
                 "items": {
                     "type": "object",
                     "properties": {

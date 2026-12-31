@@ -19,9 +19,14 @@ pub(crate) fn declaration() -> Value {
     json!({"type": ["string", "null"], "description": DESCRIPTION})
 }
 
+/// The Work Note of the text of `note`, complete or started. A text of white space is none. The model can
+/// write the word null as a text, and that is none from its first letter.
+pub(crate) fn work_note(text: String) -> Option<String> {
+    (!"null".starts_with(text.trim())).then_some(text)
+}
+
 /// The arguments of a call of a Tool that declares the Work Note without `note`, and the Work
-/// Note: the text of `note` when it has a character that is not white space. No `note` and a null
-/// `note` give no Work Note. A `note` that is not a string does not fit, and the store cannot keep
+/// Note. No `note` and a null `note` give no Work Note. A `note` that is not a string does not fit, and the store cannot keep
 /// U+0000.
 pub(crate) fn take_work_note(
     mut arguments: Value,
@@ -32,7 +37,7 @@ pub(crate) fn take_work_note(
         Some(Value::String(text)) if text.contains('\0') => {
             return Err(IntakeRefusal::UnstorableText);
         }
-        Some(Value::String(text)) => (!text.trim().is_empty()).then_some(text),
+        Some(Value::String(text)) => work_note(text),
         Some(_) => return Err(IntakeRefusal::Malformed),
     };
     Ok((arguments, note))

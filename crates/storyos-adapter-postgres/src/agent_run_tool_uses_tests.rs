@@ -300,9 +300,9 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
     );
 }
 
-/// ADR 0144: the fake model writes a Work Note in a `read_chapter` call. The validation takes it
-/// out of the arguments, the store keeps it in its column, and the Run Timeline gives it before
-/// the Tool Use of the call. A call with no note gives no Work Note.
+/// ADR 0144: the fake model writes a Work Note in two `read_chapter` calls of one response. The validation takes it
+/// out of the arguments, the store keeps the one of the first call in its column, and the Run Timeline
+/// gives it before the Tool Use of the call. The later call gives no Work Note.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
@@ -310,7 +310,7 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
     let (store, admin) = stores().await;
     let blocks = ["Lin ran.", "The bell."];
     let (scope, chapter_a, _, _) = project(&store, &admin, "ac7", 0xbd50, &blocks).await;
-    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1|先读第一章。";
+    let message = "SCRIPT:read_chapter 1|先读第一章。,1|再读一次。";
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &chapter_a, "be8", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
@@ -335,7 +335,7 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
             )
         })
         .collect();
-    let (read, search) = (&rows[1], &rows[0]);
+    let (read, later) = (&rows[0], &rows[1]);
     let arguments: serde_json::Value = serde_json::from_str(&read.3).unwrap();
     let digest = storyos_core::canonical_json(&arguments);
     let run = store
@@ -346,16 +346,16 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
 
     assert_eq!(
         (
-            [&search.0, &read.0],
-            [&search.2, &read.2],
+            [&read.0, &later.0],
+            [&read.2, &later.2],
             arguments,
             read.4.clone(),
         ),
         (
-            ["search_manuscript", "read_chapter"]
+            ["read_chapter", "read_chapter"]
                 .map(str::to_owned)
                 .each_ref(),
-            [&None, &Some("先读第一章。".to_owned())],
+            [&Some("先读第一章。".to_owned()), &None],
             serde_json::json!({"chapter": 1, "first_block": null, "last_block": null}),
             format!("sha256:{}", storyos_core::hex_sha256(digest.as_bytes())),
         )
@@ -363,16 +363,16 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
     assert_eq!(
         run.timeline,
         Some(vec![
-            RunTimelineItem::ToolUse {
-                tool_call_id: search.1.clone(),
-                tool_use: keyword_search("Lin", 1),
-            },
             RunTimelineItem::WorkNote {
                 tool_call_id: read.1.clone(),
                 text: "先读第一章。".to_owned(),
             },
             RunTimelineItem::ToolUse {
                 tool_call_id: read.1.clone(),
+                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+            },
+            RunTimelineItem::ToolUse {
+                tool_call_id: later.1.clone(),
                 tool_use: chapter_read(1, &chapter_a, "Chapter A"),
             },
         ])

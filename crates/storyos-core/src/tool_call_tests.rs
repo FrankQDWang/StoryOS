@@ -412,13 +412,14 @@ fn the_note_of_a_call_follows_the_declaration_in_the_step_snapshot() {
             RequestedToolCall::Refused(call) => Err(call.refusal.label()),
         }
     };
-    // The arguments text with each value of `note`: absent, null, a text, only white space, not a
-    // string, and a text with U+0000.
+    // The arguments text with each value of `note`: absent, null, a text, only white space, the word
+    // null as a text, not a string, and a text with U+0000.
     let notes = [
         "",
         r#""note":null,"#,
         r#""note":"先读第一章。","#,
         r#""note":" ","#,
+        r#""note":" null ","#,
         r#""note":3,"#,
     ];
     let with = |note: &str, rest: &str| format!("{{{note}{rest}}}");
@@ -435,6 +436,7 @@ fn the_note_of_a_call_follows_the_declaration_in_the_step_snapshot() {
             valid(None),
             valid(None),
             valid(Some("先读第一章。")),
+            valid(None),
             valid(None),
             Err("intake_malformed"),
         ]
@@ -464,6 +466,40 @@ fn the_note_of_a_call_follows_the_declaration_in_the_step_snapshot() {
             &with(notes[2], r#""query":"""#)
         ),
         Err("intake_query")
+    );
+    // A response has at most one note, at its first call, also when that call has none or is refused.
+    let notes_of = |arguments: [&str; 3]| {
+        let items: Vec<_> = (arguments.iter().zip(["1", "2", "3"]))
+            .map(|(arguments, id)| call(id, id, "read_chapter", arguments))
+            .collect();
+        let ToolCallBatch::Valid(calls) = validate_tool_call_batch(
+            StreamItemState::Complete,
+            &items,
+            &snapshot(author),
+            &current,
+        ) else {
+            panic!("the batch is not valid");
+        };
+        (calls.into_iter())
+            .map(|call| match call {
+                RequestedToolCall::Validated(call) => call.work_note,
+                RequestedToolCall::Refused(_) => Some("refused".to_owned()),
+            })
+            .collect::<Vec<_>>()
+    };
+    let (noted, silent) = (with(notes[2], read), with(notes[1], read));
+    let note = Some("先读第一章。".to_owned());
+    assert_eq!(
+        [
+            notes_of([&noted, &noted, &silent]),
+            notes_of([&silent, &noted, &noted]),
+            notes_of(["{", &noted, &noted]),
+        ],
+        [
+            [note, None, None],
+            [None, None, None],
+            [Some("refused".to_owned()), None, None],
+        ]
     );
     // A Subrun and each background Run pin no Tool that takes the note.
     for run_kind in [

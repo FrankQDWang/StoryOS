@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
@@ -48,7 +47,7 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
  * of each act. `applied` runs at its answer with the Author Action, and with the Current Chapter after a delete. The view that
  * shows at the end of an act does this for it, also for an act of a press in an earlier view.
  */
-type TreeWork = Pick<QueueView, "steps" | "replaced"> & { applied: (entry: QueueEntry, action: string | null, open?: ProjectOpenState) => void } & (
+type TreeWork = Pick<QueueView, "steps" | "replaced"> & { applied: (entry: QueueEntry, end: Extract<ActEnd, { kind: "applied" }>) => void } & (
   | { shown?: undefined }
   | { shown: Pick<ShownWork, "start">; read: () => void; begins: (act: AuthorAct) => void });
 
@@ -80,7 +79,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
   };
   const ended: QueueView["ended"] = (entry, end) => {
     const { key } = entry;
-    if (end.kind === "applied") work.applied(entry, end.action, end.open);
+    if (end.kind === "applied") work.applied(entry, end);
     works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
     works.current.delete(key);
     // The failed act did the rest for a dropped one.

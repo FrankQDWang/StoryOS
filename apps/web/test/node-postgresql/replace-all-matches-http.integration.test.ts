@@ -88,6 +88,18 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
   assert.deepEqual([kept.replaced_count, kept.kept_block_ids, (await chapters()).map((revision) => revision.body)],
     ["1", [], ["林晚看林舟。", "林舟走了。", "雨停了。"]]);
 
+  // A choice for a place that the text does not have changes nothing, and a digest of another form is no request.
+  const digest = shown!.blocks[0]!.text_digest;
+  assert.deepEqual((await read([keeps(later!.blocks[0]!, 1)])).chapters.flatMap(({ blocks }) => blocks.flatMap(({ places }) => places.map(({ side }) => side))),
+    ["change", "change"]);
+  for (const wrong of ["", digest.slice(7), digest.slice(0, 70), digest.toUpperCase(), `${digest}0`]) {
+    const choice = [keeps(later!.blocks[0]!, 0, wrong)];
+    for (const request of [() => read(choice), () => story.send("replaceAllMatches", replacement("林舟", "林晚", choice))]) {
+      const { status, code } = await problemOf(request());
+      assert.deepEqual({ wrong, status, code }, { wrong, status: 400, code: "invalid_request" });
+    }
+  }
+
   for (const [text, to] of [["", "a"], ["a\nb", "a"], ["a", "a\u0000"], ["a", "a\nb"], ["a", "b".repeat(1025)]] as const) {
     const { status, code } = await problemOf(story.send("replaceAllMatches", replacement(text, to)));
     assert.deepEqual({ to: to.slice(0, 4), status, code }, { to: to.slice(0, 4), status: 400, code: "invalid_request" });

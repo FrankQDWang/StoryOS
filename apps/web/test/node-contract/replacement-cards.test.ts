@@ -74,7 +74,7 @@ describe("the cards with no buttons (case 15)", () => {
   });
 });
 
-const REPLACE: AuthorAct = { kind: "replace", target: "one", source: { kind: "suggestion", tool_call_id: "call" }, text: { before: [], after: [] } };
+const REPLACE: AuthorAct = { kind: "replace", target: "one", source: { kind: "suggestion", tool_call_id: "call" }, pairs: [], matches: [], text: { before: [], after: [] } };
 const REFUSE: AuthorAct = { kind: "refuse-replacement", target: "call" };
 /** The cards of a page whose queue, whose acts of the Server, and whose reads the test gives. */
 function page() {

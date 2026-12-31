@@ -5,6 +5,7 @@ import { type ActEnd, type AuthorQueue, type Entry, isReplace, undosOf } from ".
 import type { ServerActs } from "./chapter-edit-history.ts";
 import { composing } from "./composing.ts";
 import { chosenAlso, type PlaceRow, placeKey, placeRows, replacementCounts, type ReplacementPlaces, type SearchChoice, withChoice } from "./replacement-view.ts";
+import type { ListedMatch } from "./tree-acts.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { ReplaceSymbol } from "./ui-symbols.tsx";
 import "./undo-foot.css";
@@ -17,8 +18,9 @@ export interface ReplaceAll {
   acts: ServerActs;
   /** A Chapter opens, so the page does not know the text that the press changes. */
   waits: boolean;
-  /** `choices` are the ones of the author for the places of the search. `began` runs when the act is in the queue. `ended` gets no end for an act that did not start. */
-  press: (search: string, replacement: string, choices: readonly SearchChoice[], began: () => void, ended: (end: ActEnd | undefined) => void) => void;
+  /** `choices` are the ones of the author for the places of the search, and `matches` are the ones of the list that the act can change. `began` runs when the act is in the queue. `ended` gets no end for an act that did not start. */
+  press: (search: string, replacement: string, choices: readonly SearchChoice[], matches: readonly ListedMatch[],
+    began: () => void, ended: (end: ActEnd | undefined) => void) => void;
   /** Does one ⌘Z. */
   undo: (pressed: Element | null) => void;
 }
@@ -132,9 +134,13 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     onPress();
     pressed.current = true;
     const stay = items.filter(stays);
-    const count = changing ?? (complete ? items.length - stay.length : undefined);
+    const changes: ListedMatch[] = known === undefined ? items.filter((match) => !stays(match))
+      .map((match) => ({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start), pair: 0 }))
+      : placeRows(known).filter(({ block, place }) => place.side === "change" && !block.held)
+        .map(({ chapterId, block, place }) => ({ chapterId, blockId: block.manuscript_block_id, start: place.start, pair: 0 }));
+    const count = known !== undefined || complete ? changes.length : undefined;
     let place: number | undefined;
-    replace.press(query, text, choices, () => {
+    replace.press(query, text, choices, changes, () => {
       pressed.current = false;
       place = replace.queue.snapshot().entries.at(-1)!.place;
       setMade({ place, since: replace.acts.last, before: items, stay, count, read: false });

@@ -20,9 +20,12 @@ const DONE_CONTROLS = [["撤销", true]];
 const waits = (workspace: Workspace) => expect.poll(() => seen(workspace)).toEqual([TEXT, WAITING_LINE, READY]);
 
 it("shows each name with its count, and one press changes each Chapter", async () => {
-  const workspace = await startCard();
+  const workspace = await startCard(undefined, { answer: "我也查了年份。" });
   await waits(workspace);
   expect(rows()).toEqual(["林舟林晚2 处", "小舟小晚1 处"]);
+  // The space below the summary and above an answer is the same.
+  const [summary, box, answer] = [...document.querySelectorAll(".assistant-result, [data-replacement-card]")].map((part) => part.getBoundingClientRect());
+  expect([box!.top - summary!.bottom, answer!.top - box!.bottom]).toEqual([14, 14]);
   // The rule for each button of the panel does not take the space in the buttons of the card.
   expect(["press", "refuse"].map((name) => getComputedStyle(element(`[data-replacement-${name}]`)!).paddingLeft)).toEqual(["12px", "12px"]);
   workspace.server.hold(REPLACE);
@@ -167,6 +170,37 @@ it("takes only 替换 back with one ⌘Z when the open Chapter has no place", as
   await expect.poll(() => [line(), workspace.server.texts[CHAPTER_B]!.body]).toEqual(["1 章，要换 1 处。1 处拿不准。", "林舟和小舟。"]);
   await rests(workspace);
   expect([count(workspace, UNDO), body(workspace)]).toEqual([1, "雨停了。\n天亮了。\n没有人。又"]);
+});
+
+const UNDOING = "正在撤销…";
+it.each<[string, { text?: string; chooses?: true; after: string; waits?: true }]>([
+  ["one of the two names", { after: "林晚和小舟。" }],
+  ["the two names, after a choice of the author", { chooses: true, after: "林晚和小晚。" }],
+  ["no place", { text: "一条河。", after: "一条河。" }],
+  ["the new name from before the press, which the list does not have", { text: "林晚和林舟。", after: "林晚和林晚。", waits: true }],
+])("shows at ⌘Z in another Chapter the text from before the press of the card: %s", async (_name, { text = "林舟和小舟。", chooses, after, waits }) => {
+  const workspace = await startCard((server) => {
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: text, blocks: server.texts[CHAPTER_B]!.blocks!.map((block) => ({ ...block, text })) };
+  });
+  const { server } = workspace;
+  if (chooses) {
+    await click("[data-replacement-each]");
+    await presses(0, "换");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => count(workspace, CHOOSE)).toBe(1);
+    await rests(workspace);
+  }
+  await click("[data-replacement-press]");
+  await rests(workspace);
+  await opens(workspace, "Chapter B");
+  expect(body(workspace)).toBe(after);
+  server.hold(UNDO);
+  await undo();
+  expect([body(workspace), workspace.footer()]).toEqual(waits ? [after, UNDOING] : [text, ""]);
+  await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  server.release(UNDO);
+  await expect.poll(() => [body(workspace), server.texts[CHAPTER_B]!.body, serverText(workspace), workspace.shown().editable]).toEqual([text, text, TEXT, true]);
+  expect([workspace.footer(), workspace.shown().alert]).toEqual(["", undefined]);
 });
 
 it("replaces nothing when the Server refuses the choice directly before the press", async () => {
