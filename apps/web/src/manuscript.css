@@ -205,8 +205,9 @@
   align-items: center;
   gap: 24px;
   padding: 9px 0 0;
-  margin-left: -16px;
+  margin-left: -5px;
   min-height: 40px;
+  white-space: nowrap;
 }
 
 /* A press on the symbol is a press on the button, also when a change of the card takes the symbol away. */
@@ -218,7 +219,6 @@
   font-family: var(--font-ui);
   font-size: var(--text-12);
   line-height: 18px;
-  white-space: nowrap;
 }
 
 /* The status of the editor for a screen reader only. */
