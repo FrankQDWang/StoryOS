@@ -1,13 +1,14 @@
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_contracts::{ProseChangeLocationInspect, ProseChangeLocationOutcome};
-use storyos_core::{OpenBlockProposal, ProseChangeCandidate, open_block_proposal};
+use storyos_core::ProseChangeCandidate;
 use uuid::Uuid;
 
-use crate::admitted_proposal_target::{AdmittedTarget, load_current_target};
+use crate::admitted_proposal_target::{AdmittedTarget, check_open, load_current_chapter};
 use crate::agent_run_work::complete_unavailable;
 
-/// Opens one Proposal for each Chapter of `targets` with the changes `candidates` of its Blocks. It
-/// gives the location of each change, in the order of `targets`.
+/// Opens one Proposal for each Chapter of `targets` with the changes `candidates` of its Blocks. The
+/// base of the Proposal is the Chapter Head (ADR 0173). It gives the location of each change, in the
+/// order of `targets`. A refused change keeps the base that the model read.
 pub(crate) async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -46,18 +47,16 @@ async fn open_chapter(
         .iter()
         .map(|candidate| (candidate.manuscript_block_id.as_str(), candidate))
         .collect();
+    let block_ids: Vec<&str> = targets
+        .iter()
+        .map(|target| target.block_id.as_str())
+        .collect();
+    let current = load_current_chapter(client, claim, chapter_id, &block_ids).await?;
     let mut locations = Vec::new();
     let mut validation_result = "invalid";
     for target in targets {
         let candidate = candidate_by_block[target.block_id.as_str()];
-        let current = load_current_target(client, claim, chapter_id, &target.block_id).await?;
-        let result = open_block_proposal(&OpenBlockProposal {
-            scope_matches: true,
-            target_block_present: current.revision_id.is_some(),
-            expected_base_revision_id: target.revision_id.clone(),
-            current_base_revision_id: current.revision_id,
-            conflicting_reservation: current.reserved,
-        });
+        let result = check_open(current.as_ref(), &target.block_id, &target.block_text);
         if let Some(receipt_result) = result.validation_receipt_result() {
             validation_result = receipt_result;
         }
@@ -89,26 +88,21 @@ async fn open_chapter(
         .iter()
         .filter(|target| eligible_ids.contains(target.block_id.as_str()))
         .collect();
-    let persisted = if eligible.is_empty() {
-        None
-    } else {
-        Some(
-            persist_applied_proposal(
-                client,
-                claim,
-                &PersistAppliedProposal {
-                    chapter_id,
-                    decision_id,
-                    author_message,
-                    targets: &eligible,
-                    validation_result,
-                    candidates: &candidate_by_block,
-                },
-            )
-            .await?,
+    if let Some(current) = current.filter(|_| !eligible.is_empty()) {
+        let persisted = persist_applied_proposal(
+            client,
+            claim,
+            &PersistAppliedProposal {
+                chapter_id,
+                base_revision_id: &current.revision_id,
+                decision_id,
+                author_message,
+                targets: &eligible,
+                validation_result,
+                candidates: &candidate_by_block,
+            },
         )
-    };
-    if let Some(persisted) = &persisted {
+        .await?;
         let operations: std::collections::BTreeMap<_, _> = persisted
             .operations
             .iter()
@@ -116,6 +110,9 @@ async fn open_chapter(
             .collect();
         for location in &mut locations {
             if let Some(operation_id) = operations.get(location.manuscript_block_id.as_str()) {
+                location
+                    .base_authoritative_revision_id
+                    .clone_from(&current.revision_id);
                 location.outcome = ProseChangeLocationOutcome::Opened {
                     proposal_id: persisted.proposal_id.clone(),
                     operation_id: (*operation_id).clone(),
@@ -137,6 +134,7 @@ struct PersistedProposal {
 
 struct PersistAppliedProposal<'a> {
     chapter_id: &'a str,
+    base_revision_id: &'a str,
     decision_id: &'a str,
     author_message: &'a str,
     targets: &'a [&'a AdmittedTarget],
@@ -202,7 +200,7 @@ async fn persist_applied_proposal(
                 &proposal_id,
                 &proposal_revision_id,
                 &text_of(first),
-                &first.revision_id,
+                &persist.base_revision_id,
             ],
         )
         .await
@@ -266,7 +264,7 @@ async fn persist_applied_proposal(
                 &proposal_id,
                 &proposal_revision_id,
                 &persist.validation_result,
-                &first.revision_id,
+                &persist.base_revision_id,
                 &first.block_id,
                 &text_of(first),
             ],
@@ -280,3 +278,7 @@ async fn persist_applied_proposal(
         operations,
     })
 }
+
+#[cfg(test)]
+#[path = "open_block_proposal_tests.rs"]
+mod tests;

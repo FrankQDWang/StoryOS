@@ -1,9 +1,9 @@
 //! The Run Preview (ADR 0109): the provisional text of the Model Attempt that
 //! runs now. It is a display only: not a result, not a Proposal, and not evidence.
 
-use crate::{
-    AgentRunStatus, FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, StreamItemRole, ToolOperation,
-};
+use crate::tool_exposure::is_function_call;
+use crate::work_note::work_note;
+use crate::{AgentRunStatus, NativeStreamItem, RunStepLimit, ToolOperation};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunPreview {
@@ -11,8 +11,7 @@ pub struct RunPreview {
     /// The text of each started `candidate_text` of each `propose_edit` call by the rule of ADR
     /// 0109, in call order, with no empty lines, as its candidate.
     pub change_texts: Option<Vec<String>>,
-    /// The started Work Note of the first function call, when that call is not stored (ADR 0144,
-    /// issue 2524).
+    /// The started Work Note, when the first call of the response is not stored (ADR 0172).
     pub work_notes: Option<Vec<String>>,
 }
 
@@ -30,75 +29,77 @@ impl RunPreview {
         }
     }
 
-    /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored and whose calls `resolved_calls` are resolved, beside a Run read whose
-    /// Decision `shown` gives a text of this attempt. The answer text is the answer of the attempt
-    /// by the answer rule of the UI standards, and the Decision of the read does not give it (issue
-    /// 2524). It also gives the change texts of each `propose_edit` call that is not resolved, in
-    /// call order (ADR 0109), because the results give the Proposal of a call that settled, and the
-    /// Work Note of the first function call when it is not stored, because the Run Timeline
-    /// gives the note of a stored call (ADR 0144). No reasoning summary, no refusal, no JSON
-    /// syntax, and no other Tool arguments. `None` when no text is there.
+    /// The Run Preview of the items of one Model Attempt of a RunStep at `limit`, whose calls
+    /// `stored_calls` (their `call_id`) are stored and whose calls `resolved_calls` are resolved,
+    /// with the stored `decision` of the attempt.
+    ///
+    /// The message text is the answer when no call can follow it: in the last RunStep, whose
+    /// request permits none (ADR 0111), and with a stored Decision and no function call. Else it is
+    /// the Work Note until the Run Timeline gives it with its stored call, also beside `finish`,
+    /// whose started `answer` is the answer (ADR 0172). A Decision of the Run read that shows the
+    /// answer leaves the two out (issue 2524). The change texts are those of each `propose_edit`
+    /// call that is not resolved, in call order (ADR 0109), because the results give the Proposal
+    /// of a call that settled. `None` when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
+        limit: RunStepLimit,
         stored_calls: &[String],
         resolved_calls: &[String],
-        shown: DecisionShows,
+        decision: AttemptDecision,
     ) -> Option<Self> {
-        let is_function_call = |item: &&NativeStreamItem| {
-            item.role == StreamItemRole::Tool
-                && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+        let calls = |operation: ToolOperation| {
+            (items.iter()).filter(move |item| {
+                is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
+            })
         };
-        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
-            is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
+        let listed = |item: &NativeStreamItem, ids: &[String]| {
+            (item.call_id.as_ref()).is_some_and(|id| ids.contains(id))
         };
-        // The message text is the final answer only of a response with no function call (ADR
-        // 0111).
-        let answer_text = match (shown, items.iter().any(|item| is_function_call(&item))) {
-            (DecisionShows::Answer, _) => String::new(),
-            (_, false) => crate::message_text(items),
-            (_, true) => (items.iter())
-                .find(|item| is_call(item, ToolOperation::Finish))
-                .and_then(|item| item.arguments.as_deref())
-                .and_then(crate::propose_edit_preview::started_answer)
-                .unwrap_or_default(),
+        let first_call = items.iter().find(|item| is_function_call(item));
+        let (answer_text, work_note) = match (decision, limit, first_call) {
+            (AttemptDecision::Shown, _, _) => (None, None),
+            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Last, _)
+            | (AttemptDecision::NotShown, RunStepLimit::Open, None) => {
+                (Some(crate::finish_rule::message_text(items)), None)
+            }
+            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Open, _) => (
+                (calls(ToolOperation::Finish).next())
+                    .and_then(|item| item.arguments.as_deref())
+                    .and_then(crate::propose_edit_preview::started_answer),
+                match first_call {
+                    Some(call) if listed(call, stored_calls) => None,
+                    Some(_) | None => work_note(items),
+                },
+            ),
         };
-        let resolved = |item: &&NativeStreamItem| {
-            (item.call_id.as_ref()).is_some_and(|id| resolved_calls.contains(id))
-        };
-        let change_texts: Vec<String> = (items.iter())
-            .filter(|item| is_call(item, ToolOperation::ProposeEdit) && !resolved(item))
+        let answer_text = answer_text.filter(|text| !text.is_empty());
+        let change_texts: Vec<String> = calls(ToolOperation::ProposeEdit)
+            .filter(|item| !listed(item, resolved_calls))
             .filter_map(|item| item.arguments.as_deref())
             .flat_map(crate::propose_edit_preview::started_candidate_texts)
             .map(|text| crate::accept_proposal::without_empty_lines(&text))
             .collect();
-        let work_notes: Vec<String> = (items.iter())
-            .find(is_function_call)
-            .into_iter()
-            .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
-            .filter_map(|item| item.arguments.as_deref())
-            .filter_map(crate::propose_edit_preview::started_note)
-            .filter_map(crate::work_note::work_note)
-            .collect();
-        let has_text = !answer_text.is_empty()
+        let has_text = answer_text.is_some()
             || change_texts.iter().any(|text| !text.is_empty())
-            || !work_notes.is_empty();
+            || work_note.is_some();
         has_text.then(|| Self {
-            answer_text: (!answer_text.is_empty()).then_some(answer_text),
+            answer_text,
             change_texts: (!change_texts.is_empty()).then_some(change_texts),
-            work_notes: (!work_notes.is_empty()).then_some(work_notes),
+            work_notes: work_note.map(|note| vec![note]),
         })
     }
 }
 
-/// What the Decision of a Run read gives of the texts of the Model Attempt of its Run Preview.
+/// The stored Decision of the Model Attempt of a Run Preview, beside the Decision of the Run read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DecisionShows {
-    /// The Decision of the read is not of this attempt, or it shows no text of it (for example a
-    /// `tool_request`, also of a `finish` call before the Run settles).
-    Nothing,
-    /// The Decision of the read is the `advisory` of this attempt: it shows the answer.
-    Answer,
+pub enum AttemptDecision {
+    /// The attempt has no Decision: the model can still write.
+    Absent,
+    /// The Run read gives another Decision (the `prose_change` of an earlier Proposal of the Run),
+    /// or one that shows no text (a `tool_request`, also of a `finish` call before the Run settles).
+    NotShown,
+    /// The Run read gives the `advisory` of the attempt: it shows the answer.
+    Shown,
 }
 
 #[cfg(test)]

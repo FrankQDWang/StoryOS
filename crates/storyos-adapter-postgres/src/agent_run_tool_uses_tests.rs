@@ -1,4 +1,4 @@
-//! The Tool Uses of a Run, in the Run read (ADR 0119), and the Work Notes of its calls (ADR 0144).
+//! The Tool Uses of a Run, in the Run read (ADR 0119), and the Work Notes of its responses (ADR 0172).
 //! Test prefix leads `ac`, `188`, `1a8`, `be8`, `e18`, `e90`, and `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
@@ -261,7 +261,7 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
         READ_CHAPTER_TOOL_SPEC.revision,
         SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
     ];
-    let stored: Vec<(String, Option<String>)> = admin
+    let stored: Vec<(Option<String>, Option<String>)> = admin
         .query(
             "SELECT tool_spec_revision, result_text FROM storyos.tool_calls
               WHERE run_id = $1::text::uuid AND tool_spec_revision = ANY($2::text[])
@@ -274,7 +274,7 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
         .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
         .collect();
     let selected = super::shown_calls(&admin, &scope, &run_id).await;
-    let selected: Vec<(String, Option<String>)> = (selected.unwrap().into_iter())
+    let selected: Vec<(Option<String>, Option<String>)> = (selected.unwrap().into_iter())
         .map(|call| (call.tool_spec_revision, call.result_text))
         .collect();
     let head = |text: &Option<String>| {
@@ -300,9 +300,9 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
     );
 }
 
-/// ADR 0144: the fake model writes a Work Note in two `read_chapter` calls of one response. The validation takes it
-/// out of the arguments, the store keeps the one of the first call in its column, and the Run Timeline
-/// gives it before the Tool Use of the call. The later call gives no Work Note.
+/// Issue 2752, rows 3 and 5: the fake model writes a text beside two `read_chapter` calls of one
+/// response. The store keeps it in the column of the first call, and the Run Timeline gives it one
+/// time, before the Tool Use of that call (ADR 0172).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
@@ -310,7 +310,7 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
     let (store, admin) = stores().await;
     let blocks = ["Lin ran.", "The bell."];
     let (scope, chapter_a, _, _) = project(&store, &admin, "ac7", 0xbd50, &blocks).await;
-    let message = "SCRIPT:read_chapter 1|先读第一章。,1|再读一次。";
+    let message = "SCRIPT:read_chapter 1,1|先读第一章。";
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &chapter_a, "be8", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
@@ -381,7 +381,7 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
 
 /// Finding 3 of issue 2524: the Tool Use of a `propose_edit` call gives no fact of its arguments,
 /// so the read takes none of them (issue 2547). A `propose_edit` call with a Work Note (the fake
-/// writes no note for `propose_edit`, so the setup puts one in its column) has its note and `null`
+/// writes no text beside it, so the setup puts one in its column) has its note and `null`
 /// arguments, and its stored arguments do not change. The Run Timeline gives the change at the
 /// place of its call: after the read of the RunStep before it, and after its own Work Note.
 #[tokio::test]
@@ -424,7 +424,7 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
         ),
         (
             vec![(
-                PROPOSE_EDIT_TOOL_SPEC.revision.to_owned(),
+                Some(PROPOSE_EDIT_TOOL_SPEC.revision.to_owned()),
                 Some("先改第一段。".to_owned()),
                 serde_json::Value::Null,
             )],

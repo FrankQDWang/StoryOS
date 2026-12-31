@@ -364,8 +364,15 @@ fn a_complete_text_with_no_function_call_ends_a_run_of_the_author_and_a_subrun()
         message("msg_2", Some(""), None),
         message("msg_3", Some("Second part."), None),
     ];
-    let preview = crate::RunPreview::of_attempt(&texts, &[], &[], crate::DecisionShows::Nothing)
-        .and_then(|preview| preview.answer_text);
+    // The answer is the text that the author saw as the started Work Note (ADR 0172).
+    let preview = crate::RunPreview::of_attempt(
+        &texts,
+        crate::RunStepLimit::Open,
+        &[],
+        &[],
+        crate::AttemptDecision::Absent,
+    )
+    .and_then(|preview| preview.work_notes?.pop());
     assert_eq!(preview.as_deref(), Some("First part.\n\nSecond part."));
     let no_answer: [Vec<NativeStreamItem>; 5] = [
         vec![],

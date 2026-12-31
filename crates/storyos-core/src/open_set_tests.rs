@@ -157,6 +157,7 @@ fn the_last_read_that_tells_the_open_suggestions_of_a_chapter_gives_them() {
         ]),
         LastGot {
             revisions: BTreeMap::from([("a".to_owned(), "r2".to_owned())]),
+            shown: vec![told("Fog."), told("Mist."), shown("a", "r2")],
             open_candidates: vec![suggestion("a", "a2", "Mist.")],
         }
     );

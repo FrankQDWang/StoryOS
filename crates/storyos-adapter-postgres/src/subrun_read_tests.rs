@@ -332,7 +332,8 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
 /// function calls is a `text` entry at its place among the entries of the calls. The final
 /// answer is not an entry. The model serves the call of the parent, one response of the Subrun
 /// with a text, a `read_chapter` call, and a second text, the `finish` call of the Subrun with its
-/// answer, and the `finish` call of the parent (ADR 0111).
+/// answer, and the `finish` call of the parent (ADR 0111). No call of the Subrun has a Work Note
+/// (ADR 0172).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
@@ -358,11 +359,20 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
     let text = |text: &str| SubrunStep::Text {
         text: text.to_owned(),
     };
+    let notes: i64 = admin
+        .query_one(
+            "SELECT count(work_note) FROM storyos.tool_calls WHERE run_id = $1::text::uuid",
+            &[&subrun],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
 
     assert_eq!(
         (
             record(&store, &scope, &subrun).await,
             served.await.unwrap().len(),
+            notes,
         ),
         (
             Some(SubrunRecord {
@@ -381,6 +391,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
                 answer: Some(ADVISORY.to_owned()),
             }),
             4,
+            0,
         )
     );
 }

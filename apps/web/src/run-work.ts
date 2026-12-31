@@ -10,7 +10,7 @@ export type WorkStep =
   | { kind: "tool_use"; key: string; use: ToolUseInspect }
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
-/** A Work Note of the model before the step of its call (ADR 0144). */
+/** A Work Note of the model before the step of its call (ADR 0172). */
 export type WorkNote = { kind: "note"; key: string; text: string };
 
 /**
@@ -21,7 +21,7 @@ export type WorkNote = { kind: "note"; key: string; text: string };
 export type WorkGroup = { key: string; keys: string[]; steps: WorkStep[]; items: (WorkStep | WorkNote)[] };
 
 /** A part of the work of a Run: a group of steps, a Steering Input at its place, or a Work Note while the Run works. */
-type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
+export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
   | { kind: "note"; note: WorkNote };
 
 /** The state words of a Subrun entry. */

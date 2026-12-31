@@ -1,6 +1,7 @@
 //! The Blocks that a `propose_edit` call can change (ADR 0117): the target blocks of the request,
-//! and each Block of the last Chapter Revision that the Run got of each Chapter. A Block with an
-//! open suggestion that the Run read is one of them: its change makes a new version of it.
+//! and each Block of the last Chapter Revision that the Run got of each Chapter, with the text that
+//! the Run read last (ADR 0173). A Block with an open suggestion that the Run read is one of them: its
+//! change makes a new version of it.
 
 use std::collections::BTreeMap;
 
@@ -81,6 +82,8 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LastGot {
     pub revisions: BTreeMap<String, String>,
+    /// Each Chapter text of the facts, oldest first.
+    pub shown: Vec<ShownChapter>,
     pub open_candidates: Vec<OpenCandidate>,
 }
 
@@ -110,7 +113,7 @@ pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
             GotChapters::ToolResult { chapters, .. } => (chapters, Vec::new()),
         };
         for shown in chapters {
-            if let Some(candidates) = shown.open_candidates {
+            if let Some(candidates) = shown.open_candidates.clone() {
                 open.retain(|earlier| {
                     earlier.chapter_id != shown.chapter_id
                         || (shown.read_blocks.as_ref())
@@ -118,7 +121,8 @@ pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
                 });
                 open.extend(candidates);
             }
-            last.revisions.insert(shown.chapter_id, shown.revision_id);
+            (last.revisions).insert(shown.chapter_id.clone(), shown.revision_id.clone());
+            last.shown.push(shown);
         }
         for candidate in named {
             open.retain(|earlier| earlier.manuscript_block_id != candidate.manuscript_block_id);
@@ -181,7 +185,10 @@ fn chapter_group(
                 kind: DeclaredTargetKind::PendingCandidate,
                 block_text: None,
             },
-            (None, Some(joinable)) => joinable.clone(),
+            (None, Some(joinable)) => DeclaredLocation {
+                block_text: Some(text.clone()),
+                ..joinable.clone()
+            },
             (None, None) => DeclaredLocation {
                 chapter_id: chapter.chapter_id.clone(),
                 block_id: block_id.clone(),

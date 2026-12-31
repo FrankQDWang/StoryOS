@@ -134,6 +134,7 @@ fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInpu
             .map(|item| crate::is_conversation_skill(facts.record, item))
             .collect(),
         earlier_turns: earlier_turns_selected(facts, parts),
+        changed_chapters: !(facts.record.operation_requirement.changed_chapters).is_empty(),
         probe: false,
     })
 }
@@ -190,6 +191,10 @@ fn sent_tokens(
                 .unexecuted_call_outputs
                 .get(position)
                 .map_or(0, |output| count_context_item_tokens(output)),
+            RequestInputItem::ChangedChapters => {
+                let numbers = &facts.record.operation_requirement.changed_chapters;
+                count_context_item_tokens(&crate::changed_chapters_sentence(numbers))
+            }
         })
         .sum()
 }

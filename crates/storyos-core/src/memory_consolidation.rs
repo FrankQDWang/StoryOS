@@ -184,6 +184,7 @@ pub fn assemble_memory_consolidation_context(
             skill_requirements: None,
             skill_catalog: None,
             memory_revision: Some(input.memory_revision),
+            changed_chapters: Vec::new(),
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.clone(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

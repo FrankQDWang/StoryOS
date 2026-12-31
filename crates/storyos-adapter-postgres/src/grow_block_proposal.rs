@@ -2,33 +2,7 @@
 
 use super::agent_run_work::complete_unavailable as database_error;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{OpenBlockProposal, OpenBlockProposalResult, ProseChangeCandidate};
-
-/// The check of the joined block `change` at its base, which is also `proposal_base`, the base of the
-/// Proposal when it is open. The caller holds the lock of the Proposal head.
-pub(crate) async fn check_joined(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-    proposal_base: Option<&str>,
-    change: &ProseChangeCandidate,
-) -> Result<OpenBlockProposalResult, CompleteAgentRunError> {
-    let current = crate::admitted_proposal_target::load_current_target(
-        client,
-        claim,
-        &change.chapter_id,
-        &change.manuscript_block_id,
-    )
-    .await?;
-    let base = change.base_authoritative_revision_id.as_str();
-    let other_base = proposal_base.filter(|proposal_base| *proposal_base != base);
-    Ok(storyos_core::open_block_proposal(&OpenBlockProposal {
-        scope_matches: true,
-        target_block_present: current.revision_id.is_some(),
-        expected_base_revision_id: base.to_owned(),
-        current_base_revision_id: other_base.map(str::to_owned).or(current.revision_id),
-        conflicting_reservation: current.reserved,
-    }))
-}
+use storyos_core::ProseChangeCandidate;
 
 /// Add one pending Operation with its reservation for each joined block, and make the bundle of
 /// the Proposal atomic. Returns the new Operation IDs in the order of `joined`. A candidate

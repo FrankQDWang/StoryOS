@@ -6,16 +6,16 @@
 //! groups before a group gets that group. Each number is the JSON text of the argument `chapter`,
 //! so a script can also give a value that is not an integer. A number can have a range of Blocks,
 //! `<number>:<first>-<last>`, where `<first>` and `<last>` are the JSON text of `first_block` and
-//! `last_block`, for example `2:3-null`. A number can end with `|<note>`, which gives the call
-//! the Work Note `<note>` in its argument `note` (ADR 0144). The token `subrun` in place of a
+//! `last_block`, for example `2:3-null`. A group can end with `|<text>`, which gives its response a
+//! message with `<text>` before the calls, the Work Note (ADR 0172). The token `subrun` in place of a
 //! number gets the `start_subrun` call of `subrun_plan` with the call identifier
 //! `call_start_subrun_<index>`. Each other request gets the usual script of the fake model, so
 //! the next request calls `finish`. The script can follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
-use storyos_core::{ToolChoice, ToolOperation};
+use storyos_core::{StreamItemState, ToolChoice, ToolOperation};
 
-use crate::create_plan::FakeCreate;
+use crate::create_plan::{FakeCreate, assistant_item};
 use crate::research_plan::function_call;
 
 /// The token of a group that gets a `start_subrun` call.
@@ -41,22 +41,26 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     // The index of the first call of each group is the count of the calls before it.
     let mut first = 0;
     for group in groups.split(';') {
-        let numbers: Vec<&str> = group.split(',').map(str::trim).collect();
+        let (numbers, text) = match group.split_once('|') {
+            Some((numbers, text)) => (numbers, Some(text)),
+            None => (group, None),
+        };
+        let numbers: Vec<&str> = numbers.split(',').map(str::trim).collect();
         if first == sent {
-            let items = numbers
-                .iter()
-                .enumerate()
-                .map(|(index, number)| {
-                    let suffix = format!("_{}", first + index);
-                    match *number {
-                        SUBRUN => crate::subrun_plan::call(request, &suffix),
-                        number => {
-                            function_call(ToolOperation::ReadChapter, &suffix, &arguments(number))
-                        }
+            let message =
+                text.map(|text| assistant_item("msg_note", StreamItemState::Complete, text));
+            let calls = numbers.iter().enumerate().map(|(index, number)| {
+                let suffix = format!("_{}", first + index);
+                match *number {
+                    SUBRUN => crate::subrun_plan::call(request, &suffix),
+                    number => {
+                        function_call(ToolOperation::ReadChapter, &suffix, &arguments(number))
                     }
-                })
-                .collect();
-            return Some(FakeCreate { items });
+                }
+            });
+            return Some(FakeCreate {
+                items: message.into_iter().chain(calls).collect(),
+            });
         }
         first += numbers.len();
     }
@@ -64,26 +68,19 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
 }
 
 /// The arguments of the call of the script token `token`: `<number>` or
-/// `<number>:<first>-<last>`, with an optional `|<note>` at the end. The separator is the first `-`
-/// after the first character of the range, so `<first>` can have a sign.
+/// `<number>:<first>-<last>`. The separator is the first `-` after the first character of the range,
+/// so `<first>` can have a sign.
 pub(crate) fn arguments(token: &str) -> String {
-    let (number, note) = match token.split_once('|') {
-        Some((number, note)) => (
-            number,
-            format!("\"note\":{},", serde_json::Value::from(note)),
-        ),
-        None => (token, String::new()),
-    };
-    match number.split_once(':') {
+    match token.split_once(':') {
         Some((chapter, range)) => {
             let separator = range.char_indices().skip(1).find(|&(_, c)| c == '-');
             let (first, last) = match separator {
                 Some((index, _)) => (&range[..index], &range[index + 1..]),
                 None => (range, "null"),
             };
-            format!("{{{note}\"chapter\":{chapter},\"first_block\":{first},\"last_block\":{last}}}")
+            format!("{{\"chapter\":{chapter},\"first_block\":{first},\"last_block\":{last}}}")
         }
-        None => format!("{{{note}\"chapter\":{number}}}"),
+        None => format!("{{\"chapter\":{token}}}"),
     }
 }
 

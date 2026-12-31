@@ -175,6 +175,8 @@ pub(crate) async fn persist_create_result(
             claim,
             &crate::agent_run_tool_call::ToolCallOwner {
                 run_id: &claim.run_id,
+                run_kind: run.kind,
+                response_items: result.response_items,
                 decision_position: &run.decision_position,
                 model_attempt_id: result.attempt_id,
                 decision_id,

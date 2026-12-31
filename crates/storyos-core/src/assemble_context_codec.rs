@@ -76,6 +76,10 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(revision) = record.operation_requirement.memory_revision {
         payload["operation_requirement"]["memory_revision"] = serde_json::json!(revision);
     }
+    if !record.operation_requirement.changed_chapters.is_empty() {
+        payload["operation_requirement"]["changed_chapters"] =
+            serde_json::json!(record.operation_requirement.changed_chapters);
+    }
     if let Some(resolution) = record.operation_requirement.ordinary_resolution {
         payload["operation_requirement"]["ordinary_resolution"] = serde_json::json!({
             "profile_revision": crate::ORDINARY_PASSAGE_PROFILE, "disposition": resolution,
@@ -194,6 +198,10 @@ pub fn decode_assembly_record(value: &serde_json::Value) -> Option<CurrentPassag
             memory_revision: match requirement.get("memory_revision") {
                 Some(value) => Some(value.as_u64()?),
                 None => None,
+            },
+            changed_chapters: match requirement.get("changed_chapters") {
+                Some(value) => serde_json::from_value(value.clone()).ok()?,
+                None => Vec::new(),
             },
             ordinary_resolution: match requirement.get("ordinary_resolution") {
                 Some(value) if value["profile_revision"] == crate::ORDINARY_PASSAGE_PROFILE => {

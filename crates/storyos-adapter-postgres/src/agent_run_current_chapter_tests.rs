@@ -485,9 +485,8 @@ async fn a_later_propose_edit_call_on_the_moved_reference_opens_the_proposal_on_
         DeploymentDestination::HostFakeToolLoop,
     )
     .await;
-    let edit = fixture
-        .chapter_edit(&store, 2, vec![prefix(&fixture, 0)])
-        .await;
+    let edits = (0..3).map(|block| prefix(&fixture, block)).collect();
+    let edit = fixture.chapter_edit(&store, 2, edits).await;
     let run_id = run_with_edit(
         &store,
         &admin,
@@ -507,12 +506,12 @@ async fn a_later_propose_edit_call_on_the_moved_reference_opens_the_proposal_on_
         0,
         "refused",
         "changed_head",
-        "The Host refused this call because the Chapter changed after this request read it, \
-         so no Proposal opened."
+        "The Host refused this call because it names a paragraph whose text changed after this Run \
+         read it, so no Proposal opened."
     ]);
 
-    // The call of the first RunStep names the old head and is refused. The next RunStep reads
-    // the head, and its call opens the Proposal on the head.
+    // The author changed each paragraph of the call of the first RunStep, so it is refused. The next
+    // RunStep reads the head, and its call opens the Proposal on the head.
     assert_eq!(
         (
             propose_edit_calls(&admin, &run_id).await,

@@ -245,9 +245,16 @@ it("shows a second change after a steering input as a new closed line, and then 
   await expect.poll(line).not.toBeNull();
   line()!.click();
   await expect.poll(texts, PACED).toEqual([CHANGE]);
-  // The bubble goes to its place, and the open line stays the last part.
+  // No RunStep read the input, so the open line of the change stays above its bubble, and it is one element.
+  const written = line();
+  const above = eachFrame(() => line() === written && work()[0] === WRITING);
   give({ timeline: [unread] });
-  await expect.poll(work).toEqual(["再短一点。", WRITING, [CHANGE]]);
+  await expect.poll(work).toEqual([WRITING, [CHANGE], "再短一点。"]);
+  await frames(3);
+  above.stop();
+  expect(new Set(above.samples)).toEqual(new Set([true]));
+  give({ decision: request(), timeline: [change(0x2), unread], results: [proposal], run_preview: undefined });
+  await expect.poll(work).toEqual(["做了 1 步", "再短一点。", PROCESSING]);
   // The first read that the page gets after the settlement already has the text of the second change.
   give({ decision: changed, timeline: [change(0x2), steering], results: [proposal],
     run_preview: { change_texts: [SECOND] } });
@@ -355,4 +362,29 @@ it("takes the open and the close of the line as a fold of the author", async () 
   await expect.poll(() => document.querySelector('button[aria-label="回到底部"]')).toBeNull();
 
   expect({ opened, closed: Math.abs(view().scrollTop - top) < 2 }).toEqual({ opened: top, closed: true });
+});
+
+// Issue 2752, row 7, after a Proposal: the Decision of the Run read stays the change, so the Run Preview gives the complete
+// text as the answer (`run_preview.rs`). The text shows one time in each frame, and it does not start again.
+it("shows a text with no call after a Proposal at the place of the answer, and does not start it again", async () => {
+  const { workspace, give } = await sent();
+  const made = { decision: changed, timeline: [change(0x2)], results: [proposal] };
+  give({ ...made, run_preview: { work_notes: [CHANGE] } });
+  const shownNotes = () => [...turn().querySelectorAll("[data-work-note]")].map((part) => part.textContent ?? "");
+  const answers = () => [...turn().querySelectorAll(".assistant-answer")].map((part) => part.textContent ?? "");
+  await expect.poll(() => shownNotes()[0]?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
+  const sampled = eachFrame(() => ({ notes: shownNotes(), answers: answers(), processing: work().includes(PROCESSING) }));
+  give({ run_preview: { answer_text: CHANGE } });
+  await expect.poll(() => answers().length, { interval: 1 }).toBe(1);
+  await frames(3);
+  give({ status: "completed", ended_at: endedAt(), run_preview: undefined, results: [proposal, { ...answer, text: CHANGE }] });
+  await expect.poll(() => turn().querySelector("[data-copy-answer]") !== null).toBe(true);
+  await frames(3);
+  sampled.stop();
+  const { samples } = sampled;
+
+  expect({ one: samples.every((sample) => sample.notes.length + sample.answers.length === 1),
+    whole: samples.filter((sample) => sample.answers.length > 0).every((sample) => sample.answers[0] === CHANGE),
+    processing: samples.some((sample) => sample.processing), unexpected: workspace.server.unexpected })
+    .toEqual({ one: true, whole: true, processing: false, unexpected: [] });
 });
