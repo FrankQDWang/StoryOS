@@ -67,8 +67,7 @@
 
 .tree-footer { display: flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-top: 1px solid var(--line); }
 
-.inline-chapter-creation { padding: 3px 0 3px 22px; }
-.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); font: inherit; background: transparent; }
+.inline-chapter-creation { padding: 4px 11px 4px 52px; }
 .inline-chapter-creation [data-create-chapter-error] { font-size: var(--text-12); margin: 4px 0; }
 li[data-chapter-id] { position: relative; }
 
@@ -104,9 +103,13 @@ li[data-chapter-id] { position: relative; }
 /* The fill of a hovered row and of a row with an open menu is on the whole row, with its ⋯. */
 .tree-panel :is(li[data-chapter-id]:hover, li[data-chapter-id][data-menu-open], .volume-row:has(> [data-menu-open])) { background: var(--fill); }
 .tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
-.tree-panel [data-rename-chapter] { padding-left: 54px; }
-.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-13) var(--font-serif); }
-.inline-volume-creation { padding: 6px 20px 6px 42px; }
+.tree-panel [data-rename-chapter] { padding-left: 50px; }
+/* The text of a title field is in line with the titles of its rows. */
+.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume], [data-create-chapter]) input { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid var(--faint); border-radius: var(--radius-6); outline: 0; background: var(--surface); color: var(--ink); font: var(--text-13) var(--font-serif); }
+/* The arrow of the Volume is directly before its field. */
+.tree-panel [data-rename-volume] { margin-left: -5px; }
+.tree-panel [data-rename-volume] input { padding-left: 4px; }
+.inline-volume-creation { padding: 4px 11px 4px 32px; }
 .tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: var(--text-12); }
 /* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
 .tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
