@@ -125,8 +125,9 @@ li[data-chapter-id] { position: relative; }
 .tree-panel nav > ul { scroll-timeline: --soft-edge block, --top-line block; overflow: auto; min-height: 0; margin-bottom: 8px; padding-top: 18px; scrollbar-width: thin; scrollbar-gutter: stable; }
 .tree-panel nav > ul > li { margin-bottom: 10px; }
 
-/* The search: its box, in the form of the composer, takes the place of the top row beside the button of the column. */
-.tree-search-box { flex: none; margin: 8px 8px 0 40px; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); }
+/* The search: its box, in the form of the composer, takes the place of the top row and of the button of the column. */
+.tree-search-box { flex: none; margin: 8px 8px 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); }
+.tree-toggle:has(+ .tree-panel > .tree-body:not([hidden]) .tree-search-box) { display: none; }
 .tree-search-box:focus-within { border-color: var(--faint); }
 .tree-search-row { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; }
 .tree-search-box > * + * { border-top: 1px solid var(--line-strong); }

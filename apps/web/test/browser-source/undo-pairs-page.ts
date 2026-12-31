@@ -89,7 +89,7 @@ export const ACTS: Record<string, Act> = {
   Enter: { kind: "text", does: (place) => types(6 + place, "{Enter}") },
   "letter in a candidate": { kind: "candidate", does: async (place) => {
     await click(`[data-proposal-operation-id="${operation(place)}"] .block-proposal-text`);
-    await userEvent.keyboard("{End}y");
+    await userEvent.keyboard("y");
   } },
   "接受 of a change": { kind: "decision", does: (place) => press(place, "accept") },
   "接受 of a removal": { kind: "decision", does: (place) => press(2 + place, "accept") },

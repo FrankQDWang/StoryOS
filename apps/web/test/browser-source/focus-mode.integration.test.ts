@@ -187,7 +187,7 @@ it("opens the tree for ⌘⇧F, and hides it when the search closes", async () =
   await enter();
   await userEvent.keyboard(findsKey);
   const field = () => element<HTMLInputElement>('[name="manuscript-search-query"]');
-  expect([state(), document.activeElement === field()]).toEqual([WITH_TREE, true]);
+  expect([state(), document.activeElement === field()]).toEqual([["退出专注模式", "tree", "tree divider"], true]);
   await userEvent.keyboard("{Escape}");
   expect([field(), state(), document.activeElement === button()]).toEqual([null, ONLY_TEXT, true]);
   await userEvent.keyboard("{Escape}");

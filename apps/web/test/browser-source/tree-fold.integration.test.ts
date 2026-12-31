@@ -65,7 +65,7 @@ it("saves the field of a title at the press, and opens again for its failure", a
     .toEqual(["无法重命名章节。", "新的一章"]);
 });
 
-it("keeps the search for the next open, closes its drawer, and opens for ⌘⇧F", async () => {
+it("opens for ⌘⇧F, and 专注模式 closes the drawer and keeps the search", async () => {
   await start((server) => { server.search = [searchMatch(CHAPTER, BLOCK, 0, 1)]; });
   await userEvent.click(toggle());
   await userEvent.keyboard(findsKey);
@@ -73,7 +73,7 @@ it("keeps the search for the next open, closes its drawer, and opens for ⌘⇧F
   await expect.poll(() => element("[data-search-each]")).not.toBeNull();
   await click("[data-search-each]");
   expect([tree()[0], element("[data-manuscript-drawer]") !== null]).toEqual(["收起目录", true]);
-  await userEvent.click(toggle());
+  await click("[data-focus-mode-toggle]");
   expect([searchField()!.checkVisibility(), element("[data-manuscript-drawer]")]).toEqual([false, null]);
   await userEvent.keyboard(findsKey);
   const input = searchField()!;
