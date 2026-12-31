@@ -144,6 +144,8 @@ export type RequestSnapshot = {
   readonly textGrew: boolean;
   /** The place of the current answer among the answers of the Run (`nextAnswer`). It is a part of its pace key. */
   readonly answer: number;
+  /** True when the answer text of the Run Preview is complete (`nextAnswer`). */
+  readonly answerWhole: boolean;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -168,7 +170,7 @@ export type RequestSnapshot = {
 
 /** The snapshot of a panel with no Project. */
 export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrew: false,
-  answer: 0, status: "",
+  answer: 0, answerWhole: false, status: "",
   sending: false, stoppable: false, stopping: false, opening: undefined, openFailed: false, unresolved: false,
   exitsLocked: false, regenerable: false, branchOpen: false };
 
@@ -536,7 +538,7 @@ const snapshotOf = (state: State, stops: Pick<RunStops, "has">): RequestSnapshot
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
   return { reference, shownSend: shownSend && withPresentRun(shownSend, state), run: recordRun(state),
     textGrew: state.run !== undefined && state.textGrew,
-    answer: state.answer.place, sending, stoppable: stoppable(state), stopping: stopping(state, stops), opening, openFailed,
+    answer: state.answer.place, answerWhole: state.answer.whole, sending, stoppable: stoppable(state), stopping: stopping(state, stops), opening, openFailed,
     unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state), stopped: state.stopped,
@@ -576,7 +578,7 @@ export function createAssistantRequestRecord({
   // The end of the module.
   const ending = new AbortController();
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
-    answer: { place: 0 }, status: "",
+    answer: { place: 0, whole: false }, status: "",
     failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
     // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
     stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };

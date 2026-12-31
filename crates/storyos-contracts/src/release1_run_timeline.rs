@@ -21,7 +21,7 @@ pub enum RunTimelineItemInspect {
     },
     /// One Subrun Request of the Run.
     Subrun { subrun: SubrunEntryInspect },
-    /// The Work Note of one call (ADR 0144). It comes before the item of its call, and a call with
+    /// The Work Note of one call (ADR 0172). It comes before the item of its call, and a call with
     /// no Tool Use, for example a failed call, can have one.
     WorkNote { tool_call_id: String, text: String },
 }

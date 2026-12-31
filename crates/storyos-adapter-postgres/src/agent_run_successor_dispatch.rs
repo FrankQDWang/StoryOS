@@ -296,6 +296,8 @@ pub(crate) async fn record(
                                 claim,
                                 &crate::agent_run_tool_call::ToolCallOwner {
                                     run_id: &claim.run_id,
+                                    run_kind: run.kind,
+                                    response_items: &response.items,
                                     decision_position: &run.decision_position,
                                     model_attempt_id: &dispatch.model_attempt_id,
                                     decision_id: &decision_id,

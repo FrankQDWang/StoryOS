@@ -11,9 +11,10 @@
 
 use serde_json::{Value, json};
 
+use crate::tool_exposure::is_function_call;
 use crate::{
-    FUNCTION_CALL_NATIVE_TYPE, IntakeRefusal, NativeStreamItem, StreamItemRole, StreamItemState,
-    ToolIntake, ToolRegistrationLifecycle,
+    IntakeRefusal, NativeStreamItem, StreamItemRole, StreamItemState, ToolIntake,
+    ToolRegistrationLifecycle,
 };
 
 /// The longest native call identifier that a ToolCall row keeps.
@@ -29,9 +30,6 @@ pub struct SnapshotTool {
     pub registration_id: String,
     pub registration_revision: String,
     pub spec_revision: String,
-    /// Whether the validation takes the Work Note `note` of a call of the Tool: the declaration
-    /// of the Tool had it (ADR 0144).
-    pub takes_work_note: bool,
 }
 
 /// The Tool Exposure that the Step Snapshot of one Model Attempt pinned.
@@ -63,7 +61,6 @@ impl ExposureSnapshot {
                     registration_id: text(tool, "registration_id")?,
                     registration_revision: text(tool, "registration_revision")?,
                     spec_revision: text(tool, "spec_revision")?,
-                    takes_work_note: tool.get("work_note") == Some(&Value::Bool(true)),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -91,9 +88,6 @@ pub struct ValidatedToolCall {
     pub registration_revision: String,
     pub spec_revision: String,
     pub intake: ToolIntake,
-    /// The Work Note of the call: not an argument, so the arguments, their digest, and the Tool
-    /// effect do not have it (ADR 0144).
-    pub work_note: Option<String>,
 }
 
 impl ToolIntake {
@@ -409,7 +403,7 @@ fn validate_member(
     current: &[CurrentToolAuthority],
     earlier: &[RequestedToolCall],
 ) -> Result<RequestedToolCall, ToolCallBatchRefusal> {
-    if item.native_type.as_deref() != Some(FUNCTION_CALL_NATIVE_TYPE) {
+    if !is_function_call(item) {
         return Err(ToolCallBatchRefusal::UnexpectedItem {
             item_id: item.item_id.clone(),
         });
@@ -475,15 +469,6 @@ fn validate_member(
         Ok(value) if value.is_object() => value,
         Ok(_) | Err(_) => return refused(Some(exposed), CallValidationRefusal::Malformed),
     };
-    // A Tool that did not declare the Work Note refuses `note` as an unknown field of its intake.
-    let (value, work_note) = match exposed.takes_work_note {
-        true => match crate::work_note::take_work_note(value) {
-            // A response has at most one Work Note, at its first call.
-            Ok((value, note)) => (value, note.filter(|_| earlier.is_empty())),
-            Err(refusal) => return refused(Some(exposed), CallValidationRefusal::Intake(refusal)),
-        },
-        false => (value, None),
-    };
     let intake = match spec.intake(&value) {
         Ok(intake) => intake,
         Err(refusal) => return refused(Some(exposed), CallValidationRefusal::Intake(refusal)),
@@ -495,7 +480,6 @@ fn validate_member(
         registration_revision: exposed.registration_revision.clone(),
         spec_revision: exposed.spec_revision.clone(),
         intake,
-        work_note,
     }))
 }
 

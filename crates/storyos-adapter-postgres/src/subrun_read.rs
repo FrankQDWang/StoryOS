@@ -167,12 +167,12 @@ pub(crate) async fn read(
     let stored =
         crate::agent_run_tool_uses::stored_calls(client, scope, subrun_id, &revisions).await?;
     let calls: Vec<(u64, u64, StoredManuscriptCall<'_>)> = (stored.iter())
-        .map(|call| {
-            (
+        .filter_map(|call| {
+            Some((
                 call.decision_position,
                 call.call_position,
-                call.manuscript_call(),
-            )
+                call.manuscript_call()?,
+            ))
         })
         .collect();
     let state = storyos_core::subrun_state(end);

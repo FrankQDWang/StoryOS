@@ -3,6 +3,7 @@ import { page as browser, userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
+import { baseColour } from "./base-colour.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { click, element } from "./decision-page.ts";
 import { frames } from "./frames.ts";
@@ -65,7 +66,7 @@ it.each([["one line", TITLE], ["two lines", LONG]])("makes a title of %s a field
   expect([Math.round(last.top - first.top) > 0, style.backgroundColor, style.cursor]).toEqual([title === LONG, "rgba(0, 0, 0, 0)", "text"]);
   await userEvent.hover(control()!);
   const probe = getComputedStyle(control()!);
-  expect([probe.backgroundColor, probe.borderRadius]).toEqual(["rgb(240, 238, 234)", "8px"]);
+  expect([probe.backgroundColor, probe.borderRadius]).toEqual([baseColour("--fill"), "8px"]);
   await clickAt(4);
   const own = field()!;
   const box = own.getBoundingClientRect();
