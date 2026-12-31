@@ -12,7 +12,6 @@ useArrivalWorkspace();
 
 const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
 const LATER = "018f0000-0000-7001-8000-000000275301";
-type Page = Awaited<ReturnType<typeof openWorkspace>>;
 const start = (titles = ["第1章", "第2章 雨夜来客", "第3章 三月来信"]) => openWorkspace((server) => {
   Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true, sessionBases: true });
   [CHAPTER, CHAPTER_B, CHAPTER_C].forEach((id, index) => { server.texts[id] = { ...server.texts[id]!, title: titles[index]! }; });
@@ -21,7 +20,6 @@ const start = (titles = ["第1章", "第2章 雨夜来客", "第3章 三月来�
 const field = () => element<HTMLInputElement>("form[data-create-chapter] input");
 const shown = () => [field()?.value, field()?.selectionStart, field()?.selectionEnd, document.activeElement === field()];
 const rows = () => [...document.querySelectorAll("[data-chapter-title]")].map((row) => row.textContent);
-const creates = ({ server }: Page) => server.requests.filter((name) => name === CREATE).length;
 const opens = async (menu: string, placement = "append") => {
   await click(menu);
   await click(`[data-chapter-placement="${placement}"]`);
@@ -56,21 +54,44 @@ it("makes one Chapter with its name, and the next field goes on from it while it
   expect([rows().slice(3), element(".editor-panel h2")!.textContent]).toEqual([["第4章 鹤鸣观", "第5章"], "第5章 章节名"]);
 });
 
-it("makes no Chapter at a blur or at Esc with only the number, and works with an empty field after the number went", async () => {
+const newVolume = async () => {
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await expect.poll(() => element("form[data-create-volume] input")).not.toBeNull();
+};
+
+it.each<[string, () => Promise<void>, string]>([
+  ["with only its number", atEnd, ""],
+  ["with no text", atEnd, "{Meta>}a{/Meta}{Backspace}"],
+  ["of a new Volume", newVolume, ""],
+])("closes a field %s at a blur and at Esc, and makes nothing", async (_name, opensField, keys) => {
+  const page = await start();
+  const forms = () => document.querySelectorAll("form:is([data-create-chapter], [data-create-volume])").length;
+  for (const leaves of [() => userEvent.click(page.editor()), () => userEvent.keyboard("{Tab}"), () => userEvent.keyboard("{Escape}")]) {
+    await opensField();
+    if (keys !== "") await userEvent.keyboard(keys);
+    // The window loses the focus, and the field stays the active element.
+    document.activeElement!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await frames(3);
+    expect(forms()).toBe(1);
+    await leaves();
+    await expect.poll(forms).toBe(0);
+  }
+  expect([rows().length, page.server.requests.filter((name) => name.startsWith("POST") && /volumes|chapters$/u.test(name))]).toEqual([3, []]);
+});
+
+it("opens the Chapter below an unused field at one click on its row", async () => {
+  await start();
+  await opens(`[data-chapter-menu="${CHAPTER}"]`, "before");
+  await userEvent.click(element(`[data-chapter-title][data-chapter-id="${CHAPTER_B}"]`)!);
+  await expect.poll(() => [element(".editor-panel h2")!.textContent, field()]).toEqual(["第2章 雨夜来客", null]);
+});
+
+it("makes a Chapter with the typed title at a blur after the number went", async () => {
   const page = await start();
   await atEnd();
-  await userEvent.click(page.editor());
-  await frames(3);
-  expect([field()?.value, rows().length]).toEqual(["第4章 ", 3]);
-  await userEvent.click(field()!);
-  await userEvent.keyboard("{Escape}");
-  expect(field()).toBeNull();
-  await atEnd();
   await userEvent.keyboard("{Meta>}a{/Meta}{Backspace}");
-  await userEvent.click(page.editor());
-  await frames(3);
-  expect([field()?.value, field()?.placeholder, rows().length, creates(page)]).toEqual(["", "章标题", 3, 0]);
-  await userEvent.click(field()!);
+  expect(field()!.placeholder).toBe("章标题");
   await userEvent.keyboard("楔子");
   await userEvent.click(page.editor());
   await expect.poll(() => page.server.created.map((id) => page.server.texts[id]!.title)).toEqual(["楔子"]);

@@ -661,14 +661,17 @@ it("keeps the letters of the new Chapter when the delete before it takes the onl
   });
   const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
   workspace.server.hold(remove);
-  // No form opens during this delete, and an open one stays.
-  await click("[data-add-chapter]");
-  await click('[data-chapter-placement="append"]');
+  // No form opens during this delete, and the form of a refused title stays.
+  await creates(workspace);
+  element("[data-search-toggle]")!.focus();
+  workspace.server.treeElsewhere();
+  workspace.server.release(CREATE);
+  await expect.poll(() => field()?.value).toBe("New");
   await deletes(CHAPTER_C);
   await held(workspace, remove);
   workspace.server.hold(CREATE);
   await userEvent.click(field()!);
-  await userEvent.keyboard("New{Enter}");
+  await userEvent.keyboard("{Enter}");
   await userEvent.keyboard("ac{ArrowLeft}");
   await caretMoved();
   workspace.server.release(remove);

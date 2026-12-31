@@ -273,23 +273,29 @@ it.each([
   const workspace = await emptied();
   await createVolume("Later");
   await rests();
+  // The Server refuses the title, and the form comes back with it while the author is at another control.
+  workspace.server.hold(request);
   await click(opener);
   await click(row);
-  await expect.poll(() => element(field)).not.toBeNull();
-  // The author leaves the empty form open.
-  element(field)!.blur();
+  await userEvent.keyboard("Kept{Enter}");
+  await expect.poll(() => workspace.server.isHeld(request)).toBe(true);
+  element("[data-search-toggle]")!.focus();
+  workspace.server.treeElsewhere();
+  workspace.server.release(request);
+  await expect.poll(() => element<HTMLInputElement>(field)?.value).toBe("Kept");
+  await rests();
   workspace.server.hold(UNDO);
   await key();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   await userEvent.click(element(field)!);
-  await userEvent.keyboard("Kept{Enter}");
+  await userEvent.keyboard("{End}!{Enter}");
   const sent = () => workspace.server.requests.filter((name) => name === request).length;
   const before = sent();
-  expect(element<HTMLInputElement>(field)?.value).toBe("Kept");
+  expect(element<HTMLInputElement>(field)?.value).toBe("Kept!");
   workspace.server.release(UNDO);
   await expect.poll(() => page().volumes).toEqual(["Volume A"]);
   await rests();
-  expect([sent(), element<HTMLInputElement>(field)?.value]).toEqual([before, "Kept"]);
+  expect([sent(), element<HTMLInputElement>(field)?.value]).toEqual([before, "Kept!"]);
   await userEvent.click(element(field)!);
   await userEvent.keyboard("{Enter}");
   await expect.poll(sent).toBe(before + 1);
