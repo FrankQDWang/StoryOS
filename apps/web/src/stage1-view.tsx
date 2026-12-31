@@ -108,6 +108,7 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
 import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
+import { useCountAtStart, type CountAtStart } from "./count-card.tsx";
 import { choiceFails, chooseChapter, chooseJump, jumpEnded, chapterAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
@@ -269,6 +270,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   activityStore: { current: ActivityTabPosition | undefined };
   /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
   requestRecord: ReplacedVersionsSource | undefined;
+  /** The count of the Project at the start of the day. It lives longer than each editor part. */
+  countAtStart: CountAtStart;
 }
 
 /** The place that a click goes to in its Chapter: a search match or a candidate. */
@@ -345,6 +348,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // The ⋯ is not in the editor part, so its open menu stays when that part starts again (#2599).
   const historyControls = useRef<HistoryControls>(null);
   const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
+  const countAtStart = useCountAtStart({ projectId, baseUrl, fetchImpl });
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
@@ -663,6 +667,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           decisionSentenceStore={decisionSentenceStore}
           activityStore={activityStore}
           requestRecord={requestRecord}
+          countAtStart={countAtStart}
           onUndoTree={readTree}
           onStatus={setStatus} />
       </>}
@@ -691,7 +696,7 @@ function ProjectEditorView({
   copies, textChanges,
   paragraphFirstLine, onProjectActivity,
   caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore,
-  requestRecord, projectEdit,
+  requestRecord, countAtStart, projectEdit,
 }: ProjectEditorViewProps) {
   const readOnlyTab = useReadOnlyTab();
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
@@ -1972,6 +1977,7 @@ function ProjectEditorView({
         openTree={treeOpen?.open === state && treeOpen.first}
         open={state}
         reads={state.reads}
+        countAtStart={countAtStart}
       />
       <small
         data-save-state={saveStateWith(arriving, shownSaveState)}

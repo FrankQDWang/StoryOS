@@ -549,8 +549,8 @@ export function WritingAssistantPanel({
     : endBelow && current?.runId === unseenRun && currentRun?.status !== "cancelled" ? unseenRun : undefined;
   if (stillUnseen !== unseenRun) setUnseenRun(stillUnseen);
   const busy = sending || opening !== undefined;
-  // True from a send of the panel until the read of its AgentRun. The place of the send button stays
-  // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
+  // True from a send of the panel until the read of its AgentRun, whose texts are then paced from their first character.
+  // A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
   const read = run !== undefined && run.run_id === reference?.runId && run.conversation_id === reference.conversationId;
   if (started && (opening !== undefined || fresh || (!sending && read))) setStarted(false);
   // A Run that works locks 历史对话. The lock also closes its menu.

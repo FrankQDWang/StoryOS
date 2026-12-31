@@ -548,6 +548,39 @@ it("closes at a press outside and at a key in the editor, and then the text of i
     pressed: { menu: null, kept: ["改短"], draft: [whole(1, 5)] }, afterShift: true, typed: null, text: true });
 });
 
+it("gives Tab to the card, and not to the start of a flush paragraph with the caret", async () => {
+  const { editor } = await showEditor(blocks("甲。", "乙。"), { paragraphFirstLine: "flush" });
+  const edits = recordEdits(editor);
+  await caretAt(editor, 1);
+  await openMenu(editor, 0);
+  await userEvent.keyboard("{Tab}");
+  await frames(2);
+  expect({ edits: edits.length, first: document.activeElement === menu()!.querySelector("button:not(:disabled)") })
+    .toEqual({ edits: 0, first: true });
+});
+
+it.each([
+  { action: "up", order: [1, 0, 2], names: [1] },
+  { action: "down", order: [0, 2, 1], names: [1] },
+  // The text of the reference goes with its paragraph.
+  { action: "delete", order: [0, 2], names: [] },
+] as const)("gives the text of the field and its reference to the composer before the edit of $action", async ({ action, order, names }) => {
+  composer();
+  const shown = blocks("甲。", "江上的雾。", "丙。");
+  const { editor, render } = await showEditor(shown);
+  await openMenu(editor, 1);
+  await userEvent.click(field());
+  await userEvent.keyboard("改短");
+  await choose(action);
+  // The save of the edit makes a new Revision.
+  const saved = "018f0000-0000-7001-8000-000000275301";
+  await render({ blocks: order.map((index) => shown[index]!), revisionId: saved });
+  expect({ kept: takeKeptTexts(SCOPE).texts, draft: draftEntries(SCOPE).map(({ reference }) => reference.kind !== "chapter_text" ? []
+    : [BLOCK_IDS.indexOf(reference.start.manuscript_block_id), reference.start.offset, reference.end.offset,
+      reference.base_authoritative_revision_id]) })
+    .toEqual({ kept: ["改短"], draft: names.map((index) => [index, 0, 5, saved]) });
+});
+
 it("hides the card while its line is out of view, and keeps its text", async () => {
   composer();
   const { editor, panel } = await showEditor(blocks("甲。", "江上的雾。".repeat(300)), { height: "400px" });

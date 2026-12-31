@@ -51,9 +51,12 @@ export function shownSkillName(name: string, catalog: readonly SkillCatalogEntry
   return skill === undefined ? name : skillTitle(skill);
 }
 
-/** The text of a message in which the author wrote nothing: the shown names of its Skills. With no Skill it is empty. */
+/**
+ * The text of a message in which the author wrote nothing: the shown names of its Skills, in the order of the package
+ * names, as the Server gives the Skills of a message. With no Skill it is empty.
+ */
 export function skillNamesText(names: readonly string[], catalog: readonly SkillCatalogEntry[] | undefined): string {
-  return names.map((name) => shownSkillName(name, catalog)).join("、");
+  return [...names].sort().map((name) => shownSkillName(name, catalog)).join("、");
 }
 
 /** The text that the author wrote in a sent message: none when its text is only the names of its Skills. */

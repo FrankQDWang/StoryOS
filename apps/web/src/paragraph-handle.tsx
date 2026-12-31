@@ -139,7 +139,7 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
       if (event.key === "/" && (MAC ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         if (editor.view.composing || !editor.isEditable) return;
-        // The selection of the page, so that a click and ⌘/ at once open the menu of the Block of the click (#1914).
+        // The selection of the page, so that a click and ⌘/ at once open the card of the Block of the click (#1914).
         const caret = pageBlock(editor.view);
         if (caret === undefined) return;
         const block = blockAt(editor.state.doc, (_node, position) => position === caret.position);
@@ -161,9 +161,8 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
     const outside = (event: Event) => {
       if (latest.current.open === undefined || !(event.target instanceof Node)) return;
       if (card.current?.contains(event.target) === true || handle.current?.contains(event.target) === true) return;
-      if (!dom.contains(event.target)) setOpen(undefined);
       // The focus can go back to the editor from the card, and the card stays.
-      else if (event.type === "pointerdown") close();
+      if (event.type === "pointerdown" || !dom.contains(event.target)) close();
     };
     // A scroll, a new size of the window, of the editor, or of its panel, and a change of the text move the handle with
     // its Block.
