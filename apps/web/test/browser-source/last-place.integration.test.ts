@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, CHAPTER_C, JUMP, P, PROPOSAL, READ_B, READ_C, LOCATION, RUN, SWITCH, VOLUME, openProposals, openWorkspace,
   refusedSave, searchMatch, seedRun, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
@@ -114,6 +115,27 @@ it("shows the last place at the click, before the Server answers the switch", as
   await page.opened("Chapter A");
   await frames(3);
   expect([early, seen(page)]).toEqual([{ ...left, inText: true }, scrolled]);
+});
+
+it("keeps the view at the open of a Chapter during a drag in the tree", async () => {
+  const page = await start();
+  await writesAt(page);
+  await opens(page, CHAPTER_B, "Chapter B");
+  page.server.hold(SWITCH);
+  await userEvent.click(row(page, CHAPTER));
+  await expect.poll(() => page.shown().title).toBe("Chapter A");
+  await frames(3);
+  const early = view(page);
+  await applyTrustedInput({ operation: "pointer_down", selector: `button[data-chapter-title][data-chapter-id="${CHAPTER_C}"]` });
+  onTestFinished(async () => { await applyTrustedInput({ operation: "pointer_up" }); });
+  const { left, top } = row(page, CHAPTER_B).getBoundingClientRect();
+  await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 20, y: top + 4 });
+  expect(document.querySelector(".chapter-drag-card")).not.toBeNull();
+  page.server.release(SWITCH);
+  await page.opened("Chapter A");
+  await frames(3);
+  expect([panel().scrollTop > 0, view(page), document.querySelector(".chapter-drag-card") !== null]).toEqual([true, early, true]);
+  await userEvent.keyboard("{Escape}");
 });
 
 const COPIES = {

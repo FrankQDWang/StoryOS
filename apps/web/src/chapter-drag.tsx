@@ -1,4 +1,4 @@
-import { type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { type DropPlace, dropOf, type Tree } from "./tree-acts.ts";
 import type { ItemAct } from "./tree-item-acts.ts";
@@ -75,9 +75,10 @@ function createChapterDrag(page: () => Page, list: () => HTMLElement | null) {
   };
   /** Looks for the place below the pointer, in the tree that shows now. */
   const look = (x = shown?.x ?? 0, y = shown?.y ?? 0) => {
+    if (shown === undefined) return;
     const box = list()?.getBoundingClientRect();
     const nav = list()?.parentElement?.getBoundingClientRect();
-    if (shown === undefined || box === undefined || nav === undefined) return;
+    if (box === undefined || nav === undefined) return;
     const { dragged } = shown;
     const { tree, off } = page();
     if (off() || !tree.volumes.some(({ chapters }) => chapters.some((chapter) => chapter.chapter_id === dragged.chapterId))) {
@@ -170,10 +171,9 @@ export function useChapterDrag(list: RefObject<HTMLElement | null>, page: Page):
   const latest = useRef(page);
   const [drag] = useState(() => createChapterDrag(() => latest.current, () => list.current));
   // The tree can change during the drag, and the drop is for the tree of its moment.
-  useLayoutEffect(() => {
-    latest.current = page;
-    drag.look();
-  });
+  useLayoutEffect(() => { latest.current = page; });
+  // Not a layout effect: a layout before the text of a new view is there takes the scroll place of the text.
+  useEffect(() => { drag.look(); });
   useLayoutEffect(() => drag.end, [drag]);
   return { ...drag, now: useSyncExternalStore(drag.subscribe, drag.dragged) };
 }
