@@ -1,0 +1,69 @@
+/* The button 回到底部 (docs/design/ui-standards.md, "Writing assistant"). The ring is over the ring of the shadow. */
+.assistant-to-end { position: absolute; top: -44px; left: 50%; z-index: 2; width: 28px; height: 28px; margin-left: -14px; padding: 0; border: 0; border-radius: var(--radius-round); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--accent); cursor: pointer; }
+.assistant-to-end::before { content: ""; position: absolute; inset: -1px; border: 1px solid var(--accent-pale); border-radius: var(--radius-round); }
+.assistant-to-end svg { display: block; }
+.assistant-to-end[data-work="result"]::before { border-color: currentcolor; }
+.assistant-to-end:is([data-work="stops"], [data-work="still"], [data-work="rest"])::before { border-color: var(--line-strong); }
+.assistant-to-end:is([data-work="stops"], [data-work="still"]) { color: var(--faint); }
+.assistant-to-end[data-work="rest"] { color: var(--muted); }
+
+/* A form is at its place with no motion. Each motion starts and ends at the place of the first rule of its form below. */
+.assistant-to-end [data-form] { opacity: 0; transition: opacity .16s; }
+.assistant-to-end[data-work="thinks"] [data-form="thinks"],
+.assistant-to-end[data-work="reads"] [data-form="reads"],
+.assistant-to-end[data-work="searches"] [data-form="searches"],
+.assistant-to-end[data-work="writes"] [data-form="writes"],
+.assistant-to-end[data-work="splits"] [data-form="splits"],
+.assistant-to-end[data-work="stops"] [data-form="stops"],
+.assistant-to-end[data-work="still"] [data-form="still"],
+.assistant-to-end:is([data-work="result"], [data-work="rest"]) [data-form="arrow"] { opacity: 1; }
+.assistant-to-end circle { transform-box: fill-box; transform-origin: center; }
+.assistant-to-end [data-form="reads"] circle { transform: scale(.62); fill: var(--accent-pale); }
+.assistant-to-end [data-form="searches"] { transform-origin: 14px 14px; }
+.assistant-to-end [data-form="writes"] rect { transform-origin: 8.5px 14px; }
+
+.assistant-to-end:is(:hover, :focus-visible) { background: var(--fill); color: var(--ink); }
+.assistant-to-end:is(:hover, :focus-visible)::before { border-color: var(--line-strong); }
+.assistant-to-end:is(:hover, :focus-visible) [data-form][data-form] { opacity: 0; transition-duration: .06s; }
+.assistant-to-end:is(:hover, :focus-visible) [data-form="arrow"][data-form] { opacity: 1; transition: opacity .12s .06s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-to-end [data-form][data-form] { transition: none; }
+  .assistant-to-end [data-form="reads"] circle:first-child { transform: translateY(-2.4px); fill: currentcolor; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-to-end [data-form="thinks"] circle { transform: translateX(.7px) scale(.62); }
+  .assistant-to-end [data-form="thinks"] circle[data-middle] { transform: none; }
+  .assistant-to-end [data-form="writes"] rect { transform: scaleX(0); }
+  .assistant-to-end [data-form="splits"] circle { transform: translateY(3.84px) scale(.7); }
+
+  .assistant-to-end[data-work="thinks"] [data-form="thinks"] circle { animation: to-end-thinks 1.3s ease-in-out infinite; }
+  .assistant-to-end[data-work="thinks"] [data-form="thinks"] circle[data-middle] { animation-name: to-end-thinks-middle; }
+  .assistant-to-end[data-work="reads"] [data-form="reads"] circle { animation: to-end-reads 1.2s ease-in-out infinite; }
+  .assistant-to-end[data-work="reads"] [data-form="reads"] circle:nth-child(2) { animation-delay: .18s; }
+  .assistant-to-end[data-work="reads"] [data-form="reads"] circle:nth-child(3) { animation-delay: .36s; }
+  .assistant-to-end[data-work="searches"] [data-form="searches"] { animation: to-end-searches 1.95s cubic-bezier(.65, 0, .35, 1) infinite; }
+  .assistant-to-end[data-work="writes"] [data-form="writes"] rect { animation: to-end-writes-1 2s ease-in-out infinite; }
+  .assistant-to-end[data-work="writes"] [data-form="writes"] rect:nth-child(2) { animation-name: to-end-writes-2; }
+  .assistant-to-end[data-work="writes"] [data-form="writes"] rect:nth-child(3) { animation-name: to-end-writes-3; }
+  .assistant-to-end[data-work="splits"] [data-form="splits"] circle { animation: to-end-splits 1.8s ease-in-out infinite; }
+  .assistant-to-end[data-work="splits"] [data-form="splits"] g:nth-child(2) circle { animation-delay: .2s; }
+  .assistant-to-end[data-work="splits"] [data-form="splits"] g:nth-child(3) circle { animation-delay: .4s; }
+  .assistant-to-end[data-work="stops"] [data-form="stops"] circle { animation: to-end-stops 2.4s ease-in-out infinite; }
+  .assistant-to-end[data-work="stops"] [data-form="stops"] circle[data-middle] { animation-name: to-end-stops-middle; }
+  .assistant-to-end[data-work="result"]:not(:hover, :focus-visible) [data-form="arrow"] { animation: to-end-result .36s ease-out; }
+}
+@keyframes to-end-thinks { 50% { transform: translateX(-.7px) scale(1); } }
+@keyframes to-end-thinks-middle { 50% { transform: scale(.62); } }
+@keyframes to-end-reads {
+  28% { transform: translateY(-2.4px) scale(1); fill: currentcolor; }
+  60% { transform: scale(.62); fill: var(--accent-pale); }
+}
+@keyframes to-end-searches { 33% { transform: rotate(120deg); } 66% { transform: rotate(240deg); } to { transform: rotate(360deg); } }
+@keyframes to-end-writes-1 { 22%, 82% { transform: scaleX(1); opacity: 1; } 94%, to { transform: scaleX(1); opacity: 0; } }
+@keyframes to-end-writes-2 { 0%, 20% { transform: scaleX(0); } 42%, 82% { transform: scaleX(1); opacity: 1; } 94%, to { transform: scaleX(1); opacity: 0; } }
+@keyframes to-end-writes-3 { 0%, 40% { transform: scaleX(0); } 58%, 82% { transform: scaleX(1); opacity: 1; } 94%, to { transform: scaleX(1); opacity: 0; } }
+@keyframes to-end-splits { 45%, 60% { transform: none; } }
+@keyframes to-end-stops { 0% { transform: translateX(-5.4px); } 35%, to { transform: none; } }
+@keyframes to-end-stops-middle { 0%, 35% { transform: none; } 60% { transform: scale(1.25); } to { transform: scale(.8); } }
+@keyframes to-end-result { 0% { transform: translateY(-6px); opacity: 0; } }

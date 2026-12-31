@@ -111,6 +111,12 @@ export function workingStep(group: WorkGroup): WorkStep | undefined {
   return [...group.steps].reverse().find(works);
 }
 
+/** The newest step of `run` that works, or `undefined`. A step of a kind that this client does not know is no step. */
+export function newestWorkingStep(run: ShownRun): WorkStep | undefined {
+  return timelineParts(run, (name) => name).reverse()
+    .find((part): part is WorkStep => part.kind !== "input" && part.kind !== "note" && works(part));
+}
+
 /** A step of the Run Timeline, a Work Note, or a Steering Input. */
 type TimelinePart = WorkStep | WorkNote | { kind: "input"; input: AgentRunSteeringInspect };
 
