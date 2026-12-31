@@ -425,3 +425,91 @@ it.each([
 
   expect({ ended, later: button()!.dataset.work }).toEqual({ ended: work, later: "rest" });
 });
+
+/** One search of the keyword tool as a step of the Run Timeline. */
+const search = (state: "working" | "done") => ({ kind: "tool_use", tool_call_id: id(0x10c40),
+  tool_use: { kind: "keyword_search", state, query: "林舟", ...state === "done" ? { matches: 1 } : {} } });
+/** Records each new work of the button that shows, and the number of the periods of each motion. */
+function recordWork() {
+  const works: (string | undefined)[] = [];
+  const periods: Record<string, number> = {};
+  const changed = new MutationObserver(() => { works.push(button()?.dataset.work); });
+  changed.observe(button()!, { attributes: true, attributeFilter: ["data-work"] });
+  const count = ({ animationName }: AnimationEvent) => {
+    if (["to-end-thinks", "to-end-searches"].includes(animationName)) periods[animationName] = (periods[animationName] ?? 0) + 1;
+  };
+  // Two dots have the motion of a thought, and the period of the first one counts.
+  button()!.querySelector('[data-form="thinks"] > circle')!.addEventListener("animationiteration", count as EventListener);
+  button()!.querySelector('[data-form="searches"]')!.addEventListener("animationiteration", count as EventListener);
+  return { works, periods };
+}
+
+// Issue 2753: a step takes less time than the motion that shows before it.
+it.each([
+  ["takes less than one period", ["working", "done"]],
+  ["comes to the page already done", ["done"]],
+] as const)("shows the motion of a new step that %s for one period, and then the present work", async (_, states) => {
+  const { give } = await sendMessage();
+  viewSize.textContent = ".assistant-conversation { flex: none; height: 40px; }";
+  await showParagraphs(give, 6);
+  await moveUp();
+  // A read with no new text: no text grows.
+  give(preview(paragraphs(6)));
+  await expect.poll(() => button()!.dataset.work, { timeout: 5000 }).toBe("thinks");
+  const { works, periods } = recordWork();
+  for (const state of states) {
+    give({ ...preview(paragraphs(6)), timeline: [search(state)] });
+    await frames(3);
+  }
+  await expect.poll(() => works, { timeout: 5000 }).toEqual(["searches", "thinks"]);
+  expect(periods["to-end-searches"]).toBe(1);
+});
+
+it("shows only the newest of the new steps that wait", async () => {
+  const { give } = await sendMessage();
+  viewSize.textContent = ".assistant-conversation { flex: none; height: 40px; }";
+  await showParagraphs(give, 6);
+  await moveUp();
+  give(preview(paragraphs(6)));
+  await expect.poll(() => button()!.dataset.work, { timeout: 5000 }).toBe("thinks");
+  const { works } = recordWork();
+  const chapter = { kind: "tool_use", tool_call_id: id(0x10c41),
+    tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: id(0x10c42), title: "渡口" } };
+  give({ ...preview(paragraphs(6)), timeline: [chapter] });
+  await frames(3);
+  give({ ...preview(paragraphs(6)), timeline: [chapter, search("done")] });
+  await expect.poll(() => works, { timeout: 5000 }).toEqual(["searches", "thinks"]);
+});
+
+it("does not show the step before a refused call again when the call leaves the Run Timeline", async () => {
+  const { give } = await sendMessage();
+  viewSize.textContent = ".assistant-conversation { flex: none; height: 40px; }";
+  const chapter = { kind: "tool_use", tool_call_id: id(0x10c41),
+    tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: id(0x10c42), title: "渡口" } };
+  await showParagraphs(give, 6, { timeline: [chapter] });
+  await moveUp();
+  give({ ...preview(paragraphs(6)), timeline: [chapter] });
+  await expect.poll(() => button()!.dataset.work, { timeout: 5000 }).toBe("thinks");
+  const { works, periods } = recordWork();
+  give({ ...preview(paragraphs(6)), timeline: [chapter, search("working")] });
+  await expect.poll(() => works, { timeout: 5000 }).toEqual(["searches"]);
+  give({ ...preview(paragraphs(6)), timeline: [chapter] });
+  await expect.poll(() => works, { timeout: 5000 }).toEqual(["searches", "thinks"]);
+  const before = periods["to-end-thinks"] ?? 0;
+  await expect.poll(() => (periods["to-end-thinks"] ?? 0) - before, { timeout: 5000 }).toBe(2);
+  expect(works).toEqual(["searches", "thinks"]);
+});
+
+it("shows no motion for the steps from before a page load", async () => {
+  const { workspace, give } = await sendMessage();
+  viewSize.textContent = ".assistant-conversation { flex: none; height: 20px; }";
+  give(WORK);
+  await expect.poll(groupLine).not.toBeNull();
+  await workspace.reload();
+  await expect.poll(groupLine).not.toBeNull();
+  await moveUp();
+  const first = button()!.dataset.work;
+  const { works, periods } = recordWork();
+  await expect.poll(() => periods["to-end-thinks"] ?? 0, { timeout: 8000 }).toBe(2);
+  expect({ first, works }).toEqual({ first: "thinks", works: [] });
+});

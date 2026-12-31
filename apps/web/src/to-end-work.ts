@@ -1,5 +1,4 @@
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
-import { shownPreview } from "./assistant-run-preview.ts";
 import { newestWorkingStep, type WorkStep } from "./run-work.ts";
 
 /** What the button 回到底部 shows (docs/design/ui-standards.md, "Writing assistant"). */
@@ -14,13 +13,14 @@ export type PanelWork = {
   stopping: boolean;
   /** True while the panel shows that it has no connection. */
   offline: boolean;
-  /** True while a text of the Run grows. */
+  /** True while a text of the Run grows: the answer, a change, or a Work Note. */
   textGrows: boolean;
   /** True when a Run ended below the view and the author was not at the end since. */
   unseen: boolean;
 };
 
-function stepWork(step: WorkStep): ToEndWork {
+/** What the button shows for `step`. */
+export function stepWork(step: WorkStep): ToEndWork {
   if (step.kind === "subrun") return "splits";
   switch (step.use.kind) {
     case "chapter_read": case "memory_read": case "web_fetch": case "skill_load":
@@ -32,16 +32,12 @@ function stepWork(step: WorkStep): ToEndWork {
   }
 }
 
-/** The first state that applies, in the order of the UI standards. */
+/** The present work: the first state that applies, in the order of the UI standards. */
 export function toEndWork({ works, run, stopping, offline, textGrows, unseen }: PanelWork): ToEndWork {
   if (stopping) return "stops";
   if (offline || (run?.status === "paused" && !settledRun(run))) return "still";
   if (!works) return unseen ? "result" : "rest";
   if (run === undefined) return "thinks";
   const step = newestWorkingStep(run);
-  if (step !== undefined) return stepWork(step);
-  // A Work Note is a thought, so a preview with only a note is no answer and no change that grows.
-  const preview = shownPreview(run);
-  return textGrows && preview !== undefined && (preview.answer !== undefined || preview.changes.length > 0)
-    ? "writes" : "thinks";
+  return step !== undefined ? stepWork(step) : textGrows ? "writes" : "thinks";
 }
