@@ -75,7 +75,7 @@ describe("the text of a Chapter from before a press that the page did not show t
       ({ chapterId: "one", blockId: "a", start: index, pair: own.findIndex((pair) => pair.text === old) }));
     const after = matches.reduceRight((now, { start, pair }) => `${now.slice(0, start)}${own[pair]!.replacement}${now.slice(start + own[pair]!.text.length)}`, text) + other;
     const applied = appliedReplacement({ kind: "replace", target: "two", source, pairs: own, matches, text: { before: [], after: [] } },
-      { kind: "authoritative_applied", replaced_count: String(matches.length), kept_block_ids: [] } as unknown as Parameters<typeof appliedReplacement>[1]);
+      { kind: "authoritative_applied", author_action_sequence: "1", project_activity_position: "1", replaced_count: String(matches.length), kept_block_ids: [] });
     return [after, replacedAt([{ manuscript_block_id: "a", block_kind: "paragraph", text: after }], applied, "one")?.text?.before.map((block) => block.text)];
   };
   it.each<[string, string, string]>([["end", "温砚秋", "温砚冬"], ["start", "砚秋白", "砚冬白"], ["middle", "温砚秋白", "温砚冬白"]])(
