@@ -156,8 +156,9 @@
 .assistant-exchange .assistant-steps > button:hover { background: var(--fill); }
 .assistant-steps > button > svg, .work-step-opens > button > svg { flex: none; color: var(--faint); transition: transform 140ms; }
 .assistant-steps > [aria-expanded="true"] > svg, .work-step-opens > [aria-expanded="true"] > svg { transform: rotate(90deg); }
-.assistant-steps ul { margin: 0; padding: 0 8px; list-style: none; }
-.assistant-steps li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+/* A list in a Work Note has the form of a list of an answer. */
+.assistant-steps > ul, .work-sources { margin: 0; padding: 0 8px; list-style: none; }
+.assistant-steps > ul > li, .work-sources > li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
 .work-symbol { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--faint); }
 .work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-exchange .assistant-steps .work-subtask { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; }
