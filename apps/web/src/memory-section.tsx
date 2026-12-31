@@ -36,9 +36,9 @@ const DELETED_ONE = "已删除。";
 const RESTORED = "已恢复。";
 // The ticket #1589 gives the words and the sentence of a conflict flag. The author approved them on 2026-11-16.
 const FLAG_WORDS = "可能已过时";
-const FLAG_SENTENCE = "可以在对话中告诉助手哪个是对的，或删除这条记忆。";
-// The sentence of a flag in 记忆, where 编辑 is (the sample of the memory page, #2371).
-const FLAG_EDIT_SENTENCE = "改成对的内容，或删除这条记忆。";
+const FLAG_SENTENCE = "改成对的内容，或删除这条记忆。";
+// A file of 人物 has more than one part, so the sentence of its flag names the part (#2642).
+const CHARACTER_FLAG_SENTENCE = "改成对的内容，或删除这一段。";
 // The ticket #1824 gives the sentence of a Memory with only character entries. The author approved it on 2026-11-22.
 const ONLY_CHARACTERS_SENTENCE = "这里还没有人物以外的记忆。";
 // The coordinator decided the sentences of a change that does not apply on 2026-12-18 (#2371).
@@ -48,7 +48,6 @@ const SENTENCES: DraftSentences = {
     memory_entry_too_long: "标题最多 30 个字，内容最多 600 个字。",
     memory_entry_exists: "这一类里已经有同名的记忆，请换一个标题。",
     memory_index_full: "记忆已经满了，请先删掉几条再保存。",
-    memory_entry_character: "这条记忆现在是人物档案，不能在这里编辑。",
   },
   outcomes: {
     changed: "这条记忆有了新的内容（见下方），你的修改没有保存。",
@@ -56,6 +55,7 @@ const SENTENCES: DraftSentences = {
     unknown: UNKNOWN_SAVE_SENTENCE,
   },
 };
+const CHARACTER_SENTENCE = "这条记忆现在是人物档案，不能在这里编辑。";
 const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeStyle: "short" });
 
 type Group = { type: MemoryEntryTypeInspect; entries: MemoryEntryInspect[] };
@@ -165,9 +165,9 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
   const column = useRef<HTMLElement>(null);
   const place = useRef<HTMLElement>(null);
   const focusRow = useRowFocus(place, "[data-memory-list]");
-  const draft = useEntryDraft({ memory, place, sentences: SENTENCES, onUnsavedChange, discards, endDraft,
-    lost: (entry) => entry.entry_type === "character" ? SENTENCES.refusals.memory_entry_character : undefined,
-    onReturn: (id) => setChosen({ id }) });
+  const draft = useEntryDraft({ memory, section: "memory", place, sentences: SENTENCES, onUnsavedChange, discards,
+    endDraft, lost: (entry) => entry.entry_type === "character" ? CHARACTER_SENTENCE : undefined,
+    onShow: (id) => setChosen({ id }) });
   const { editing, listed, unsaved } = draft;
   // A delete that ended with no effect shows its entry with its sentence, also when the author selected another entry.
   // Open fields stay.
@@ -343,7 +343,7 @@ function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: st
 export function Flag({ entry, projectId, tagged = false }: {
   entry: MemoryEntryInspect;
   projectId: string;
-  /** The title has 可能已过时 as a tag and the entry has 编辑, so the note has only the reason and asks for a change. */
+  /** The title has 可能已过时 as a tag, so the note has only the reason. 人物 has no tag. */
   tagged?: boolean;
 }) {
   const { flag } = entry;
@@ -353,7 +353,7 @@ export function Flag({ entry, projectId, tagged = false }: {
     <div className="memory-entry-flag" data-memory-entry-flag="flagged">
       <p>{tagged ? null : <><strong>{FLAG_WORDS}</strong> </>}<span data-memory-flag-reason="">{flag.reason}</span></p>
       <p><SourceLine source={flag.source} line={line} projectId={projectId} mark="data-memory-flag-source" /></p>
-      <p>{tagged ? FLAG_EDIT_SENTENCE : FLAG_SENTENCE}</p>
+      <p>{tagged ? FLAG_SENTENCE : CHARACTER_FLAG_SENTENCE}</p>
     </div>
   );
 }

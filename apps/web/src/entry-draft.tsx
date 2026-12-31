@@ -9,6 +9,8 @@ import type { MemorySaveOutcome } from "./update-memory-entry.ts";
 /** The one change of an entry that the author makes (ADR 0132). It has its own state and does not depend on the read. */
 type Draft = {
   memoryEntryId: string;
+  /** False when the title has no field: a later part of a character has the name of its first part. */
+  named: boolean;
   /** The title, the text, and the version at the open, or of the read after `entry_changed`. */
   base: { title: string; text: string; version: string };
   title: string;
@@ -38,13 +40,15 @@ export type EntryDraft = {
   editing: Draft | undefined;
   /** The entry of the change, also while its save waits. */
   entryId: string | undefined;
+  /** True while no fields can open: one change waits at a time, in each section. */
+  locked: boolean;
   /** The entry of the open fields in the newest read. */
   listed: MemoryEntryInspect | undefined;
   unsaved: boolean;
   sentence: string | undefined;
   canSave: boolean;
   change: (values: { title?: string; text?: string }) => void;
-  open: (entry: MemoryEntryInspect) => void;
+  open: (entry: MemoryEntryInspect, named: boolean) => void;
   /** Ends the open fields, with the focus on 编辑. */
   cancel: () => void;
   /** Ends the open fields before the choice of another entry. */
@@ -54,15 +58,19 @@ export type EntryDraft = {
 
 /**
  * The one draft of a section of the settings card (ADR 0132). 保存 shows the change at the click. A change that does
- * not apply opens the fields again with the text of the author and a sentence, and `onReturn` shows its entry.
- * `lost` gives the sentence of an entry that the section does not show now.
+ * not apply opens the fields again with the text of the author and a sentence. `onShow` shows the entry of the draft
+ * with its title: at 保存 and 取消, and when the fields open again. `lost` gives the sentence of an entry that the section
+ * does not show now.
  */
-export function useEntryDraft({ memory, place, sentences, lost, onReturn, onUnsavedChange, discards, endDraft }: {
+export function useEntryDraft({
+  memory, section, place, sentences, lost, onShow, onUnsavedChange, discards, endDraft,
+}: {
   memory: MemoryEntries;
+  section: string;
   place: RefObject<HTMLElement | null>;
   sentences: DraftSentences;
   lost: (entry: MemoryEntryInspect) => string | undefined;
-  onReturn: (memoryEntryId: string) => void;
+  onShow: (memoryEntryId: string, title: string) => void;
   onUnsavedChange: (unsaved: boolean, entry?: string) => void;
   discards: number | undefined;
   endDraft: { current: (() => void) | undefined } | undefined;
@@ -95,7 +103,7 @@ export function useEntryDraft({ memory, place, sentences, lost, onReturn, onUnsa
   const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
     : undefined;
   if (editing?.waitsRead !== undefined && memory.shownRead >= editing.waitsRead && listed !== undefined) {
-    setDraft({ ...editing, waitsRead: undefined,
+    setDraft({ ...editing, waitsRead: undefined, title: editing.named ? editing.title : listed.title,
       base: { title: listed.title, text: listed.text, version: listed.version },
       present: { title: listed.title, text: listed.text } });
   }
@@ -105,12 +113,13 @@ export function useEntryDraft({ memory, place, sentences, lost, onReturn, onUnsa
   const unsaved = editing !== undefined && (editing.title !== editing.base.title || editing.text !== editing.base.text);
   useEffect(() => { onUnsavedChange(unsaved, editing?.memoryEntryId); }, [unsaved, editing?.memoryEntryId]);
   const readOnly = useReadOnlyTab();
-  const canSave = editing !== undefined && !readOnly && blocked === undefined && editing.waitsRead === undefined
-    && editing.title.trim() !== "" && editing.text.trim() !== "";
+  const canSave = editing !== undefined && !readOnly && memory.savingId === undefined && blocked === undefined
+    && editing.waitsRead === undefined && editing.title.trim() !== "" && editing.text.trim() !== "";
   const cancel = () => {
     if (editing === undefined) return;
     setDraft(undefined);
     setFocusEdit({ memoryEntryId: editing.memoryEntryId });
+    onShow(editing.memoryEntryId, listed?.title ?? editing.base.title);
   };
   const save = () => {
     if (editing === undefined || !canSave) return;
@@ -123,47 +132,51 @@ export function useEntryDraft({ memory, place, sentences, lost, onReturn, onUnsa
     }
     setDraft({ ...change, saving: true });
     setFocusEdit({ memoryEntryId: change.memoryEntryId });
+    onShow(change.memoryEntryId, title);
     const unknown = { outcome: { kind: "unknown" as const }, kept: false, readAfter: 0 };
-    void memory.saveEntry(change.memoryEntryId, { title, text, version: change.base.version },
+    void memory.saveEntry(section, change.memoryEntryId, { title, text, version: change.base.version },
       new Date().toISOString()).catch(() => unknown).then(({ outcome, kept, readAfter }) => {
       if (outcome.kind === "applied" || outcome.kind === "unchanged") {
         setDraft(undefined);
         return;
       }
       const sentence = outcome.kind === "refused" ? sentences.refusals[outcome.code] : sentences.outcomes[outcome.kind];
-      const gone = outcome.kind === "deleted"
-        || (outcome.kind === "refused" && outcome.code === "memory_entry_character");
-      onReturn(change.memoryEntryId);
+      onShow(change.memoryEntryId, change.base.title);
       setDraft({ ...change, saving: false, sentence, kept: outcome.kind === "unknown" && kept,
         waitsRead: outcome.kind === "changed" ? readAfter : undefined, present: undefined,
-        blocked: gone ? sentence : undefined });
+        blocked: outcome.kind === "deleted" ? sentence : undefined });
     });
   };
   return {
-    editing, entryId: draft?.memoryEntryId, listed, unsaved, sentence: blocked ?? editing?.sentence, canSave, cancel, save,
+    editing, entryId: draft?.memoryEntryId, locked: draft !== undefined || memory.savingId !== undefined,
+    listed, unsaved, sentence: blocked ?? editing?.sentence, canSave, cancel, save,
     change: (values) => { if (editing !== undefined) setDraft({ ...editing, ...values }); },
-    open: (entry) => setDraft({ memoryEntryId: entry.memory_entry_id, base: { title: entry.title, text: entry.text,
-      version: entry.version }, title: entry.title, text: entry.text, saving: false }),
+    open: (entry, named) => setDraft({ memoryEntryId: entry.memory_entry_id, named,
+      base: { title: entry.title, text: entry.text, version: entry.version }, title: entry.title, text: entry.text, saving: false }),
     drop: () => { if (editing !== undefined) setDraft(undefined); },
   };
 }
 
-/** 编辑 of an entry. One change waits at a time, so it is disabled while the section has a draft. */
-export function EntryEditButton({ entry, draft }: { entry: MemoryEntryInspect; draft: EntryDraft }) {
-  const disabled = useReadOnlyTab() || draft.entryId !== undefined;
+/** 编辑 of an entry. With `named` false, the title has no field. */
+export function EntryEditButton({ entry, draft, named = true }: {
+  entry: MemoryEntryInspect;
+  draft: EntryDraft;
+  named?: boolean;
+}) {
+  const disabled = useReadOnlyTab() || draft.locked;
   return (
     <button type="button" data-memory-edit="" {...disabled ? { "aria-disabled": true } : {}}
-      onClick={() => { if (!disabled) draft.open(entry); }}>编辑</button>
+      onClick={() => { if (!disabled) draft.open(entry, named); }}>编辑</button>
   );
 }
 
 /**
- * The fields of the draft in place, 取消, and 保存, with the focus at the end of the text. With no `labels.title`, the
- * name has no field. After `entry_changed`, the present entry shows below the fields.
+ * The fields of the draft in place, 取消, and 保存, with the focus at the end of the text. After `entry_changed`, the
+ * present entry shows below the fields.
  */
 export function EntryEdit({ draft, labels, cardFocus }: {
   draft: EntryDraft & { editing: Draft };
-  labels: { title?: string; text: string };
+  labels: { title: string; text: string };
   cardFocus: boolean;
 }) {
   const { editing, sentence } = draft;
@@ -180,7 +193,7 @@ export function EntryEdit({ draft, labels, cardFocus }: {
       event.preventDefault();
       draft.save();
     }}>
-      {labels.title === undefined ? null : (
+      {!editing.named ? null : (
         <label>{labels.title}<input type="text" value={editing.title} readOnly={readOnly} data-memory-edit-title=""
           onChange={(event) => draft.change({ title: event.currentTarget.value })} /></label>
       )}

@@ -41,16 +41,18 @@ export type MemoryEntries = {
   undo: (section: string) => MemoryEntryInspect | undefined;
   /** Sends each held delete, and gives the number of the sent deletes. The held list is then empty. */
   flush: () => number;
-  /** The section of the press of each sent delete. */
+  /** The section of the press of each sent delete and each change. */
   sectionOf: (memoryEntryId: string) => string | undefined;
   /**
    * Sends the change of the entry `memoryEntryId` to `title` and `text` at the version `version` (ADR 0132). One change
-   * waits at a time. The entry shows the change from the click to the answer, with the time `at` of the click. After
-   * `entry_changed` the page reads the list again; the answer does not wait for that read. `kept` is true when a change
-   * with no known result is kept for the next 保存. The change ends also when the promise rejects, as a change that
-   * did not apply.
+   * waits at a time. The entry shows the change from the click to the answer, with the time `at` of the click, and a
+   * new name of a character shows on each of its parts. That change ends after a read, which gives the new version of
+   * the other part. After `entry_changed` the page reads the list again; the answer does not wait for that read.
+   * `kept` is true when a change with no known result is kept for the next 保存. The change ends also when the promise
+   * rejects, as a change that did not apply.
    */
-  saveEntry: (memoryEntryId: string, change: { title: string; text: string; version: string }, at: string)
+  saveEntry: (section: string, memoryEntryId: string,
+    change: { title: string; text: string; version: string }, at: string)
     => Promise<{ outcome: MemorySaveOutcome; kept: boolean; readAfter: number }>;
   /** The number of the newest read that gave the entries. After `entry_changed`, a read from `readAfter` on has them. */
   shownRead: number;
@@ -103,6 +105,11 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const sections = useRef(new Map<string, string>());
   // The entries that a delete removed. A read that started before the delete must not show them again.
   const removed = useRef(new Set<string>());
+  // The entries of the newest read that succeeded, at once.
+  const newest = useRef<ReadonlyMap<string, MemoryEntryInspect>>(new Map());
+  // The change of an entry that waits. A new name gives the other part of the character a new version, and the read
+  // after the change has that version.
+  const renaming = useRef<Promise<unknown>>(undefined);
   // The number of the newest read. Only that read can show its entries.
   const reading = useRef(0);
   // The number of the last read that ended. The newest read is open while the two numbers are different.
@@ -121,12 +128,14 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     if (answer === "failed") return;
     setShownRead(mine);
     const present = new Map(answer.map((item) => [item.memory_entry_id, item]));
+    newest.current = present;
     const kept = heldRef.current.flatMap((item) => {
       const now = present.get(item.entry.memory_entry_id);
-      return now === undefined ? [] : [{ ...item, section: sectionOfType(now) }];
+      return now === undefined ? [] : [{ entry: onlyRenamed(item.entry, now) ? now : item.entry,
+        section: sectionOfType(now) }];
     });
-    if (kept.some((item, index) => item.section !== heldRef.current[index]?.section)
-      || kept.length !== heldRef.current.length) setHeld(kept);
+    if (kept.some((item, index) => item.section !== heldRef.current[index]?.section
+      || item.entry !== heldRef.current[index]?.entry) || kept.length !== heldRef.current.length) setHeld(kept);
   };
   useEffect(() => {
     void read();
@@ -171,9 +180,12 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     const author = authorCharacter(entry);
     setStep(memoryEntryId, "sending");
     setDeleting((now) => new Map(now).set(memoryEntryId, author ? entry.title : undefined));
+    if (entry.entry_type === "character") await renaming.current;
+    const now = newest.current.get(memoryEntryId);
     // A delete whose send threw ends as a failure: the card, a message, and a Project switch do not wait for it.
     const result = await deleteMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
-      version: entry.version, flight: flights.current.get(memoryEntryId) })
+      version: now !== undefined && onlyRenamed(entry, now) ? now.version : entry.version,
+      flight: flights.current.get(memoryEntryId) })
       .catch(() => ({ outcome: "failed" as const, flight: flights.current.get(memoryEntryId) }));
     if (result.flight === undefined) flights.current.delete(memoryEntryId);
     else flights.current.set(memoryEntryId, result.flight);
@@ -196,11 +208,17 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     setFailed((ended) => [...ended, memoryEntryId]);
     if (result.outcome === "changed") setReads((count) => count + 1);
   };
-  const saveEntry = async (memoryEntryId: string, change: { title: string; text: string; version: string },
-    at: string) => {
+  const saveEntry = async (section: string, memoryEntryId: string,
+    change: { title: string; text: string; version: string }, at: string) => {
+    sections.current.set(memoryEntryId, section);
     setSaving({ memoryEntryId, title: change.title, text: change.text, at });
+    const before = typeof entries === "object" ? entries.find((item) => item.memory_entry_id === memoryEntryId)
+      : undefined;
+    const sent = sendSave(memoryEntryId, change, at, before?.entry_type === "character" && before.title !== change.title
+      ? before.title : undefined);
+    renaming.current = sent.catch(() => undefined);
     try {
-      return await sendSave(memoryEntryId, change, at);
+      return await sent;
     } catch (error) {
       // A change whose send threw ends as a change that did not apply: a card that closed during the wait shows again.
       setFailed((ended) => [...ended, memoryEntryId]);
@@ -209,32 +227,33 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
       setSaving(undefined);
     }
   };
+  // `earlier` is the name of a character that gets a new name.
   const sendSave = async (memoryEntryId: string, change: { title: string; text: string; version: string },
-    at: string) => {
+    at: string, earlier: string | undefined) => {
     const result = await updateMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
       ...change, flight: saveFlights.current.get(memoryEntryId) });
     if (result.flight === undefined) saveFlights.current.delete(memoryEntryId);
     else saveFlights.current.set(memoryEntryId, result.flight);
     const { outcome } = result;
     if (outcome.kind === "applied") {
-      // An open read can have the version before the change, so a new read takes its place.
-      if (ended.current !== reading.current) {
+      setEntries((shown) => typeof shown !== "object" ? shown
+        : withChange(shown, { memoryEntryId, title: change.title, text: change.text, at }, outcome.version));
+      // The other part of a character with a new name has a new version. It can be a held entry, which no list shows.
+      if (earlier !== undefined) {
+        setHeld(heldRef.current.map((item) => item.entry.entry_type === "character" && item.entry.title === earlier
+          ? { ...item, entry: { ...item.entry, title: change.title } } : item));
+        await read();
+      } else if (ended.current !== reading.current) {
+        // An open read can have the version before the change, so a new read takes its place.
         reading.current += 1;
         setReads((count) => count + 1);
       }
-      setEntries((shown) => typeof shown !== "object" ? shown : shown.map((item) => {
-        if (item.memory_entry_id !== memoryEntryId) return item;
-        const next: MemoryEntryInspect = { ...item, title: change.title, text: change.text, version: outcome.version,
-          origin: "author_edit", changed_at: at };
-        delete next.flag;
-        return next;
-      }));
     } else if (outcome.kind !== "unchanged") {
       setFailed((ended) => [...ended, memoryEntryId]);
       // The page shows the version of the Server below the fields, and the next 保存 goes against it. A change with
-      // no known result, an entry that is not there, and an entry that is a character now also read the list again.
+      // no known result and an entry that is not there also read the list again.
       if (outcome.kind === "changed") void read();
-      else if (outcome.kind !== "refused" || outcome.code === "memory_entry_character") setReads((count) => count + 1);
+      else if (outcome.kind !== "refused") setReads((count) => count + 1);
     }
     return { outcome, kept: saveFlights.current.has(memoryEntryId), readAfter: reading.current };
   };
@@ -249,14 +268,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const kept = typeof entries === "object" && away.size > 0
     ? withoutIntent(entries.filter((item) => !away.has(item.memory_entry_id)),
       [...away.values()].filter((title) => title !== undefined)) : entries;
-  // A change shows at the click as a change of the author at the time of the click, with no conflict flag.
-  const shown = typeof kept === "object" && saving !== undefined ? kept.map((item) => {
-    if (item.memory_entry_id !== saving.memoryEntryId) return item;
-    const next: MemoryEntryInspect = { ...item, title: saving.title, text: saving.text, origin: "author_edit",
-      changed_at: saving.at };
-    delete next.flag;
-    return next;
-  }) : kept;
+  const shown = typeof kept === "object" && saving !== undefined ? withChange(kept, saving) : kept;
   return { entries: shown, steps, readAgain, held, restored, endRestored: () => setRestored(undefined), hold, undo,
     flush, sectionOf: (memoryEntryId) => sections.current.get(memoryEntryId), saveEntry, shownRead,
     waiting: deleting.size > 0 || saving !== undefined, savingId: saving?.memoryEntryId, failed };
@@ -265,7 +277,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
 /** The section of the settings card that shows `entry`: 人物 for a character entry, else 记忆 (ADR 0101). */
 const sectionOfType = (entry: MemoryEntryInspect) => entry.entry_type === "character" ? "characters" : "memory";
 
-const authorCharacter = (entry: MemoryEntryInspect) => entry.entry_type === "character" && entry.origin === "author_request";
+const authorCharacter = (entry: MemoryEntryInspect) => entry.author_part === true;
 
 /** The entries, with no intent result on a character entry with one of the titles `ended`. */
 function withoutIntent(entries: readonly MemoryEntryInspect[], ended: readonly string[]): MemoryEntryInspect[] {
@@ -276,3 +288,27 @@ function withoutIntent(entries: readonly MemoryEntryInspect[], ended: readonly s
     return next;
   });
 }
+
+/**
+ * The entries with the change of the author at the time `at`, with no conflict flag on its entry. A new name of a
+ * character is the name of each of its parts, and a change of only the name keeps the origin and the time (ADR 0132).
+ */
+function withChange(entries: readonly MemoryEntryInspect[], { memoryEntryId, title, text, at }:
+  { memoryEntryId: string; title: string; text: string; at: string }, version?: string): MemoryEntryInspect[] {
+  const before = entries.find((item) => item.memory_entry_id === memoryEntryId);
+  return entries.map((item) => {
+    if (item !== before) {
+      return before?.entry_type === "character" && item.entry_type === "character" && item.title === before.title
+        ? { ...item, title } : item;
+    }
+    const next: MemoryEntryInspect = { ...item, title, text, version: version ?? item.version,
+      ...item.entry_type === "character" && item.text === text ? {} : { origin: "author_edit", changed_at: at } };
+    delete next.flag;
+    return next;
+  });
+}
+
+/** True when the version `now` of the part `entry` of a character has the same text: only the name can be new. */
+const onlyRenamed = (entry: MemoryEntryInspect, now: MemoryEntryInspect) => entry.entry_type === "character"
+  && now.entry_type === "character" && entry.version !== now.version && entry.text === now.text
+  && entry.changed_at === now.changed_at;
