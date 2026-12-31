@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use storyos_application::{ChapterId, DeleteChapterInput};
-use storyos_core::{AuthorEditPrimitive, ManuscriptBlockKind};
+use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind};
 
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_steering::AuthorAction;
@@ -62,7 +62,13 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
             5,
             "2:1-1;1",
         ),
-        ("the kind and the place", "a46", 0xa34c, 6, "2;1"),
+        (
+            "the kind, the place, and the first line",
+            "a46",
+            0xa34c,
+            6,
+            "2;1",
+        ),
         ("a deletion of the Chapter", "a47", 0xa350, 0, "2;1"),
     ] {
         let message = format!("SCRIPT:read_chapter {reads}");
@@ -79,7 +85,7 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
             "a paragraph that the read did not show" => {
                 edit(vec![replace(&blocks[1], "Mud")]).await
             }
-            "the kind and the place" => {
+            "the kind, the place, and the first line" => {
                 edit(vec![
                     AuthorEditPrimitive::RetypeBlock {
                         manuscript_block_id: blocks[0].clone(),
@@ -88,6 +94,10 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
                     AuthorEditPrimitive::MoveBlock {
                         manuscript_block_id: blocks[1].clone(),
                         to_index: 0,
+                    },
+                    AuthorEditPrimitive::SetFirstLine {
+                        manuscript_block_id: blocks[1].clone(),
+                        first_line: Some(FirstLine::Flush),
                     },
                 ])
                 .await
@@ -128,7 +138,10 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
                 "a paragraph that the read did not show",
                 [first, same, same]
             ],
-            ["the kind and the place", [first, same, same]],
+            [
+                "the kind, the place, and the first line",
+                [first, same, same]
+            ],
             // The Chapter list tells the deletion, so the request sends the current input again.
             ["a deletion of the Chapter", [first, same, first]],
         ])
