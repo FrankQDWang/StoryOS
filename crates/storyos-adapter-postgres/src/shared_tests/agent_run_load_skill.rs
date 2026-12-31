@@ -72,7 +72,7 @@ pub(crate) async fn record(admin: &Client, run_id: &str, role: &str, position: i
     .await
 }
 
-pub(crate) const TOOLS: [&str; 13] = [
+pub(crate) const TOOLS: [&str; 14] = [
     "propose_edit",
     "submit_research",
     "read_tool_result",
@@ -85,5 +85,6 @@ pub(crate) const TOOLS: [&str; 13] = [
     "search_memory",
     "update_plan",
     "start_subrun",
+    "propose_replacement",
     "finish",
 ];

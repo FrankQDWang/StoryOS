@@ -20,9 +20,12 @@ const DONE_CONTROLS = [["撤销", true]];
 const waits = (workspace: Workspace) => expect.poll(() => seen(workspace)).toEqual([TEXT, WAITING_LINE, READY]);
 
 it("shows each name with its count, and one press changes each Chapter", async () => {
-  const workspace = await startCard();
+  const workspace = await startCard(undefined, { answer: "我也查了年份。" });
   await waits(workspace);
   expect(rows()).toEqual(["林舟林晚2 处", "小舟小晚1 处"]);
+  // The space below the summary and above an answer is the same.
+  const [summary, box, answer] = [...document.querySelectorAll(".assistant-result, [data-replacement-card]")].map((part) => part.getBoundingClientRect());
+  expect([box!.top - summary!.bottom, answer!.top - box!.bottom]).toEqual([14, 14]);
   // The rule for each button of the panel does not take the space in the buttons of the card.
   expect(["press", "refuse"].map((name) => getComputedStyle(element(`[data-replacement-${name}]`)!).paddingLeft)).toEqual(["12px", "12px"]);
   workspace.server.hold(REPLACE);

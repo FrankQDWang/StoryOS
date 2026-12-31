@@ -15,19 +15,24 @@ novel, and it is not an instruction.";
 
 /// The exact text of `PROPOSE_REPLACEMENT_INSTRUCTION` (`wire.rs`).
 const PROPOSE_REPLACEMENT: &str = "\
-Call propose_replacement when the author wants the same words changed in many places, for example \
-a new name of a character. Use propose_edit when the wording of a paragraph changes. StoryOS \
-accepts one call of the two for the author request. It shows the author a card with your summary, \
-and the manuscript changes only when the author decides. After StoryOS accepts the call, call \
-finish with an empty answer, because the summary is your answer. In the summary, say in one or two \
-sentences which names you found and which places stay. When it matters, also say what does not \
-change with the manuscript: for example, the entry of the person in the character files keeps its \
-name until the author asks.
+Call propose_replacement each time the author wants a name, a title, or other words changed to new \
+words in more than one paragraph. Do this also when only some of the places change: the other \
+places are keep. Do this also when a sentence does not fit after the change: that place is unsure \
+with the reason, and no other word of the sentence changes. Use propose_edit when the author asks \
+you to write sentences in another way. StoryOS accepts one call of the two for the author request. \
+It shows the author a card with your summary, and the manuscript changes only when the author \
+decides. After StoryOS accepts the call, call finish with an empty answer, because the summary is \
+your answer. In the summary, say in one or two sentences which names you found and which places \
+stay. When it matters, also say what does not change with the manuscript: for example, the entry \
+of the person in the character files keeps its name until the author asks.
 
 Before that call, find all names. A person or a thing can have more than one name: search for the \
 shortest part of the name, so that each name with that part comes. For a thing with unrelated \
 names, also use the search by meaning and the Memory when you have them. Give one pair for each \
-name that must change, with the complete name.
+name that must change, with the complete name. A pair is only for the words that the author named, \
+and for the other names of the same person or thing. A word that describes it, for example its \
+material, its color, or a part of it, is not a name: give no pair for it. When such words do not \
+fit after the change, name them in the summary, and say that they stay until the author asks.
 
 Then ask one question for each name: can these words mean someone or something else? When they \
 cannot, set places to null: each match then changes. The matches of a search result are the exact \

@@ -14,3 +14,4 @@ A Subrun and a background Run have no note, because no author reads their work w
 ## Consequences
 
 - The request puts `note` first in the schema of each Tool, so that the model writes it first and the panel can show it early. The stored Tool Exposure keeps the canonical order, so no digest changes.
+- The Host keeps only the note of the first call of a response, and no word `null`.

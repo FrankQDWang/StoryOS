@@ -27,8 +27,8 @@ const JUDGED = new Map<string, Pick<ReplacementPlaceInspect, "side" | "reason">>
 const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
 const BLOCK_B = "018f0000-0000-7001-8000-0000002744b1";
 type State = ReadReplacementPlacesResponse["state"];
-/** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, and `text` is the one of Chapter A. */
-export function suggestReplacement(server: Server, { first = "waiting", held = [], text: own = TEXT }: { first?: State; held?: readonly string[]; text?: string } = {}) {
+/** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, `text` is the one of Chapter A, and `answer` is the one of the Run. */
+export function suggestReplacement(server: Server, { first = "waiting", held = [], text: own = TEXT, answer }: { first?: State; held?: readonly string[]; text?: string; answer?: string } = {}) {
   const blocks = own.split("\n").map((text, at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text }));
   server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: own, blocks };
   server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: TEXT_B, blocks: [{ manuscript_block_id: BLOCK_B, text: TEXT_B }] };
@@ -87,7 +87,7 @@ export function suggestReplacement(server: Server, { first = "waiting", held = [
   server.run!.decision = { kind: "absent" };
   const result = () => ({ kind: "replacement", decision_id: "018f0000-0000-7001-8000-000000000473", tool_call_id: CALL, summary: "全书找到两种叫法。",
     pairs: PAIRS, state, counts: state === "replaced" || state === "partly_replaced" ? counts : ["2", "1"] });
-  Object.defineProperty(server.run, "results", { enumerable: true, get: () => [result()] });
+  Object.defineProperty(server.run, "results", { enumerable: true, get: () => [result(), ...answer === undefined ? [] : [{ kind: "answer", text: answer }]] });
 }
 
 export const card = () => element("[data-replacement-card]");

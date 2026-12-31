@@ -88,7 +88,7 @@ async fn a_finish_call_settles_in_process_and_ends_the_run_with_its_answer() {
             // The `finish` call counts, so the Run sends no closing request (ADR 0111).
             "steps": [
                 {"position": 0, "decision": "tool_request", "tool_choice": "required",
-                 "tools": ["propose_edit", "submit_research", "read_tool_result", "read_chapter", "search_manuscript", "write_memory", "read_memory_entry", "search_memory", "update_plan", "start_subrun", "finish"], "tool_outputs": [], "tool_results": []},
+                 "tools": ["propose_edit", "submit_research", "read_tool_result", "read_chapter", "search_manuscript", "write_memory", "read_memory_entry", "search_memory", "update_plan", "start_subrun", "propose_replacement", "finish"], "tool_outputs": [], "tool_results": []},
             ],
             "calls": [{
                 "decision_position": 0, "call_id": "call_finish", "call_position": 0,

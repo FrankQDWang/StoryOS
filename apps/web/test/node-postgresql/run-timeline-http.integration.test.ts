@@ -20,10 +20,11 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
   async () => {
     await drainLeftoverWork();
     const story = await createStory(server, { title: "Run Timeline Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
-    // RunStep 0 starts a Subrun and then reads Chapter 1 with a Work Note, and RunStep 1 reads Chapter 2. The Subrun
+    // RunStep 0 starts a Subrun and then reads Chapter 1, and RunStep 1 reads Chapter 2. Each read writes a note, and the
+    // Host keeps only the one of the first call of a response (ADR 0144). The Subrun
     // call comes first, so only the call positions put it before the read. The Worker holds at the first request of the Subrun, and the
     // input comes then. The hold file is in a folder of this test only.
-    const { runId, conversationId } = await admit(story, message(story, `SCRIPT:read_chapter subrun,1|${NOTE};2`), false);
+    const { runId, conversationId } = await admit(story, message(story, `SCRIPT:read_chapter subrun,1|${NOTE};2|${NOTE}`), false);
     const holds = mkdtempSync(join(tmpdir(), "storyos-2497-"));
     const hold = join(holds, "dispatch.hold");
     let working: GetAgentRunResponse;
@@ -66,7 +67,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
       title: number === 1 ? "Chapter A" : "Fog" } });
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...timelineSubruns(settled)[0], state } });
-    const note = { kind: "work_note", tool_call_id: calls[0], text: NOTE };
+    const note = { kind: "work_note", tool_call_id: calls[1], text: NOTE };
     /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. An input
      * that no RunStep read has no snapshot key and no Model Attempt key. */
     type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";
@@ -75,13 +76,13 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       ...(reader === "unread" ? {} : { input_snapshot_id: reader.snapshot, model_attempt_id: reader.attempt }) } });
     assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1])], ["completed", ["0", "1"]]);
     // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
-    // The read call is stored, so the Run Timeline gives its Work Note, and the Run Preview of its attempt gives none.
+    // Neither the Run Timeline nor the Run Preview gives the note of the read, which is a later call of its response.
     assert.deepEqual([working.status, working.timeline, working.run_preview],
-      ["claimed", [subrun("working"), note, steering("unread")], undefined]);
+      ["claimed", [subrun("working"), steering("unread")], undefined]);
     assert.equal(working.ended_at, undefined);
     // The input comes before the read of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
-      [subrun("completed"), note, read(0, 1), steering({ snapshot, attempt }), read(1, 2)]);
+      [subrun("completed"), read(0, 1), steering({ snapshot, attempt }), note, read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
     // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload. Its
@@ -90,5 +91,5 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       fetchImpl: story.fetchImpl, conversationId });
     const row = conversation.runs.find((item) => item.run_id === runId);
     assert.deepEqual([row?.created_at, row?.ended_at, row?.timeline],
-      [settled.started_at, settled.ended_at, [subrun("completed"), note, read(0, 1), steering("unread"), read(1, 2)]]);
+      [settled.started_at, settled.ended_at, [subrun("completed"), read(0, 1), steering("unread"), note, read(1, 2)]]);
   });

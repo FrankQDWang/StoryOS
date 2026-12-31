@@ -108,4 +108,12 @@ The judgment is the one of the executor. The note of `submit_research` is at the
 - N3 changed the second paragraph of the first Chapter as asked, but the summary of its suggestion says 第二章.
 - The Worker log has the warning `mcp input schema change` for the Exa Tool `web_fetch_exa`. No Run used that Tool.
 
+## After the run
+
+These corrections came after the run, so the package of this run does not have them, and no live run shows their effect:
+
+- The Host keeps only the note of the first call of a response, and not the word `null`. Of the 31 notes of this run, 18 stay.
+- The words of the Tool say when to use the card, that a pair is only for a name, and that a sentence that does not fit is a place that is not sure. The result of the Tool asks for an empty answer.
+- The Web case of the script compares the text without the paragraphs that the Receipt kept, and stores the text.
+
 A second run needs the answer of the author.
