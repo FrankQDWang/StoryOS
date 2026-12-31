@@ -80,7 +80,7 @@ pub(crate) async fn start(
     let unused = unused_entries(client, scope, &entries)
         .await
         .map_err(unavailable)?;
-    let marks = crate::memory_entries::read_delete_marks(client, scope)
+    let marks = crate::memory_delete_marks::read_delete_marks(client, scope)
         .await
         .map_err(unavailable)?;
     let (run_id, pass_id) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
@@ -227,7 +227,7 @@ pub(crate) async fn execute(
         .await
         .map_err(unavailable)?;
     let stored = pass_entries(client, scope).await.map_err(unavailable)?;
-    let marks = crate::memory_entries::read_delete_marks(client, scope)
+    let marks = crate::memory_delete_marks::read_delete_marks(client, scope)
         .await
         .map_err(unavailable)?;
     let entries: Vec<PassMemoryEntry> = stored.iter().map(|item| item.entry.clone()).collect();

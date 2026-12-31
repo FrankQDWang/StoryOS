@@ -21,6 +21,7 @@ fn entry(number: u64, entry_type: MemoryEntryType, title: &str) -> CurrentMemory
         text: "正文。".to_owned(),
         flagged: false,
         author_part: entry_type == MemoryEntryType::Character,
+        author_text: None,
     }
 }
 
@@ -293,6 +294,7 @@ fn the_index_bound_of_a_write_counts_no_intent() {
             description: entry.description,
             flagged: entry.flagged,
             author_part: entry.author_part,
+            author_edited: false,
             intent: Some(intent.clone()),
         })
         .collect();

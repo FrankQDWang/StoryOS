@@ -81,6 +81,31 @@ pub(crate) async fn delete_character_call(
     base: u16,
 ) -> CommandCall<DeleteMemoryEntryInput> {
     let call = delete_memory_entry_call(store, base).await;
+    let scope = &call.envelope.project_scope;
+    add_background_part(admin, scope, &call.input.memory_entry_id).await;
+    call
+}
+
+/// A new name for the part of the author of a character with an entry of the background work, so the
+/// command writes a version of each part and makes an intent pass due.
+pub(crate) async fn rename_character_call(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    base: u16,
+) -> CommandCall<UpdateMemoryEntryInput> {
+    let scope = seed_project(store, &format!("{base:04x}")).await;
+    let input = UpdateMemoryEntryInput {
+        memory_entry_id: seed_memory_entry(admin, &scope).await,
+        expected_version: 1,
+        title: "阿青儿".to_owned(),
+        text: "阿青在渡口撑船。".to_owned(),
+    };
+    add_background_part(admin, &scope, &input.memory_entry_id).await;
+    issued(store, &scope, base + 9, &UPDATE_MEMORY_ENTRY, input).await
+}
+
+/// Writes the entry 2 of the Project, a part of the background work with the name of `entry`.
+async fn add_background_part(admin: &Client, scope: &ProjectScope, entry: &str) {
     let copy = format!(
         "INSERT INTO storyos.memory_entry_versions
            (owner_user_id, project_id, memory_entry_id, entry_number, version,
@@ -91,11 +116,9 @@ pub(crate) async fn delete_character_call(
            FROM storyos.memory_entry_versions WHERE memory_entry_id = '{entry}';
          UPDATE storyos.project_memory_heads SET memory_revision = 2, next_entry_number = 3
           WHERE project_id = '{project}'",
-        entry = call.input.memory_entry_id,
-        project = call.envelope.project_scope.project_id.as_ref(),
+        project = scope.project_id.as_ref(),
     );
     admin.batch_execute(&copy).await.unwrap();
-    call
 }
 
 /// Deletes the due intent pass of the Project, and gives the count of its rows.

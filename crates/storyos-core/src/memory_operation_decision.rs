@@ -124,6 +124,9 @@ pub(crate) fn decide_with_entries(
         }
         if let Ok(admitted) = &decision {
             let number = admitted.version.number;
+            let before = (current.iter())
+                .find(|entry| entry.entry.number == number)
+                .cloned();
             current.retain(|entry| {
                 entry.entry.number != number
                     && !admitted
@@ -148,20 +151,57 @@ pub(crate) fn decide_with_entries(
                         title: admitted.version.title.clone(),
                         description: admitted.version.description.clone(),
                         text: admitted.version.text.clone(),
-                        // A flag version has its flag, and each other written version removes it.
-                        flagged: admitted.version.flag.is_some(),
+                        // A pass removes no flag.
+                        flagged: admitted.version.flag.is_some()
+                            || before.as_ref().is_some_and(|entry| entry.entry.flagged),
                         author_part: crate::memory_author_part(
                             admitted.version.entry_type,
                             admitted.origin,
                         ),
+                        author_text: (before.as_ref())
+                            .and_then(|entry| entry.entry.author_text.clone()),
                     },
                     origin: admitted.origin,
+                    author_named: before.as_ref().is_some_and(|entry| entry.author_named),
                 });
             }
         }
         decisions.push(decision);
     }
     (decisions, current)
+}
+
+/// Whether the operation `action` on the entries `found` would change what the author wrote: an
+/// entry of the author, a delete or a merge of a part with a text of the author, or a merge that
+/// removes an entry with a name of the author (ADR 0171).
+fn kept_for_author(action: MemoryOperationAction, found: &[&PassMemoryEntry]) -> bool {
+    let whole = matches!(
+        action,
+        MemoryOperationAction::Delete | MemoryOperationAction::Merge
+    );
+    found.iter().enumerate().any(|(index, entry)| {
+        entry.origin == MemoryEntryOrigin::AuthorRequest
+            || (whole && entry.entry.author_text.is_some())
+            || (index > 0 && entry.author_named)
+    })
+}
+
+/// The text of `text`, a text of a character part, after the text of the author at its start. The
+/// text of the author ends at a line break or at the end: a new fact can start with the same
+/// characters.
+pub(crate) fn added_text<'a>(author_text: &str, text: &'a str) -> &'a str {
+    let after = (text.strip_prefix(author_text.trim_end()))
+        .filter(|after| after.trim().is_empty() || after.starts_with('\n'));
+    after.unwrap_or(text).trim()
+}
+
+/// The text of the author with the text `given` of a pass after it. The model can repeat the text
+/// of the author, and an empty text is no addition.
+fn after_author_text(author_text: &str, given: &str) -> String {
+    match added_text(author_text, given) {
+        "" => author_text.to_owned(),
+        added => format!("{author_text}\n\n{added}"),
+    }
 }
 
 /// The facts of one decision: the current entries, the next entry number, the observations of
@@ -228,11 +268,7 @@ fn decide_one(
         (false, Some(_)) if found.len() < targets.len() => {
             return Err(MemoryOperationRefusal::Write(MemoryWriteRefusal::NotFound));
         }
-        (false, Some(_))
-            if found
-                .iter()
-                .any(|entry| entry.origin == MemoryEntryOrigin::AuthorRequest) =>
-        {
+        (false, Some(_)) if kept_for_author(candidate.action, &found) => {
             return Err(MemoryOperationRefusal::AuthorEntry);
         }
         (false, Some(entry)) => entry.origin,
@@ -243,7 +279,15 @@ fn decide_one(
     {
         return Err(MemoryOperationRefusal::MergeTypeMismatch);
     }
-    let write = memory_write(candidate).map_err(MemoryOperationRefusal::Write)?;
+    let mut write = memory_write(candidate).map_err(MemoryOperationRefusal::Write)?;
+    if let Some(entry) = found.first() {
+        if entry.author_named && write.action == MemoryWriteAction::Change {
+            write.title = None;
+        }
+        if let Some(author_text) = &entry.entry.author_text {
+            write.text = write.text.map(|text| after_author_text(author_text, &text));
+        }
+    }
     // The other entries of a merge are not in the checks of the result, so a merge makes room.
     let others = match merge {
         true => &targets[1..],

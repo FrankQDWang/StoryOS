@@ -355,7 +355,7 @@ pub use read_chapter::{
     ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
-    MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
     READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
 };
 pub use read_skill_resource::{
@@ -535,7 +535,7 @@ pub use update_chapter::{
     UpdateChapterNoEffect, UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
 pub use update_memory_entry::{
-    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    MemoryEntryEdit, UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
 };
 pub use update_plan::{

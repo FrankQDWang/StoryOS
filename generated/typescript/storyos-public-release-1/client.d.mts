@@ -113,7 +113,7 @@ export type MemoryIntentChapterInspect = { chapter_id: string, title: string | n
 
 export type MemoryEntryIntentInspect = { text: string, questions: Array<string>, chapter: MemoryIntentChapterInspect | null, recorded_at: string, };
 
-export type MemoryEntryInspect = { memory_entry_id: string, entry_number: string, version: string, entry_type: MemoryEntryTypeInspect, title: string, description: string, text: string, origin: MemoryEntryOriginInspect, source: MemoryEntrySourceInspect | null, changed_at: string, flag?: MemoryEntryFlagInspect, intent?: MemoryEntryIntentInspect, };
+export type MemoryEntryInspect = { memory_entry_id: string, entry_number: string, version: string, entry_type: MemoryEntryTypeInspect, title: string, description: string, text: string, origin: MemoryEntryOriginInspect, author_part?: boolean, source: MemoryEntrySourceInspect | null, changed_at: string, flag?: MemoryEntryFlagInspect, intent?: MemoryEntryIntentInspect, };
 
 export type ListMemoryEntriesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, entries: Array<MemoryEntryInspect>, };
 
@@ -137,7 +137,7 @@ export type UpdateMemoryEntryNoEffectReason = "unchanged";
 
 export type UpdateMemoryEntryConflictReason = "entry_changed" | "entry_deleted";
 
-export type UpdateMemoryEntryRefusalCode = "memory_entry_character" | "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
+export type UpdateMemoryEntryRefusalCode = "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
 
 export type UpdateMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: UpdateMemoryEntryConflictReason, };
 

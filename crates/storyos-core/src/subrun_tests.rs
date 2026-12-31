@@ -32,6 +32,7 @@ fn a_subrun_has_the_instruction_the_brief_the_chapter_list_and_the_memory_index_
         description: "A boatman's son.".to_owned(),
         flagged: false,
         author_part: false,
+        author_edited: false,
         intent: None,
     }];
     let assembly = |memory_pin| SubrunAssembly {

@@ -79,13 +79,18 @@ test("updateMemoryEntry applies with the canonical identity and an exact retry r
   assert.deepEqual(again.response.effect, { kind: "no_effect", reason: "unchanged" });
 });
 
-test("updateMemoryEntry refuses a character entry and conflicts on a deleted entry", async () => {
+test("updateMemoryEntry changes a character entry and conflicts on a deleted entry", async () => {
   await drainLeftoverWork();
   const story = await createStory(server, { title: "Memory Update Character Novel" });
   const character = await seedMemoryEntry(story.projectId);
-  const refused = await problemOf(story.send("updateMemoryEntry",
-    updateMemoryEntryInput(story, character, "1", "阿青", "阿青不撑船了。")));
-  assert.deepEqual([refused.status, refused.code], [422, "memory_entry_character"]);
+  const { effect } = (await story.send("updateMemoryEntry",
+    updateMemoryEntryInput(story, character, "1", "沈青", "沈青不撑船了。"))).response;
+  assert.deepEqual(effect.kind === "authoritative_applied" && [effect.memory_entry_id, effect.version], [character, "2"]);
+  // The entry stays the part of the author (ADR 0101).
+  const listed = await listMemoryEntries({ baseUrl: story.baseUrl, projectId: story.projectId,
+    fetchImpl: story.fetchImpl });
+  assert.deepEqual(listed.entries.map((item) => [item.title, item.text, item.version, item.origin, item.author_part]),
+    [["沈青", "沈青不撑船了。", "2", "author_edit", true]]);
 
   // The delete gives the canonical form of an identity in upper case too.
   const other = await createStory(server, { title: "Memory Update Deleted Novel" });

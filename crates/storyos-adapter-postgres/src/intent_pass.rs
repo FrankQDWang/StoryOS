@@ -60,7 +60,7 @@ pub(crate) async fn entry_facts(
                                       ORDER BY memory_entry_id, memory_revision DESC),
                           changed AS ({CHANGES})
                      SELECT changed.memory_entry_id::text, changed.entry_number::text, latest.state,
-                            latest.entry_type, changed.origin = 'author_request', changed.title,
+                            latest.entry_type, changed.origin = 'author_request', latest.title,
                             changed.version::text, changed.text
                        FROM latest JOIN changed USING (memory_entry_id)"
                 ),
