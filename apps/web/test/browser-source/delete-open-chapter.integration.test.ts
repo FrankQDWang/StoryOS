@@ -357,6 +357,21 @@ it("keeps the editor until the answer of a decision from before the delete, and 
   await expect.poll(list).toEqual(["First new.\nSecond\nThird!"]);
 });
 
+it("shows the next Chapter at the confirm during a Run, and the Run goes on", async () => {
+  const page = await open((server) => { Object.assign(server, { assistance: true, acceptRuns: true, admitRuns: true }); });
+  await page.copy(CHAPTER_B);
+  await click("textarea");
+  await userEvent.keyboard("ask{Enter}");
+  await expect.poll(() => page.server.run?.status).toBe("claimed");
+  const run = page.server.run!.run_id;
+  await expect.poll(() => page.server.answered.includes(`GET ${P}/agent-runs/${run}`)).toBe(true);
+  expect(await deletes(page, CHAPTER)).toBe("Chapter B: Beta");
+  await held(page, DELETE(CHAPTER));
+  page.server.release(DELETE(CHAPTER));
+  await saved(page, "Chapter B", "Beta");
+  expect([page.server.requests.filter((name) => name.endsWith("/cancel")), page.server.run!.status]).toEqual([[], "claimed"]);
+});
+
 it("shows the next Chapter at the confirm of the delete of a new Chapter that waits for its create", async () => {
   const page = await open();
   await page.copy(CHAPTER_C);
