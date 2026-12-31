@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use storyos_application::ConversationSelection;
 use storyos_core::AuthorEditPrimitive;
 
+use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
@@ -131,4 +132,51 @@ async fn the_named_paragraphs_follow_the_chapter_head_at_each_step() {
     }
 
     assert_eq!(observed, expected);
+}
+
+/// With no edit, the second request of a Run whose message names paragraphs has the current input of
+/// the first one, so it does not send that input again (ADR 0085).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_second_request_of_a_message_with_named_paragraphs_does_not_send_the_input_again() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "619", 0x61a0).await;
+    let mut observed = Vec::new();
+    for (prefix, named) in [("61b", "本章第1段"), ("61c", r#"本章第1段和"Fog"第2段"#)] {
+        // No Chapter has the block, so the Host refuses the call, and no suggestion opens. An identity
+        // with a number is one more number of the passage request, so the message would not resolve.
+        let message = format!("修改{named}\nSCRIPT:propose_block unknown");
+        let run_id = fixture.run(&store, prefix, &message).await;
+        complete(&store, &admin, &fixture.scope, &run_id).await;
+        let requests = json_of(
+            &admin,
+            "SELECT jsonb_agg(jsonb_build_array(
+                      (SELECT payload #> '{operation_requirement,passage_targets}' IS NOT NULL
+                         FROM storyos.operation_requirements AS requirement
+                        WHERE requirement.run_id = attempt.run_id
+                          AND requirement.decision_position = attempt.decision_position),
+                      payload #>> '{wire,current_input_digest}' =
+                        (SELECT first.payload #>> '{wire,current_input_digest}'
+                           FROM storyos.model_attempts AS first
+                          WHERE first.run_id = attempt.run_id AND first.decision_position = 0),
+                      (payload #>> '{wire,serialized_payload}')::jsonb ? 'context')
+                      ORDER BY decision_position)::text
+               FROM storyos.model_attempts AS attempt WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await;
+        observed.push((named, requests));
+    }
+
+    // Each request: whether it has the named paragraphs, whether it has the digest of the first
+    // request, and whether it sent the current input.
+    let requests = json!([[true, true, true], [true, true, false]]);
+    assert_eq!(
+        observed,
+        [
+            ("本章第1段", requests.clone()),
+            (r#"本章第1段和"Fog"第2段"#, requests),
+        ]
+    );
 }

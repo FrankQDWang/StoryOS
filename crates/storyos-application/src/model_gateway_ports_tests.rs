@@ -21,7 +21,6 @@ fn digest(context: &[RequestContextItem]) -> String {
     CurrentInput {
         author_message: "Help again.",
         chapter_id: "chapter-1",
-        passage_resolution: None,
         passage_input: None,
         context,
         declared_targets: &[],

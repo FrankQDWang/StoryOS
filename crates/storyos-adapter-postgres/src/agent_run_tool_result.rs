@@ -452,7 +452,6 @@ pub(crate) async fn continuation_input_changed(
     let current = storyos_application::CurrentInput {
         author_message,
         chapter_id: &chapter_id,
-        passage_resolution: input.passage_resolution,
         passage_input: input.passage_input.as_ref(),
         context: &input.context,
         declared_targets: &declared_targets,

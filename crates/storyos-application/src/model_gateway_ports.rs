@@ -154,6 +154,8 @@ pub struct CreateRequest {
     pub author_message: String,
     /// The Chapter of a Run of the author. A capture has none, so it is empty.
     pub chapter_id: String,
+    /// Only the fake model reads it, and only the first RunStep has it for named paragraphs. So the
+    /// current input digest does not count it.
     pub passage_resolution: Option<OrdinaryPassageResolution>,
     pub passage_input: Option<serde_json::Value>,
     /// The selected items of the active decision Context Assembly, in order, other than the
@@ -241,7 +243,6 @@ impl CreateRequest {
         CurrentInput {
             author_message: &self.author_message,
             chapter_id: &self.chapter_id,
-            passage_resolution: self.passage_resolution,
             passage_input: self.passage_input.as_ref(),
             context: &self.context,
             declared_targets: &self.declared_targets,
@@ -323,7 +324,6 @@ impl CreateRequest {
 pub struct CurrentInput<'a> {
     pub author_message: &'a str,
     pub chapter_id: &'a str,
-    pub passage_resolution: Option<OrdinaryPassageResolution>,
     pub passage_input: Option<&'a serde_json::Value>,
     pub context: &'a [RequestContextItem],
     pub declared_targets: &'a [DeclaredTarget],
@@ -386,7 +386,6 @@ impl CurrentInput<'_> {
         let text = storyos_core::canonical_json(&serde_json::json!({
             "author_message": self.author_message,
             "chapter_id": self.chapter_id,
-            "passage_resolution": self.passage_resolution,
             "passage_input": passage_input,
             "context": context,
             "declared_targets": targets,
