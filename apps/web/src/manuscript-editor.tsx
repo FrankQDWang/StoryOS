@@ -132,7 +132,7 @@ export interface ManuscriptEditorProps {
    */
   arrival?: ArrivalSink | undefined;
   /** ⌘Z of an arrival: takes a decision back that is later than the place `after`. False when there is none. */
-  takesBack?: ((after: number) => boolean) | undefined;
+  takesBack?: ((after: number, pressed: Element | null) => boolean) | undefined;
   /**
    * The selection that the editor takes, with the focus, when it starts, as the one of a source link. It takes them only
    * by the rule of chapter-open-focus.ts.
@@ -538,7 +538,7 @@ export function ManuscriptEditor({
       return;
     }
     const step = move === "undo" ? history?.latest() : history?.next(move);
-    if (move === "undo" && !repeat && !composingRef.current && (presses?.count ?? 0) === 0 && takesBack?.(step?.place ?? 0) === true) return;
+    if (move === "undo" && !repeat && !composingRef.current && (presses?.count ?? 0) === 0 && takesBack?.(step?.place ?? 0, pressed) === true) return;
     // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0168). A press that counts goes before them.
     if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (presses?.count ?? 0) === 0
       && applyStep(editor, move, step, pressed) === "moved") history!.took(move, step);

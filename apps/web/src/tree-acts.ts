@@ -113,6 +113,13 @@ const putBack = <Each extends Row>(tree: Tree, rows: readonly Each[], row: Each)
 
 /** The Volume that has the Chapter `id`. */
 const volumeOf = (tree: Tree, id: string) => tree.volumes.find(({ chapters }) => chapters.some((chapter) => chapter.chapter_id === id));
+export const hasChapter = (tree: Tree | undefined, id: string): boolean => tree !== undefined && volumeOf(tree, id) !== undefined;
+/** The Chapter that the Server opens after the delete of `id`, in the order of `from`: the next one in `left`, or else the one before it. */
+export const nextAfterDelete = (from: Tree, id: string, left: Tree): string | undefined => {
+  const ids = from.volumes.flatMap(({ chapters }) => chapters.map((chapter) => chapter.chapter_id)).filter((each) => each === id || hasChapter(left, each));
+  const at = ids.indexOf(id);
+  return ids[at + 1] ?? ids[at - 1];
+};
 /** `tree` with the Chapter `id` out of its Volume and in the Volume `volumeId`, whose rows `put` gives. */
 const moved = (tree: Tree, id: string, volumeId: string, put: (rows: readonly Chapter[], row: Chapter) => Chapter[]): Tree => {
   const row = volumeOf(tree, id)!.chapters.find((chapter) => chapter.chapter_id === id)!;

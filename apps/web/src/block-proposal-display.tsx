@@ -18,7 +18,7 @@ import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
-import { type DecisionEntry, type DecisionQueue, isDecision, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
+import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
 import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
@@ -82,6 +82,8 @@ export interface ArrivingView extends Pick<ManuscriptEditorProps, "blocks" | "in
   /** The open suggestions of its copy. */
   suggestions?: readonly BlockProposalInspect[] | undefined;
   editable?: boolean;
+  /** The Chapter whose delete shows it. */
+  left?: string | undefined;
   input?: ArrivalSink;
   place?: ManuscriptEditorProps["focusPlace"];
   /** Its own ones in the place of the ones of the view. */
@@ -1015,16 +1017,25 @@ export function BlockProposalDisplay({
       await decisionFailed(act, { failure: "no_answer", answers: false });
     }
   };
-  /** ⌘Z in the Arriving Chapter takes back the latest act, a decision with no command yet. `after` is the place of the latest letter. */
-  const takesBack = (after: number): boolean => {
+  /**
+   * ⌘Z in the Arriving Chapter takes back the latest act: the delete that shows it, or a decision with no command yet. `after`
+   * is the place of the latest letter.
+   */
+  const takesBack = (after: number, pressed: Element | null): boolean => {
     const { entries: now } = decisions.snapshot();
     const last = openWorks(now, undosOf(now)).at(-1);
+    const act = last === undefined ? histories?.of(chapterId).acts.latest(chapterId, new Set(undosOf(now).map(({ action }) => action)), Infinity) : undefined;
+    const left = last !== undefined && isCommand(last) && last.act.kind === "delete" ? last.act.target : act?.opens;
+    if (left !== undefined && left === arriving?.left && (last ?? act)!.place > after) {
+      undo.press("undo", pressed);
+      return true;
+    }
     if (last === undefined || !isDecision(last) || last.phase !== "waits" || last.act.chapterId !== arriving?.chapterId || last.place < after) return false;
     decisions.dropDecision(last.key, "gone");
     return true;
   };
   const undoEditor = useRef<UndoEditor>(null);
-  const undo = useAuthorUndo({ queue: decisions, projectId: scope.project_id, chapterId, history: histories?.of(chapterId),
+  const undo = useAuthorUndo({ queue: decisions, projectId: scope.project_id, chapterId, left: arriving?.left, history: histories?.of(chapterId),
     writing: editorProps.writing, workspace: editorProps.persistWorkspace, shownWork, editor: undoEditor, openCandidates,
     baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
     // A card that shows from the press of a waiting ⌘Z is not open at the Server.

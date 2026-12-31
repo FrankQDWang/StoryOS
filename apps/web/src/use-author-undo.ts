@@ -66,6 +66,8 @@ export interface UndoView {
   queue: DecisionQueue;
   projectId: string;
   chapterId: string;
+  /** The Chapter whose delete shows the Arriving Chapter. */
+  left: string | undefined;
   history: ChapterHistory | undefined;
   writing: EditorSessionWritingController | undefined;
   workspace: EditorReadyState | undefined;
@@ -87,7 +89,7 @@ export interface UndoView {
   /** The page does not know the result of an Author Undo, and it asks for it at the next good read (`asks`). */
   onUnknown: (action: string) => void;
   onPress: () => void;
-  /** The press takes back the command that left the Chapter `chapterId`, so the page shows that one now. */
+  /** The press takes back the command that left the Chapter `chapterId`, also one with no answer, so the page shows that one now. */
   onShows: (chapterId: string) => void;
   onTree: () => Promise<void>;
   /** The Undo left the Project in the Chapter `chapterId`, or with none. Resolves when the page shows it. */
@@ -224,7 +226,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     const page = open();
     if (page === undefined) return;
     const { history, chapterId } = page;
-    const { queue, openCandidates } = latest.current;
+    const { queue, openCandidates, left } = latest.current;
     for (;;) {
       const lost: HistoryStep[] = [];
       const found = finds(move, page, besides, lost);
@@ -247,8 +249,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         if (decided !== undefined) history.edits.undoes(decisionNames(decided));
         const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
           ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
-        return goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
-          closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, chapterId) }, chapterId) }, besides);
+        const deleted = isCommand(entry) && entry.act.kind === "delete" && [chapterId, left].includes(entry.act.target) ? entry.act.target : undefined;
+        goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
+          closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, deleted ?? chapterId) }, chapterId) }, besides);
+        if (deleted !== undefined) latest.current.onShows(deleted);
+        return;
       }
       if (act === undefined) return goes(page, move, pressed, { at: 0, closes: false }, besides);
       history.edits.undoes(act.decision ?? []);
@@ -259,10 +264,11 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of such a Rejection shows nothing, so the same press goes on to the act before it (ADR 0157).
       const goesOn = noCard && change?.text === undefined;
       const keeps = keepsTurn(besides);
+      const opens = act.leaves === chapterId || act.opens !== undefined && act.opens === left;
       goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
-        closes: change === undefined && !staysIn(act, chapterId) }, besides);
-      if (act.opens !== undefined && act.leaves === chapterId) latest.current.onShows(act.opens);
+        closes: change === undefined && (opens || !staysIn(act, chapterId)) }, besides);
+      if (act.opens !== undefined && opens) latest.current.onShows(act.opens);
       if (!goesOn || keeps) return;
     }
   };

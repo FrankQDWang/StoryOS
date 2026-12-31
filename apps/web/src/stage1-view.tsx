@@ -25,7 +25,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isWork, queueRests, type QueueView, undosOf } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, isCommand, isDecision, isUndo, isWork, queueRests, type QueueView, shownTitle as titleShown, shownWith, undosOf } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, openFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedSession, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
@@ -75,7 +75,7 @@ import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { CREATE_UNCONFIRMED_SENTENCE, ManuscriptTree } from "./manuscript-tree.tsx";
-import { type AuthorAct, leavesOf, type TreeItem } from "./tree-acts.ts";
+import { type AuthorAct, leavesOf, nextAfterDelete, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { sendTreeCommand } from "./tree-command.ts";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
@@ -148,6 +148,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   sendNow: () => void;
   /** The pauses before the next open of a new Chapter that failed. */
   openPauses: RetryPauses;
+  /** One lost answer does not take the letters of an Arriving Chapter off the page, so the open goes again after the pause of a save. */
+  opensWithLetters: (open: () => Promise<ControlledProjectState>) => Promise<ControlledProjectState>;
 }
 
 /**
@@ -167,6 +169,8 @@ interface ProjectEditorHandle {
   takesSelection: () => boolean;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
+  /** 撤销 takes the delete of the only Chapter back, so it shows now. */
+  showsRestored: (chapterId: string) => void;
   /** The steps around the command of a delete: the editor rests before it, and after it the Project opens again only when the editor needs that. */
   deleteSteps: (act: Extract<AuthorAct, { kind: "delete" }>, go: () => Promise<ActEnd>) => Promise<void>;
   openedProposal: (locator: ProposalLocator) => void;
@@ -199,6 +203,8 @@ interface ProjectEditorStatus {
 interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The last tree read. */
   tree: GetManuscriptTreeResponse | undefined;
+  /** The author deleted the only Chapter, and the editor part goes on without a text on the page until the answer. */
+  noChapter: boolean;
   /** The tree with the change that the Server did not confirm, for the labels of new Selection References. */
   shownTree: GetManuscriptTreeResponse | undefined;
   /** The latest name that the tree had for each Chapter. */
@@ -346,7 +352,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     editor.current?.endUndo(act !== undefined && histories.presses.end());
   }, [histories]);
   // A send waits for each decision and each Author Undo of the page, as for the save (#2425).
-  const { entries } = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot);
+  const { entries, runs } = useSyncExternalStore(props.authorQueue.subscribe, props.authorQueue.snapshot);
   const actsRun = entries.some((entry) => !isCommand(entry));
   const decided = new Set([...histories.decided(), ...entries.filter(isDecision).filter(({ phase }) => phase !== "back")
     .flatMap(({ act }) => (act.operationIds === "*" ? act.proposal.operations.map((item) => item.operation_id) : act.operationIds)
@@ -362,7 +368,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     begins: (act) => {
       actBegins({});
       // The sentence of an earlier restore ends at the press of the next one.
-      if (act.kind === "restore") editor.current?.showRecovery(undefined);
+      if (act.kind !== "restore") return;
+      editor.current?.showRecovery(undefined);
+      if (noChapter && act.item === "chapter") editor.current?.showsRestored(act.target);
     },
     applied: (entry, action, open) => {
       const leaves = leavesOf(entry.act, currentChapterId);
@@ -370,6 +378,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         entry.act.kind === "delete" ? entry.act.target : currentChapterId);
     } });
   const { tree, shown: shownTree } = changes;
+  // A decision that waits needs its display.
+  const noChapter = arriving === undefined && runs && shownTree?.volumes.every(({ chapters }) => chapters.length === 0) === true
+    && !entries.some((entry) => isDecision(entry) && entry.phase === "waits");
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
   // before it. A Chapter keeps the latest name that the tree had for it, because it leaves the tree at the click of its
   // delete.
@@ -381,7 +392,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   /** The Chapter that the author sees as the open one. */
   const seenChapterId = arriving?.chapterId ?? status.chapterId;
   const seenText = arriving?.blocks() !== undefined ? arriving : { chapterId: status.shown.chapterId, title: status.shown.title };
-  useTabTitle(workspaceTabTitle(name.title, chapterNames.get(seenText.chapterId) ?? seenText.title));
+  useTabTitle(workspaceTabTitle(name.title, noChapter ? undefined : chapterNames.get(seenText.chapterId) ?? seenText.title));
   // A read-only tab only shows the Chapter (ADR 0166).
   const opensChapters = state.editor.kind === "editor-ready" || inOtherTab(state);
   const chapterPointer = (chapterId: string, inside: boolean) => {
@@ -529,7 +540,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       )}
       editor={<>
         <ManuscriptMore controls={shownControls} />
-        <ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
+        <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
           treeOpen={treeOpen}
           historyControls={historyControls}
           handle={editor}
@@ -564,8 +575,8 @@ const actsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, shows, proposalFocus, setProposalFocus, focusSettled,
-  proposalLocatorStore, tree, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
-  onStatus, onUndoTree, arrivals, openPauses,
+  proposalLocatorStore, tree, noChapter, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
+  onStatus, onUndoTree, arrivals, openPauses, opensWithLetters,
   copies,
   paragraphFirstLine, onProjectActivity,
   caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore,
@@ -793,7 +804,8 @@ function ProjectEditorView({
     flushSync(() => { setCatchingUp(true); });
     // An Undo that went out moves the base. A save goes on in the owner of the texts.
     await queueRests(authorQueue, (entries) => undosOf(entries).every(({ out }) => out !== true));
-    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapter: chapter ?? await front, open });
+    const read = chapter ?? await front;
+    const next = await opensWithLetters(() => reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapter: read, open }));
     staysRef.current = !(next.kind === "project-ready" && next.editor.kind === "editor-ready") && editorState.kind === "editor-ready" && !await editorState.texts.written();
     if (staysRef.current) {
       setSaveState("needs_attention");
@@ -1013,9 +1025,39 @@ function ProjectEditorView({
   const takesSelection = () => !structureRuns() || newestRef.current !== undefined;
   const undoRuns = (entries = authorQueue.snapshot().entries) => undosOf(entries).length > 0;
   /** Shows the Chapter that the author selected. The open one has its text in the page, also one with letters that wait. */
-  const arrives = (chapterId: string, ofUndo = false) => {
-    arrivals.show({ chapterId, ofUndo, title: chapterNames.get(chapterId) ?? copies.get(chapterId)?.title ?? "", copies,
-      blocks: chapterId === currentChapterId ? writing && editorParagraphs(writing.snapshot().projection.blocks) : undefined });
+  const arrives = (chapterId: string, { ofUndo = false, left }: Pick<ArrivalPress, "ofUndo" | "left"> = {}) => {
+    const press = pressOf(chapterId);
+    // Its open waits for the delete, so its reads go before that.
+    if (press === undefined && !ofUndo && deleteWaits()) copies.read(chapterId);
+    arrivals.show(press !== undefined ? { ...press, left }
+      : { chapterId, ofUndo, left, title: chapterNames.get(chapterId) ?? copies.get(chapterId)?.title ?? "", copies,
+        blocks: chapterId === currentChapterId ? writing && editorParagraphs(writing.snapshot().projection.blocks) : undefined });
+  };
+  /**
+   * The author deleted the Chapter that shows, so the one that the Server opens after it shows, as at a click on it. The
+   * Chapter stays during a composition, and until the end of an act that needs its display: the turn of the delete looks again.
+   */
+  const showsNext = () => {
+    const shown = arrivals.now();
+    if (shown?.composing() === true) {
+      void compositionEnded(shown).then(showsNext);
+      return;
+    }
+    const left = shown?.chapterId ?? currentChapterId;
+    const { confirmed, entries } = authorQueue.snapshot();
+    const at = entries.findIndex((entry) => isCommand(entry) && entry.act.kind === "delete" && entry.act.target === left);
+    if (at < 0 || confirmed === undefined || writing === undefined) return;
+    if (titleShown(authorQueue.snapshot(), left) !== undefined) {
+      // ⌘Z took the delete back before its turn, so the Chapter stays through both answers.
+      if (shown === undefined && undosOf(entries).some(({ of }) => of === entries[at]!.key)) arrives(left, { ofUndo: true });
+      return;
+    }
+    if (shown === undefined && (writing.hasIncompleteInput() || entries.some((entry) => isDecision(entry) ? entry.phase === "waits"
+      : isUndo(entry) && entry.change === undefined && entry.back === undefined))) return;
+    const next = nextAfterDelete(shownWith(confirmed, entries.slice(0, at)), left, shownWith(confirmed, entries));
+    if (next === undefined) return;
+    chooseChapter(document.activeElement);
+    arrives(next, { left });
   };
   const selectChapter = (chapterId: string, contents = false, place?: JumpPlace, press = pressOf(chapterId), waited = false): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
@@ -1027,7 +1069,7 @@ function ProjectEditorView({
     if (!waited) {
       endUntilAct();
       // A press takes nothing back in a Chapter that the author opens after it.
-      if (chapterId !== selectedChapterIdRef.current) {
+      if (chapterId !== (arrivals.now()?.chapterId ?? selectedChapterIdRef.current)) {
         authorQueue.forgetsDelete();
         if (histories.presses.end()) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE);
       }
@@ -1040,14 +1082,17 @@ function ProjectEditorView({
     if (shown?.chapterId === chapterId) return waitFor({ chapterId, contents }, chapterId);
     // The save of its letters needs its Editor Session, so a later choice waits for that. So does one during an Undo.
     if (shown?.hasInput() === true || shown?.ofUndo === true) return waitFor({ chapterId, contents, place, press }, undefined);
-    if (press === undefined && (deleteWaits() || restoreWaits(chapterId))) return waitFor({ chapterId, contents, place }, undefined);
+    // A click during a delete shows its Chapter at once. The open waits for the delete.
+    if (press === undefined && (deleteWaits() && (!contents || place !== undefined) || restoreWaits(chapterId))) {
+      return waitFor({ chapterId, contents, place }, undefined);
+    }
     arrivals.leave();
     if (press !== undefined) {
       waitingStore.current = undefined;
       arrivals.show(press);
       return Promise.resolve(false);
     }
-    if (structureRuns()) {
+    if (structureInFlightRef.current) {
       // A selection during a switch replaces the Arriving Chapter at once. The switch then goes on to the newest selection.
       if (contents && newestRef.current !== undefined) {
         waitingStore.current = undefined;
@@ -1388,9 +1433,16 @@ function ProjectEditorView({
       setSwitchRecovery(`无法删除${noun}：请等当前的章节操作完成。`);
       return;
     }
-    if (!treeChanges.add({ kind: "delete", item, target }, () => {})) return;
+    if (!treeChanges.add({ kind: "delete", item, target }, (end) => {
+      // The Chapter is still there, and the author typed nothing in the next one, so the page goes back to it.
+      const shown = arrivals.now();
+      if (end.kind === "applied" || shown?.left !== target || shown.hasInput() || titleShown(authorQueue.snapshot(), target) === undefined) return;
+      choiceFails();
+      arrivals.leave();
+    })) return;
     waitingStore.current = undefined;
     switchGenerationRef.current += 1;
+    showsNext();
   };
   const deleteSteps: ProjectEditorHandle["deleteSteps"] = async (act, go) => {
     const noun = act.item === "chapter" ? "章节" : "卷";
@@ -1419,6 +1471,7 @@ function ProjectEditorView({
       // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
       // not for a save that gets no answer.
       await writing?.whenComposed();
+      showsNext();
       let quiet = await remove();
       while (writing !== undefined && quiet.kind === "refused" && quiet.reason === "incomplete_semantic_intent") {
         await writing.whenIdle();
@@ -1505,7 +1558,7 @@ function ProjectEditorView({
   };
   const own: ProjectEditorHandle = {
     selectChapter: (id, contents, toField) => selectChapter(id, contents, undefined, pressOf(id, toField)), takesSelection, showPlace,
-    removeChapter: (id) => { remove("chapter", id); }, removeVolume: (id) => { remove("volume", id); },
+    removeChapter: (id) => { remove("chapter", id); }, showsRestored: (id) => { arrives(id, { ofUndo: true }); }, removeVolume: (id) => { remove("volume", id); },
     deleteSteps, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
     endUndo: (counted) => { if (counted) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE); else endUntilAct(); },
@@ -1555,7 +1608,7 @@ function ProjectEditorView({
     && (readOnly || selectedChapterId !== currentChapterId));
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !resultUnknown && arriving === undefined
-    && !readOnlyTab;
+    && !noChapter && !readOnlyTab;
   // A message has the text and the decisions of after each press of ⌘Z.
   const undoWaits = undos.length > 0 || undoing;
   const canSubmit = sendable && saveState === "saved" && !undoWaits;
@@ -1577,9 +1630,12 @@ function ProjectEditorView({
     keep: (left: LastPlace) => { keepLastPlace(state.project.project_scope, chapterId, left, chapterNames); } });
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = writing?.snapshot().session.base_snapshot.materialized_revision ?? selectedChapter.chapter.current_revision;
-  return (
-    // One element, so that the end of this part removes the title and the text together: the text keeps its place then.
-    <div className="manuscript-column">
+  // An open composition keeps its text.
+  const hidden = noChapter && writing?.hasIncompleteInput() !== true;
+  return <>
+    {hidden ? <NoChapterLine /> : null}
+    {/* One element, so that the end of this part removes the title and the text together: the text keeps its place then. */}
+    <div className="manuscript-column" hidden={hidden}>
       <div className="manuscript-notice">
         {alert === undefined ? null : (
             <p role="alert">{alert}</p>
@@ -1700,9 +1756,11 @@ function ProjectEditorView({
           onUndoPress={() => { actBegins(); }}
           onUndoShows={(chapterId) => {
             // A click after the press is the later choice. Each press ends the place of an earlier click.
-            if (copies.get(chapterId) === undefined || arrivals.now() !== undefined || placeRef.current !== undefined) return;
+            const shown = arrivals.now();
+            if (copies.get(chapterId) === undefined && createIn(treeChanges, chapterId) === undefined || placeRef.current !== undefined
+              || (shown === undefined ? chapterId === currentChapterId && !noChapter : shown.left !== chapterId)) return;
             chooseChapter(document.activeElement);
-            arrives(chapterId, true);
+            arrives(chapterId, { ofUndo: true });
           }}
           onUndoTree={onUndoTree} onUndoMoved={onUndoMoved}
           opens={() => pageOpens() || structureInFlightRef.current || catchUpRef.current !== undefined}
@@ -1794,8 +1852,10 @@ function ProjectEditorView({
         unread={editorState.kind === "editor-ready" && editorState.texts.unread}
       /> : readOnlyPart ? null : <StoredRecoveryPanel scope={state.project.project_scope} />}
     </div>
-  );
+  </>;
 }
+
+const NoChapterLine = () => <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>;
 
 const PROJECT_ACTIONS_WIDTH = 172;
 
@@ -1962,7 +2022,7 @@ function EmptyProjectReadyView({
       editor={<>
         <ManuscriptMore controls={arriving?.controls ?? undo.controls} />
         {readOnly ? <div className="manuscript-notice"><ReadOnlyLine projectId={project.project.project_id} /></div> : null}
-        {arriving === undefined ? <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p> : <>
+        {arriving === undefined ? <NoChapterLine /> : <>
           <h2>{newTitle}</h2>
           <ParagraphFirstLine.Provider value={paragraphFirstLine}>
             <ArrivingEditor key={arriving.chapterId} arriving={arrivingView(arriving)} presses={presses}
@@ -2337,6 +2397,14 @@ function Stage1View({
     return true;
   };
   const open = useRef(true);
+  const opensWithLetters: ProjectReadyViewProps["opensWithLetters"] = async (opens) => {
+    let next = await opens();
+    while (openStopped(next) && open.current && arrivals.now()?.hasInput() === true) {
+      await openPauses.wait();
+      next = await opens();
+    }
+    return next;
+  };
   useEffect(() => () => {
     open.current = false;
     openPauses.close();
@@ -2441,6 +2509,7 @@ function Stage1View({
         waitingStore={waitingStore}
         sendNow={sendNow}
         openPauses={openPauses}
+        opensWithLetters={opensWithLetters}
       />
     </ReadOnlyTab>;
   }
@@ -2460,14 +2529,7 @@ function Stage1View({
         cryptoImpl={cryptoImpl}
         paragraphFirstLine={firstLine.shown}
         onApplied={async () => {
-          const opens = () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl, cryptoImpl });
-          let next = await opens();
-          // One lost answer does not take the letters off the page.
-          while (openStopped(next) && open.current && arrivals.now()?.hasInput() === true) {
-            await openPauses.wait();
-            next = await opens();
-          }
-          await shows(next);
+          await shows(await opensWithLetters(() => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl, cryptoImpl })));
         }}
         open={{ read: () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl,
           cryptoImpl }), show: (next, pressed) => {

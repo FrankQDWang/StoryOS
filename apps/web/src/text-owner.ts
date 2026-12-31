@@ -39,8 +39,11 @@ export interface MadeChapter {
   readonly history: ChapterHistory;
 }
 
-/** The Server never had it (`refused`), it is gone (`deleted`), or the page went to another Chapter (`left`). */
-export type MadeEnd = "refused" | "deleted" | "left";
+/**
+ * The Server never had it (`refused`), it is gone (`deleted`), the page went to another Chapter (`left`), or its letters wait
+ * for its open before its delete (`waits`).
+ */
+export type MadeEnd = "refused" | "deleted" | "left" | "waits";
 
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
 
@@ -463,7 +466,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return (end) => {
         if (made === own) made = undefined;
         if (chapterId === next.chapterId) return false;
-        if (end !== "left") void change(toList(textsOf(next.chapterId), place, { chapterRemoved: end === "deleted" }));
+        if (end === "waits") forOpen.add(next.chapterId);
+        else if (end !== "left") void change(toList(textsOf(next.chapterId), place, { chapterRemoved: end === "deleted" }));
         publish();
         others.wake();
         return true;
