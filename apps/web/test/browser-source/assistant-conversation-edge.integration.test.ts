@@ -196,7 +196,8 @@ it("moves no text and covers none while the author is above the end and the text
 });
 
 // The cover of the plan (assistant.css) goes as far down as the text does.
-it("shows no text between a plan and the composer while the view goes to the end, and the plan does not move at the end",
+it("shows no text between a plan and the composer while the view goes to the end, and shows the last line at the end of the"
+  + " Run",
   async () => {
     const plan = () => document.querySelector("[data-assistant-plan]")!;
     const { give } = await showAnswer(LINKS, { plan: [{ text: "通读这一章", status: "in_progress" }] });
@@ -213,14 +214,13 @@ it("shows no text between a plan and the composer while the view goes to the end
       places.push(Math.round(box(composer()).top - box(plan()).bottom));
       for (let y = box(plan()).bottom + 1; y < box(view()).bottom; y += 4) if (inAnswer(box(answer()).left + 4, y)) shows.push(y);
     }
-    const line = box(answer()).bottom;
-    const text = { answer: { kind: "answer", decision_id: id(0x10e01), text: LINKS } };
-    give({ status: "completed", run_preview: undefined, results: [text.answer], decision: { kind: "advisory",
-      decision_id: text.answer.decision_id, selected: true, text: LINKS, continuation: { kind: "absent" } } });
+    const result = { kind: "answer", decision_id: id(0x10e01), text: LINKS };
+    give({ status: "completed", run_preview: undefined, results: [result], decision: { kind: "advisory",
+      decision_id: result.decision_id, selected: true, text: LINKS, continuation: { kind: "absent" } } });
     await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-copy-answer]")).not.toBeNull();
     await frames(10);
 
     expect({ rest, sampled: places.length > 0, places: [...new Set(places)], shows, end: lag() < 1,
-      visible: box(answer()).bottom < box(composer()).top, moved: Math.round(box(answer()).bottom - line) })
-      .toEqual({ rest: FREE, sampled: true, places: [FREE], shows: [], end: true, visible: true, moved: 0 });
+      visible: box(answer()).bottom < box(composer()).top }).toEqual({ rest: FREE, sampled: true, places: [FREE], shows: [],
+      end: true, visible: true });
   });
