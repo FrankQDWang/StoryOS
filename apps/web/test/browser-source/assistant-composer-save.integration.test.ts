@@ -135,7 +135,7 @@ async function openPanel(save: Save, { steer = "retained", held = false, run = {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
   await render(save);
-  const control = () => host.querySelector<HTMLButtonElement>(".composer-actions button");
+  const control = () => host.querySelector<HTMLButtonElement>(".composer-controls :is(.send-button, .stop-button):not(:disabled)");
   const routes = () => commands.map((command) => command.route);
   return {
     host, render, control, routes, reply,
@@ -143,7 +143,7 @@ async function openPanel(save: Save, { steer = "retained", held = false, run = {
       (command.body.create_agent_run_input as { author_message: { text: string } }).author_message.text),
     field: () => host.querySelector("textarea")!.value,
     status: () => host.querySelector("[role=status]")?.textContent ?? null,
-    /** The name of the control in the place of the send button, or null. */
+    /** The name of the control in the place of the send button that takes a press, or null. */
     shown: () => control()?.getAttribute("aria-label") ?? null,
     type: async (text: string) => {
       const textarea = host.querySelector("textarea")!;
@@ -181,7 +181,7 @@ it.each([
     let changed: string | null = null;
     if (device === "Space") panel.control()!.focus();
     await applyTrustedInput(device === "Space" ? { operation: "space_down" }
-      : { operation: "pointer_down", selector: ".composer-actions button" });
+      : { operation: "pointer_down", selector: ".composer-controls :is(.send-button, .stop-button):not(:disabled)" });
     try {
       await panel.render(after);
       changed = panel.shown();

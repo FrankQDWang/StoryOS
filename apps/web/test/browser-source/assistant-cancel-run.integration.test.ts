@@ -76,11 +76,10 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   };
   const control = () => host.querySelector<HTMLButtonElement>("button[data-cancel-agent-run]");
   const view = () => ({
-    // The stop square takes the place of the send button, which shows only when the author can send.
+    // The stop square takes the place of the send button.
     control: control()?.getAttribute("aria-label") ?? null,
     send: authorCanSend(host),
-    // The place of the send button stays open until the work ends, and a button that goes gives its focus to the field.
-    open: host.querySelector(".composer-actions")?.getAttribute("data-open") ?? null,
+    // A button that goes gives its focus to the field.
     fieldFocus: document.activeElement === host.querySelector("textarea"),
     status: host.querySelector("[role=status]")?.textContent ?? null,
     line: host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
@@ -115,13 +114,13 @@ it.each([
 ])("sends cancelAgentRun one time for %s with the stop square and shows the cancelled Run", async (_, state) => {
   const result = await cancelFrom(state);
 
-  expect(result.before).toEqual({ control: "停止", send: false, open: "true", fieldFocus: false, status: null,
+  expect(result.before).toEqual({ control: "停止", send: false, fieldFocus: false, status: null,
     line: "正在处理…", dispatch: state, retainedIntent: false });
   expect(result.commands).toHaveLength(1);
   const [command] = result.commands;
   expect(command!.path).toBe(CANCEL_ROUTE);
   expect(command!.body.command_schema).toBe("storyos.command.cancel-agent-run.request.v1");
-  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: true, status: "任务已取消。", line: null,
+  expect(result.after).toEqual({ control: null, send: false, fieldFocus: true, status: "任务已取消。", line: null,
     dispatch: "cancelled", retainedIntent: false });
 });
 
@@ -129,13 +128,13 @@ it("sends the same cancellation again after a lost acknowledgement and a reload"
   const result = await cancelFrom("claimed", "lost");
 
   // While the stop request has no answer, the place of the send button is empty.
-  expect(result.unacknowledged).toEqual({ control: null, send: false, open: "true", fieldFocus: true, status: null,
+  expect(result.unacknowledged).toEqual({ control: null, send: false, fieldFocus: true, status: null,
     line: "正在停止…", dispatch: "claimed", retainedIntent: true });
   // The resend has the idempotency key and the body of the first request, so the Server gives its one Receipt.
   expect(result.commands).toHaveLength(2);
   expect(result.commands[1]).toEqual(result.commands[0]);
   // The reload starts a new page, so no element has the focus.
-  expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: false, status: "任务已取消。", line: null,
+  expect(result.after).toEqual({ control: null, send: false, fieldFocus: false, status: "任务已取消。", line: null,
     dispatch: "cancelled", retainedIntent: false });
 });
 

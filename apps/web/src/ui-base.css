@@ -77,5 +77,5 @@ input:focus-visible {
 }
 
 /* The one disabled look of a control, with its symbols. It is important, so that no rule of a surface changes it. */
-:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button),
-:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button) * { color: var(--faint) !important; cursor: default !important; }
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button, .send-button),
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button, .send-button) * { color: var(--faint) !important; cursor: default !important; }

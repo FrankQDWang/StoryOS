@@ -78,7 +78,7 @@ function cardToField(scope: ProjectScope) {
   saveRunControl(own);
 }
 
-export function AssistantComposer({ context, available, sending, stopping = false, starting = false, current, run, skills, model,
+export function AssistantComposer({ context, available, sending, stopping = false, current, run, skills, model,
   chosen, regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStopRun,
   onStopsGoOn, onStatus, onNoConnection, onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
@@ -92,8 +92,6 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   sending: boolean;
   /** `RequestSnapshot.stopping`: a message waits for the end of the stopped Run, and it is no steering input. */
   stopping?: boolean;
-  /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
-  starting?: boolean;
   current?: ConversationSelection | undefined;
   /** The Run of the current turn of the record. */
   run?: RecordRun | undefined;
@@ -170,7 +168,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   const hasPlace = known || current === undefined || current.conversationChoice === "new";
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
-  // text. The send button does not show during the wait.
+  // text. The author cannot send during the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The keys of the references that a send took. Their chips do not show, and they stay in the stored draft until the
   // admission, so a reload shows them again.
@@ -212,17 +210,13 @@ export function AssistantComposer({ context, available, sending, stopping = fals
       && waiting === undefined;
   const canSend = canSendWith(draftReferences.length);
   // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
-  // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
+  // text and the author can send, else the stop square while an AgentRun works or is paused, else the disabled arrow.
   // A steering input with no answer hides no stop.
   const steering = busy === "guidance" || pending?.kind === "guidance";
   const stops = onStopSend !== undefined || pending?.kind === "guidance"
     || (active && (free || (steering && available && !sending)));
-  const control = hasText && canSend ? "send" : stops ? "stop" : undefined;
-  // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
-  // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
-  const open = control !== undefined || starting || busy !== undefined || pending !== undefined || waiting !== undefined
-    || active || stopping;
-  // The button that goes gives its focus to the message field.
+  const sendable = hasText && canSend && !readOnly;
+  // A button that goes, or that ends to take a press, gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
   }, []);
@@ -709,15 +703,12 @@ export function AssistantComposer({ context, available, sending, stopping = fals
         placeholder="给写作助手发消息…" />
       <div className="composer-controls">
         {choice.button}
-        {/* The place grows and shrinks, so the model button moves. */}
         {/* The arrow and the stop square are two elements, so a press that starts on one never ends on the other. */}
-        <div className="composer-actions" data-open={open}>
-          {control === "send" ? <SymbolButton key="send" ref={keepFocus} className="send-button" type="submit" disabled={readOnly}
-            name="发送"><SendSymbol /></SymbolButton>
-            : control === "stop" ? <SymbolButton key="stop" ref={keepFocus}
-              className="stop-button" name="停止" disabled={readOnly} data-cancel-agent-run="" onClick={stop}>
-              <span className="stop-square" aria-hidden="true" /></SymbolButton> : null}
-        </div>
+        {!sendable && stops ? <SymbolButton key="stop" ref={keepFocus}
+          className="stop-button" name="停止" disabled={readOnly} data-cancel-agent-run="" onClick={stop}>
+          <span className="stop-square" aria-hidden="true" /></SymbolButton>
+          : <SymbolButton key="send" ref={sendable ? keepFocus : null} className="send-button" type="submit" disabled={!sendable}
+            name="发送"><SendSymbol /></SymbolButton>}
       </div>
     </form>
   </div>;

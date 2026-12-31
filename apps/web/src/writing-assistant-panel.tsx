@@ -745,7 +745,7 @@ export function WritingAssistantPanel({
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy} stopping={stopping}
-          starting={sending || started} onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
+          onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
           toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
             follower.current?.start();

@@ -31,7 +31,7 @@ const PROCESSING = "正在处理…";
 const STOPPING = "正在停止…";
 
 const panel = () => document.querySelector<HTMLElement>("[data-writing-assistant]")!;
-const control = () => panel().querySelector<HTMLButtonElement>(".composer-actions button");
+const control = () => panel().querySelector<HTMLButtonElement>(".composer-controls :is(.send-button, .stop-button):not(:disabled)");
 const named = (name: string) => panel().querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
 const texts = (selector: string, root: Element = panel()) => [...root.querySelectorAll(selector)].map((element) => element.textContent);
 const shown = () => ({ field: messageField().value, control: control()?.getAttribute("aria-label") ?? null,

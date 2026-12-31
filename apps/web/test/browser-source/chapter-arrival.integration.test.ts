@@ -2081,7 +2081,7 @@ it("shows the stop square and the arrow of a Run in progress during the automati
     server.run = { ...server.run!, status: "claimed" };
     server.acceptEdits = true;
   });
-  const place = () => [...workspace.root.querySelectorAll(".composer-actions button")]
+  const place = () => [...workspace.root.querySelectorAll(".composer-controls :is(.send-button, .stop-button):not(:disabled)")]
     .map((button) => button.getAttribute("aria-label"));
   await expect.poll(place).toEqual(["停止"]);
   workspace.server.holdAnswer(AUTHOR_EDITS);
