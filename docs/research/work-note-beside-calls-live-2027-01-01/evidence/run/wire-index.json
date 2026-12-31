@@ -1,0 +1,92 @@
+[
+  {
+    "model_attempt_id": "01a2cd5e-e521-75c2-b508-c0a73ae1c1a9",
+    "run_id": "01a2cd5e-e4ea-7b10-ad60-e73bb75798ac",
+    "file": "wire/title_of_two_persons-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd5e-f584-7261-b1f1-dd52d4aef896",
+    "run_id": "01a2cd5e-e4ea-7b10-ad60-e73bb75798ac",
+    "file": "wire/title_of_two_persons-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cd5f-2cee-7460-948b-0f8f0c4413ab",
+    "run_id": "01a2cd5e-e4ea-7b10-ad60-e73bb75798ac",
+    "file": "wire/title_of_two_persons-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cd5f-dabd-72f3-870e-a2e626fc405e",
+    "run_id": "01a2cd5e-e4ea-7b10-ad60-e73bb75798ac",
+    "file": "wire/title_of_two_persons-M4.json"
+  },
+  {
+    "model_attempt_id": "01a2cd5f-e5dc-7f21-9b7d-32c0f8f274fc",
+    "run_id": "01a2cd5f-e5ca-7e21-bda3-411e18acd3e2",
+    "file": "wire/contradictions-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd5f-fbe9-7181-af0e-d7784e95d4df",
+    "run_id": "01a2cd5f-e5ca-7e21-bda3-411e18acd3e2",
+    "file": "wire/contradictions-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cd60-f38e-7c30-a4e7-fbb485ca0b72",
+    "run_id": "01a2cd60-f2fa-7653-94ab-4f0bbc18d05a",
+    "file": "wire/rewrite_one_paragraph-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd60-fdf4-7e62-bad2-47e827d9a0fe",
+    "run_id": "01a2cd60-f2fa-7653-94ab-4f0bbc18d05a",
+    "file": "wire/rewrite_one_paragraph-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-3d49-7660-a9d3-d2552594f4d7",
+    "run_id": "01a2cd60-f2fa-7653-94ab-4f0bbc18d05a",
+    "file": "wire/rewrite_one_paragraph-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-48a8-7e83-84dd-9e5432eea19f",
+    "run_id": "01a2cd61-4893-7402-a3e6-ed6317f8e5ea",
+    "file": "wire/question_with_a_read-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-56ef-7723-918f-56c384491fdc",
+    "run_id": "01a2cd61-4893-7402-a3e6-ed6317f8e5ea",
+    "file": "wire/question_with_a_read-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-6ee7-7611-8d44-8c323e01c40d",
+    "run_id": "01a2cd61-4893-7402-a3e6-ed6317f8e5ea",
+    "file": "wire/question_with_a_read-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-84de-7df0-8710-677ce4ec6049",
+    "run_id": "01a2cd61-84b0-7eb1-a6a0-b87e1b3f1ead",
+    "file": "wire/question_with_no_tool-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-99d3-7df3-87ff-40aeaf0688a0",
+    "run_id": "01a2cd61-9926-7193-828b-f40614d9dd03",
+    "file": "wire/web_research-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cd61-bdad-7881-8635-db84dd35d4bd",
+    "run_id": "01a2cd61-9926-7193-828b-f40614d9dd03",
+    "file": "wire/web_research-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cd62-14e5-7163-911e-4e5848ff4f0c",
+    "run_id": "01a2cd61-9926-7193-828b-f40614d9dd03",
+    "file": "wire/web_research-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cd62-832a-7952-a8b4-dc688f7896da",
+    "run_id": "01a2cd61-9926-7193-828b-f40614d9dd03",
+    "file": "wire/web_research-M4.json"
+  },
+  {
+    "model_attempt_id": "01a2cd62-c770-7dd3-9d4d-0f1031d460e1",
+    "run_id": "01a2cd61-9926-7193-828b-f40614d9dd03",
+    "file": "wire/web_research-M5.json"
+  }
+]

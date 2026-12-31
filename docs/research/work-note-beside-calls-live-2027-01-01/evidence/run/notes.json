@@ -1,0 +1,187 @@
+{
+  "marks": "by hand: start (the first note of the Run), news, or only says the call",
+  "stored_notes": [
+    {
+      "request": "title_of_two_persons",
+      "response": 0,
+      "calls": [
+        [
+          "search_manuscript",
+          "settled",
+          null
+        ]
+      ],
+      "text": "我先把全书里“船长”的每一处找出来，确认都是称呼秦海山后再统一替换。",
+      "mark": "start"
+    },
+    {
+      "request": "title_of_two_persons",
+      "response": 1,
+      "calls": [
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ]
+      ],
+      "text": "全书共有15处“船长”，其中有些明显是在叫周岚或指船上的职务，不能一并替换。我会逐段核对，只改指向秦海山的称呼。",
+      "mark": "news"
+    },
+    {
+      "request": "title_of_two_persons",
+      "response": 2,
+      "calls": [
+        [
+          "propose_replacement",
+          "settled",
+          null
+        ]
+      ],
+      "text": "核对完了：后期周岚担任新船船长，以及泛指“船长”职责的地方会保留；秦海山被称作“秦船长”的地方改为“秦老大”。只有林舟在第六章那句称呼后的“改不了口”替换后会不衔接，我会单独标给你定夺。",
+      "mark": "news"
+    },
+    {
+      "request": "contradictions",
+      "response": 0,
+      "calls": [
+        [
+          "load_skill",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ],
+        [
+          "read_chapter",
+          "settled",
+          null
+        ]
+      ],
+      "text": "我先加载“核对前后矛盾”的技能，并读取第 2 至第 4 章，和第 1 章逐处对照。",
+      "mark": "start"
+    },
+    {
+      "request": "rewrite_one_paragraph",
+      "response": 0,
+      "calls": [
+        [
+          "read_chapter",
+          "settled",
+          null
+        ]
+      ],
+      "text": "我先读第 3 章，找到老人认出那盏灯的段落。",
+      "mark": "start"
+    },
+    {
+      "request": "rewrite_one_paragraph",
+      "response": 1,
+      "calls": [
+        [
+          "propose_edit",
+          "settled",
+          null
+        ]
+      ],
+      "text": "找到了，是老人听到陈默说\"旧灯也是灯\"之后起身、盯灯、嘴唇微动那两句。我把直接的动作改成沉默和环境停顿，认灯只由他说出的那句话承担。",
+      "mark": "news"
+    },
+    {
+      "request": "question_with_a_read",
+      "response": 0,
+      "calls": [
+        [
+          "search_manuscript",
+          "settled",
+          null
+        ],
+        [
+          "search_manuscript",
+          "settled",
+          null
+        ]
+      ],
+      "text": "我先在全书里搜“钥匙”和“秦海山”，核对出处。",
+      "mark": "start"
+    },
+    {
+      "request": "web_research",
+      "response": 0,
+      "calls": [
+        [
+          "web_search",
+          "settled",
+          null
+        ],
+        [
+          "web_search",
+          "settled",
+          null
+        ]
+      ],
+      "text": "我先查民国长江木船夜航照明的史料，再提炼能直接入小说的细节。",
+      "mark": "start"
+    },
+    {
+      "request": "web_research",
+      "response": 1,
+      "calls": [
+        [
+          "web_search",
+          "settled",
+          null
+        ]
+      ],
+      "text": "史料已较充分；我再核对一条民国《川江行船免碰章程》里民船号灯的具体规定，确保规矩细节准确。",
+      "mark": "news"
+    },
+    {
+      "request": "web_research",
+      "response": 2,
+      "calls": [
+        [
+          "submit_research",
+          "refused",
+          "malformed_arguments"
+        ]
+      ],
+      "text": "核对完毕：民船号灯规矩也有明文依据。我把查到的要点整理记录，再给您可直接入小说的三条。",
+      "mark": "news"
+    }
+  ],
+  "text_with_no_call": [
+    {
+      "request": "question_with_a_read",
+      "response": 2,
+      "mark": "answer"
+    }
+  ]
+}

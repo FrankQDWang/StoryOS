@@ -1,0 +1,21 @@
+checkout: 4ceba48e42a7dc6733f577881a6a4e8065db1096, tree 24b67540ae87b18c36842c84f4099da85fb5c18d, clean=0
+the package was built on Jan  1 02:08:19 2027, after the last commit of the checkout (2027-01-01 01:57:35 +0800)
+source in the Web manifest of the package:
+   1 24b67540ae87b18c36842c84f4099da85fb5c18d
+   1 4ceba48e42a7dc6733f577881a6a4e8065db1096
+   1 8b7e50b0d14f715a3c4d50663c31c93f0933803a
+   1 c19484b3de6f45c1cdf3cdd8170693c179095756
+   1 ed91ea80559daf4755bc1c8c83250fabc1e7cebd
+   1 f67947df9d5bf1e2274e64a8bd64211e1014ca26
+8b32e3261ae1c482d2aa7d09d24389065610b8b091591ccf2115b3eb69fa2268  ./skill-packages/conflict-check/SKILL.md
+eb6fbaf75cbf247d5a3b1e5b435c04b67865631e7dd2d1ca455ff2130e9c6041  ./skill-packages/local-revision/SKILL.md
+456583e18d450d3b2a07e2704ff19a9d0021cf19ecb8042cae214eca1787a966  ./skill-packages/scene-brief/SKILL.md
+d70b65a18ebd7e473f7a04f44627dcca48fa30405483d2fa80eb87e4f1424d2b  ./storage-identity.json
+54ded5bc8c6bc4a573677b7cf4d5af095286f42d8693814d98c4829afa868262  ./storyos-server
+e60b53510c8a4065bad36f2ac445d407763f380f812e034dc8fb2a1f3955c645  ./storyos-storage
+75baff385fd305652fa8fd29e4b6a414c064bd6f5045793b4410674d3691a15e  ./storyos-worker
+c19484b3de6f45c1cdf3cdd8170693c1790957568d167408332a890bba675634  ./web/assets/colours-B1NLn-xW.js
+ed91ea80559daf4755bc1c8c83250fabc1e7cebd7b7e806bdb70427dd70b92af  ./web/assets/index-D2Y1RR8r.css
+8b7e50b0d14f715a3c4d50663c31c93f0933803ad7437a6963c1e796c9d0d7ee  ./web/assets/index-yEvVOAOl.js
+f67947df9d5bf1e2274e64a8bd64211e1014ca264e0039d41c65e09cadd04bdd  ./web/index.html
+57a5f491ca11cc6c6c5cc1a6d7fffa2b031458a0d66ac1191eeb3805aab11a60  ./web/manifest.json
