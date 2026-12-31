@@ -63,7 +63,7 @@ fn preview_of(items: &[NativeStreamItem]) -> Option<RunPreview> {
         RunStepLimit::Open,
         &[],
         &[],
-        storyos_core::DecisionShows::Nothing,
+        storyos_core::AttemptDecision::Absent,
     )
 }
 

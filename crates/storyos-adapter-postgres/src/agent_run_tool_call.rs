@@ -48,14 +48,7 @@ pub(crate) async fn insert_tool_calls(
             .await
             .map_err(complete_unavailable)?;
     }
-    // No author reads the work of another kind of Run while it runs.
-    let mut work_note = match owner.run_kind {
-        AgentRunKind::Author => storyos_core::work_note(owner.response_items),
-        AgentRunKind::Subrun
-        | AgentRunKind::MemoryCapture
-        | AgentRunKind::MemoryConsolidation
-        | AgentRunKind::IntentPass => None,
-    };
+    let mut work_note = storyos_core::stored_work_note(owner.run_kind, owner.response_items);
     for (position, call) in (0_i32..).zip(calls) {
         let work_note = work_note.take();
         let (name, pin, arguments, argument_digest, refusal) = match call {
@@ -258,7 +251,7 @@ pub(crate) async fn hydrate_calls(
     Ok(())
 }
 
-fn damaged_call() -> storyos_application::CreateAgentRunError {
+pub(crate) fn damaged_call() -> storyos_application::CreateAgentRunError {
     storyos_application::CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
         "The ToolCall is damaged",
     )))

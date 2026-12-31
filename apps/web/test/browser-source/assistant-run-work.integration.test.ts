@@ -4,7 +4,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { CHAPTER } from "./scenario.ts";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { send, sendMessage as sendFirst, view } from "./assistant-workspace.ts";
+import { lastInput, send, sendMessage as sendFirst, sendSteering, view } from "./assistant-workspace.ts";
 
 // The panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
 // works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
@@ -189,21 +189,6 @@ it.each([
 const work = () => [...turn()?.querySelector("[data-assistant-work]")?.children ?? []].map((part) =>
   part.matches("[data-steering-input]") ? `「${part.textContent}」` : part.matches(".assistant-steps")
     ? part.querySelector(":scope > button")!.textContent : part.textContent);
-/** Waits for the new Run Watch, because the page closes the earlier one after the answer to a Steering Input. */
-const sendSteering = async ({ server }: Awaited<ReturnType<typeof sendMessage>>["workspace"], text: string) => {
-  const steered = () => server.requests.filter((name) => name.endsWith("/steering-inputs")).length;
-  const before = { steered: steered(), watches: server.watch.watches.length };
-  await send(text);
-  await expect.poll(() => [steered(), server.watch.watches.length, server.watch.open])
-    .toEqual([before.steered + 1, before.watches + 1, 1]);
-};
-/** The Steering Input that the fake Server retained last, as a RunStep reads it. */
-const readInput = (server: { run?: Record<string, unknown> | undefined }) => {
-  const items = (server.run?.timeline ?? []) as { kind: string; steering_input?: object }[];
-  const input = items.filter((item) => item.kind === "steering_input").at(-1)!.steering_input!;
-  return { kind: "steering_input", steering_input: { ...input, input_snapshot_id: id(0x10a07),
-    model_attempt_id: id(0x10a08) } };
-};
 
 // #2501: a Steering Input is an item of the work at the place of its send. The author sends it in the composer while a
 // step works. Before a RunStep reads it, it is at the end of the work; after that, the steps of the RunStep that read it
@@ -221,7 +206,7 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
     await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
     await workspace.reload();
     await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
-    const input = readInput(workspace.server);
+    const input = lastInput(workspace).read;
     give({ timeline: [chapter(0x51), input, web(0x52, "working")] });
     await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在网上搜索「明代渡船」…"]);
     give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),

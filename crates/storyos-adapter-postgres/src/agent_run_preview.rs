@@ -5,7 +5,7 @@ use serde_json::Value;
 use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
-    AgentRunKind, DecisionShows, NativeStreamItem, RunPreview, RunStepLimit, StreamItemState,
+    AgentRunKind, AttemptDecision, NativeStreamItem, RunPreview, RunStepLimit, StreamItemState,
 };
 
 use crate::model_attempt_items::{ItemText, StoredRole};
@@ -85,25 +85,26 @@ pub(crate) async fn load(
 }
 
 /// The Run Preview of `loaded` beside the public Decision `decision` of the same Run read, or
-/// `None` when no text is there. The answer is not in it when `decision` is the `advisory` of the
-/// attempt (issue 2524).
+/// `None` when no text is there.
 pub(crate) fn inspect(
     loaded: LoadedPreview,
     decision: &AgentRunDecisionInspect,
 ) -> Option<RunPreviewInspect> {
-    let of_attempt = |id: &String| loaded.decision_id.as_ref() == Some(id);
-    let shown = match decision {
-        AgentRunDecisionInspect::Advisory { decision_id, .. } if of_attempt(decision_id) => {
-            DecisionShows::Answer
+    let decision = match (&loaded.decision_id, decision) {
+        (None, _) => AttemptDecision::Absent,
+        (Some(of_attempt), AgentRunDecisionInspect::Advisory { decision_id, .. })
+            if of_attempt == decision_id =>
+        {
+            AttemptDecision::Shown
         }
-        _ => DecisionShows::Nothing,
+        (Some(_), _) => AttemptDecision::NotShown,
     };
     RunPreview::of_attempt(
         &loaded.items,
         loaded.limit,
         &loaded.stored_calls,
         &loaded.resolved_calls,
-        shown,
+        decision,
     )
     .map(|preview| RunPreviewInspect {
         answer_text: preview.answer_text,
@@ -144,3 +145,7 @@ mod tests;
 #[cfg(test)]
 #[path = "agent_run_preview_change_tests.rs"]
 mod change_tests;
+
+#[cfg(test)]
+#[path = "agent_run_work_note_tests.rs"]
+mod work_note_tests;

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import "../support/short-poll.ts";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { sendMessage } from "./assistant-workspace.ts";
+import { lastInput, sendMessage, sendSteering } from "./assistant-workspace.ts";
 import { frames } from "./frames.ts";
 
 // The text that the model writes beside its calls is the Work Note of the response (ADR 0172). Each test gives the
@@ -139,4 +139,46 @@ it("removes the text that grows at the press of 停止", async () => {
 
   expect({ notes: notes().length, answers: answers().length, unexpected: workspace.server.unexpected })
     .toEqual({ notes: 0, answers: 0, unexpected: [] });
+});
+
+// Row 13: the author sends a Steering Input while the text grows. No RunStep read the input, so the line stays above its
+// bubble until the call is stored and after that. The text of the RunStep that read the input is below the bubble.
+it("keeps the line above a Steering Input that the author sends while the text grows", async () => {
+  const { workspace, give } = await sendMessage();
+  const parts = () => [...turn()?.querySelector("[data-assistant-work]")?.children ?? []];
+  const bubble = () => parts().findIndex((part) => part.matches("[data-steering-input]"));
+  give({ run_preview: { work_notes: [TEXT.slice(0, 20)] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(3);
+  const line = notes()[0]!;
+  const samples: Array<{ line: number; bubble: number; notes: number }> = [];
+  let sampling = true;
+  const next = () => {
+    if (!sampling) return;
+    samples.push({ line: parts().indexOf(line), bubble: bubble(), notes: notes().length });
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+  await sendSteering(workspace, "短一点。");
+  give({});
+  await expect.poll(bubble).not.toBe(-1);
+  const { unread, read } = lastInput(workspace);
+  give({ run_preview: { work_notes: [TEXT] } });
+  await expect.poll(length, { interval: 1 }).toBeGreaterThan(20);
+  const call = (state: object) => ({ kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", number: 3, ...state } });
+  const note = { kind: "work_note", tool_call_id: CALL, text: TEXT };
+  give({ run_preview: undefined, timeline: [note, call({ state: "working" }), unread] });
+  await expect.poll(() => notes()[0]?.getAttribute("aria-busy") ?? null).toBe(null);
+  await frames(3);
+  sampling = false;
+  const done = call({ state: "done", chapter_id: id(0x10f03), title: "渡口" });
+  give({ timeline: [note, done, unread] });
+  const texts = () => parts().map((part) => (part.querySelector(":scope > button") ?? part).textContent);
+  await expect.poll(texts).toEqual([TEXT, "读了 1 章", "短一点。", "正在处理…"]);
+  give({ timeline: [note, done, read], run_preview: { work_notes: ["好，我只留两句。"] } });
+  await expect.poll(texts, { timeout: 5000 }).toEqual([TEXT, "读了 1 章", "短一点。", "好，我只留两句。"]);
+
+  expect({ line: new Set(samples.map((sample) => sample.line)), notes: new Set(samples.map((sample) => sample.notes)),
+    bubble: samples.some((sample) => sample.bubble === 1), above: samples.every((sample) => sample.bubble === -1 || sample.bubble > 0),
+    unexpected: workspace.server.unexpected })
+    .toEqual({ line: new Set([0]), notes: new Set([1]), bubble: true, above: true, unexpected: [] });
 });

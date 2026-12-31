@@ -225,7 +225,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
-  const { reference, shownSend, run, textGrew, answer, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
+  const { reference, shownSend, run, textGrew, answer, answerWhole, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
     regenerable, branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -691,7 +691,7 @@ export function WritingAssistantPanel({
                     tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision is complete. It goes on from the place of its Run Preview (issue
-                    2524), and a text that was the Work Note until then shows at once (ADR 0172). */}
+                    2524), and a text that was the Work Note until then shows at once, also in the Run Preview (ADR 0172). */}
                   {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
                   {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
                     : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
@@ -704,7 +704,7 @@ export function WritingAssistantPanel({
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
-                      pace={answerPace(currentRun.run_id, answer, false)} />}
+                      pace={answerPace(currentRun.run_id, answer, answerWhole)} />}
                   <SkillUseList run={currentRun} catalog={skills} />
                   {/* The result list has the call lines of a turn with a shown result (issue 2539). */}
                   {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}

@@ -181,8 +181,8 @@ export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
 /**
  * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
  * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run, or the answer of a
- * decision that the read before it did not have: that text was the Work Note until then (ADR 0172). A text that `keptRun`
- * keeps from an earlier read (a decision) is not new, and a note that only went into the Run Timeline is not new.
+ * new Decision, which was the Work Note until then (ADR 0172). A text that `keptRun` keeps from an earlier read (a
+ * decision) is not new, and a note that only went into the Run Timeline is not new.
  */
 export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
   if (settledRun(result)) return false;
@@ -192,29 +192,36 @@ export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | und
   const changed = (text: string | undefined, earlier: string | undefined) => (text ?? "") !== "" && text !== earlier;
   const notes = runNotes(result);
   const wasNotes = earlier === undefined ? [] : runNotes(earlier).texts;
-  const answer = (run: Pick<ShownRun, "decision"> | undefined) =>
-    run?.decision.kind === "advisory" ? run.decision.decision_id : undefined;
-  return (earlier !== undefined && changed(answer(result), answer(earlier))) || changed(now?.answer_text, was?.answer_text)
+  const newAnswer = earlier !== undefined && result.decision.kind === "advisory"
+    && !(earlier.decision.kind === "advisory" && earlier.decision.decision_id === result.decision.decision_id);
+  return newAnswer || changed(now?.answer_text, was?.answer_text)
     || (now?.change_texts ?? []).some((text, at) => changed(text, was?.change_texts?.[at]))
     || notes.texts.slice(notes.stored).some((text, at) => changed(text, wasNotes[notes.stored + at]));
 }
 
-/** The place of the current answer of a Run, and the stored answer after which it started. */
-export type ShownAnswer = { readonly place: number; readonly after?: string };
+/**
+ * The place of the current answer of a Run, and the stored answer after which it started. `whole`: the answer text of the
+ * Run Preview is complete, because it was the Work Note of an earlier read (ADR 0172).
+ */
+export type ShownAnswer = { readonly place: number; readonly after?: string; readonly whole: boolean };
 
 /**
  * The current answer of the Run after the read `result`. A new answer starts when the panel shows a stored answer of the
  * Run and the read gives an answer text or another stored answer: a request after a Steering Input answers again. Its
  * text then starts at its first character, and the earlier answer keeps its own pace (issue 2524). The place goes up
- * one time for each new answer, and no place is of two Runs, because the pace key also has the Run.
+ * one time for each new answer, and no place is of two Runs, because the pace key also has the Run. The text of a response
+ * that ended with no call goes from the Work Note to the answer, so it starts with the text of that note.
  */
 export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, result: GetAgentRunResponse): ShownAnswer {
-  const before = shown?.run_id === result.run_id && shown.decision.kind === "advisory"
-    ? shown.decision.decision_id : undefined;
-  if (before === undefined || before === answer.after) return answer;
-  const again = (result.run_preview?.answer_text ?? "") !== ""
-    || (result.decision.kind === "advisory" && result.decision.decision_id !== before);
-  return again ? { place: answer.place + 1, after: before } : answer;
+  const earlier = shown?.run_id === result.run_id ? shown : undefined;
+  const text = result.run_preview?.answer_text ?? "";
+  const note = earlier?.run_preview?.work_notes?.at(-1);
+  const whole = text !== "" && ((note !== undefined && text.startsWith(note))
+    || (answer.whole && text === earlier?.run_preview?.answer_text));
+  const before = earlier?.decision.kind === "advisory" ? earlier.decision.decision_id : undefined;
+  const again = before !== undefined && before !== answer.after
+    && (text !== "" || (result.decision.kind === "advisory" && result.decision.decision_id !== before));
+  return again ? { place: answer.place + 1, after: before, whole } : { ...answer, whole };
 }
 
 /**

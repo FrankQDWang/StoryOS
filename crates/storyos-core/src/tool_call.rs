@@ -11,9 +11,10 @@
 
 use serde_json::{Value, json};
 
+use crate::tool_exposure::is_function_call;
 use crate::{
-    FUNCTION_CALL_NATIVE_TYPE, IntakeRefusal, NativeStreamItem, StreamItemRole, StreamItemState,
-    ToolIntake, ToolRegistrationLifecycle,
+    IntakeRefusal, NativeStreamItem, StreamItemRole, StreamItemState, ToolIntake,
+    ToolRegistrationLifecycle,
 };
 
 /// The longest native call identifier that a ToolCall row keeps.
@@ -402,7 +403,7 @@ fn validate_member(
     current: &[CurrentToolAuthority],
     earlier: &[RequestedToolCall],
 ) -> Result<RequestedToolCall, ToolCallBatchRefusal> {
-    if item.native_type.as_deref() != Some(FUNCTION_CALL_NATIVE_TYPE) {
+    if !is_function_call(item) {
         return Err(ToolCallBatchRefusal::UnexpectedItem {
             item_id: item.item_id.clone(),
         });

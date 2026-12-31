@@ -1,7 +1,8 @@
 //! The Run Preview (ADR 0109): the provisional text of the Model Attempt that
 //! runs now. It is a display only: not a result, not a Proposal, and not evidence.
 
-use crate::work_note::{first_function_call, is_function_call, work_note};
+use crate::tool_exposure::is_function_call;
+use crate::work_note::{first_function_call, work_note};
 use crate::{AgentRunStatus, NativeStreamItem, RunStepLimit, ToolOperation};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -30,12 +31,13 @@ impl RunPreview {
 
     /// The Run Preview of the items of one Model Attempt of a RunStep at `limit`, whose calls
     /// `stored_calls` (their `call_id`) are stored and whose calls `resolved_calls` are resolved,
-    /// beside a Run read whose Decision `shown` gives a text of this attempt.
+    /// with the stored `decision` of the attempt.
     ///
-    /// Before the last RunStep, the message text is the Work Note until the Run Timeline gives it
-    /// with its stored call, and the answer is the started `answer` of `finish` (ADR 0172). The
-    /// request of the last RunStep permits no call, so its message text is the answer (ADR 0111).
-    /// A Decision that shows the answer leaves the two out (issue 2524). The change texts are those
+    /// The message text is the answer when no call can follow it: in the last RunStep, whose
+    /// request permits none (ADR 0111), and with a stored Decision and no function call. Else it is
+    /// the Work Note until the Run Timeline gives it with its stored call, and the answer is the
+    /// started `answer` of `finish` (ADR 0172). A Decision of the Run read that shows the answer
+    /// leaves the two out (issue 2524). The change texts are those
     /// of each `propose_edit` call that is not resolved, in call order (ADR 0109), because the
     /// results give the Proposal of a call that settled. `None` when no text is there.
     pub fn of_attempt(
@@ -43,7 +45,7 @@ impl RunPreview {
         limit: RunStepLimit,
         stored_calls: &[String],
         resolved_calls: &[String],
-        shown: DecisionShows,
+        decision: AttemptDecision,
     ) -> Option<Self> {
         let calls = |operation: ToolOperation| {
             (items.iter()).filter(move |item| {
@@ -53,16 +55,18 @@ impl RunPreview {
         let listed = |item: &NativeStreamItem, ids: &[String]| {
             (item.call_id.as_ref()).is_some_and(|id| ids.contains(id))
         };
-        let (answer_text, work_note) = match (shown, limit) {
-            (DecisionShows::Answer, _) => (None, None),
-            (DecisionShows::Nothing, RunStepLimit::Last) => {
+        let first_call = first_function_call(items);
+        let (answer_text, work_note) = match (decision, limit, first_call) {
+            (AttemptDecision::Shown, _, _) => (None, None),
+            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Last, _)
+            | (AttemptDecision::NotShown, RunStepLimit::Open, None) => {
                 (Some(crate::finish_rule::message_text(items)), None)
             }
-            (DecisionShows::Nothing, RunStepLimit::Open) => (
+            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Open, _) => (
                 (calls(ToolOperation::Finish).next())
                     .and_then(|item| item.arguments.as_deref())
                     .and_then(crate::propose_edit_preview::started_answer),
-                match first_function_call(items) {
+                match first_call {
                     Some(call) if listed(call, stored_calls) => None,
                     Some(_) | None => work_note(items),
                 },
@@ -86,14 +90,16 @@ impl RunPreview {
     }
 }
 
-/// What the Decision of a Run read gives of the texts of the Model Attempt of its Run Preview.
+/// The stored Decision of the Model Attempt of a Run Preview, beside the Decision of the Run read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DecisionShows {
-    /// The Decision of the read is not of this attempt, or it shows no text of it (for example a
-    /// `tool_request`, also of a `finish` call before the Run settles).
-    Nothing,
-    /// The Decision of the read is the `advisory` of this attempt: it shows the answer.
-    Answer,
+pub enum AttemptDecision {
+    /// The attempt has no Decision: the model can still write.
+    Absent,
+    /// The Run read gives another Decision (the `prose_change` of an earlier Proposal of the Run),
+    /// or one that shows no text (a `tool_request`, also of a `finish` call before the Run settles).
+    NotShown,
+    /// The Run read gives the `advisory` of the attempt: it shows the answer.
+    Shown,
 }
 
 #[cfg(test)]

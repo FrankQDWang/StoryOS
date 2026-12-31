@@ -370,7 +370,7 @@ fn a_complete_text_with_no_function_call_ends_a_run_of_the_author_and_a_subrun()
         crate::RunStepLimit::Open,
         &[],
         &[],
-        crate::DecisionShows::Nothing,
+        crate::AttemptDecision::Absent,
     )
     .and_then(|preview| preview.work_notes?.pop());
     assert_eq!(preview.as_deref(), Some("First part.\n\nSecond part."));

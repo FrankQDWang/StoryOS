@@ -38,7 +38,7 @@ pub(crate) fn skill_uses(
 ) -> Vec<SkillUse> {
     let loads: Vec<StoredSkillLoad<'_>> = stored
         .iter()
-        .filter(|call| call.tool_spec_revision == storyos_core::LOAD_SKILL_TOOL_SPEC.revision)
+        .filter(|call| call.is_of(storyos_core::LOAD_SKILL_TOOL_SPEC.revision))
         .map(|call| StoredSkillLoad {
             state: call.state,
             arguments: &call.arguments,

@@ -917,8 +917,8 @@ pub use propose_edit::{
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;
-pub use run_preview::{DecisionShows, RunPreview};
-pub use work_note::work_note;
+pub use run_preview::{AttemptDecision, RunPreview};
+pub use work_note::stored_work_note;
 mod selection_reference;
 pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,

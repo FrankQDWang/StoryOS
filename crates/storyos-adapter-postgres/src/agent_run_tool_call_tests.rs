@@ -1,8 +1,6 @@
 use crate::statement_cache::Client;
 use serde_json::json;
-use storyos_application::{
-    AgentRunReadSelection, NoContractFaults, RunTimelineItem, complete_agent_run,
-};
+use storyos_application::{NoContractFaults, complete_agent_run};
 use storyos_core::{
     BoundTool, CallValidationRefusal, CurrentToolAuthority, EXA_TOOL_REGISTRATION, ExposureFacts,
     ExposureSnapshot, NativeStreamItem, RESEARCH_TOOL_OFFER, StreamItemRole, StreamItemState,
@@ -294,48 +292,6 @@ async fn an_intake_violation_is_a_refused_call_and_the_run_continues() {
             vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 2],
         )
     );
-}
-
-/// Issue 2752, row 4: the text beside a call stays a Work Note of the Run read when StoryOS refuses
-/// the call, for its arguments and for a name that is no Tool of the Run.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_text_beside_a_refused_call_stays_a_work_note() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut timelines = Vec::new();
-    for (prefix, name, arguments) in [("35c", "web_fetch", SIX_URLS), ("35d", "read_poem", "{}")] {
-        let reference = format!("resp_{prefix}");
-        let (base, served) = destination(vec![
-            text_and_call_stream(&reference, "call_01", name, arguments, "completed"),
-            finish_stream(&format!("{reference}b")),
-        ])
-        .await;
-        let (scope, run_id) = research_run(&store, &admin, prefix, &base).await;
-        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-        complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-            .await
-            .unwrap();
-        served.await.unwrap();
-        let run = store
-            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
-            .await
-            .unwrap()
-            .unwrap();
-        let states: Vec<_> = (tool_call_rows(&admin, &run_id).await.into_iter())
-            .map(|row| row["state"].clone())
-            .collect();
-        let notes: Vec<_> = (run.timeline.unwrap_or_default().into_iter())
-            .map(|item| match item {
-                RunTimelineItem::WorkNote { text, .. } => text,
-                item => format!("{item:?}"),
-            })
-            .collect();
-        timelines.push((states, notes));
-    }
-
-    let expected = (vec![json!("refused")], vec!["Looking it up.".to_owned()]);
-    assert_eq!(timelines, [expected.clone(), expected]);
 }
 
 #[tokio::test]

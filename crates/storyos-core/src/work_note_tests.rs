@@ -1,5 +1,5 @@
 use super::*;
-use crate::StreamItemState;
+use crate::{FUNCTION_CALL_NATIVE_TYPE, StreamItemRole, StreamItemState};
 
 fn item(role: StreamItemRole, text: Option<&str>, name: Option<&str>) -> NativeStreamItem {
     NativeStreamItem {
@@ -45,4 +45,19 @@ fn the_first_call_decides_if_the_text_is_a_work_note() {
             None,
         ]
     );
+}
+
+/// Issue 2752: only a Run of the author keeps a Work Note with its first stored call.
+#[test]
+fn only_a_run_of_the_author_stores_a_work_note() {
+    let text = "我先读第三章。";
+    let items = [
+        item(StreamItemRole::Assistant, Some(text), None),
+        item(StreamItemRole::Tool, None, Some("read_chapter")),
+    ];
+    let with_a_note: Vec<_> = (AgentRunKind::ALL.into_iter())
+        .filter_map(|kind| Some((kind, stored_work_note(kind, &items)?)))
+        .collect();
+
+    assert_eq!(with_a_note, [(AgentRunKind::Author, text.to_owned())]);
 }

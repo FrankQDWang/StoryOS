@@ -1,14 +1,14 @@
-//! The Run Preview of the Run read (ADR 0109). Test prefixes `e8b`, `e8d`, `e8f`, `35b`, and `35e`.
+//! The Run Preview of the Run read (ADR 0109). Test prefixes `e8b`, `e8d`, and `e8f`.
 
 use std::sync::Mutex;
 
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunRecord, CacheUse, CreatePurpose,
-    DestinationRequest, DispatchClaim, DispatchRecord, ModelDispatchStore, ModelProviderAdapter,
-    ModelResponse, ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
+    DestinationRequest, DispatchClaim, ModelDispatchStore, ModelProviderAdapter, ModelResponse,
+    ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
     PreDispatchRefusal, PreparedRequest, ProjectScope, ReferenceRetrieval, ReportedBinding,
-    RequestAttempt, RequestRoute, ResponseReference, RetrievePurpose, RunTimelineItem,
-    StreamControl, WirePayloadProjection, complete_agent_run,
+    RequestAttempt, RequestRoute, ResponseReference, RetrievePurpose, StreamControl,
+    WirePayloadProjection, complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
@@ -16,11 +16,11 @@ use storyos_core::{
     ModelAdapter, NativeStreamItem, RetrievalBounds, RunStepLimit, StreamItemState, ToolChoice,
 };
 
+use super::change_tests::{
+    complete, next_request, open_a_proposal, projection, provisional, record,
+};
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_compaction_summary::{SPACE_TEXT, streamed};
 use crate::shared_tests::agent_run_finish_rule::{answer_item, finish_item, text_item};
-use crate::shared_tests::agent_run_retrieval::{complete_plan, plan_run};
-use crate::shared_tests::agent_run_tool_exposure::sse;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
@@ -378,7 +378,7 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
                 RunStepLimit::Open,
                 &[],
                 &[],
-                storyos_core::DecisionShows::Nothing
+                storyos_core::AttemptDecision::Absent
             )
             .and_then(|preview| preview.change_texts),
         ),
@@ -394,8 +394,8 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
 
 /// The texts of the Run read `run`: the status, the kind and the answer of the Decision, and the
 /// answer and the started Work Note of the Run Preview.
-fn texts(
-    run: AgentRunRecord,
+pub(super) fn texts(
+    run: &AgentRunRecord,
 ) -> (
     AgentRunStatus,
     &'static str,
@@ -403,23 +403,26 @@ fn texts(
     Option<String>,
     Option<Vec<String>>,
 ) {
-    let (kind, text) = match run.decision {
-        AgentRunDecisionInspect::Advisory { text, .. } => ("advisory", Some(text)),
+    let (kind, text) = match &run.decision {
+        AgentRunDecisionInspect::Advisory { text, .. } => ("advisory", Some(text.clone())),
         AgentRunDecisionInspect::ToolRequest { .. } => ("tool_request", None),
+        AgentRunDecisionInspect::ProseChange { .. } => ("prose_change", None),
         AgentRunDecisionInspect::Absent => ("absent", None),
         _ => ("other", None),
     };
-    let (answer, notes) = (run.run_preview)
+    let (answer, notes) = (run.run_preview.clone())
         .map(|preview| (preview.answer_text, preview.work_notes))
         .unwrap_or_default();
     (run.status, kind, text, answer, notes)
 }
 
-/// The Run reads of a Run whose one response has `items`: while the model writes them, after the
-/// commit of its Decision, and after the next work of the Run, with whether that work settles the
-/// Run.
-async fn reads_between_the_store_and_the_settlement(
+/// The Run reads of a Run whose response has `items`: while the model writes them, after the commit
+/// of its Decision, and after the next work of the Run, with whether that work settles the Run. The
+/// response is the first one of the Run, or with `after_a_proposal` the one after a `propose_edit`
+/// call that opened its Proposal.
+pub(super) async fn reads_between_the_store_and_the_settlement(
     lead: &str,
+    after_a_proposal: bool,
     items: Vec<NativeStreamItem>,
 ) -> ([AgentRunRecord; 3], bool) {
     let (store, admin) = stores().await;
@@ -428,32 +431,17 @@ async fn reads_between_the_store_and_the_settlement(
     };
     let (scope, _, run_id) = queued_run(&store, lead, destination).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-    let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
-    let NextDispatchWork::Request(request) =
-        store.next_dispatch_work(&claim, adapters).await.unwrap()
-    else {
-        panic!("the Run has a request");
-    };
-    let projection = WirePayloadProjection {
-        execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
-        mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
-        digest: "sha256:create".to_owned(),
-        serialized_payload: None,
-        cache_setting: None,
-    };
+    if after_a_proposal {
+        open_a_proposal(&store, &claim).await;
+    }
+    let request = next_request(&store, &claim).await;
     let dispatch = (store
-        .commit_dispatch_claim(&claim, &request, &projection)
+        .commit_dispatch_claim(&claim, &request, &projection())
         .await)
         .unwrap()
         .unwrap();
-    let written: Vec<_> = (items.iter().cloned())
-        .map(|item| NativeStreamItem {
-            state: StreamItemState::Provisional,
-            ..item
-        })
-        .collect();
     (store
-        .append_model_stream_events(&claim, &dispatch, &written, None)
+        .append_model_stream_events(&claim, &dispatch, &provisional(&items), None)
         .await)
         .unwrap();
     let read = || async {
@@ -464,22 +452,9 @@ async fn reads_between_the_store_and_the_settlement(
             .unwrap()
     };
     let writing = read().await;
-    let observation = Observation::Terminal(ModelResponse {
-        state: StreamItemState::Complete,
-        items,
-        usage: ModelUsage::Unknown,
-        cache_use: CacheUse::Unknown,
-        response_reference: None,
-    });
-    let record = DispatchRecord::Exchange {
-        claim: &dispatch,
-        request: &request,
-        observation,
-    };
-    ModelDispatchStore::record(&store, &claim, record)
-        .await
-        .unwrap();
+    record(&store, &claim, (&dispatch, &request), complete(items)).await;
     let stored = read().await;
+    let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
     let settled = store.next_dispatch_work(&claim, adapters).await.unwrap();
     (
         [writing, stored, read().await],
@@ -498,55 +473,16 @@ async fn the_answer_of_finish_is_in_the_run_preview_between_the_decision_and_the
     let answer = "雾港在海湾最北端。";
 
     let items = vec![text_item("我写完了。"), answer_item("call_finish", answer)];
-    let (reads, settled) = reads_between_the_store_and_the_settlement("e8f", items).await;
+    let (reads, settled) = reads_between_the_store_and_the_settlement("e8f", false, items).await;
     let read = |kind| {
         let answer = Some(answer.to_owned());
         (AgentRunStatus::Claimed, kind, None, answer, None)
     };
 
     assert_eq!(
-        (reads.map(texts), settled),
+        (reads.each_ref().map(texts), settled),
         (
             [read("absent"), read("tool_request"), read("tool_request")],
-            false,
-        )
-    );
-}
-
-/// Issue 2752, rows 1 to 3: the text beside a call that is not `finish` is the started Work Note of
-/// the Run Preview. The read after the store of the call gives the same text in the Run Timeline,
-/// and not in the Run Preview.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let note = "先读第一章。";
-    let read_chapter = NativeStreamItem {
-        name: Some("read_chapter".to_owned()),
-        arguments: Some(r#"{"chapter":1,"first_block":null,"last_block":null}"#.to_owned()),
-        ..finish_item("call_read")
-    };
-    let items = vec![text_item(note), read_chapter];
-    let (reads, settled) = reads_between_the_store_and_the_settlement("35b", items).await;
-    let notes = reads.map(|run| {
-        let stored: Vec<_> = (run.timeline.iter().flatten())
-            .filter_map(|item| match item {
-                RunTimelineItem::WorkNote { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .collect();
-        (texts(run).4.unwrap_or_default(), stored)
-    });
-    let (started, stored) = (vec![note.to_owned()], vec![note.to_owned()]);
-
-    assert_eq!(
-        (notes, settled),
-        (
-            [
-                (started, Vec::new()),
-                (Vec::new(), stored.clone()),
-                (Vec::new(), stored),
-            ],
             false,
         )
     );
@@ -636,11 +572,11 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let answer = "雾港在海湾最北端。";
     let items = vec![text_item(answer)];
-    let (reads, settled) = reads_between_the_store_and_the_settlement("e8d", items).await;
+    let (reads, settled) = reads_between_the_store_and_the_settlement("e8d", false, items).await;
     let read = |status| (status, "advisory", Some(answer.to_owned()), None, None);
 
     assert_eq!(
-        (reads.map(texts), settled),
+        (reads.each_ref().map(texts), settled),
         (
             [
                 (
@@ -655,39 +591,5 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
             ],
             true,
         )
-    );
-}
-
-/// Issue 2752, row 8: the request of the last RunStep permits no call, so its text is the answer of
-/// the Run Preview from its first character, and no Work Note. The Run writes only a space in each
-/// RunStep before it. The read has no Decision, as while the model writes.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_text_of_the_last_run_step_is_the_answer_of_the_run_preview() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let answer = "雾港在海湾最北端。";
-    let last = usize::try_from(storyos_core::MAX_RUN_STEPS).unwrap() - 1;
-    let replies: Vec<_> = (0..=last)
-        .map(|step| {
-            let text = if step == last { answer } else { SPACE_TEXT };
-            sse(&streamed(&format!("resp_35e_{step}"), text))
-        })
-        .collect();
-    let (scope, _, run_id, served) = plan_run(&store, &admin, "35e", replies).await;
-    complete_plan(&store, &admin, &scope, &run_id).await;
-    let loaded = super::load(&admin, &scope, &run_id, &last.to_string())
-        .await
-        .unwrap()
-        .unwrap();
-
-    assert_eq!(served.await.unwrap().len(), last + 1);
-    assert_eq!(
-        super::inspect(loaded, &AgentRunDecisionInspect::Absent),
-        Some(RunPreviewInspect {
-            answer_text: Some(answer.to_owned()),
-            change_texts: None,
-            work_notes: None,
-        })
     );
 }

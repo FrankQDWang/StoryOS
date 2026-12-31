@@ -17,6 +17,12 @@ use crate::{
 /// The native type of the function call item of the Agent Plan route.
 pub const FUNCTION_CALL_NATIVE_TYPE: &str = "function_call";
 
+/// Whether `item` is a function call of a response, complete or started.
+pub(crate) fn is_function_call(item: &NativeStreamItem) -> bool {
+    item.role == StreamItemRole::Tool
+        && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+}
+
 /// The compatibility Decision of one research binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolCompatibilityDecision {
@@ -486,11 +492,7 @@ impl ToolExposure {
 /// makes no Agent Decision, its batch did not validate and derives no ToolCall: the Run settles
 /// with the call as evidence. A validated batch is an Agent Decision that derives its ToolCalls.
 pub fn requests_function(items: &[NativeStreamItem]) -> bool {
-    items.iter().any(|item| {
-        item.role == StreamItemRole::Tool
-            && item.state == StreamItemState::Complete
-            && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-    })
+    (items.iter()).any(|item| is_function_call(item) && item.state == StreamItemState::Complete)
 }
 
 /// The refusal capability of a Run whose function request batch did not validate because no Tool

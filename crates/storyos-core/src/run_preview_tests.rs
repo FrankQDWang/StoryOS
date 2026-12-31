@@ -1,4 +1,4 @@
-use super::{DecisionShows, RunPreview};
+use super::{AttemptDecision, RunPreview};
 use crate::{
     FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, RunStepLimit, StreamItemRole, StreamItemState,
 };
@@ -54,7 +54,7 @@ fn call(name: &str, arguments: &str) -> NativeStreamItem {
 /// The Run Preview of the items of an attempt before the last RunStep, with no stored call and no
 /// stored Decision.
 fn of_items(items: &[NativeStreamItem]) -> Option<RunPreview> {
-    RunPreview::of_attempt(items, RunStepLimit::Open, &[], &[], DecisionShows::Nothing)
+    RunPreview::of_attempt(items, RunStepLimit::Open, &[], &[], AttemptDecision::Absent)
 }
 
 fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
@@ -125,7 +125,7 @@ fn a_resolved_propose_edit_call_gives_no_change_texts() {
             RunStepLimit::Open,
             &[],
             &resolved,
-            DecisionShows::Nothing,
+            AttemptDecision::Absent,
         )
     };
 
@@ -260,7 +260,7 @@ fn the_message_text_is_the_work_note_until_a_finish_call_starts() {
 #[test]
 fn the_message_text_of_the_last_run_step_is_the_answer() {
     let last = |items: &[NativeStreamItem]| {
-        RunPreview::of_attempt(items, RunStepLimit::Last, &[], &[], DecisionShows::Nothing)
+        RunPreview::of_attempt(items, RunStepLimit::Last, &[], &[], AttemptDecision::Absent)
     };
 
     assert_eq!(
@@ -294,7 +294,7 @@ fn a_stored_call_gives_no_work_note() {
             RunStepLimit::Open,
             &stored,
             &[],
-            DecisionShows::Nothing,
+            AttemptDecision::Absent,
         )
     };
 
@@ -336,8 +336,9 @@ fn items_with_no_text_give_no_preview() {
 
 /// Issue 2524: the answer of the attempt is in the Run Preview until the Decision of the same Run
 /// read is the `advisory` of the attempt. A `tool_request`, also of a `finish` call before the Run
-/// settles, and a Decision of an earlier attempt do not give it. A complete text with no call is the
-/// answer, so it is then no Work Note (ADR 0172).
+/// settles, and a Decision of an earlier attempt do not give it. Issue 2752, row 7: with a stored
+/// Decision and no function call, the text is the answer and no Work Note, also when the read gives
+/// the Decision of an earlier Proposal.
 #[test]
 fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let edit = call(
@@ -346,18 +347,23 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     );
     let both = [edit, call("finish", r#"{"answer":"Done."}"#)];
     let stored = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
-    let of = |items: &[NativeStreamItem], shown| {
-        RunPreview::of_attempt(items, RunStepLimit::Open, &stored, &[], shown)
+    let of = |items: &[NativeStreamItem], decision| {
+        RunPreview::of_attempt(items, RunStepLimit::Open, &stored, &[], decision)
     };
+    let read = [message("Rain"), call("read_chapter", "")];
 
     assert_eq!(
         [
-            of(&[message("Rain")], DecisionShows::Answer),
-            of(&[message("Rain")], DecisionShows::Nothing),
-            of(&both, DecisionShows::Nothing),
-            of(&both, DecisionShows::Answer),
+            of(&[message("Rain")], AttemptDecision::Absent),
+            of(&[message("Rain")], AttemptDecision::NotShown),
+            of(&[message("Rain")], AttemptDecision::Shown),
+            of(&read, AttemptDecision::NotShown),
+            of(&both, AttemptDecision::NotShown),
+            of(&both, AttemptDecision::Shown),
         ],
         [
+            with_note("Rain", preview(None, None)),
+            preview(Some("Rain"), None),
             None,
             with_note("Rain", preview(None, None)),
             preview(Some("Done."), Some(&["Rain."])),

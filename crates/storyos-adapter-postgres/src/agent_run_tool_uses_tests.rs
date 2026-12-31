@@ -261,7 +261,7 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
         READ_CHAPTER_TOOL_SPEC.revision,
         SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
     ];
-    let stored: Vec<(String, Option<String>)> = admin
+    let stored: Vec<(Option<String>, Option<String>)> = admin
         .query(
             "SELECT tool_spec_revision, result_text FROM storyos.tool_calls
               WHERE run_id = $1::text::uuid AND tool_spec_revision = ANY($2::text[])
@@ -274,7 +274,7 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
         .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
         .collect();
     let selected = super::shown_calls(&admin, &scope, &run_id).await;
-    let selected: Vec<(String, Option<String>)> = (selected.unwrap().into_iter())
+    let selected: Vec<(Option<String>, Option<String>)> = (selected.unwrap().into_iter())
         .map(|call| (call.tool_spec_revision, call.result_text))
         .collect();
     let head = |text: &Option<String>| {
@@ -424,7 +424,7 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
         ),
         (
             vec![(
-                PROPOSE_EDIT_TOOL_SPEC.revision.to_owned(),
+                Some(PROPOSE_EDIT_TOOL_SPEC.revision.to_owned()),
                 Some("先改第一段。".to_owned()),
                 serde_json::Value::Null,
             )],
