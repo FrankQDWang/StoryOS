@@ -1,9 +1,10 @@
-import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { SearchManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type ActEnd, type AuthorQueue, type Entry, isReplace, undosOf } from "./author-queue.ts";
 import type { ServerActs } from "./chapter-edit-history.ts";
 import { composing } from "./composing.ts";
+import { focusIsFree } from "./tree-change.ts";
 import { ReplaceSymbol } from "./ui-symbols.tsx";
 import "./undo-foot.css";
 
@@ -91,6 +92,7 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
       setMade({ place, since: replace.acts.last, before: items, count, read: false });
     }, (end) => {
       pressed.current = false;
+      if (end?.kind !== "applied") toUndo.current = false;
       const effect = end?.kind === "applied" ? end.replaced : undefined;
       if (effect?.kind === "authoritative_applied") setMade((now) => now?.place === place ? now && { ...now, count: Number(effect.replaced_count) } : now);
     });
@@ -98,11 +100,24 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
   const done = (state === "waits" || state === "applied") && isLatest ? made?.count : undefined;
   // The new words can have the old ones, so other matches can stand beside the ones that stay.
   const kept = done !== undefined && complete ? shown.filter(stays) : open && onlyKept ? shown : [];
-  /** A press with a key takes its button away, so the focus goes to a field first. A press with the pointer moves no focus. */
-  const toField = (event: MouseEvent) => { if (event.detail === 0) (input.current ?? searchField.current)?.focus(); };
+  // A press with a key takes its button away, so the focus goes on: from 全部替换 to 撤销, where ⌘Z takes the act back, and
+  // from 撤销 to a field, because 全部替换 waits for the end of the Undo. A press with the pointer gives no control the focus.
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const toUndo = useRef(false);
+  useLayoutEffect(() => {
+    if (!toUndo.current || undoButton.current === null) return;
+    toUndo.current = false;
+    // The drawer gave the focus to 逐处查看 at its close.
+    if (focusIsFree() || document.activeElement?.matches("[data-search-each]")) undoButton.current.focus();
+  });
+  /** The key of the press can still be down, and it does not press the next button. */
+  const holdsKey = (event: KeyboardEvent) => { if (event.repeat && event.key === "Enter") event.preventDefault(); };
   /** 全部替换, in the box of the search and in the foot of the drawer. */
   const all = <button type="button" className="undo-button" data-replace-all=""
-    disabled={!current || text === query || onlyKept || replace?.waits || state !== "none" && state !== "applied"} onClick={(event) => { toField(event); press(); }}>全部替换</button>;
+    disabled={!current || text === query || onlyKept || replace?.waits || state !== "none" && state !== "applied"} onKeyDown={holdsKey} onClick={(event) => {
+      toUndo.current = event.detail === 0;
+      press();
+    }}>全部替换</button>;
   return {
     shown,
     /** An act is on the line, and it reads the matches at its own end. */
@@ -141,10 +156,10 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     /** The buttons of the line. `each` is 逐处查看, which stands at the sentence of the kept matches after the act. */
     buttons: (each: ReactNode) => done !== undefined
       // 撤销 comes under the pointer, so the second click of a double click on 全部替换 takes nothing back.
-      ? <button type="button" className="undo-button" data-replace-undo=""
+      ? <button ref={undoButton} type="button" className="undo-button" data-replace-undo="" onKeyDown={holdsKey}
         onClick={(event) => {
           if (event.detail > 1) return;
-          toField(event);
+          if (event.detail === 0) (input.current ?? searchField.current)?.focus();
           replace?.undo(document.activeElement);
         }}>撤销</button>
       : shown.length === 0 ? null : <>{each}{replace === undefined ? null : open ? all
