@@ -39,7 +39,7 @@ export const RELEASE_1_PROTOCOL_PROFILE = Object.freeze({
     "openapi_digest": "sha256:e477cdd8f76d2bf7f2dee06885172a9ab1b057725fecbb37b9c5e4d5b629db57",
     "json_schema_catalog_digest": "sha256:4dedd2f49cfc54e5baf1b9eb12f745ef2d4b2d4fda04a4c243e8085b466e76e9",
     "typescript_artifact_digest": "sha256:89814a02670c1052c43d8ad14c2bcd6ead63a818d55bffd7537936526805f300",
-    "fixture_corpus_digest": "sha256:72678df7383fae9aa17c66631cfe2776cb1de4b40357d74d1e0a79aee97960d2",
+    "fixture_corpus_digest": "sha256:388314758c030b2dd9ddb28a63876e4b62db78d670558911217f800930cf8bb5",
     "activity_profile": "storyos.project-activity.v1",
     "limit_profile_revision": "storyos.foundation.absolute.v1"
   }
