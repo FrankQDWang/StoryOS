@@ -101,10 +101,9 @@ pub(crate) async fn append_proposal_revision(
     let project = scope.project_id.as_ref();
     let classification = open_block_proposal(&OpenBlockProposal {
         scope_matches: true,
-        target_block_present: edited.block_in_base,
-        expected_base_revision_id: context.base_authoritative_revision_id.clone(),
-        // A Chapter Head that moved after the base does not make a candidate edit conflicted.
-        current_base_revision_id: Some(context.base_authoritative_revision_id.clone()),
+        // A candidate edit validates against its own base, so the text of its Block did not change.
+        read_text: "",
+        current_text: edited.block_in_base.then_some(""),
         conflicting_reservation: edited.reserved,
     });
     let (validation, receipt_result) = match classification {

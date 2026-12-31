@@ -168,9 +168,9 @@ pub enum ProposeEditRefusal {
     /// The author changed or decided each open suggestion of the call after the model read it. The
     /// next RunStep reads the current text of each one that is still open (ADR 0085).
     StaleCandidate,
-    /// The head of a target Chapter changed after the request read it. The next RunStep reads
-    /// the head (ADR 0085).
-    ChangedHead,
+    /// The text of a paragraph of the call changed after the Run got it (ADR 0173). The next RunStep
+    /// reads the head (ADR 0085).
+    ChangedBlock,
 }
 
 impl ProposeEditRefusal {
@@ -218,9 +218,9 @@ impl ProposeEditRefusal {
                 "stale_candidate",
                 "the open suggestion changed after this request read it",
             ),
-            Self::ChangedHead => (
+            Self::ChangedBlock => (
                 "changed_head",
-                "the Chapter changed after this request read it",
+                "it names a paragraph whose text changed after this Run read it",
             ),
         }
     }
@@ -253,7 +253,7 @@ impl ProposeEditRefusal {
             | Self::SecondInResponse
             | Self::NotOpened
             | Self::StaleCandidate
-            | Self::ChangedHead => format!(
+            | Self::ChangedBlock => format!(
                 "The Host refused this call because {}, so no Proposal opened.",
                 self.parts().1
             ),

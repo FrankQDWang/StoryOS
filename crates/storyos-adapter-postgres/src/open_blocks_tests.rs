@@ -2,150 +2,17 @@
 //! loop profile. The Run works on Chapter A; Fog is the second Chapter. Test prefix leads `d7` and `d8`.
 
 use serde_json::{Value, json};
-use storyos_application::{ConversationSelection, EditorSessionId, ProjectScope};
+use storyos_application::EditorSessionId;
 
-use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
-use crate::shared_tests::agent_run_read_chapter::{project, read_head, write_blocks};
+use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::{admitted, replace_text, select};
+use crate::shared_tests::chapter_list_context::{replace_text, select};
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::open_blocks::{Fixture, opened_operations, refused};
 use crate::statement_cache::Client;
-
-/// The Project of `lead`: Chapter A with two Blocks and Fog with two Blocks. The Editor Session
-/// selects Chapter A again after it wrote Fog.
-struct Fixture {
-    scope: ProjectScope,
-    chapter_a: String,
-    fog: String,
-    session: String,
-}
-
-impl Fixture {
-    async fn new(store: &PostgresProjectReader, admin: &Client, lead: &str, suffix: u16) -> Self {
-        Self::with(store, admin, lead, suffix, &["Rain.", "Wind."]).await
-    }
-
-    /// The Project with the Blocks `sentences` in Chapter A.
-    async fn with(
-        store: &PostgresProjectReader,
-        admin: &Client,
-        lead: &str,
-        suffix: u16,
-        sentences: &[&str],
-    ) -> Self {
-        let (scope, chapter_a, fog, session) = project(store, admin, lead, suffix, sentences).await;
-        let writer = EditorSessionId::new(session.as_str());
-        let call = select(
-            store,
-            admin,
-            &scope,
-            (&writer, suffix + 3),
-            &fog,
-            &chapter_a,
-        )
-        .await;
-        store
-            .set_current_chapter(&call.envelope, &call.input)
-            .await
-            .unwrap();
-        let edit = (session.as_str(), 2, format!("{:04x}", suffix + 4));
-        let edit = (edit.0, edit.1, edit.2.as_str());
-        let write = write_blocks(
-            store,
-            admin,
-            &scope,
-            edit,
-            &fog,
-            &["Fog came.", "Fog left."],
-        )
-        .await;
-        store.apply_author_edit(&write).await.unwrap();
-        let call = select(
-            store,
-            admin,
-            &scope,
-            (&writer, suffix + 5),
-            &chapter_a,
-            &fog,
-        )
-        .await;
-        store
-            .set_current_chapter(&call.envelope, &call.input)
-            .await
-            .unwrap();
-        Self {
-            scope,
-            chapter_a,
-            fog,
-            session,
-        }
-    }
-
-    /// The Block IDs of the head of `chapter_id`.
-    async fn blocks(&self, admin: &Client, chapter_id: &str) -> Vec<String> {
-        read_head(admin, chapter_id).await.block_ids
-    }
-
-    async fn run(&self, store: &PostgresProjectReader, prefix: &str, message: &str) -> String {
-        let new = ConversationSelection::New;
-        admitted(store, &self.scope, &self.chapter_a, prefix, message, new).await
-    }
-
-    /// Completes the Run `run_id`. During its request `request`, the Run `other` of another
-    /// Conversation completes and opens its suggestions.
-    async fn complete_with(
-        &self,
-        store: &PostgresProjectReader,
-        admin: &Client,
-        run_id: &str,
-        request: usize,
-        other: &str,
-    ) {
-        let action = AuthorAction::CompleteRun {
-            scope: self.scope.clone(),
-            run_id: other.to_owned(),
-        };
-        let author = AuthorAt::new(store, Moment::DuringRequest(request), action);
-        settle(store, admin, &self.scope, run_id, &author)
-            .await
-            .unwrap();
-    }
-}
-
-/// The Chapter, the base revision, and the Block of each Operation of each Proposal of the Run,
-/// in Chapter order and then Block order.
-async fn opened_operations(admin: &Client, run_id: &str) -> Vec<Value> {
-    admin
-        .query(
-            "SELECT jsonb_build_array(proposal.chapter_id, revision.base_authoritative_revision_id,
-                                      operation.manuscript_block_id)::text
-               FROM storyos.proposals AS proposal
-               JOIN storyos.proposal_revisions AS revision USING (owner_user_id, project_id, proposal_id)
-               JOIN storyos.proposal_operations AS operation USING (owner_user_id, project_id, proposal_id)
-              WHERE proposal.source_run_id = $1::text::uuid
-              ORDER BY proposal.chapter_id, operation.operation_id",
-            &[&run_id],
-        )
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).unwrap())
-        .collect()
-}
-
-fn refused(position: u64, label: &str, reason: &str) -> Value {
-    let text = match label {
-        "unread_block" => format!(
-            "The Host refused this call because {reason}, so no Proposal opened. Read that \
-             Chapter with read_chapter first, and then name its blocks."
-        ),
-        _ => format!("The Host refused this call because {reason}, so no Proposal opened."),
-    };
-    json!([position, "refused", label, text])
-}
 
 const HELD: &str = "a block changed or another Proposal holds it";
 
@@ -222,12 +89,12 @@ async fn a_block_of_a_chapter_that_the_run_did_not_get_is_refused_with_unread_bl
     );
 }
 
-/// Criterion 2: the base of Fog is the revision that the Run last got of it. When the Fog head
-/// moves after the read, the call gives `changed_head`. When the Run reads Fog again after the
-/// move, the call opens with the new revision as its base.
+/// Criterion 2: the text of a Block of Fog is the one that the Run last got. When the author changes
+/// the Block after the read, the call gives `changed_head`. When the Run reads Fog again after the
+/// change, the call opens on the Head.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_base_is_the_last_revision_that_the_run_got_and_a_moved_head_gives_changed_head() {
+async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_changed_head() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut results = Vec::new();
@@ -284,7 +151,7 @@ async fn the_base_is_the_last_revision_that_the_run_got_and_a_moved_head_gives_c
         ));
     }
 
-    let changed = "the Chapter changed after this request read it";
+    let changed = "it names a paragraph whose text changed after this Run read it";
     assert_eq!(
         (
             results[0].0.clone(),

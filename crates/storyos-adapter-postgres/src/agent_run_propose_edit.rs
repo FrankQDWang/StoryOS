@@ -20,7 +20,7 @@ use crate::admitted_proposal_target::AdmittedTarget;
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 use crate::agent_run_work::complete_unavailable;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
-use crate::revise_open_candidates::Revision;
+use crate::revise_open_candidates::{Joined, Revision};
 
 /// Refuses each `propose_edit` and `propose_replacement` call of `batch` from `response` that the
 /// limits of the Run refuse, and each `propose_edit` call that the prose change validation against
@@ -170,8 +170,8 @@ pub(crate) async fn open_set(
 /// Applies the `candidates` of the validated call and keeps their record on the Model Attempt `attempt.0` of
 /// the Decision `attempt.1`. It gives each change of `edit` by its 1-based place, with the refusal
 /// of a change that did not open (issue 2527). `StaleCandidate` when the author changed an open
-/// suggestion of the call after the model read it, `ChangedHead` when a target Chapter head changed
-/// after its base, and `NotOpened` when no other block opened.
+/// suggestion of the call after the model read it, `ChangedBlock` when the text of a target Block
+/// changed after the model read it, and `NotOpened` when no other block opened.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -206,7 +206,7 @@ async fn open(
         return Ok(Err(if refused("stale_candidate") {
             ProposeEditRefusal::StaleCandidate
         } else if refused("changed_head") {
-            ProposeEditRefusal::ChangedHead
+            ProposeEditRefusal::ChangedBlock
         } else {
             ProposeEditRefusal::NotOpened
         }));
@@ -273,13 +273,14 @@ async fn apply(
     CompleteAgentRunError,
 > {
     let ordered = storyos_core::in_open_set_order(candidates, &open.locations);
-    let kind = |change: &ProseChangeCandidate| {
-        (open.locations.iter())
-            .find(|target| {
-                target.chapter_id == change.chapter_id
-                    && target.block_id == change.manuscript_block_id
-            })
-            .map(|target| target.kind)
+    let location = |change: &ProseChangeCandidate| {
+        (open.locations.iter()).find(|target| {
+            target.chapter_id == change.chapter_id && target.block_id == change.manuscript_block_id
+        })
+    };
+    let kind = |change: &ProseChangeCandidate| location(change).map(|target| target.kind);
+    let read_text = |change: &ProseChangeCandidate| {
+        (location(change).and_then(|target| target.block_text.as_deref())).unwrap_or_default()
     };
     let mut revised: BTreeMap<&str, Vec<Revision<'_>>> = BTreeMap::new();
     let mut distances = BTreeSet::new();
@@ -317,8 +318,9 @@ async fn apply(
     let mut locations = Vec::with_capacity(ordered.len());
     let mut replaced = Vec::new();
     for (proposal_id, changes) in &revised {
-        let joined: Vec<&ProseChangeCandidate> = (ordered.iter().copied())
+        let joined: Vec<Joined<'_>> = (ordered.iter().copied())
             .filter(|change| growing.as_deref() == Some(*proposal_id) && joins(change))
+            .map(|change| (change, read_text(change)))
             .collect();
         let applied = crate::revise_open_candidates::apply(client, claim, changes, &joined).await?;
         locations.extend(applied.0);
@@ -332,7 +334,7 @@ async fn apply(
             collection: false,
             block_id: change.manuscript_block_id.clone(),
             revision_id: change.base_authoritative_revision_id.clone(),
-            block_text: String::new(),
+            block_text: read_text(change).to_owned(),
         })
         .collect();
     let message = &run.author_message;

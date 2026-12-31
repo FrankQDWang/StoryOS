@@ -64,6 +64,7 @@ pub(crate) mod memory_work_schedule;
 pub(crate) mod message_counting_proxy;
 pub(crate) mod model_gateway;
 pub(crate) mod model_registration;
+pub(crate) mod open_blocks;
 pub(crate) mod passage_index_work;
 pub(crate) mod passage_ranking;
 pub(crate) mod passage_vectors;

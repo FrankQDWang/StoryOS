@@ -1,11 +1,12 @@
 //! Classify one BlockEditProposal open without changing Authoritative State.
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OpenBlockProposal {
+pub struct OpenBlockProposal<'a> {
     pub scope_matches: bool,
-    pub target_block_present: bool,
-    pub expected_base_revision_id: String,
-    pub current_base_revision_id: Option<String>,
+    /// The text of the Block that the model read.
+    pub read_text: &'a str,
+    /// The text of the Block at the Chapter Head. `None`: the Block or its Chapter is gone.
+    pub current_text: Option<&'a str>,
     pub conflicting_reservation: bool,
 }
 
@@ -24,34 +25,28 @@ pub enum OpenBlockProposalRefusal {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OpenBlockProposalConflict {
-    ChangedHead,
+    /// The text of the Block is not the text that the model read (ADR 0173).
+    ChangedBlock,
     ConflictingReservation,
 }
 
-/// Classify one prose-handler Block Proposal against exact Scope, target, Head, and reservation.
-pub fn open_block_proposal(command: &OpenBlockProposal) -> OpenBlockProposalResult {
+/// Classify one prose-handler Block Proposal against exact Scope, target text, and reservation.
+/// A change of another Block, of the place, or of the form of the Block does not refuse it.
+pub fn open_block_proposal(command: &OpenBlockProposal<'_>) -> OpenBlockProposalResult {
     if !command.scope_matches {
         return OpenBlockProposalResult::Refused {
             reason: OpenBlockProposalRefusal::WrongScope,
         };
     }
-    if !command.target_block_present {
+    let Some(current_text) = command.current_text else {
         return OpenBlockProposalResult::Refused {
             reason: OpenBlockProposalRefusal::UnavailableTarget,
         };
-    }
-    match command.current_base_revision_id.as_deref() {
-        Some(current) if current == command.expected_base_revision_id => {}
-        Some(_) => {
-            return OpenBlockProposalResult::Conflicted {
-                reason: OpenBlockProposalConflict::ChangedHead,
-            };
-        }
-        None => {
-            return OpenBlockProposalResult::Refused {
-                reason: OpenBlockProposalRefusal::UnavailableTarget,
-            };
-        }
+    };
+    if current_text != command.read_text {
+        return OpenBlockProposalResult::Conflicted {
+            reason: OpenBlockProposalConflict::ChangedBlock,
+        };
     }
     if command.conflicting_reservation {
         return OpenBlockProposalResult::Conflicted {
@@ -72,8 +67,9 @@ impl OpenBlockProposalResult {
             Self::Refused {
                 reason: OpenBlockProposalRefusal::UnavailableTarget,
             } => Some("unavailable_target"),
+            // The stored records and the public contract keep the earlier name.
             Self::Conflicted {
-                reason: OpenBlockProposalConflict::ChangedHead,
+                reason: OpenBlockProposalConflict::ChangedBlock,
             } => Some("changed_head"),
             Self::Conflicted {
                 reason: OpenBlockProposalConflict::ConflictingReservation,
