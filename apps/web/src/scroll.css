@@ -1,6 +1,6 @@
 /* The common part "Soft edge" (docs/design/ui-standards.md, "Scroll"): 4 px in the ground colour while more follows. A
-   list has the free space at its end as the margin of its last part, and not as its padding: Chrome puts a sticky part
-   above the padding, over the rows. */
+   list has the free space at its end in its last part, and not as its own padding: Chrome puts a sticky part above the
+   padding of the list, over the rows. */
 .soft-edge { overscroll-behavior: contain; scroll-timeline: --soft-edge block; }
 .soft-edge::after { content: ""; position: sticky; bottom: 0; display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; }
 .soft-edge:is(.tree-list, .tree-search-matches)::after { background: linear-gradient(to bottom, transparent, var(--tree-panel)); }
