@@ -418,9 +418,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       editor.current?.showRecovery(undefined);
       if (noChapter && act.item === "chapter") editor.current?.showsRestored(act.target);
     },
-    applied: (entry, action, open) => {
+    applied: (entry, end) => {
+      const { open } = end;
       const leaves = leavesOf(entry.act, currentChapterId);
-      histories.acts.addCommand(entry, action, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
+      histories.acts.addCommand(entry, end, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
         entry.act.kind === "delete" ? entry.act.target : currentChapterId);
     } });
   const { tree, shown: shownTree } = changes;
@@ -1566,7 +1567,7 @@ function ProjectEditorView({
     }
   };
 
-  const replaceAll: ProjectEditorHandle["replaceAll"] = async (search, replacement, began, ended) => {
+  const replaceAll: ProjectEditorHandle["replaceAll"] = async (search, replacement, matches, began, ended) => {
     // An open IME composition ends first, so its letters are in the text of the press.
     await writing?.whenComposed();
     if (writing === undefined || editorState.kind !== "editor-ready" || opensAgain() || arrivals.now() !== undefined
@@ -1583,7 +1584,7 @@ function ProjectEditorView({
     const { projection } = writing.snapshot();
     const shown = textWith(editorParagraphs(projection.blocks), projection.authoritative_revision_id, before, currentChapterId, own);
     flushSync(() => {
-      if (treeChanges.add({ kind: "replace", target: currentChapterId, search, replacement,
+      if (treeChanges.add({ kind: "replace", target: currentChapterId, search, replacement, matches,
         text: replacedText(shown, search, replacement, (id) => suggested.has(id)) }, ended)) began();
       else ended(undefined);
     });
@@ -2080,7 +2081,7 @@ function EmptyProjectReadyView({
     else if (act.kind === "delete" || act.kind === "restore") undo.tell(notApplied(act.kind === "delete" ? "删除" : "恢复", act.item, end));
   };
   const ownChanges = useTreeChanges(authorQueue, { steps,
-    applied: (entry, action) => { acts.addCommand(entry, action, leavesEmptyProject(entry.act)); } }, openedTree);
+    applied: (entry, end) => { acts.addCommand(entry, end, leavesEmptyProject(entry.act)); } }, openedTree);
   const remove = (item: TreeItem, target: string) => { changes.add({ kind: "delete", item, target }, () => {}); };
   useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
