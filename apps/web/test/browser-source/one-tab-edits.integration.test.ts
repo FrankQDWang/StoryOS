@@ -64,7 +64,7 @@ it("shows the Project in a tab that does not edit, with no command and no Editor
   expect([page.saveState(), page.footer(), element("[data-local-recovery]")]).toEqual(["saved", "", null]);
 
   // The suggestion has only its copy, and the composer has nothing.
-  expect(enabled(".editor-panel")).toEqual(["更多", "在这里编辑", "复制"]);
+  expect(enabled(".editor-panel")).toEqual(["更多", "在这里编辑", "复制", "本章 4 字"]);
   expect([...document.querySelectorAll(".editor-panel [role=status]")].map((status) => status.textContent).join("")).toBe("");
   await expect.poll(() => element("[data-model-choice]")).not.toBeNull();
   expect(enabled("form")).toEqual([]);

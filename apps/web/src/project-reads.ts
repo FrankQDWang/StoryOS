@@ -17,8 +17,17 @@ export function readFirstAssistance(options: { baseUrl: string; projectId: strin
 
 type StatisticsRead = { page: Promise<GetStatisticsResponse>; cancel: () => void };
 
+type ReadOptions = { baseUrl: string; projectId: string; fetchImpl: typeof fetch };
+
+/** The characters of the manuscript at the instant `startOfDay`, in milliseconds as `Date.now()`. */
+export async function readCountAtStartOfDay(options: ReadOptions, startOfDay: number): Promise<number> {
+  const page = await getStatistics({ ...options, startOfDay: String(startOfDay) });
+  if (page.character_count_at_start_of_day === null) throw new Error("the statistics have no count of the start of the day");
+  return Number(page.character_count_at_start_of_day);
+}
+
 /** A later save can make even the read of the open obsolete. */
-export function startStatisticsRead(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch }): StatisticsRead {
+export function startStatisticsRead(options: ReadOptions): StatisticsRead {
   const controller = new AbortController();
   const page = getStatistics({ ...options, signal: controller.signal });
   return { page, cancel: () => controller.abort() };

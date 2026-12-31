@@ -526,7 +526,7 @@ it("keeps the lines at the right edge and the character count when the first lin
   document.body.append(host);
   const root = createRoot(host);
   const Count = () => {
-    counts.push(useShownChapterCharacterCount());
+    counts.push(useShownChapterCharacterCount()?.count);
     return null;
   };
   await withActEnvironment(async () => { await act(async () => { root.render(createElement(Count)); }); });

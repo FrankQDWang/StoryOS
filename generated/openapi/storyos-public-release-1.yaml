@@ -2601,6 +2601,12 @@ paths:
           schema:
             type: string
             pattern: '^(0|[1-9][0-9]*)$'
+        - name: start_of_day
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^(0|[1-9][0-9]*)$'
       responses:
         '200':
           description: Rebuildable Chapter and manuscript statistics

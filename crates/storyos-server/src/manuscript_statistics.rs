@@ -9,6 +9,18 @@ use super::*;
 #[derive(Deserialize)]
 pub(super) struct StatisticsQuery {
     required_watermark: Option<String>,
+    start_of_day: Option<String>,
+}
+
+/// The last instant of a browser `Date`, in milliseconds from 1970-01-01T00:00:00Z.
+const LAST_INSTANT: u64 = 8_640_000_000_000_000;
+
+/// The value of a decimal query parameter, at most `last`.
+fn decimal(value: Option<&str>, last: u64) -> Result<Option<u64>, ApiError> {
+    value
+        .map(|value| (value.parse().ok()).filter(|value| *value <= last))
+        .map(|value| value.ok_or_else(invalid_request))
+        .transpose()
 }
 
 pub(super) async fn get_statistics(
@@ -23,15 +35,16 @@ pub(super) async fn get_statistics(
         &project_id,
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
-    let required_watermark = match query.required_watermark.as_deref() {
-        None => None,
-        Some(value) => Some(value.parse::<u64>().map_err(|_| invalid_request())?),
-    };
+    let required_watermark = decimal(query.required_watermark.as_deref(), u64::MAX)?;
+    let start_of_day = decimal(query.start_of_day.as_deref(), LAST_INSTANT)?;
     let reader = project_reader(&state).await?;
     match get_manuscript_statistics(
         &reader,
         &scope,
-        &ManuscriptStatisticsRequest { required_watermark },
+        &ManuscriptStatisticsRequest {
+            required_watermark,
+            start_of_day,
+        },
     )
     .await
     .map_err(service_unavailable)?
@@ -94,6 +107,9 @@ pub(super) async fn get_statistics(
                 counting_profile: page.counting_profile,
                 current_chapter,
                 manuscript,
+                character_count_at_start_of_day: page
+                    .character_count_at_start_of_day
+                    .map(|count| count.to_string()),
                 next_cursor: None,
                 page_count: "1".to_owned(),
                 page_bytes: page_bytes.to_string(),

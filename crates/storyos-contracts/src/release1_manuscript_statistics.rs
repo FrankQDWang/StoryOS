@@ -75,6 +75,9 @@ pub struct GetStatisticsResponse {
     pub counting_profile: String,
     pub current_chapter: Option<ChapterStatistics>,
     pub manuscript: ManuscriptTotals,
+    // The `character_count` of `manuscript` at the instant `start_of_day` of the request, which is a
+    // count of milliseconds from 1970-01-01T00:00:00Z. It is `null` for a request with no instant.
+    pub character_count_at_start_of_day: Option<String>,
     pub next_cursor: Option<String>,
     pub page_count: String,
     pub page_bytes: String,

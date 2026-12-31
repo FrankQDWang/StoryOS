@@ -575,12 +575,13 @@ export function ManuscriptEditor({
   }, [editor]);
 
   // The statistics panel shows the count of the Chapter on the screen at once after each change.
+  const countedChapterId = referenceSource?.chapterId;
   useEffect(() => {
     if (editor === null) return;
     const show = () => {
       const blocks = readManuscriptParagraphs(editor.state.doc);
       showChapterCharacterCount(blocks === undefined ? undefined
-        : chapterCharacterCount(blocks.map((block) => block.text)));
+        : { chapterId: countedChapterId, count: chapterCharacterCount(blocks.map((block) => block.text)) });
     };
     const changed = ({ transaction }: { transaction: Transaction }) => { if (transaction.docChanged) show(); };
     show();
@@ -589,7 +590,7 @@ export function ManuscriptEditor({
       editor.off("transaction", changed);
       showChapterCharacterCount(undefined);
     };
-  }, [editor]);
+  }, [editor, countedChapterId]);
 
   useEffect(() => {
     editor?.setEditable(editable);
