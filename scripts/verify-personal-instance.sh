@@ -205,7 +205,8 @@ await_server() {
     sleep 1
   done
 }
-script=$(grep -o '/assets/[^"]*\.js' /opt/storyos/current/web/index.html | head -n 1)
+# The first script of the page is the small file of the colours. This is the main one.
+script=$(grep -o '/assets/index-[^"]*\.js' /opt/storyos/current/web/index.html | head -n 1)
 [ -n "$script" ] || fail "index.html names no Web script"
 
 # A stub in place of the Server answers only the route of the Run Watch of the two events. For each request, it sends

@@ -8,6 +8,8 @@ import {
   type ClipboardPermissionResult,
   type ReducedMotionRequest,
   type ReducedMotionResult,
+  type SystemColoursRequest,
+  type SystemColoursResult,
   type FrameRequestsRequest,
   type ImeCompositionRequest,
   type ImeCompositionResult,
@@ -22,6 +24,7 @@ import {
   parseClientSessionCookieResult,
   parseClipboardPermissionResult,
   parseReducedMotionResult,
+  parseSystemColoursResult,
   parseFrameRequestsResult,
   parseImeCompositionResult,
   parseProjectReceiptsResult,
@@ -77,6 +80,11 @@ export async function recordTestProgress(request: TestProgressRequest): Promise<
 
 export async function updateReducedMotion(request: ReducedMotionRequest): Promise<ReducedMotionResult> {
   return parseReducedMotionResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.reducedMotion, request));
+}
+
+/** Gives the browser a system with light or with dark colours. */
+export async function updateSystemColours(request: SystemColoursRequest): Promise<SystemColoursResult> {
+  return parseSystemColoursResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.systemColours, request));
 }
 
 export async function updateClipboardPermission(

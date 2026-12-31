@@ -6,6 +6,7 @@ export const storyOSBrowserCommandNames = {
   imeComposition: "storyosImeComposition",
   projectReceipts: "storyosProjectReceipts",
   reducedMotion: "storyosReducedMotion",
+  systemColours: "storyosSystemColours",
   trustedInput: "storyosTrustedInput",
   productionHost: "storyosProductionHost",
   settleWorkerOnce: "storyosSettleWorkerOnce",
@@ -52,6 +53,8 @@ export type ClipboardPermissionResult = Readonly<{ kind: "clipboard_permission_u
 /** The `prefers-reduced-motion` value of the page. */
 export type ReducedMotionRequest = Readonly<{ reducedMotion: "reduce" | "no-preference" }>;
 export type ReducedMotionResult = Readonly<{ kind: "reduced_motion_updated" }>;
+export type SystemColoursRequest = Readonly<{ colours: "light" | "dark" }>;
+export type SystemColoursResult = Readonly<{ kind: "system_colours_updated" }>;
 export type TestProgressRequest = Readonly<{ step: "start" | "end"; id: string; name: string }>;
 export type TestProgressResult = Readonly<{ kind: "test_progress_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
@@ -73,7 +76,7 @@ export type ProductionHostRequest = Readonly<{
     | "selection_reference" | "research_journey" | "skill_journey" | "plan_journey" | "replacement_journey" | "subrun_journey" | "run_preview_journey" | "stage9_journey" | "project_conversations" | "project_settings"
     | "memory_settings_journey" | "stage7_journey" | "author_voice_journey" | "stage11_journey" | "effort_journey"
     | "chapter_switch_load" | "chapter_switch_load_outcome"
-    | "history_requests";
+    | "history_requests" | "first_frame";
 }>;
 export type ProductionHostResult = Readonly<{ kind: "production_host_verified" }>;
 /** The expected Receipts of one Project. `listed` counts only the command kinds of `receipts`. */
@@ -227,6 +230,12 @@ export function parseReducedMotionRequest(value: unknown): ReducedMotionRequest 
   return { reducedMotion };
 }
 
+export function parseSystemColoursRequest(value: unknown): SystemColoursRequest {
+  const colours = property(exactObject(value, ["colours"], "system colours request"), "colours");
+  if (colours !== "light" && colours !== "dark") throw new TypeError("system colours value is unsupported");
+  return { colours };
+}
+
 export function parseClientSessionCookieRequest(value: unknown): ClientSessionCookieRequest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("Client Session cookie request must be an object");
@@ -275,6 +284,10 @@ export function parseReducedMotionResult(value: unknown): ReducedMotionResult {
   return parseResult(value, "reduced_motion_updated", "reduced motion");
 }
 
+export function parseSystemColoursResult(value: unknown): SystemColoursResult {
+  return parseResult(value, "system_colours_updated", "system colours");
+}
+
 export function parseTestProgressRequest(value: unknown): TestProgressRequest {
   const request = exactObject(value, ["id", "name", "step"], "test progress request");
   const step = property(request, "step");
@@ -316,7 +329,7 @@ export function parseAuthorEditSubmissionHoldResult(
 export function parseProductionHostRequest(value: unknown): ProductionHostRequest {
   const request = exactObject(value, ["scenario"], "production host request");
   const scenario = property(request, "scenario");
-  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "paragraph_menu" && scenario !== "candidate_input" && scenario !== "candidate_undo" && scenario !== "accept_typing" && scenario !== "accept_before_open" && scenario !== "candidate_conflict" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "replacement_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_outcome" && scenario !== "history_requests") {
+  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "paragraph_menu" && scenario !== "candidate_input" && scenario !== "candidate_undo" && scenario !== "accept_typing" && scenario !== "accept_before_open" && scenario !== "candidate_conflict" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "replacement_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_outcome" && scenario !== "history_requests" && scenario !== "first_frame") {
     throw new TypeError("production host scenario is unsupported");
   }
   return { scenario };
