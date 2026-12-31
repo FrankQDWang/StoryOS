@@ -19,7 +19,7 @@
   --selection: light-dark(#e6ddcf, #4d463a);
   --accent: light-dark(#c6623f, #cf6d49);
   --accent-hover: light-dark(#b55635, #dd7d59);
-  --accent-pale: light-dark(#e6c1b3, #6b4232);
+  --accent-pale: light-dark(#ecc0b1, #603c2e);
   --on-accent: light-dark(#ffffff, #ffffff);
   --scrim: light-dark(rgba(35, 34, 30, .2), rgba(0, 0, 0, .45));
 

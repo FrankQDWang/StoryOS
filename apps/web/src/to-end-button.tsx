@@ -30,9 +30,10 @@ export function ToEndButton({ work, onClick, ref }: { work: ToEndWork; onClick: 
         <Turned by={180}><circle cx="8.9" cy="14" r="1.7" /></Turned>
       </g>
       <g data-form="reads">
-        <circle cx="8.5" cy="14" r="1.7" onAnimationIteration={next} />
-        <circle cx="14" cy="14" r="1.7" />
-        <circle cx="19.5" cy="14" r="1.7" />
+        {[8.5, 14, 19.5].map((x, at) => <g key={x} onAnimationIteration={at === 0 ? next : undefined}>
+          <circle cx={x} cy="14" r="1.7" />
+          <circle cx={x} cy="14" r="1.7" />
+        </g>)}
       </g>
       <g data-form="searches" onAnimationIteration={next}>
         <circle cx="14" cy="9.2" r="1.7" />

@@ -36,7 +36,7 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 | Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
 | | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
 | Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | `#cf6d49`, `#dd7d59` | The send button, the main button of the export card, and 回到底部, and nothing else |
-| | `--accent-pale` | `#e6c1b3` | `#6b4232` | 回到底部 while the assistant works: its ring, and the dots of a read at rest |
+| | `--accent-pale` | `#ecc0b1` | `#603c2e` | 回到底部 while the assistant works: its ring, and the dots of a read at rest |
 | | `--on-accent` | `#ffffff` | `#ffffff` | Text and symbols on `--accent` |
 | Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | `rgba(0, 0, 0, .45)` | Behind a card or a drawer |
 
