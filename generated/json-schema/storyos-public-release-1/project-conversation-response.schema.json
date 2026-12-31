@@ -1070,7 +1070,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Work Note of one call (ADR 0144). It comes before the item of its call, and a call with\nno Tool Use, for example a failed call, can have one.",
+          "description": "The Work Note of one call (ADR 0172). It comes before the item of its call, and a call with\nno Tool Use, for example a failed call, can have one.",
           "properties": {
             "kind": {
               "const": "work_note",
