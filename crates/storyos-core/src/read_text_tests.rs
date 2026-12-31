@@ -94,6 +94,59 @@ fn a_chapter_is_changed_when_a_shown_text_is_not_the_text_now() {
     }
 }
 
+/// The author deleted the second of four paragraphs after the Revision `r1`. The Chapter is changed
+/// until the Run gets a result of a Revision without this paragraph.
+#[test]
+fn a_deleted_paragraph_counts_until_a_newer_result_is_of_a_revision_without_it() {
+    let read = [
+        ("f1", "Rain."),
+        ("f2", "Wind."),
+        ("f3", "Hail."),
+        ("f4", "Snow."),
+    ];
+    let now = [read[0], read[2], read[3]];
+    let range = shown("r1", Some(&["f1", "f2", "f3"]));
+    let first_part = shown("r1", Some(&["f1", "f2"]));
+    let second_part = shown("r1", Some(&["f3", "f4"]));
+    let cases = [
+        ("a range read", vec![range.clone()], true),
+        (
+            "the same range again",
+            vec![range, shown("r2", Some(&["f1", "f3", "f4"]))],
+            false,
+        ),
+        (
+            "a Chapter in two parts",
+            vec![first_part.clone(), second_part.clone()],
+            true,
+        ),
+        (
+            "the two parts again",
+            vec![
+                first_part,
+                second_part,
+                shown("r2", Some(&["f1", "f3"])),
+                shown("r2", Some(&["f4"])),
+            ],
+            false,
+        ),
+    ];
+    let head = [NumberedHead {
+        number: 2,
+        chapter_id: "fog".to_owned(),
+        revision_id: "r2".to_owned(),
+    }];
+    let texts = [texts("r1", &read), texts("r2", &now)];
+    let observed: Vec<_> = (cases.iter())
+        .map(|(case, shown, _)| (*case, !changed_chapters(shown, &head, &texts).is_empty()))
+        .collect();
+    let expected: Vec<_> = (cases.iter())
+        .map(|(case, _, changed)| (*case, *changed))
+        .collect();
+
+    assert_eq!(observed, expected);
+}
+
 #[test]
 fn only_a_changed_chapter_costs_a_read() {
     let head = |revision_id: &str| {
@@ -103,12 +156,20 @@ fn only_a_changed_chapter_costs_a_read() {
             revision_id: revision_id.to_owned(),
         }]
     };
-    let shown = [shown("r1", None), shown("r1", Some(&["f1"]))];
+    let first = [shown("r1", None), shown("r1", Some(&["f1"]))];
 
-    assert!(compared_revisions(&shown, &head("r1")).is_empty());
+    assert!(compared_revisions(&first, &head("r1")).is_empty());
     assert!(compared_revisions(&[], &head("r2")).is_empty());
+    // A second whole read of the Head: the first read has no effect.
+    let [whole, range] = first.clone();
+    let again = [whole, range, shown("r2", None), shown("r2", Some(&["f1"]))];
+    assert!(compared_revisions(&again, &head("r2")).is_empty());
     assert_eq!(
-        compared_revisions(&shown, &head("r2")),
+        compared_revisions(&again, &head("r3")),
+        BTreeSet::from([("fog", "r2"), ("fog", "r3")])
+    );
+    assert_eq!(
+        compared_revisions(&first, &head("r2")),
         BTreeSet::from([("fog", "r1"), ("fog", "r2")])
     );
 }

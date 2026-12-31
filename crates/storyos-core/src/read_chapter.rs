@@ -133,7 +133,7 @@ pub struct ShownChapter {
     /// The open suggestions that the text shows. `None`: the text does not tell them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_candidates: Option<Vec<OpenCandidate>>,
-    /// The Blocks that the text shows. `None`: each Block of the Chapter.
+    /// The Blocks that the text shows as a whole. `None`: each Block of the Chapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_blocks: Option<Vec<String>>,
 }
@@ -149,9 +149,10 @@ impl ShownChapter {
     }
 
     /// The Chapters of the Blocks `blocks`, once each, in the order of their first Block. A Block is
-    /// the index of its Chapter and its identity. Each Chapter has the Blocks that the text shows.
+    /// the index of its Chapter and its identity. `None`: the text shows only a part of a Block, which
+    /// is no read of the Block. Each Chapter has the Blocks that the text shows.
     pub(crate) fn each_once<'a>(
-        blocks: impl IntoIterator<Item = (usize, &'a str)>,
+        blocks: impl IntoIterator<Item = (usize, Option<&'a str>)>,
         chapter: impl Fn(usize) -> Self,
     ) -> Vec<Self> {
         let mut shown: Vec<(usize, Self)> = Vec::new();
@@ -162,7 +163,9 @@ impl ShownChapter {
                 shown.push((index, chapter(index)));
             }
             let read = shown[position].1.read_blocks.get_or_insert_default();
-            if !read.iter().any(|read| read == block_id) {
+            if let Some(block_id) = block_id
+                && !read.iter().any(|read| read == block_id)
+            {
                 read.push(block_id.to_owned());
             }
         }

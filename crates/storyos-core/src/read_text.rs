@@ -13,19 +13,31 @@ pub struct NumberedHead {
     pub revision_id: String,
 }
 
-/// The Revision of the newest of `shown`, oldest first, that shows the Block `block_id`.
-fn last_shown<'a>(
-    shown: &'a [ShownChapter],
-    chapter_id: &str,
-    block_id: &str,
-) -> Option<&'a String> {
-    (shown.iter().rev())
-        .find(|shown| {
-            shown.chapter_id == chapter_id
-                && (shown.read_blocks.as_ref())
-                    .is_none_or(|blocks| blocks.iter().any(|block| block == block_id))
-        })
-        .map(|shown| &shown.revision_id)
+/// The texts of `shown`, oldest first, that can be the last one of a Block: the last whole read of each
+/// Chapter, and each text of this Chapter after it.
+pub fn latest_reads(shown: &[ShownChapter]) -> Vec<&ShownChapter> {
+    let whole_read_after = |index: usize, chapter_id: &str| {
+        (shown[index + 1..].iter())
+            .any(|later| later.chapter_id == chapter_id && later.read_blocks.is_none())
+    };
+    (shown.iter().enumerate())
+        .filter(|(index, read)| !whole_read_after(*index, &read.chapter_id))
+        .map(|(_, read)| read)
+        .collect()
+}
+
+fn of_chapter<'a>(reads: &[&'a ShownChapter], chapter_id: &str) -> Vec<&'a ShownChapter> {
+    (reads.iter().copied())
+        .filter(|read| read.chapter_id == chapter_id)
+        .collect()
+}
+
+/// The index of the newest of the `reads` of one Chapter that shows the Block `block_id`.
+fn last_shown(reads: &[&ShownChapter], block_id: &str) -> Option<usize> {
+    reads.iter().rposition(|read| {
+        (read.read_blocks.as_ref())
+            .is_none_or(|blocks| blocks.iter().any(|block| block == block_id))
+    })
 }
 
 fn text_at<'a>(
@@ -42,7 +54,8 @@ fn text_at<'a>(
 }
 
 /// The Blocks of the last Revision `revisions` of each Chapter, each one with the text that the Run
-/// read last. A result can show some Blocks of a Chapter only. `texts` has each Revision of `shown`.
+/// read last. A result can show some Blocks of a Chapter only. `texts` has each Revision of
+/// `latest_reads`.
 pub fn read_texts(
     revisions: &BTreeMap<String, String>,
     shown: &[ShownChapter],
@@ -52,10 +65,12 @@ pub fn read_texts(
         .filter(|chapter| revisions.get(&chapter.chapter_id) == Some(&chapter.revision_id))
         .cloned()
         .collect();
+    let latest = latest_reads(shown);
     for chapter in &mut last {
+        let reads = of_chapter(&latest, &chapter.chapter_id);
         for (block_id, text) in &mut chapter.blocks {
-            let read = last_shown(shown, &chapter.chapter_id, block_id)
-                .and_then(|revision_id| text_at(texts, revision_id, block_id));
+            let read = last_shown(&reads, block_id)
+                .and_then(|index| text_at(texts, &reads[index].revision_id, block_id));
             if let Some(read) = read {
                 read.clone_into(text);
             }
@@ -64,48 +79,47 @@ pub fn read_texts(
     last
 }
 
-/// The Chapters and the Revisions whose texts `changed_chapters` compares. It is empty when the Run
-/// read the Head of each Chapter, so an unchanged manuscript costs no read.
+/// The Chapters and the Revisions whose texts `changed_chapters` compares. It is empty when the latest
+/// reads of each Chapter are of its Head, so an unchanged manuscript costs no read.
 pub fn compared_revisions<'a>(
     shown: &'a [ShownChapter],
     heads: &'a [NumberedHead],
 ) -> BTreeSet<(&'a str, &'a str)> {
+    let latest = latest_reads(shown);
     let mut compared = BTreeSet::new();
     for head in heads {
-        let revisions: BTreeSet<&str> = (shown.iter())
-            .filter(|shown| shown.chapter_id == head.chapter_id)
-            .map(|shown| shown.revision_id.as_str())
-            .collect();
-        if revisions
-            .iter()
-            .any(|revision| *revision != head.revision_id)
-        {
-            let head_revision = head.revision_id.as_str();
-            let all = revisions.into_iter().chain([head_revision]);
-            compared.extend(all.map(|revision| (head.chapter_id.as_str(), revision)));
+        let reads = of_chapter(&latest, &head.chapter_id);
+        if (reads.iter()).any(|read| read.revision_id != head.revision_id) {
+            let revisions = (reads.iter().map(|read| &read.revision_id)).chain([&head.revision_id]);
+            compared.extend(revisions.map(|id| (head.chapter_id.as_str(), id.as_str())));
         }
     }
     compared
 }
 
-/// The numbers of the Chapters of `heads` with a shown text that is not the text now. An added or a
-/// deleted paragraph changes the text of a whole read. A place and a form are not the text.
+/// The numbers of the Chapters of `heads` with a shown text that is not the text now. An added
+/// paragraph changes the text of a whole read. A deleted paragraph counts until a newer read is of a
+/// Revision without it. A place and a form are not the text.
 pub fn changed_chapters(
     shown: &[ShownChapter],
     heads: &[NumberedHead],
     texts: &[GotChapterBlocks],
 ) -> Vec<usize> {
+    let latest = latest_reads(shown);
     let changed = |head: &&NumberedHead| {
-        let text = |revision_id: &str, block_id: &str| {
-            text_at(texts, revision_id, block_id).unwrap_or_default()
-        };
+        let reads = of_chapter(&latest, &head.chapter_id);
         (texts.iter())
             .filter(|chapter| chapter.chapter_id == head.chapter_id)
             .flat_map(|chapter| &chapter.blocks)
             .any(|(block_id, _)| {
-                last_shown(shown, &head.chapter_id, block_id).is_some_and(|revision_id| {
-                    text(revision_id, block_id) != text(&head.revision_id, block_id)
-                })
+                let Some(last) = last_shown(&reads, block_id) else {
+                    return false;
+                };
+                let read = |read: &ShownChapter| text_at(texts, &read.revision_id, block_id);
+                let now = text_at(texts, &head.revision_id, block_id);
+                let deletion_read =
+                    now.is_none() && (reads[last + 1..].iter()).any(|newer| read(newer).is_none());
+                !deletion_read && read(reads[last]).unwrap_or_default() != now.unwrap_or_default()
             })
     };
     (heads.iter())

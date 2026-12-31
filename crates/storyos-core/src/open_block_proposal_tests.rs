@@ -1,6 +1,6 @@
 use super::{
     OpenBlockProposal, OpenBlockProposalConflict, OpenBlockProposalRefusal,
-    OpenBlockProposalResult, open_block_proposal,
+    OpenBlockProposalResult, edit_candidate, open_block_proposal,
 };
 
 fn unchanged_block() -> OpenBlockProposal<'static> {
@@ -56,5 +56,30 @@ fn conflicts_changed_texts_and_overlapping_reservations() {
         OpenBlockProposalResult::Conflicted {
             reason: OpenBlockProposalConflict::ConflictingReservation,
         }
+    );
+}
+
+#[test]
+fn an_edit_of_a_candidate_needs_its_block_in_the_base_and_no_other_reservation() {
+    let missing = OpenBlockProposalResult::Refused {
+        reason: OpenBlockProposalRefusal::UnavailableTarget,
+    };
+    let reserved = OpenBlockProposalResult::Conflicted {
+        reason: OpenBlockProposalConflict::ConflictingReservation,
+    };
+
+    assert_eq!(
+        [
+            edit_candidate(true, false),
+            edit_candidate(true, true),
+            edit_candidate(false, false),
+            edit_candidate(false, true),
+        ],
+        [
+            OpenBlockProposalResult::Applied,
+            reserved,
+            missing.clone(),
+            missing
+        ]
     );
 }

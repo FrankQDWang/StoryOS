@@ -272,7 +272,7 @@ pub(crate) async fn advance(
                     "Current guidance admission is unavailable",
                 )))
             })?;
-    let results = crate::agent_run_tool_result::RunToolResults::load(client, claim).await?;
+    let results = crate::run_tool_results::RunToolResults::load(client, claim).await?;
     let candidates = results.candidates();
     persist_current_passage_assembly(
         client,

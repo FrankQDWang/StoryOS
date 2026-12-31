@@ -48,12 +48,30 @@ pub fn open_block_proposal(command: &OpenBlockProposal<'_>) -> OpenBlockProposal
             reason: OpenBlockProposalConflict::ChangedBlock,
         };
     }
-    if command.conflicting_reservation {
-        return OpenBlockProposalResult::Conflicted {
-            reason: OpenBlockProposalConflict::ConflictingReservation,
+    free_of_reservation(command.conflicting_reservation)
+}
+
+/// Classify the edit of a candidate. The Proposal keeps its base, so the Block must be in this base,
+/// and no other Proposal reserves it.
+pub fn edit_candidate(
+    block_in_base: bool,
+    conflicting_reservation: bool,
+) -> OpenBlockProposalResult {
+    if !block_in_base {
+        return OpenBlockProposalResult::Refused {
+            reason: OpenBlockProposalRefusal::UnavailableTarget,
         };
     }
-    OpenBlockProposalResult::Applied
+    free_of_reservation(conflicting_reservation)
+}
+
+fn free_of_reservation(conflicting_reservation: bool) -> OpenBlockProposalResult {
+    match conflicting_reservation {
+        true => OpenBlockProposalResult::Conflicted {
+            reason: OpenBlockProposalConflict::ConflictingReservation,
+        },
+        false => OpenBlockProposalResult::Applied,
+    }
 }
 
 impl OpenBlockProposalResult {

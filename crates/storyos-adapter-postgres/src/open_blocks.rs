@@ -72,7 +72,7 @@ pub(crate) async fn open_set(
             candidates: got.open_candidates,
         });
     }
-    let read: BTreeSet<(&str, &str)> = (got.shown.iter())
+    let read: BTreeSet<(&str, &str)> = (storyos_core::latest_reads(&got.shown).iter())
         .map(|shown| (shown.chapter_id.as_str(), shown.revision_id.as_str()))
         .collect();
     let texts = (revision_blocks(client, &claim.project_scope, &read).await)

@@ -2,7 +2,6 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope};
-use storyos_core::{OpenBlockProposal, open_block_proposal};
 use uuid::Uuid;
 
 use super::ProposalEditContext;
@@ -99,20 +98,16 @@ pub(crate) async fn append_proposal_revision(
 ) -> Result<(), ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project = scope.project_id.as_ref();
-    let classification = open_block_proposal(&OpenBlockProposal {
-        scope_matches: true,
-        // A candidate edit validates against its own base, so the text of its Block did not change.
-        read_text: "",
-        current_text: edited.block_in_base.then_some(""),
-        conflicting_reservation: edited.reserved,
-    });
-    let (validation, receipt_result) = match classification {
-        storyos_core::OpenBlockProposalResult::Applied => ("valid", "valid"),
-        storyos_core::OpenBlockProposalResult::Conflicted { .. } => ("conflicted", "conflicted"),
-        storyos_core::OpenBlockProposalResult::Refused { .. } => {
-            return Err(ProjectCommandError::BindingConflict);
-        }
-    };
+    let (validation, receipt_result) =
+        match storyos_core::edit_candidate(edited.block_in_base, edited.reserved) {
+            storyos_core::OpenBlockProposalResult::Applied => ("valid", "valid"),
+            storyos_core::OpenBlockProposalResult::Conflicted { .. } => {
+                ("conflicted", "conflicted")
+            }
+            storyos_core::OpenBlockProposalResult::Refused { .. } => {
+                return Err(ProjectCommandError::BindingConflict);
+            }
+        };
     if context.operation_id.is_some() && edited.pending.is_none() {
         return Err(ProjectCommandError::BindingConflict);
     }

@@ -373,4 +373,30 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
             vec![]
         )
     );
+    // The first Block is above the passage limit, so each passage of it is a part, and no read of it.
+    let long = "潮".repeat(crate::PASSAGE_CHARACTER_LIMIT + 1);
+    let cut = current_passages(&[ReadableChapter {
+        chapter_id: "chapter-一".to_owned(),
+        title: "一".to_owned(),
+        revision_id: "revision-一".to_owned(),
+        blocks: vec![block("b1", &long), block("b2", "风很大。")],
+    }]);
+    let parts: Vec<bool> = (cut[0].passages.iter())
+        .map(|passage| passage.part)
+        .collect();
+    let result = |ranked: &[PassagePlace]| {
+        admit_passage_ranking(&cut, ranked, &terms(&[]), None, "call-1").shown_chapters
+    };
+    assert_eq!(
+        (
+            parts,
+            result(&[place(0, 0)]),
+            result(&[place(0, 0), place(0, 2)])
+        ),
+        (
+            vec![true, true, false],
+            vec![shown("一", &[])],
+            vec![shown("一", &["b2"])]
+        )
+    );
 }
