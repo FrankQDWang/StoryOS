@@ -210,6 +210,10 @@ it.each(Object.keys(FAILURES).flatMap((name) => ["", "!"].map((letter) => [name,
     await quiet();
     expect([seen(page), lastDelete(), page.server.switches]).toEqual([letter === "" ? "Chapter A: Base" : "Chapter B: Beta!", undefined,
       letter === "" ? [] : [[CHAPTER, CHAPTER_B]]]);
+    // The sentence stays through the open of the next Chapter, until the next act of the author.
+    expect(page.shown().alert).toBe("无法删除章节。");
+    await page.typeAtEnd("?");
+    expect(page.shown().alert).toBeUndefined();
   });
 
 it("stays in the Chapter that shows when the Server opened another one", async () => {

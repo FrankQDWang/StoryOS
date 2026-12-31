@@ -1454,7 +1454,7 @@ function ProjectEditorView({
         if (settled !== null && act.target === currentChapterId) keepsCopy(settled);
         const end = await go();
         if (end.kind !== "applied") {
-          setSwitchRecovery(notApplied("删除", act.item, end));
+          showUntilAct(notApplied("删除", act.item, end));
           return;
         }
         keepUntilAct();
@@ -1490,7 +1490,7 @@ function ProjectEditorView({
         }
       }
     } catch {
-      setSwitchRecovery(`无法删除${noun}。`);
+      showUntilAct(`无法删除${noun}。`);
     } finally {
       await endStructure(false, open);
     }
