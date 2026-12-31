@@ -1,5 +1,6 @@
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
+import { page as browser } from "vitest/browser";
 
 import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
 import { manuscriptBody, MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
@@ -119,7 +120,10 @@ it("the author renames and reorders Chapters from the canonical tree and they su
 });
 
 it("the author drags a Chapter into another Volume and changes the title above the text, and the two survive a reload", async () => {
+  // The pointer needs the two Volumes in view.
+  await browser.viewport(1200, 800);
   const created = await openApplicationFrame("StoryOS exact-dist create for a Chapter drag");
+  created.style.cssText = "width:1200px;height:800px;border:0";
   await openEmptyProject(created, "Chapter Drag Novel");
   const page = created.contentDocument!;
   await submitVolumeForm(created, "Volume A");
