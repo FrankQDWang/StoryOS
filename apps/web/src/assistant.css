@@ -8,9 +8,6 @@
 }
 
 .assistant-body {
-  /* The part of the composer dock that the end of the conversation goes behind: its free space and the round corners of
-     the composer. So text shows up to the border of the composer, and none shows beside it or below it. */
-  --behind-composer: calc(8px + var(--radius-14));
   display: grid;
   grid-template-rows: var(--assistant-header-height) minmax(0, 1fr) auto;
   height: 100%;
@@ -51,15 +48,17 @@
 .assistant-last-conversation button { min-width: 0; overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ink-soft); font: inherit; text-decoration: underline; text-overflow: ellipsis; text-underline-offset: 3px; cursor: pointer; }
 .assistant-last-conversation button:hover:not(:disabled) { color: var(--ink); }
 
-/* The follow of a text that grows owns the place of the view, and it is a little behind the end. */
+/* The follow of a text that grows owns the place of the view, and it is a little behind the end. The view goes 22 px
+   behind the composer dock: its free space of 8 px and the round corners of the composer. So text shows up to the border
+   of the composer, and none shows beside it or below it. */
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
-  margin-bottom: calc(-1 * var(--behind-composer));
-  padding-bottom: calc(56px + var(--behind-composer));
-  scroll-padding-bottom: var(--behind-composer);
+  margin-bottom: -22px;
+  padding-bottom: 78px;
+  scroll-padding-bottom: 22px;
 }
 
 .assistant-exchange {
@@ -85,10 +84,11 @@
 }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
-/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover. */
+/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover.
+   The cover ends where the view ends, 22 px behind the composer dock. */
 .assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
 [data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
-[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: calc(64px + var(--behind-composer)); background: var(--assistant-panel); }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 86px; background: var(--assistant-panel); }
 [data-follows-end] > [role="status"] { position: relative; }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {

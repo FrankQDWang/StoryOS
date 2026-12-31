@@ -195,7 +195,7 @@ it("moves no text and covers none while the author is above the end and the text
   expect({ seen, covered }).toEqual({ seen: [place, place, place], covered: [] });
 });
 
-// The cover of the plan (assistant.css) goes as far down as the text does.
+// The cover of the plan (assistant.css) ends where the view ends, behind the composer.
 it("shows no text between a plan and the composer while the view goes to the end, and shows the last line at the end of the"
   + " Run",
   async () => {

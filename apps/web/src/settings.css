@@ -60,7 +60,8 @@
 [data-settings-panel="memory"]:has(.memory-columns) { overflow: hidden; }
 .memory-section:has(.memory-columns) { display: flex; flex-direction: column; height: 100%; }
 .character-columns.memory-columns { grid-template-columns: 208px minmax(0, 1fr); }
-.memory-list ul { flex: 1 1 auto; margin-top: 0; --list-end: 20px; padding-bottom: var(--list-end); }
+.memory-list ul { flex: 1 1 auto; margin-top: 0; }
+.memory-list li:last-child { margin-bottom: 20px; }
 /* The foot of a list after 删除: 已删除。 or 已删除 N 条。 with 撤销, or 已恢复。 */
 .settings-section .undo-foot { min-height: 30px; margin: auto 0 16px; padding: 10px 0 0 12px; }
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }

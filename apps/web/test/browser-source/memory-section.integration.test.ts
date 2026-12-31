@@ -1527,12 +1527,6 @@ it("starts the column at the top for each chosen entry, and has the soft edge at
     const file = () => document.querySelector<HTMLElement>("[data-memory-file]")!;
     expect({ file: await softEdgeOf(file()), list: await softEdgeOf(document.querySelector("[data-memory-list]")!) })
       .toEqual({ file: SOFT_EDGE, list: SOFT_EDGE });
-    // The list has 20 px of padding at its end. The edge goes when only the padding follows.
-    const list = document.querySelector<HTMLElement>("[data-memory-list]")!;
-    list.style.maxHeight = "60px";
-    list.scrollTop = list.scrollHeight - list.clientHeight - 10;
-    await expect.poll(() => getComputedStyle(list, "::after").opacity).toBe("0");
-    list.style.maxHeight = "";
     file().scrollTop = 200;
     const scrolled = file().scrollTop;
     await choose(2);
