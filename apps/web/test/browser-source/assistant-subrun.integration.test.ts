@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -9,8 +9,10 @@ import { RunWorkList } from "../../src/run-work-list.tsx";
 import { runAnswers } from "../../src/subrun-drawer.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { frames } from "./frames.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
+import { pixelsOf } from "./screenshot-pixels.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
@@ -382,6 +384,37 @@ it("opens the drawer with the record, and closes it with the button, the dim lay
       Array(3).fill([null, null, true]), []]);
   } finally {
     await shown.panel.close();
+  }
+});
+
+it("shows the text of the drawer to the edge of the window, with nothing over it", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  const size = [innerWidth, innerHeight] as const;
+  // A picture of a window of at most 1280 x 720 px has the size of the page.
+  await page.viewport(1200, 700);
+  const subrun = id(0x27);
+  const steps = Array.from({ length: 60 }, () => ({ kind: "text", text: "先找名字。" }));
+  const shown = await renderPanel(RUNS[3]!, [read("completed", { subruns: [entry(0x27, "completed")] })],
+    { records: { [subrun]: [record(subrun, "completed", 7, steps, "林舟只有一种写法。")] } });
+  try {
+    await shown.openSubrun();
+    const drawer = shown.drawer() as HTMLElement;
+    const section = drawer.querySelectorAll<HTMLElement>("section")[1]!;
+    section.style.background = "rgb(255, 0, 0)";
+    drawer.scrollTop = 100;
+    await frames(2);
+    const pixel = await pixelsOf(drawer);
+    // The right edge of the section has no text.
+    const x = section.getBoundingClientRect().right - drawer.getBoundingClientRect().left - 2;
+    const covered = Array.from({ length: 80 }, (_, at) => at + 1).filter((up) => pixel(x, drawer.clientHeight - up).join() !== "255,0,0");
+
+    expect({ bottom: drawer.getBoundingClientRect().bottom, more: section.getBoundingClientRect().bottom > innerHeight, covered })
+      .toEqual({ bottom: innerHeight, more: true, covered: [] });
+  } finally {
+    await shown.panel.close();
+    styles.remove();
+    await page.viewport(...size);
   }
 });
 

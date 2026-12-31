@@ -10,6 +10,7 @@ import { addDraftReferences, clearDraftReferences, draftEntries } from "../../sr
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 import { authorCanSend } from "./send-control.ts";
 
 // The labels of the composer and of a sent message, and the time below an answer (#2341).
@@ -119,8 +120,8 @@ it("keeps the send control and the conversation visible with the most labels in 
   const chips = host.querySelectorAll("[data-selection-reference-label], [data-skill-chip]").length;
   expect({ chips, sendInside: send.top >= panelBox.top && send.bottom <= panelBox.bottom,
     conversation: conversation.height >= panelBox.height / 2, scrolls: labels.scrollHeight > labels.clientHeight,
-    edge: getComputedStyle(labels, "::after").opacity }).toEqual({ chips: 16, sendInside: true, conversation: true,
-    scrolls: true, edge: "1" });
+    ...await softEdgeOf(labels) }).toEqual({ chips: 16, sendInside: true, conversation: true,
+    scrolls: true, ...SOFT_EDGE });
 });
 
 it("keeps the relative time below an answer out of the live region of the conversation", async () => {

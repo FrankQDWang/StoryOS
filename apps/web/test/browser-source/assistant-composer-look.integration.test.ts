@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import { beforeAll, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 import type { GetAgentRunResponse, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -12,6 +12,7 @@ import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { baseColour } from "./base-colour.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
+import { pixelsOf } from "./screenshot-pixels.ts";
 import { authorCanSend } from "./send-control.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -35,19 +36,11 @@ type Ink = (x: number, y: number) => boolean;
 
 /** The luma of the screenshot of `element` as the browser shows it, at a point in CSS pixels of the element. */
 async function lumaOf(element: Element) {
-  const image = new Image();
-  image.src = `data:image/png;base64,${await page.screenshot({ element, save: false })}`;
-  await image.decode();
-  const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
-  const context = canvas.getContext("2d")!;
-  context.drawImage(image, 0, 0);
-  const { data } = context.getImageData(0, 0, image.width, image.height);
-  const scale = image.width / element.getBoundingClientRect().width;
-  const luma = (x: number, y: number) => {
-    const at = (Math.floor(y * scale) * image.width + Math.floor(x * scale)) * 4;
-    return 0.299 * data[at]! + 0.587 * data[at + 1]! + 0.114 * data[at + 2]!;
+  const pixel = await pixelsOf(element);
+  return (x: number, y: number) => {
+    const [red, green, blue] = pixel(x, y);
+    return 0.299 * red + 0.587 * green + 0.114 * blue;
   };
-  return luma;
 }
 
 /** True at a point of `element` where the luma differs by more than 40 from the luma at `background`. */

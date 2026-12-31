@@ -9,6 +9,7 @@ import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 // #2343: one button, one symbol set, one disabled look, and one soft edge on each surface.
 
@@ -146,31 +147,32 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
     narrow: { moved: 0, lines: 2, above: true }, smallest: { moved: 0, lines: 2, above: true } });
 });
 
-it("uses the one soft edge on the tree, a menu, a card, and the lines card, and their scroll does not move the page",
+it("has the soft edge at the bottom of the tree, a menu, and a card, and their scroll and the scroll of the lines card do not move the page",
   async () => {
     await page.viewport(1440, 860);
     const workspace = await openWorkspace();
     const root = workspace.root;
-    const edge = (element: Element) => ({ common: element.classList.contains("soft-edge"),
-      contain: getComputedStyle(element).overscrollBehaviorY });
-    const list = root.querySelector(".tree-panel nav > ul")!;
+    const contain = (element: Element) => getComputedStyle(element).overscrollBehaviorY;
+    const edge = async (element: HTMLElement) => ({ contain: contain(element), ...await softEdgeOf(element) });
+    const list = root.querySelector<HTMLElement>(".tree-panel nav > ul")!;
     // 8 px stay free between the list and the foot of the tree.
     const free = getComputedStyle(list).marginBottom;
+    const tree = await edge(list);
     await userEvent.click(root.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
     await expect.poll(() => root.querySelector("[data-tree-item-menu]")).not.toBeNull();
-    const menu = edge(root.querySelector("[data-tree-item-menu]")!);
+    const menu = await edge(root.querySelector("[data-tree-item-menu]")!);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(root.querySelector(".export-entry")!);
     await expect.poll(() => document.querySelector(".export-card .workspace-card-content")).not.toBeNull();
-    const card = edge(document.querySelector(".export-card .workspace-card-content")!);
+    const card = await edge(document.querySelector(".export-card .workspace-card-content")!);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => document.querySelector(".export-card")).toBeNull();
     await userEvent.hover(root.querySelector(".paragraph-rail-lines")!);
     await expect.poll(() => root.querySelector("[data-paragraph-rail-card]")).not.toBeNull();
 
-    const common = { common: true, contain: "contain" };
-    expect({ tree: edge(list), free, menu, card, lines: edge(root.querySelector("[data-paragraph-rail-card]")!) })
-      .toEqual({ tree: common, free: "8px", menu: common, card: common, lines: common });
+    const common = { contain: "contain", ...SOFT_EDGE };
+    expect({ tree, free, menu, card, lines: contain(root.querySelector("[data-paragraph-rail-card]")!) })
+      .toEqual({ tree: common, free: "8px", menu: common, card: common, lines: "contain" });
   });
 
 it("gives a card button, a symbol button, and each disabled control one look with no opacity", async () => {

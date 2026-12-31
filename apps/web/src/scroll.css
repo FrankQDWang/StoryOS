@@ -1,8 +1,10 @@
-/* The common part "Soft edge" (docs/design/ui-standards.md, "Scroll"): 4 px in the ground colour while more follows. */
+/* The common part "Soft edge" (docs/design/ui-standards.md, "Scroll"): 4 px in the ground colour while more follows. A
+   list gives its padding at the bottom as `--list-end`: Chrome measures `bottom` of a sticky part from above that
+   padding, so the edge goes down by it, and it goes when only the padding follows. */
+@property --list-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .soft-edge { overscroll-behavior: contain; scroll-timeline: --soft-edge block; }
-.soft-edge::after { content: ""; position: sticky; bottom: 0; display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; }
+.soft-edge::after { --list-end: inherit; content: ""; position: sticky; bottom: calc(-1 * var(--list-end)); display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; animation-range: 0 calc(100% - var(--list-end)); }
 .soft-edge:is(.tree-list, .tree-search-matches)::after { background: linear-gradient(to bottom, transparent, var(--tree-panel)); }
-.soft-edge:is(.assistant-conversation, .subrun-drawer)::after { background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
 /* The fade at the bottom of the list shows over each row, also over a Volume row that stays at the top. */
 .soft-edge.export-list::after { z-index: 2; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
 @keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }

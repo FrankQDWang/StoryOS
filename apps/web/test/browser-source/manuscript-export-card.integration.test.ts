@@ -23,6 +23,7 @@ import {
 } from "./historical-acknowledgement-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations }
   from "./scenario.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
@@ -465,6 +466,7 @@ it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapte
         counts: "3 卷 4 章",
         unexpected: [],
       });
+    expect(await softEdgeOf(document.querySelector(".export-list")!)).toEqual(SOFT_EDGE);
   } finally {
     style.remove();
     await shown.close();

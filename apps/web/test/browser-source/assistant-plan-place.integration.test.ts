@@ -50,8 +50,10 @@ const row = () => turn().querySelector(".answer-actions");
 /** The parts of the turn, with the parts of its end element in the place of that element. */
 const parts = () => [...turn().children].flatMap((part) => part.matches(".assistant-turn-end") ? [...part.children] : [part]);
 const end = () => turn().querySelector(".assistant-turn-end");
-/** The distance from the bottom of the plan to the bottom edge of the view. */
-const place = () => view().getBoundingClientRect().bottom - plan()!.getBoundingClientRect().bottom;
+/** The place above the composer where the free space of the conversation ends. The view goes behind the composer below it. */
+const viewEnd = () => view().getBoundingClientRect().bottom - parseFloat(getComputedStyle(view()).scrollPaddingBottom || "0");
+/** The distance from the bottom of the plan to that place. */
+const place = () => viewEnd() - plan()!.getBoundingClientRect().bottom;
 const lag = () => view().scrollHeight - view().clientHeight - view().scrollTop;
 /** Waits until the view is at the end. The spring can need more than a second for a long way. */
 const atEnd = () => expect.poll(() => lag() < 1, { timeout: 10_000 }).toBe(true);
@@ -198,11 +200,8 @@ it("follows the end of a plan that is higher than the view", async () => {
     run_preview: { answer_text: TEXT.slice(0, 40) } });
   await expect.poll(() => plan()?.children.length).toBe(12);
   await atEnd();
-  // The copy of the question stays above the plan.
-  const pin = document.querySelector("[data-question-pin] > div")!;
-  const { left, top } = pin.getBoundingClientRect();
-  expect({ higher: plan()!.getBoundingClientRect().height > view().clientHeight, place: Math.round(place()),
-    pin: pin.contains(document.elementFromPoint(left + 40, top + 6)) }).toEqual({ higher: true, place: FREE, pin: true });
+  expect({ higher: plan()!.getBoundingClientRect().height > view().clientHeight, place: Math.round(place()) })
+    .toEqual({ higher: true, place: FREE });
 });
 
 it("hides no part of a line behind the plan with reduced motion", async () => {
@@ -229,7 +228,7 @@ it("hides no part of a line behind the plan with reduced motion", async () => {
   }
 });
 
-it("moves a Steering Input to the place of the question at the top, with the plan at the end of the turn", async () => {
+it("moves a Steering Input to 10 px below the top, with the plan at the end of the turn", async () => {
   const { give } = await sendMessage();
   give({ plan: PLAN, timeline: [SEARCH], run_preview: { answer_text: TEXT } });
   await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
@@ -264,7 +263,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   await expect.poll(plan).not.toBeNull();
   const places: number[][] = [];
   const stop = eachFrame(() => {
-    if (view().scrollTop > 0) places.push([place(), view().getBoundingClientRect().bottom - row()!.getBoundingClientRect().bottom]);
+    if (view().scrollTop > 0) places.push([place(), viewEnd() - row()!.getBoundingClientRect().bottom]);
   });
   for (let length = 60; length < TEXT.length + 60; length += 60) {
     give({ run_preview: { answer_text: TEXT.slice(0, length) } });

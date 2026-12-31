@@ -27,7 +27,6 @@ import {
   type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
-import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu, LastConversationLine } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
@@ -94,6 +93,8 @@ function answerText(run: ShownRun): string | undefined {
 
 /** The time between two reads of the clock of the panel, which gives each relative time. */
 const CLOCK_STEP = 60_000;
+/** The distance from the top of the view to a steering input that comes in. */
+const STEERING_TOP = 10;
 
 /**
  * The labels of the references and of the Skills that went with one message: a line symbol, else the spark, and the
@@ -123,7 +124,7 @@ function AuthorMessage({ text, labels, skills, catalog, work = false }: {
 }) {
   return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
-    <p className="assistant-author-message" data-question="">{text}</p>
+    <p className="assistant-author-message">{text}</p>
   </div>;
 }
 
@@ -231,8 +232,7 @@ export function WritingAssistantPanel({
     return () => onRequestRecord?.(undefined);
   }, [requests, onRequestRecord]);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
-  // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
-  // bottom of the panel when the content after it is lower than the view.
+  // puts it `STEERING_TOP` below the top of the view, or at the bottom when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
   const follower = useRef<ReturnType<typeof followView>>(undefined);
   const [endBelow, setEndBelow] = useState(false);
@@ -246,7 +246,7 @@ export function WritingAssistantPanel({
     revealSteering.current = undefined;
     // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom.
     follower.current!.moveTo(view.scrollTop + line.getBoundingClientRect().top - view.getBoundingClientRect().top
-      - PIN_TOP);
+      - STEERING_TOP);
     return true;
   };
   useLayoutEffect(() => {
@@ -264,19 +264,15 @@ export function WritingAssistantPanel({
       }
       setEndBelow(below);
     };
-    const placed = () => {
-      placeQuestionPin(view);
-      placeEnd.current();
-    };
+    const placed = () => placeEnd.current();
     // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
-    // size change for the follow, and places the copy of the question again.
+    // size change for the follow.
     const resized = new ResizeObserver(() => {
       follow.resized();
       placed();
     });
     const watch = () => {
-      // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
-      for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
+      for (const part of view.children) resized.observe(part);
     };
     const changedContent = () => {
       watch();
@@ -292,9 +288,9 @@ export function WritingAssistantPanel({
       clicked = true;
       requestAnimationFrame(() => { clicked = false; });
     };
-    // The copy of the question at the top and the time of the live line move no view.
+    // The time of the live line moves no view.
     const still = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest("[data-question-pin], [data-work-time]") != null;
+      (node instanceof Element ? node : node.parentElement)?.closest("[data-work-time]") != null;
     const changed = new MutationObserver((records) => {
       const parts = records.filter((record) => !still(record.target));
       const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
@@ -320,10 +316,6 @@ export function WritingAssistantPanel({
       follower.current = undefined;
     };
   }, []);
-  // Each render can change the exchange at the top, so the copy of its question is placed again.
-  useLayoutEffect(() => {
-    if (conversationView.current !== null) placeQuestionPin(conversationView.current);
-  });
   // The clock of the relative times of the panel.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -614,8 +606,7 @@ export function WritingAssistantPanel({
             onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
             : null}
         </header>
-        <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
-          <QuestionPin />
+        <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {empty ? <LastConversationLine scope={context.scope} baseUrl={context.baseUrl} fetchImpl={context.fetchImpl}
             after={context.reads?.ended} now={now} disabled={historyLocked} onSelect={(conversationId) => {
               requests?.select(conversationId);
