@@ -26,10 +26,11 @@ const part = (number: number, title: string, fields: Partial<MemoryEntryInspect>
 const authorPart = (number: number, title: string, fields: Partial<MemoryEntryInspect> = {}) =>
   part(number, title, { origin: "author_request", author_part: true,
     source: { kind: "conversation", conversation_id: CHAPTER, availability: "available" }, ...fields });
-const INTENT = { text: "他想先把船修好。", questions: ["母亲的信在谁手里？"], chapter: null };
+const INTENT = { text: "他想先把船修好。", questions: ["母亲的信在谁手里？"], chapter: null,
+  recorded_at: "2026-11-16T08:30:00.000Z" };
 const FLAG = { reason: "第三章说他会说话。", flagged_at: "2026-11-17T09:00:00.000Z", source };
 /** 林舟 with its two parts, and 青石 with one. */
-const LIN = [part(5, "林舟", { text: "他看灯。", intent: INTENT as unknown as NonNullable<MemoryEntryInspect["intent"]> }),
+const LIN = [part(5, "林舟", { text: "他看灯。", intent: INTENT }),
   authorPart(7, "林舟", { text: "他怕水。" }), part(8, "青石")];
 
 type Answer = Response | Error | MemoryCommandReply;

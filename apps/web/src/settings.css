@@ -48,7 +48,7 @@
 .character-part { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .character-part:first-child { padding-top: 0; }
 .character-part:last-child, .character-part:has(+ .character-intent) { padding-bottom: 0; border-bottom: 0; }
-.character-part-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.character-part-head { min-height: 30px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .character-part-head > :first-child { flex: 1; min-width: 0; }
 .character-part .memory-entry-origin { margin-top: 4px; overflow-wrap: anywhere; }
 .character-part .memory-entry-origin > * { min-width: 0; }
