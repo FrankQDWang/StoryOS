@@ -405,7 +405,7 @@ const COMMANDS: CommandRows = {
       const session = await project.openEditorSession();
       return { project, input: { request: {
         command_schema: "storyos.command.replace-all-matches.request.v1",
-        replace_all_matches_input: { editor_session_id: session.editor_session.editor_session_id, source: { kind: "search", text: "林舟", replacement: "林晚" },
+        replace_all_matches_input: { editor_session_id: session.editor_session.editor_session_id, source: { kind: "search", text: "林舟", replacement: "林晚", choices: [] },
           ...project.binding() },
       } } };
     },
@@ -676,7 +676,7 @@ const READS: Record<string, ReadRow> = {
   },
   readReplacementPlaces: {
     call: ({ story }, fetchImpl) => client.readReplacementPlaces({ ...scope(story), fetchImpl, request: {
-      schema_id: "storyos.query.replacement-places.request.v1", source: { kind: "search", text: "Smoke", replacement: "" } } }),
+      schema_id: "storyos.query.replacement-places.request.v1", source: { kind: "search", text: "Smoke", replacement: "", choices: [] } } }),
   },
   getExportOperation: {
     call: ({ story, archiveId }, fetchImpl) => client.getExportOperation({ ...scope(story), fetchImpl,

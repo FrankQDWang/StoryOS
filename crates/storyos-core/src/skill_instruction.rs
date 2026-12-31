@@ -47,15 +47,7 @@ pub struct SkillSelectionUnavailable;
 /// Whether `reference` has the form of a Skill name and the form of a package digest.
 pub fn skill_reference_well_formed(reference: &SkillPackageReference) -> bool {
     crate::skill_package::is_skill_name(&reference.name)
-        && reference
-            .package_digest
-            .strip_prefix("sha256:")
-            .is_some_and(|hex| {
-                hex.len() == 64
-                    && hex
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            })
+        && crate::is_sha256_digest(&reference.package_digest)
 }
 
 /// The requirement of each selected Skill, in the order of the Skill names. Each selection must

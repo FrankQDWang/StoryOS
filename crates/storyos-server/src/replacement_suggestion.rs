@@ -5,8 +5,8 @@ use storyos_application::{
     ChooseReplacementPlaceInput, RefuseReplacementInput, ReplacementSource, ShownPlace, ShownReason,
 };
 use storyos_core::{
-    PlaceSide, ReplacementCardState, ReplacementPair, TransitionOutcome,
-    replacement_texts_are_valid,
+    PlaceSide, ReplacementCardState, ReplacementPair, SearchChoice, TransitionOutcome,
+    is_sha256_digest, replacement_texts_are_valid,
 };
 
 use super::command_admission::{
@@ -188,14 +188,32 @@ pub(super) fn replacement_source(
             valid_uuid(&tool_call_id)?;
             Ok(ReplacementSource::Suggestion { tool_call_id })
         }
-        contracts::ReplacementPlacesSource::Search { text, replacement } => {
+        contracts::ReplacementPlacesSource::Search {
+            text,
+            replacement,
+            choices,
+        } => {
             if !replacement_texts_are_valid(&text, &replacement) {
                 return Err(invalid_request());
             }
-            Ok(ReplacementSource::Search(ReplacementPair {
-                text,
-                replacement,
-            }))
+            let choices = (choices.into_iter())
+                .map(|choice| {
+                    let block_id = canonical_uuid(&choice.manuscript_block_id)?;
+                    if !is_sha256_digest(&choice.text_digest) {
+                        return Err(invalid_request());
+                    }
+                    Ok(SearchChoice {
+                        block_id,
+                        text_digest: choice.text_digest,
+                        place: choice.place as usize,
+                        change: choice.change,
+                    })
+                })
+                .collect::<Result<_, ApiError>>()?;
+            Ok(ReplacementSource::Search {
+                pair: ReplacementPair { text, replacement },
+                choices,
+            })
         }
     }
 }

@@ -352,7 +352,7 @@ pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
     ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive,
     PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectArchiveBuildRefusal, ProjectArchiveRootFacts,
-    build_project_archive, canonical_json, classify_export_record, hex_sha256,
+    build_project_archive, canonical_json, classify_export_record, hex_sha256, is_sha256_digest,
     package_verified_project_archive_zip, require_delivered_families,
 };
 pub use project_export_tables::{
@@ -415,7 +415,8 @@ pub use replacement_card::{
 pub use replacement_pass::{PairMatch, ReplacementPair, pair_matches, with_places_replaced};
 pub use replacement_places::{
     JudgedBlock, PlaceChoice, PlaceReason, PlaceResult, PlaceSide, ReplacementPlace,
-    ReplacementRule, ReplacementSuggestion, SuggestedPair, block_text_digest, sentence_of,
+    ReplacementRule, ReplacementSuggestion, SearchChoice, SuggestedPair, block_text_digest,
+    search_choices, sentence_of,
 };
 pub use request_input::{
     REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,

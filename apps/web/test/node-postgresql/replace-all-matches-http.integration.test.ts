@@ -7,6 +7,7 @@ import { authorEditInput, authorUndoInput, createStory, problemOf, serverForFile
   from "../support/http-harness.ts";
 
 // The Profile Probe of a command that writes a Revision for each changed Chapter with one Author Action (ADR 0169).
+type Choices = Extract<CommandInput<"replaceAllMatches">["request"]["replace_all_matches_input"]["source"], { kind: "search" }>["choices"];
 const server: TestServer = serverForFile();
 
 test("replaceAllMatches changes each Chapter, and one Author Undo gives each text back", async () => {
@@ -40,9 +41,9 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
     return { texts: (await chapters()).map(({ body }) => body), characters: (await client.getStatistics(call)).manuscript, export: read.manuscript_utf8 };
   };
   const [before, revisions] = [await manuscript(), (await chapters()).map((revision) => revision.revision_id)];
-  const replacement = (text: string, to: string): CommandInput<"replaceAllMatches"> => ({ request: {
+  const replacement = (text: string, to: string, choices: Choices = []): CommandInput<"replaceAllMatches"> => ({ request: {
     command_schema: "storyos.command.replace-all-matches.request.v1",
-    replace_all_matches_input: { editor_session_id: editorSessionId, source: { kind: "search", text, replacement: to }, ...story.binding() } } });
+    replace_all_matches_input: { editor_session_id: editorSessionId, source: { kind: "search", text, replacement: to, choices }, ...story.binding() } } });
 
   const { response, body, command } = await story.send("replaceAllMatches", replacement("林舟", "林舟远"));
   const { effect, receipt, editor_session_state: state, ...rest } = response;
@@ -72,6 +73,35 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
     [now[0]!.revision_id], now.slice(0, 2).map((revision) => revision.revision_id),
     (await chapters()).slice(0, 2).map((revision) => revision.revision_id), "林舟看林舟。"]);
   assert.deepEqual(await manuscript(), before);
+
+  // The author keeps the second place of the first Chapter. After an edit of a paragraph, a kept place keeps all of it,
+  // also when the last choice of the paragraph is 换 of another place. An identity can have upper-case letters.
+  const read = (choices: Choices) => client.readReplacementPlaces({ ...call, request: { schema_id: "storyos.query.replacement-places.request.v1",
+    source: { kind: "search", text: "林舟", replacement: "", choices } } });
+  const { chapters: [shown, later] } = await read([]);
+  const keeps = (block: (typeof shown & {})["blocks"][number], place: number, digest = block.text_digest) =>
+    ({ manuscript_block_id: block.manuscript_block_id, text_digest: digest, place, change: false });
+  const [own, earlier] = [keeps(shown!.blocks[0]!, 1), shown!.blocks[0]!.text_digest];
+  const choices = [{ ...own, manuscript_block_id: own.manuscript_block_id.toUpperCase() }, keeps(later!.blocks[0]!, 0, earlier),
+    { ...keeps(later!.blocks[0]!, 1, earlier), change: true }];
+  assert.deepEqual((await read(choices)).chapters.flatMap(({ blocks }) => blocks.flatMap(({ places }) => places.map(({ side, chosen, reason }) =>
+    [side, chosen, reason?.kind]))), [["change", false, undefined], ["keep", true, undefined], ["unsure", false, "paragraph_changed"]]);
+  const kept = (await story.send("replaceAllMatches", replacement("林舟", "林晚", choices))).response.effect;
+  if (kept.kind !== "authoritative_applied") throw new Error("the replacement must apply");
+  assert.deepEqual([kept.replaced_count, kept.kept_block_ids, (await chapters()).map((revision) => revision.body)],
+    ["1", [], ["林晚看林舟。", "林舟走了。", "雨停了。"]]);
+
+  // A choice for a place that the text does not have changes nothing, and a digest of another form is no request.
+  const digest = shown!.blocks[0]!.text_digest;
+  assert.deepEqual((await read([keeps(later!.blocks[0]!, 1)])).chapters.flatMap(({ blocks }) => blocks.flatMap(({ places }) => places.map(({ side }) => side))),
+    ["change", "change"]);
+  for (const wrong of ["", digest.slice(7), digest.slice(0, 70), digest.toUpperCase(), `${digest}0`]) {
+    const choice = [keeps(later!.blocks[0]!, 0, wrong)];
+    for (const request of [() => read(choice), () => story.send("replaceAllMatches", replacement("林舟", "林晚", choice))]) {
+      const { status, code } = await problemOf(request());
+      assert.deepEqual({ wrong, status, code }, { wrong, status: 400, code: "invalid_request" });
+    }
+  }
 
   for (const [text, to] of [["", "a"], ["a\nb", "a"], ["a", "a\u0000"], ["a", "a\nb"], ["a", "b".repeat(1025)]] as const) {
     const { status, code } = await problemOf(story.send("replaceAllMatches", replacement(text, to)));

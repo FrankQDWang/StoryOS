@@ -24,25 +24,27 @@ const JUDGED = new Map<string, Pick<ReplacementPlaceInspect, "side" | "reason">>
   [`${TEXT_B}:3`, { side: "unsure", reason: { kind: "assistant", text: "都说得通" } }]]);
 
 /** A digest of the form of the contract. */
-const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
+export const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
 const BLOCK_B = "018f0000-0000-7001-8000-0000002744b1";
 type State = ReadReplacementPlacesResponse["state"];
-/** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, `text` is the one of Chapter A, and `answer` is the one of the Run. */
-export function suggestReplacement(server: Server, { first = "waiting", held = [], text: own = TEXT, answer }: { first?: State; held?: readonly string[]; text?: string; answer?: string } = {}) {
+/** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, `text` is the one of Chapter A, and `answer` is the one of the Run. With other `pairs`, each place changes. */
+export function suggestReplacement(server: Server, { first = "waiting", held = [], text: own = TEXT, answer, pairs = PAIRS }: { first?: State; held?: readonly string[]; text?: string; answer?: string;
+  pairs?: typeof PAIRS } = {}) {
   const blocks = own.split("\n").map((text, at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text }));
   server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: own, blocks };
   server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: TEXT_B, blocks: [{ manuscript_block_id: BLOCK_B, text: TEXT_B }] };
   const choices = new Map<string, boolean>();
+  const words = new RegExp(pairs.map((pair) => pair.text).sort((left, right) => right.length - left.length).join("|"), "g");
   let [state, counts, kept] = [first, first === "replaced" ? ["2", "1"] : [], [] as readonly string[]];
   const open = (id: string) => state === "waiting" || state === "partly_replaced" && kept.includes(id);
-  const placesOf = (text: string): ReplacementPlaceInspect[] => [...text.matchAll(/林舟|小舟/g)].map(({ 0: old, index: start }) => {
-    const pair = PAIRS.findIndex((each) => each.text === old);
-    const found = pair === 0 ? { side: "change" as const } : JUDGED.get(`${text}:${start}`) ?? { side: "unsure" as const, reason: { kind: "paragraph_changed" as const } };
+  const placesOf = (text: string): ReplacementPlaceInspect[] => [...text.matchAll(words)].map(({ 0: old, index: start }) => {
+    const pair = pairs.findIndex((each) => each.text === old);
+    const found = pair === 0 || pairs !== PAIRS ? { side: "change" as const } : JUDGED.get(`${text}:${start}`) ?? { side: "unsure" as const, reason: { kind: "paragraph_changed" as const } };
     const chosen = choices.get(`${digestOf(text)}:${start}`);
-    return { pair, start, end: start + 2, sentence_start: 0, sentence_end: text.length, ...found,
+    return { pair, start, end: start + old.length, sentence_start: 0, sentence_end: text.length, ...found,
       ...chosen === undefined ? {} : { side: chosen ? "change" as const : "keep" as const }, chosen: chosen !== undefined };
   });
-  const page = () => ({ ...placesFixture, state, replaced_counts: counts, pairs: PAIRS,
+  const page = () => ({ ...placesFixture, state, replaced_counts: counts, pairs,
     chapters: Object.entries(server.texts).map(([id, text]) => ({ chapter_id: id,
       blocks: (text.blocks ?? [{ manuscript_block_id: BLOCK, text: text.body }]).filter((block) => open(block.manuscript_block_id))
         .map((block) => ({ manuscript_block_id: block.manuscript_block_id, text: block.text, text_digest: digestOf(block.text),
@@ -74,7 +76,7 @@ export function suggestReplacement(server: Server, { first = "waiting", held = [
     if (!(chapterId === CHAPTER && held.includes(block.manuscript_block_id) && server.lists[CHAPTER] !== undefined)) {
       for (const { pair } of changes) made[pair]! += 1;
     }
-    return [changes.reduceRight((text, { pair, start, end }) => `${text.slice(0, start)}${PAIRS[pair]!.replacement}${text.slice(end)}`, block.text), changes.length];
+    return [changes.reduceRight((text, { pair, start, end }) => `${text.slice(0, start)}${pairs[pair]!.replacement}${text.slice(end)}`, block.text), changes.length];
   };
   server.replacedAll = ({ source }, stay) => {
     if (source.kind === "search") return () => {};
@@ -86,7 +88,7 @@ export function suggestReplacement(server: Server, { first = "waiting", held = [
   seedRun(server, CHAPTER, []);
   server.run!.decision = { kind: "absent" };
   const result = () => ({ kind: "replacement", decision_id: "018f0000-0000-7001-8000-000000000473", tool_call_id: CALL, summary: "全书找到两种叫法。",
-    pairs: PAIRS, state, counts: state === "replaced" || state === "partly_replaced" ? counts : ["2", "1"] });
+    pairs, state, counts: state === "replaced" || state === "partly_replaced" ? counts : ["2", "1"] });
   Object.defineProperty(server.run, "results", { enumerable: true, get: () => [result(), ...answer === undefined ? [] : [{ kind: "answer", text: answer }]] });
 }
 
