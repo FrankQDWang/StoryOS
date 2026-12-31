@@ -1,5 +1,5 @@
 //! The Work Note of the Run read: the text that the model writes beside its calls (ADR 0172). Test
-//! prefixes `35b` to `35f`.
+//! prefixes `35b` to `35f`, and `e8f`.
 
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunRecord, NoContractFaults,
@@ -10,7 +10,7 @@ use storyos_core::{AgentRunStatus, NativeStreamItem};
 
 use super::tests::{reads_between_the_store_and_the_settlement, texts};
 use crate::shared_tests::agent_run_compaction_summary::{SPACE_TEXT, streamed};
-use crate::shared_tests::agent_run_finish_rule::{finish_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{answer_item, finish_item, text_item};
 use crate::shared_tests::agent_run_retrieval::{
     adapter, complete_plan, destination, plan_run, research_run,
 };
@@ -31,35 +31,47 @@ fn stored_notes(run: &AgentRunRecord) -> Vec<String> {
         .collect()
 }
 
-/// Issue 2752, rows 1 to 3: the text beside a call that is not `finish` is the started Work Note of
-/// the Run Preview. The read after the store of the call gives the same text in the Run Timeline,
-/// and not in the Run Preview.
+/// Issue 2752, rows 1 to 3 and 9: the text beside a call, also beside `finish`, is the started Work
+/// Note of the Run Preview. The read after the store of the call gives the same text in the Run
+/// Timeline, and not in the Run Preview. The answer of `finish` stays in the Run Preview until the
+/// Run settles, because its Decision is a `tool_request`, which shows no answer (issue 2524).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let note = "先读第一章。";
+    let answer = "雾港在海湾最北端。";
     let read_chapter = NativeStreamItem {
         name: Some("read_chapter".to_owned()),
         arguments: Some(r#"{"chapter":1,"first_block":null,"last_block":null}"#.to_owned()),
         ..finish_item("call_read")
     };
-    let items = vec![text_item(note), read_chapter];
-    let (reads, settled) = reads_between_the_store_and_the_settlement("35b", false, items).await;
-    let notes = reads.map(|run| (texts(&run).4.unwrap_or_default(), stored_notes(&run)));
-    let (started, stored) = (vec![note.to_owned()], vec![note.to_owned()]);
+    let mut reads = Vec::new();
+    for (lead, call) in [
+        ("35b", read_chapter),
+        ("e8f", answer_item("call_finish", answer)),
+    ] {
+        let items = vec![text_item(note), call];
+        let (of_run, settled) =
+            reads_between_the_store_and_the_settlement(lead, false, items).await;
+        reads.push((of_run.map(|run| (texts(&run), stored_notes(&run))), settled));
+    }
+    let expected = |answer: Option<&str>| {
+        let note = || vec![note.to_owned()];
+        let read = |decision, started, stored| {
+            let answer = answer.map(str::to_owned);
+            let shown = (AgentRunStatus::Claimed, decision, None, answer, started);
+            (shown, stored)
+        };
+        let reads = [
+            read("absent", Some(note()), Vec::new()),
+            read("tool_request", None, note()),
+            read("tool_request", None, note()),
+        ];
+        (reads, false)
+    };
 
-    assert_eq!(
-        (notes, settled),
-        (
-            [
-                (started, Vec::new()),
-                (Vec::new(), stored.clone()),
-                (Vec::new(), stored),
-            ],
-            false,
-        )
-    );
+    assert_eq!(reads, [expected(None), expected(Some(answer))]);
 }
 
 /// Issue 2752, row 4: the text beside a call stays a Work Note of the Run read when StoryOS refuses

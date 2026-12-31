@@ -2,7 +2,7 @@
 //! runs now. It is a display only: not a result, not a Proposal, and not evidence.
 
 use crate::tool_exposure::is_function_call;
-use crate::work_note::{first_function_call, work_note};
+use crate::work_note::work_note;
 use crate::{AgentRunStatus, NativeStreamItem, RunStepLimit, ToolOperation};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,11 +35,11 @@ impl RunPreview {
     ///
     /// The message text is the answer when no call can follow it: in the last RunStep, whose
     /// request permits none (ADR 0111), and with a stored Decision and no function call. Else it is
-    /// the Work Note until the Run Timeline gives it with its stored call, and the answer is the
-    /// started `answer` of `finish` (ADR 0172). A Decision of the Run read that shows the answer
-    /// leaves the two out (issue 2524). The change texts are those
-    /// of each `propose_edit` call that is not resolved, in call order (ADR 0109), because the
-    /// results give the Proposal of a call that settled. `None` when no text is there.
+    /// the Work Note until the Run Timeline gives it with its stored call, also beside `finish`,
+    /// whose started `answer` is the answer (ADR 0172). A Decision of the Run read that shows the
+    /// answer leaves the two out (issue 2524). The change texts are those of each `propose_edit`
+    /// call that is not resolved, in call order (ADR 0109), because the results give the Proposal
+    /// of a call that settled. `None` when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
         limit: RunStepLimit,
@@ -55,7 +55,7 @@ impl RunPreview {
         let listed = |item: &NativeStreamItem, ids: &[String]| {
             (item.call_id.as_ref()).is_some_and(|id| ids.contains(id))
         };
-        let first_call = first_function_call(items);
+        let first_call = items.iter().find(|item| is_function_call(item));
         let (answer_text, work_note) = match (decision, limit, first_call) {
             (AttemptDecision::Shown, _, _) => (None, None),
             (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Last, _)

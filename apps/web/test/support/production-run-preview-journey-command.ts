@@ -64,7 +64,7 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
       await worker.catch(() => undefined);
     });
     const current = page.locator("[data-assistant-current-run]");
-    // The first call is `propose_edit`, so the message beside the calls is the started Work Note (ADR 0172). The answer
+    // The message beside the calls is the started Work Note (ADR 0172). The answer
     // text of the preview is only the started answer of the `finish` call, the first half of the advice of the fake
     // (ADR 0111).
     await expect(current.locator("[data-work-note]")).toHaveText(["I revise the passage and"]);
