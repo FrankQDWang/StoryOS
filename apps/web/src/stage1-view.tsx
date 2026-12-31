@@ -1595,9 +1595,10 @@ function ProjectEditorView({
     flushSync(() => { editorState.texts.installs(session); });
   };
   const notReplaced: ProjectEditorHandle["notReplaced"] = async (end) => {
-    const large = "tooLarge" in end ? chapterNames.get(end.tooLarge ?? "") : undefined;
+    const [large, unsaved] = "treeRead" in end ? [chapterNames.get(end.tooLarge ?? ""), chapterNames.get(end.unsavedIn ?? "")] : [];
     showUntilAct(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-      : large === undefined ? "无法替换。" : `无法替换：《${large}》会超过长度上限。`);
+      : large !== undefined ? `无法替换：《${large}》会超过长度上限。`
+      : unsaved !== undefined ? `无法替换：《${unsaved}》还有没保存的文字，先打开那一章。` : "无法替换。");
     await checkText();
   };
 

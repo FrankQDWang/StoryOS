@@ -236,20 +236,43 @@ it("draws the workspace at a letter only to end the line of the act", async () =
   expect(status()).toBe("没有找到“林舟”");
 });
 
-it.each(["{Enter}", " "])("gives the focus to a field after a press of a button with the key %j", async (key) => {
+it.each(["{Enter}", " "])("gives the focus to 撤销 after a press of 全部替换 with the key %j, and to a field after 撤销", async (key) => {
   const workspace = await start(ONE, named());
   await writes(workspace);
   all()!.focus();
   await userEvent.keyboard(key);
   await applied(workspace);
+  expect(document.activeElement).toBe(element("[data-replace-undo]"));
+  await userEvent.keyboard(key);
+  await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual([TEXT, TEXT]);
+  await rests(workspace);
   expect(document.activeElement).toBe(field());
-  // The field 替换为 closes, and 撤销 stays.
+  // From the foot of the drawer, and with 替换为 closed at the press of 撤销.
+  await showMatches(workspace.root);
+  drawer()!.querySelector<HTMLElement>("[data-replace-all]")!.focus();
+  await userEvent.keyboard(key);
+  await expect.poll(() => document.activeElement).toBe(element("[data-replace-undo]"));
+  field().focus();
   await userEvent.keyboard("{Escape}");
   element("[data-replace-undo]")!.focus();
   await userEvent.keyboard(key);
   await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual([TEXT, TEXT]);
   await rests(workspace);
   expect([document.activeElement?.getAttribute("name"), drawer()]).toEqual(["manuscript-search-query", null]);
+});
+
+it("takes the act back with ⌘Z directly after a press with Enter, and a held Enter takes nothing back", async () => {
+  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; });
+  await writes(workspace);
+  all()!.focus();
+  await userEvent.keyboard("{Enter>5}");
+  // 撤销 comes with the count of the answer.
+  await expect.poll(() => document.activeElement?.matches("[data-replace-undo]")).toBe(true);
+  await userEvent.keyboard("{Enter>5/}");
+  await applied(workspace);
+  expect([status(), count(workspace, UNDO)]).toEqual(["已替换 3 处。", 0]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), field().value]).toEqual([TEXT, TEXT, "林晚"]);
 });
 
 it("gives the focus to no field after a press with the pointer", async () => {
@@ -389,7 +412,7 @@ it("does not go while letters from before the load wait for the open of their Ch
   await workspace.opened("Chapter B");
   await writes({ ...workspace, root: document.body });
   await press();
-  await expect.poll(() => workspace.shown().alert).toBe("无法替换。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《Chapter A》还有没保存的文字，先打开那一章。");
   expect([body(workspace), count(workspace, REPLACE), workspace.server.texts[CHAPTER]!.body]).toEqual(["林舟和林舟", 0, TEXT]);
 });
 

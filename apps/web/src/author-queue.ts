@@ -126,11 +126,12 @@ export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical"
  * `action` is the Author Action, or null when the page does not know it or when nothing changed. `open` is the Current
  * Chapter after a delete, when its answer gave it, and `replaced` is the effect of 全部替换. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
- * answer. `tooLarge` is the Chapter that refused 全部替换. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * answer. `tooLarge` is the Chapter that refused 全部替换, and `unsavedIn` is another Chapter
+ * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
  * failed, and the author deleted its item already.
  */
 export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState; replaced?: ReplaceAllMatchesResponse["effect"] } | { kind: "dropped" | "deleted" }
-  | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined; tooLarge?: string | undefined };
+  | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined; tooLarge?: string | undefined; unsavedIn?: string | undefined };
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
 const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
@@ -361,10 +362,11 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
     const { act, key } = head;
     const kind = kindOf(act);
     // Without the save, the command goes too: the network can be back for it, and the text then goes after it.
-    const saved = await (act.kind === "replace" ? head.text?.flushAll() : head.text?.flush());
+    const saved = await head.text?.flush();
     const confirmed = state.confirmed!;
     // 全部替换 changes text, and a text from before it cannot go after it.
-    if (act.kind === "replace" && saved === false) return end(head, { kind: "unconfirmed", treeRead: true }, confirmed);
+    const unsavedIn = act.kind === "replace" && saved !== false ? await head.text?.elsewhere() : undefined;
+    if (act.kind === "replace" && (saved === false || unsavedIn !== undefined)) return end(head, { kind: "unconfirmed", treeRead: true, unsavedIn }, confirmed);
     if (head.request === undefined) {
       if (kind.done(confirmed, act)) return end(head, APPLIED, confirmed);
       if (!kind.fits(confirmed, act)) return end(head, { kind: "conflicted", treeRead: true }, confirmed);
