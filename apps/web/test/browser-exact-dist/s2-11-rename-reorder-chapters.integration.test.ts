@@ -151,7 +151,7 @@ it("the author drags a Chapter into another Volume and changes the title above t
   expect(page.querySelector(".editor-panel h2")?.textContent).toBe("Chapter C");
 
   page.querySelector<HTMLButtonElement>(".editor-panel h2 button")!.click();
-  await expect.poll(() => page.querySelector('textarea[name="chapter-title"]')).toBe(page.activeElement);
+  await expect.poll(() => page.activeElement?.matches('textarea[name="chapter-title"]')).toBe(true);
   await applyTrustedInput({ operation: "insert_text", text: " 渡口" });
   await applyTrustedInput({ operation: "enter" });
   const after = [["Chapter B"], ["Chapter C 渡口", "Chapter A"]];
