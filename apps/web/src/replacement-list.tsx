@@ -43,6 +43,8 @@ export function ReplacementList({ places, titles, currentChapterId, at, ofSearch
   for (const row of rows) parts[partOf(row)].push(row);
   /** The count of a part is the one of now. */
   const count = (side: Side) => rows.filter(({ place }) => place.side === side).length;
+  /** The places of the Chapter that change now, also the ones of another part. In the search, a press leaves the ones with an open suggestion. */
+  const changes = (chapterId: string) => rows.filter((each) => each.chapterId === chapterId && each.place.side === "change" && !(ofSearch && each.block.held)).length;
   const chapters = [...new Set(parts.change.map(({ chapterId }) => chapterId))]
     .sort((left, right) => Number(right === currentChapterId) - Number(left === currentChapterId));
   const titleOf = (chapterId: string) => titles.get(chapterId) ?? "章节暂不可读";
@@ -74,7 +76,7 @@ export function ReplacementList({ places, titles, currentChapterId, at, ofSearch
         return <div key={chapterId} data-replacement-chapter={chapterId}>
           <button type="button" className="replacement-chapter" aria-expanded={open} onClick={() => {
             setTurned((now) => new Set(now.has(chapterId) ? [...now].filter((id) => id !== chapterId) : [...now, chapterId]));
-          }}><FoldSymbol /><span>{titleOf(chapterId)}</span><small>{own.length} 处</small></button>
+          }}><FoldSymbol /><span>{titleOf(chapterId)}</span><small>{changes(chapterId)} 处</small></button>
           {open ? own.map((each) => row(each, undefined)) : null}
         </div>;
       })}</section>}

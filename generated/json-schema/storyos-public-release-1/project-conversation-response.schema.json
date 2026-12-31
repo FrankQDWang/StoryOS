@@ -170,7 +170,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The replacement in the whole manuscript that one `propose_replacement` call suggests, with\nwhat the author did (ADR 0170). `counts` has the places of each pair: those to change at the\ncall, or those that the author changed. `readReplacementPlaces` gives the present places.",
+          "description": "The replacement in the whole manuscript that one `propose_replacement` call suggests, with\nwhat the author did (ADR 0170). `counts` has the places of each pair: those to change at the\ncall, for a refused card with the choices of the author, or those that the author changed. `readReplacementPlaces` gives the present places.",
           "properties": {
             "counts": {
               "items": {

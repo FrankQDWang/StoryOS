@@ -300,7 +300,8 @@ async fn a_refusal_and_its_undo_keep_the_choices() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let mut card = Card::new(["5aa", "5ab"], 0x5ac0).await;
     let waits = json!(["waiting", ["1", "1"]]);
-    let refused = json!(["refused", ["1", "1"]]);
+    // The author put one more place of the second name on 换.
+    let refused = json!(["refused", ["1", "2"]]);
     assert_eq!(card.result().await, waits);
     assert_eq!(
         [

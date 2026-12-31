@@ -651,7 +651,7 @@ pub enum AgentRunResultInspect {
     Answer { decision_id: String, text: String },
     /// The replacement in the whole manuscript that one `propose_replacement` call suggests, with
     /// what the author did (ADR 0170). `counts` has the places of each pair: those to change at the
-    /// call, or those that the author changed. `readReplacementPlaces` gives the present places.
+    /// call, for a refused card with the choices of the author, or those that the author changed. `readReplacementPlaces` gives the present places.
     Replacement {
         decision_id: String,
         tool_call_id: String,

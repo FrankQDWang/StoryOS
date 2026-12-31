@@ -1,11 +1,11 @@
 use super::{
     EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision,
-    assemble_earlier_replacement, last_choices, replacement_card_state,
+    assemble_earlier_replacement, counts_with_choices, last_choices, replacement_card_state,
 };
 use crate::shared_tests::passage_assembly;
 use crate::{
     CONTEXT_ITEM_TOKEN_LIMIT, ContextSourceClass, PairMatch, PlaceChoice, PlaceSide,
-    ProjectionMode, ReplacementPair, assemble_current_passage_context,
+    ProjectionMode, ReplacementPair, SuggestedPair, assemble_current_passage_context,
 };
 
 fn replaced(counts: &[u64], kept: &[&str]) -> ReplacementDecision {
@@ -52,6 +52,46 @@ fn choice(block_id: &str, start: usize, change: bool, suggested: PlaceSide) -> R
         number: u32::from(start > 0) + 1,
         suggested,
     }
+}
+
+/// A refused card has the places that it had to change at the refusal.
+#[test]
+fn the_choices_of_the_author_change_the_counts_of_the_call() {
+    let pair = |text: &str, count| SuggestedPair {
+        pair: crate::ReplacementPair {
+            text: text.to_owned(),
+            replacement: String::new(),
+        },
+        doubt: count == 2,
+        count,
+    };
+    let pairs = [pair("林舟", 5), pair("小舟", 2)];
+    let (change, keep) = (PlaceSide::Change, PlaceSide::Keep);
+    let counts = |choices: &[RecordedChoice]| counts_with_choices(&pairs, choices);
+    // The author put the first place on 不换, and after an edit of the paragraph on 换 again.
+    let edited = RecordedChoice {
+        choice: PlaceChoice {
+            text_digest: "sha256:2".to_owned(),
+            ..choice("a", 0, true, PlaceSide::Unsure).choice
+        },
+        ..choice("a", 0, true, PlaceSide::Unsure)
+    };
+    assert_eq!(
+        [
+            counts(&[]),
+            counts(&[choice("a", 0, false, change)]),
+            counts(&[
+                choice("a", 4, true, keep),
+                choice("b", 0, true, PlaceSide::Unsure)
+            ]),
+            counts(&[
+                choice("a", 0, true, change),
+                choice("a", 4, false, PlaceSide::Unsure)
+            ]),
+            counts(&[choice("a", 0, false, change), edited]),
+        ],
+        [[5, 2], [5, 1], [5, 4], [5, 2], [5, 2]].map(Vec::from)
+    );
 }
 
 /// The author can put a place back, so only the last choice for each place counts. The last choice of

@@ -1,6 +1,6 @@
 import { type AuthorQueue, type Entry, isCommand, isUndo, undosOf } from "./author-queue.ts";
 import type { ServerActs } from "./chapter-edit-history.ts";
-import { afterReplace, type PlaceRow, type ReplacementPlaces, withChoice } from "./replacement-view.ts";
+import { afterReplace, type PlaceRow, replacementCounts, type ReplacementPlaces, withChoice } from "./replacement-view.ts";
 
 /** One 替换 or 不换 of the author on a card since the load. */
 interface Made {
@@ -31,6 +31,8 @@ export interface ShownReplacement {
   waits: boolean;
   /** The next ⌘Z takes the last 替换 of this card back. */
   undoes: boolean;
+  /** The places to change of each pair at the press of 不换 of the card, while the card is refused. */
+  refused: readonly number[] | undefined;
 }
 
 /**
@@ -138,8 +140,10 @@ export function createReplacementCards({ queue, acts, read }: {
     of: (id) => {
       const card = cards.get(id);
       const last = card?.made.at(-1);
+      const holds = last !== undefined && !undoing(last) && !gone(last);
       return { places: card && shownPlaces(card), waits: card !== undefined && shownPlaces(card) !== card.places,
-        undoes: last !== undefined && last.after.state !== "refused" && !undoing(last) && !gone(last) && last.since === acts().last };
+        undoes: holds && last.after.state !== "refused" && last.since === acts().last,
+        refused: holds && last.after.state === "refused" ? replacementCounts(last.before).pairs : undefined };
     },
     comes: (id) => {
       const { known, reads } = cardOf(id);

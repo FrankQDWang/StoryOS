@@ -81,7 +81,8 @@ export const appliedReplacement = ({ source, pairs, matches }: ReplaceAct,
 /**
  * The change of a replacement in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the text does not prove
  * it: the new words do not stand at each place of the list, or the list does not have each changed match and new words
- * stand also at another place. Empty new words stand at each place, so they prove nothing about a match.
+ * stand also at another place. A short name inside the full name that a match became is at the place of this match. Empty new words
+ * stand at each place, so they prove nothing about a match.
  */
 export function replacedAt(blocks: Blocks, { pairs, matches, hasEach }: AppliedReplacement, chapterId: string): DecidedChange | undefined {
   const own = matches.filter((match) => match.chapterId === chapterId);
@@ -100,7 +101,8 @@ export function replacedAt(blocks: Blocks, { pairs, matches, hasEach }: AppliedR
     });
     if (!places.every(({ at, replacement }) => text.startsWith(replacement, at))) return undefined;
     for (let at = 0; !hasEach && at < text.length; at += 1) {
-      if (pairs.some(({ replacement }) => text.startsWith(replacement, at)) && !places.some((place) => place.at === at)) return undefined;
+      const isWritten = (end: number) => places.some((place) => place.at <= at && end <= place.at + place.replacement.length);
+      if (pairs.some(({ replacement }) => text.startsWith(replacement, at) && !isWritten(at + replacement.length))) return undefined;
     }
     if (places.length === 0) continue;
     found += places.length;

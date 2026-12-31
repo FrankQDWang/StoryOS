@@ -411,7 +411,7 @@ pub use replace_all_matches::{
 };
 pub use replacement_card::{
     EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision,
-    assemble_earlier_replacement, last_choices, replacement_card_state,
+    assemble_earlier_replacement, counts_with_choices, last_choices, replacement_card_state,
 };
 pub use replacement_pass::{PairMatch, ReplacementPair, pair_matches, with_places_replaced};
 pub use replacement_places::{

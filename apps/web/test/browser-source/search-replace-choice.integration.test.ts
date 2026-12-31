@@ -39,8 +39,8 @@ it("shows each place by Chapter, and 不换 of one place changes the counts and 
     [["Chapter A2 处", "true"], ["Chapter B2 处", "true"]],
     ["林舟林晚看林舟", "林舟看林舟林晚", "林舟林晚和林舟", "林舟和林舟林晚"], 0, "2 章，4 处全部替换", [["全部替换", true], ["全部替换", true]]]);
   await presses(1, "不换");
-  expect([sides(), rows()[1], foot(), labels(), status()]).toEqual([["change", "keep", "change", "change"], "林舟看林舟",
-    "要换 3 处，1 处不动替换 3 处", [["替换 3 处", true], ["替换 3 处", true]], "2 章，4 处"]);
+  expect([sides(), rows()[1], foot(), labels(), status(), chapters()]).toEqual([["change", "keep", "change", "change"], "林舟看林舟",
+    "要换 3 处，1 处不动替换 3 处", [["替换 3 处", true], ["替换 3 处", true]], "2 章，4 处", [["Chapter A1 处", "true"], ["Chapter B2 处", "true"]]]);
   await presses(1, "换");
   expect([sides(), labels()]).toEqual([["change", "change", "change", "change"], [["全部替换", true], ["全部替换", true]]]);
   for (const at of [0, 1, 2, 3]) await presses(at, "不换");
@@ -124,7 +124,8 @@ it("has each place also when the list of the search is not complete (S8)", async
 it("counts no place in a paragraph with an open suggestion as a change, and leaves it (S9)", async () => {
   const workspace = await drawn(named("林舟", "林舟看林舟"));
   await presses(1, "不换");
-  expect([rows()[0], foot(), labels()[0]]).toEqual(["林舟", "要换 3 处，2 处不动替换 3 处", ["替换 3 处", true]]);
+  expect([rows()[0], foot(), labels()[0], [...document.querySelectorAll(".replacement-chapter")].map((each) => each.textContent)])
+    .toEqual(["林舟", "要换 3 处，2 处不动替换 3 处", ["替换 3 处", true], ["Chapter A1 处", "Chapter B2 处"]]);
   await userEvent.click(drawer()!.querySelector("[data-replace-all]")!);
   await expect.poll(() => [status(), element("[data-replace-kept]")?.textContent])
     .toEqual(["已替换 3 处。", "还有 1 处没换：那一段有待处理的建议，接受或拒绝之后可以再换。逐处查看"]);
