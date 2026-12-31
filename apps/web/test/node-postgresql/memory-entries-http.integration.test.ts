@@ -58,8 +58,8 @@ test("listMemoryEntries gives the current entries of one Project in Memory Index
         title: "灯塔", description: "灯塔的灯。", text: "灯每夜亮一次。", origin: "author_request", source,
         changed_at: foreshadowing.changed_at },
       { memory_entry_id: character.memory_entry_id, entry_number: "1", version: "2", entry_type: "character",
-        title: "林舟", description: "沉默的船夫。", text: "他不说话。\n<b>他看灯。</b>", origin: "author_request", source,
-        changed_at: character.changed_at },
+        title: "林舟", description: "沉默的船夫。", text: "他不说话。\n<b>他看灯。</b>", origin: "author_request",
+        author_part: true, source, changed_at: character.changed_at },
     ],
   });
 

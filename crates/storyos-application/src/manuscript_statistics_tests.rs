@@ -13,8 +13,10 @@ impl ManuscriptSearchReader for FixtureReader {
     async fn read_search_facts(
         &self,
         _scope: &ProjectScope,
-        _fact_extent: ManuscriptSearchFactExtent,
+        fact_extent: ManuscriptSearchFactExtent,
     ) -> Result<ManuscriptSearchRead, ProjectReadError> {
+        // The statistics are read at each save, and they use no open suggestion.
+        assert_eq!(fact_extent, ManuscriptSearchFactExtent::AllChapterTexts);
         Ok(self.read.clone())
     }
 }
@@ -63,6 +65,7 @@ fn ready(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchRead {
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-b")),
         chapters,
+        suggested_block_ids: std::collections::HashSet::new(),
     }))
 }
 

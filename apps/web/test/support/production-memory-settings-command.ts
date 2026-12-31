@@ -74,7 +74,8 @@ async function flagFirstEntry(projectId: string, chapterId: string): Promise<voi
  * settings card with the gear. The section "人物" has the file of the character with its text, its origin line, and the
  * link to its source Conversation. The section "记忆" has the other entries and no group "人物".
  * The origin line of an entry from a Chapter opens the workspace at that Chapter (S7-D2c). A flagged entry shows
- * "可能已过时", the reason, and the link to the source of the conflict (S7-D6). The author deletes each
+ * "可能已过时", the reason, and the link to the source of the conflict (S7-D6). The author corrects the name and the
+ * text of the character with "编辑" (#2642), and deletes each
  * entry on the settings card, and the next Run sends no Memory index (S7-D2b).
  */
 export async function verifyProductionMemorySettings(context: BrowserContext): Promise<void> {
@@ -160,6 +161,24 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await flagSource.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     assert.equal(await entry.locator(".memory-entry-text").textContent(), TEXT);
 
+    // The author corrects the file with "编辑" (#2642): the new name and the new text stay after a reload, with no flag.
+    await entry.locator("[data-memory-edit]").click();
+    await page.locator("[data-character-section] [data-memory-edit-title]").fill("沈渡");
+    await page.locator("[data-character-section] [data-memory-edit-text]").fill("沈渡只跟老周说话。");
+    await page.locator("[data-character-section] [data-memory-save]").click();
+    const corrected = async () => {
+      await expect(page.locator("[data-character-name]")).toHaveText(["沈渡"]);
+      await expect(entry.locator(".memory-entry-text")).toHaveText("沈渡只跟老周说话。");
+      await expect(entry.locator("[data-memory-entry-origin]")).toHaveText("你改过的");
+      await expect(flag).toHaveCount(0);
+    };
+    await corrected();
+    // "编辑" works again when the Server has the change.
+    await expect(entry.locator("[data-memory-edit]:not([aria-disabled])")).toHaveCount(1);
+    await page.reload();
+    await page.locator('[data-settings-item="characters"]').click();
+    await corrected();
+
     // 5. The author deletes each entry with "删除". Each entry leaves its section at the click with no question, the
     // foot of its section shows 已删除。 and 撤销, and the section shows the sentence of its new state (#1824). A
     // change of the section sends nothing; the close of the card sends the held deletes.
@@ -213,7 +232,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
 
     await assertProjectReceipts([setup.projectId], { projects: 1, receipts: { createProject: 1,
       updateProjectAssistance: 1, createVolume: 1, createChapter: 2, createAgentRun: 2, setCurrentChapter: 1,
-      deleteMemoryEntry: 2 } });
+      updateMemoryEntry: 1, deleteMemoryEntry: 2 } });
   } finally {
     for (const close of started.reverse()) await close();
   }

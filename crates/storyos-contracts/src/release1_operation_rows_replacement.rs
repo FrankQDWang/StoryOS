@@ -81,6 +81,7 @@ pub(super) const READ_REPLACEMENT_PLACES_ROW: OperationRow = OperationRow {
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000201"
       },
+      "replaced_counts": [],
       "schema_id": "storyos.query.replacement-places.response.v1",
       "state": "waiting"
     }"#,

@@ -147,6 +147,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
                 | ObservedFrontier::Proposal(_)
                 | ObservedFrontier::AuthorWithdrawal(_)
                 | ObservedFrontier::Rejection(_)
+                | ObservedFrontier::Replacement(_)
                 | ObservedFrontier::ReplacementRefusal(_)
                 | ObservedFrontier::Barrier { .. },
             )
@@ -289,6 +290,7 @@ fn undo_admission(
         }
         Some(
             ObservedFrontier::Structure(_)
+            | ObservedFrontier::Replacement(_)
             | ObservedFrontier::ReplacementRefusal(_)
             | ObservedFrontier::Barrier { .. },
         )

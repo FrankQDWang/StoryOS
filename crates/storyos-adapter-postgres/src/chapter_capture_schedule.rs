@@ -4,6 +4,7 @@
 //! transaction of the claim. No record of this work has manuscript text outside the input of the
 //! capture (ADR 0047).
 
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 use crate::statement_cache::Client;
@@ -41,6 +42,46 @@ pub(crate) async fn chapter_due_at(
         row.get(/*idx*/ 0),
         row.get(/*idx*/ 1),
     ))
+}
+
+/// The due times of the rows of the Chapters by the rule of Core, for one commit now that changes
+/// the text of more than one Chapter.
+pub(crate) struct ChapterDueTimes {
+    now: SystemTime,
+    last_starts: HashMap<String, SystemTime>,
+}
+
+impl ChapterDueTimes {
+    pub(crate) async fn read(
+        client: &Client,
+        scope: &ProjectScope,
+    ) -> Result<Self, tokio_postgres::Error> {
+        let rows = client
+            .query(
+                "SELECT commit.at, capture.chapter_id, capture.started_at
+                   FROM (SELECT clock_timestamp() AS at) AS commit
+              LEFT JOIN (SELECT chapter_id::text AS chapter_id, max(started_at) AS started_at
+                           FROM storyos.memory_captures
+                          WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
+                            AND chapter_id IS NOT NULL
+                          GROUP BY chapter_id) AS capture ON true",
+                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+            )
+            .await?;
+        Ok(Self {
+            now: (rows.first()).map_or_else(SystemTime::now, |row| row.get(/*idx*/ 0)),
+            last_starts: (rows.iter())
+                .filter_map(|row| {
+                    row.get::<_, Option<String>>(/*idx*/ 1)
+                        .zip(row.get(/*idx*/ 2))
+                })
+                .collect(),
+        })
+    }
+
+    pub(crate) fn of(&self, chapter_id: &str) -> SystemTime {
+        storyos_core::chapter_capture_due(self.now, self.last_starts.get(chapter_id).copied())
+    }
 }
 
 /// Sets the due time of the row of the Chapter of the capture `capture_id`, in the transaction of

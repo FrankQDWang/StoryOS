@@ -28,6 +28,8 @@ export interface TextHold {
   /** The sequences of the kept places: a text that comes in one of them goes before each letter of after the press. */
   readonly places: readonly number[];
   flush(): Promise<boolean>;
+  /** After `flush`: another Chapter with a text from before the press, for example with letters that wait for its open. */
+  elsewhere(): Promise<string | undefined>;
   end(): void;
 }
 
@@ -39,8 +41,11 @@ export interface MadeChapter {
   readonly history: ChapterHistory;
 }
 
-/** The Server never had it (`refused`), it is gone (`deleted`), or the page went to another Chapter (`left`). */
-export type MadeEnd = "refused" | "deleted" | "left";
+/**
+ * The Server never had it (`refused`), it is gone (`deleted`), the page went to another Chapter (`left`), or its letters wait
+ * for its open before its delete (`waits`).
+ */
+export type MadeEnd = "refused" | "deleted" | "left" | "waits";
 
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
 
@@ -463,7 +468,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       return (end) => {
         if (made === own) made = undefined;
         if (chapterId === next.chapterId) return false;
-        if (end !== "left") void change(toList(textsOf(next.chapterId), place, { chapterRemoved: end === "deleted" }));
+        if (end === "waits") forOpen.add(next.chapterId);
+        else if (end !== "left") void change(toList(textsOf(next.chapterId), place, { chapterRemoved: end === "deleted" }));
         publish();
         others.wake();
         return true;
@@ -542,6 +548,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
           const saved = await sendsTo(last);
           own.to(0);
           return saved;
+        },
+        async elsewhere() {
+          await others.rests();
+          return texts.all.find(({ sequence, chapter_id: chapter }) => sequence <= last && chapter !== chapterId)?.chapter_id ?? undefined;
         },
         end: own.end,
       };

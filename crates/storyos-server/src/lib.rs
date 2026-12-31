@@ -58,6 +58,7 @@ mod project_export;
 mod public_origin;
 mod readable_export;
 mod reject_proposal_operations;
+mod replace_all_matches;
 mod replacement_suggestion;
 mod request_checks;
 mod request_origin;
@@ -130,6 +131,7 @@ use readable_export::{
     export_human_readable_manuscript, get_human_readable_manuscript_export_query,
 };
 use reject_proposal_operations::reject_proposal_operations;
+use replace_all_matches::replace_all_matches;
 use replacement_suggestion::{
     choose_replacement_place, read_replacement_places, refuse_replacement,
 };
@@ -545,6 +547,13 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::CREATE_CHAPTER_METHOD),
                 create_chapter,
+            ),
+        )
+        .route(
+            contracts::REPLACE_ALL_MATCHES_PATH,
+            routing::on(
+                method_filter(contracts::REPLACE_ALL_MATCHES_METHOD),
+                replace_all_matches,
             ),
         )
         .route(

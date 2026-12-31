@@ -83,6 +83,7 @@ mod project_settings;
 mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
+mod replace_all_matches;
 mod replacement_places;
 mod run_timeline;
 mod set_current_chapter;
@@ -206,10 +207,11 @@ pub use pinned_export_source::{
     render_readable_manuscript_from_pinned_source,
 };
 pub use project_command::{
-    ActionApplied, ActivityApplied, AdmittedProjectCommand, AuthorityEvidence,
+    ActionApplied, ActivityApplied, AdmittedProjectCommand, AuthorityEvidence, ChapterCommit,
     ChapterSelectionApplied, ChapterSelectionAuthority, ProjectCommandEnvelope,
     ProjectCommandError, ProjectCommandSettlement, RefusableCommandError, RevisionApplied,
-    StructureApplied, StructureAuthority, StructureAuthorityEvidence, StructureSettlement,
+    RevisionsApplied, StructureApplied, StructureAuthority, StructureAuthorityEvidence,
+    StructureSettlement,
 };
 pub use project_conversations::{
     AgentRunShown, ConversationBranchPoint, ProjectConversationList, ProjectConversationListItem,
@@ -244,6 +246,9 @@ pub use readable_export_work::{
 pub use reject_proposal_operations::{
     ProposalOperationsRejected, RejectProposalOperationsInput, RejectProposalOperationsSettlement,
     RejectionNote,
+};
+pub use replace_all_matches::{
+    MatchesReplaced, NothingReplaced, ReplaceAllMatchesInput, ReplaceAllMatchesSettlement,
 };
 pub use replacement_places::{
     PlacesManuscript, ReplacementPlacesPage, ReplacementSource, ShownBlock, ShownPlace,

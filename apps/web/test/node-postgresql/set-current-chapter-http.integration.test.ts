@@ -5,28 +5,13 @@ import { test } from "vitest";
 import { activityStream, getChapter, getEditorSession, getManuscriptTree, getProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { UUID_V7, appliedVolume, assertForeignRefused, createStory, createVolumeInput, deleteChapterInput,
-  deleteVolumeInput, problemOf, serverForFile } from "../support/http-harness.ts";
-import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
+  deleteVolumeInput, problemOf, serverForFile, setCurrentChapterInput } from "../support/http-harness.ts";
+import type { TestStory } from "../support/http-harness.ts";
 
 // The Profile Probe of the ChapterSelection settlement profile.
 const server = serverForFile();
 const MISSING_CHAPTER = "018f0000-0000-7001-8000-00000000ffff";
 const WRONG_HEAD = "018f0000-0000-7001-8000-00000000fffe";
-
-function select(story: TestProject, editorSessionId: string, options: {
-  chapterId: string; expectedCurrentChapterId: string; expectedTargetRevisionId: string;
-}): CommandInput<"setCurrentChapter"> {
-  return { request: {
-    command_schema: "storyos.command.set-current-chapter.request.v1",
-    set_current_chapter_input: {
-      chapter_id: options.chapterId,
-      expected_current_chapter_id: options.expectedCurrentChapterId,
-      expected_target_revision_id: options.expectedTargetRevisionId,
-      editor_session_id: editorSessionId,
-      ...story.binding(),
-    },
-  } };
-}
 
 /** A Project with Chapters A and B, a writer Editor Session, and the Head Revision of each Chapter. */
 async function twoChapterStory(title: string) {
@@ -46,7 +31,7 @@ async function openProject(story: TestStory) {
 test("setCurrentChapter applies, replays, refuses, and conflicts", async () => {
   const { story, editorSessionId, chapterA, chapterB, revisionB } = await twoChapterStory("Current Probe Novel");
   const toB = { chapterId: chapterB, expectedCurrentChapterId: chapterA, expectedTargetRevisionId: revisionB };
-  const applied = await story.send("setCurrentChapter", select(story, editorSessionId, toB));
+  const applied = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId, toB));
   const { effect, receipt } = applied.response;
   assert.equal(applied.response.schema_id, "storyos.command.set-current-chapter.response.v1");
   assert.deepEqual([receipt.command_kind, receipt.result, receipt.author_action_sequence, receipt.authoritative_commit_ids],
@@ -62,34 +47,34 @@ test("setCurrentChapter applies, replays, refuses, and conflicts", async () => {
   assert.deepEqual([editor.base_snapshot.chapter_id, editor.base_snapshot.authoritative_head_revision_id],
     [chapterB, revisionB]);
 
-  const changed = select(story, editorSessionId, { ...toB, expectedTargetRevisionId: WRONG_HEAD });
+  const changed = setCurrentChapterInput(story, editorSessionId, { ...toB, expectedTargetRevisionId: WRONG_HEAD });
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));
   assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
 
-  const stale = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const stale = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { chapterId: chapterA, expectedCurrentChapterId: chapterA, expectedTargetRevisionId: revisionB }));
   assert.deepEqual(stale.response.effect, { kind: "conflicted", reason: "stale_current_chapter" });
   assert.equal(stale.response.receipt.author_action_sequence, null);
-  const wrongHead = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const wrongHead = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { chapterId: chapterA, expectedCurrentChapterId: chapterB, expectedTargetRevisionId: WRONG_HEAD }));
   assert.deepEqual(wrongHead.response.effect, { kind: "conflicted", reason: "wrong_target_head" });
-  const already = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const already = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { chapterId: chapterB, expectedCurrentChapterId: chapterB, expectedTargetRevisionId: revisionB }));
   assert.deepEqual(already.response.effect, { kind: "no_effect", reason: "already_current" });
-  const missing = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const missing = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { ...toB, chapterId: MISSING_CHAPTER, expectedCurrentChapterId: chapterB }));
   assert.deepEqual(missing.response.effect, { kind: "refused", reason: "invalid_chapter_join" });
-  await assertForeignRefused(story, "setCurrentChapter", select(story, editorSessionId, toB));
+  await assertForeignRefused(story, "setCurrentChapter", setCurrentChapterInput(story, editorSessionId, toB));
 });
 
 test("setCurrentChapter replays its first acknowledgement after later changes and a Server restart", async () => {
   const { story, editorSessionId, chapterA, chapterB, revisionA, revisionB } = await twoChapterStory("Current Freeze Novel");
-  const first = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const first = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { chapterId: chapterB, expectedCurrentChapterId: chapterA, expectedTargetRevisionId: revisionB }));
   assert.deepEqual([first.response.project.title, first.response.project.open],
     ["Current Freeze Novel", { kind: "current_chapter", current_chapter_id: chapterB }]);
 
-  const back = await story.send("setCurrentChapter", select(story, editorSessionId,
+  const back = await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
     { chapterId: chapterA, expectedCurrentChapterId: chapterB, expectedTargetRevisionId: revisionA }));
   assert.equal(back.response.effect.kind, "authoritative_applied");
   const renamed = await story.send("updateProject", { request: {
@@ -179,7 +164,7 @@ test("a deletion keeps the base of each Editor Session whose Chapter stays, and 
     const revisionB = (await getChapter({ baseUrl, projectId, chapterId: chapterB, fetchImpl }))
       .chapter.current_revision.revision_id;
     // The second tab makes B current and deletes C. The first tab stays on A (ADR 0107).
-    const selected = await story.send("setCurrentChapter", select(story, onB.editor_session.editor_session_id,
+    const selected = await story.send("setCurrentChapter", setCurrentChapterInput(story, onB.editor_session.editor_session_id,
       { chapterId: chapterB, expectedCurrentChapterId: chapterA, expectedTargetRevisionId: revisionB }));
     assert.equal(selected.response.effect.kind, "authoritative_applied");
     const base = async (opened: typeof onA) => (await getEditorSession({ baseUrl, projectId,

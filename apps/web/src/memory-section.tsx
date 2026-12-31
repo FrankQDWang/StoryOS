@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspect, UpdateMemoryEntryRefusalCode }
+import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { EntryEdit, EntryEditButton, fieldsOpen, useEntryDraft, type DraftSentences } from "./entry-draft.tsx";
 import { showLandingMarkOn } from "./landing-mark.ts";
 import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
 import type { Landing, SettingsSectionProps } from "./project-settings.tsx";
 import { relativeTime } from "./relative-time.ts";
 import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { useHoverName } from "./symbol-button.tsx";
-import type { MemorySaveOutcome } from "./update-memory-entry.ts";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 import { FootStatus, UndoFoot } from "./undo-foot.tsx";
 
@@ -36,24 +36,26 @@ const DELETED_ONE = "已删除。";
 const RESTORED = "已恢复。";
 // The ticket #1589 gives the words and the sentence of a conflict flag. The author approved them on 2026-11-16.
 const FLAG_WORDS = "可能已过时";
-const FLAG_SENTENCE = "可以在对话中告诉助手哪个是对的，或删除这条记忆。";
-// The sentence of a flag in 记忆, where 编辑 is (the sample of the memory page, #2371).
-const FLAG_EDIT_SENTENCE = "改成对的内容，或删除这条记忆。";
+const FLAG_SENTENCE = "改成对的内容，或删除这条记忆。";
+// A file of 人物 has more than one part, so the sentence of its flag names the part (#2642).
+const CHARACTER_FLAG_SENTENCE = "改成对的内容，或删除这一段。";
 // The ticket #1824 gives the sentence of a Memory with only character entries. The author approved it on 2026-11-22.
 const ONLY_CHARACTERS_SENTENCE = "这里还没有人物以外的记忆。";
 // The coordinator decided the sentences of a change that does not apply on 2026-12-18 (#2371).
-const REFUSAL_SENTENCES: Record<UpdateMemoryEntryRefusalCode, string> = {
-  memory_entry_invalid: "标题只能写一行，标题和内容都不能为空。",
-  memory_entry_too_long: "标题最多 30 个字，内容最多 600 个字。",
-  memory_entry_exists: "这一类里已经有同名的记忆，请换一个标题。",
-  memory_index_full: "记忆已经满了，请先删掉几条再保存。",
-  memory_entry_character: "这条记忆现在是人物档案，不能在这里编辑。",
+const SENTENCES: DraftSentences = {
+  refusals: {
+    memory_entry_invalid: "标题只能写一行，标题和内容都不能为空。",
+    memory_entry_too_long: "标题最多 30 个字，内容最多 600 个字。",
+    memory_entry_exists: "这一类里已经有同名的记忆，请换一个标题。",
+    memory_index_full: "记忆已经满了，请先删掉几条再保存。",
+  },
+  outcomes: {
+    changed: "这条记忆有了新的内容（见下方），你的修改没有保存。",
+    deleted: "这条记忆已经删除，你的修改没有保存。",
+    unknown: UNKNOWN_SAVE_SENTENCE,
+  },
 };
-const SAVE_SENTENCES: Record<Exclude<MemorySaveOutcome["kind"], "applied" | "unchanged" | "refused">, string> = {
-  changed: "这条记忆有了新的内容（见下方），你的修改没有保存。",
-  deleted: "这条记忆已经删除，你的修改没有保存。",
-  unknown: UNKNOWN_SAVE_SENTENCE,
-};
+const CHARACTER_SENTENCE = "这条记忆现在是人物档案，不能在这里编辑。";
 const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeStyle: "short" });
 
 type Group = { type: MemoryEntryTypeInspect; entries: MemoryEntryInspect[] };
@@ -147,27 +149,6 @@ export function EntryText({ entry, landing }: { entry: MemoryEntryInspect; landi
   </>}</p>;
 }
 
-/** The one change of an entry that the author makes (ADR 0132). It has its own state and does not depend on the read. */
-type Draft = {
-  memoryEntryId: string;
-  /** The title, the text, and the version at the open, or of the read after `entry_changed`. */
-  base: { title: string; text: string; version: string };
-  title: string;
-  text: string;
-  /** True from the click of 保存 to its answer. */
-  saving: boolean;
-  /** The sentence of the last change that did not apply. */
-  sentence?: string;
-  /** A change with no known result is kept: the next 保存 sends, also with the text at the open. */
-  kept?: boolean;
-  /** After `entry_changed`: 保存 waits until a read from this number on gives the entry. */
-  waitsRead?: number | undefined;
-  /** The present entry from the read after `entry_changed`. */
-  present?: { title: string; text: string } | undefined;
-  /** The sentence of an entry that is not there or that is a character now. 保存 is disabled. */
-  blocked?: string | undefined;
-};
-
 /**
  * The Memory section of the settings card (ADR 0094, ADR 0132): at the left, the titles below their type names; at the
  * right, the selected entry with 编辑 and 删除. The entries of the type character are in the section "人物" (ADR 0101).
@@ -181,32 +162,21 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
   // The selected entry. After 删除, also the other entries, the next entries first, so that the list selects among them.
   const [chosen, setChosen] = useState<{ id: string; following?: readonly string[] }>();
-  const [draft, setDraft] = useState<Draft>();
-  const editing = draft?.saving === false ? draft : undefined;
-  // 编辑 after 保存 or 取消, and 内容 when the fields open, get the focus.
   const column = useRef<HTMLElement>(null);
   const place = useRef<HTMLElement>(null);
   const focusRow = useRowFocus(place, "[data-memory-list]");
-  const [focusEdit, setFocusEdit] = useState(0);
-  useEffect(() => {
-    if (focusEdit > 0) column.current?.querySelector<HTMLElement>("[data-memory-edit]")?.focus({ preventScroll: true });
-  }, [focusEdit]);
+  const draft = useEntryDraft({ memory, section: "memory", place, sentences: SENTENCES, onUnsavedChange, discards,
+    endDraft, lost: (entry) => entry.entry_type === "character" ? CHARACTER_SENTENCE : undefined,
+    onShow: (id) => setChosen({ id }) });
+  const { editing, listed, unsaved } = draft;
   // A delete that ended with no effect shows its entry with its sentence, also when the author selected another entry.
   // Open fields stay.
   const [ends, setEnds] = useState(memory.failed.length);
   if (ends !== memory.failed.length) {
     setEnds(memory.failed.length);
     const ended = memory.failed.at(-1);
-    if (editing === undefined && ended !== draft?.memoryEntryId
+    if (editing === undefined && ended !== draft.entryId
       && shown.some((entry) => entry.memory_entry_id === ended)) setChosen({ id: ended! });
-  }
-  // 离开 of the question of the card drops the fields. A change that waits stays.
-  const [dropped, setDropped] = useState(discards);
-  let fields = editing;
-  if (dropped !== discards) {
-    setDropped(discards);
-    if (editing !== undefined) setDraft(undefined);
-    fields = undefined;
   }
   // An open of the card at an entry selects it, after the read gives the entry. It drops no fields: only 离开 of the
   // question of the card does. Open fields of another entry stay, and the open selects nothing, also when they came
@@ -215,29 +185,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
   if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
     setLanded(landing.round);
     if (shown.some((entry) => entry.memory_entry_id === landing.memoryEntryId)
-      && (fields === undefined || fields.memoryEntryId === landing.memoryEntryId)) setChosen({ id: landing.memoryEntryId });
+      && (editing === undefined || editing.memoryEntryId === landing.memoryEntryId)) setChosen({ id: landing.memoryEntryId });
   }
-  // A hide of the card ends each draft whose save does not wait: the hide comes after the question of a change, so the
-  // draft has nothing to keep. A change that waits stays.
-  useEffect(() => {
-    if (endDraft === undefined) return;
-    endDraft.current = () => setDraft((now) => now?.saving === false ? undefined : now);
-    return () => { endDraft.current = undefined; };
-  }, [endDraft]);
-  // After `entry_changed`, the first read that gives a new version of the entry is the present entry.
-  const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
-    : undefined;
-  if (editing?.waitsRead !== undefined && memory.shownRead >= editing.waitsRead && listed !== undefined) {
-    setDraft({ ...editing, waitsRead: undefined,
-      base: { title: listed.title, text: listed.text, version: listed.version },
-      present: { title: listed.title, text: listed.text } });
-  }
-  // A read with no such entry, or with the entry as a character, disables 保存; the fields stay.
-  const blocked = editing === undefined ? undefined : editing.blocked ?? (typeof entries !== "object" ? undefined
-    : listed === undefined ? SAVE_SENTENCES.deleted
-      : listed.entry_type === "character" ? REFUSAL_SENTENCES.memory_entry_character : undefined);
-  const unsaved = editing !== undefined && (editing.title !== editing.base.title || editing.text !== editing.base.text);
-  useEffect(() => { onUnsavedChange(unsaved, editing?.memoryEntryId); }, [unsaved, editing?.memoryEntryId]);
   const ids = shown.map((entry) => entry.memory_entry_id);
   const wanted = [chosen?.id, ...chosen?.following ?? []].find((id) => ids.includes(id!));
   const selected = shown.find((entry) => entry.memory_entry_id === wanted) ?? shown[0];
@@ -245,44 +194,10 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
   const choose = (entry: MemoryEntryInspect) => {
     if (entry.memory_entry_id === current) return;
     const go = () => {
-      if (editing !== undefined) setDraft(undefined);
+      draft.drop();
       setChosen({ id: entry.memory_entry_id });
     };
     if (unsaved) ask?.(go); else go();
-  };
-  const open = (entry: MemoryEntryInspect) => {
-    setChosen({ id: entry.memory_entry_id });
-    setDraft({ memoryEntryId: entry.memory_entry_id, base: { title: entry.title, text: entry.text,
-      version: entry.version }, title: entry.title, text: entry.text, saving: false });
-  };
-  const close = () => {
-    setDraft(undefined);
-    setFocusEdit((count) => count + 1);
-  };
-  const save = (change: Draft) => {
-    const title = change.title.trim();
-    const text = change.text.trim();
-    if (change.kept !== true && title === change.base.title && text === change.base.text) {
-      close();
-      return;
-    }
-    setDraft({ ...change, saving: true });
-    setFocusEdit((count) => count + 1);
-    const unknown = { outcome: { kind: "unknown" as const }, kept: false, readAfter: 0 };
-    void memory.saveEntry(change.memoryEntryId, { title, text, version: change.base.version },
-      new Date().toISOString()).catch(() => unknown).then(({ outcome, kept, readAfter }) => {
-      if (outcome.kind === "applied" || outcome.kind === "unchanged") {
-        setDraft(undefined);
-        return;
-      }
-      const sentence = outcome.kind === "refused" ? REFUSAL_SENTENCES[outcome.code] : SAVE_SENTENCES[outcome.kind];
-      const gone = outcome.kind === "deleted"
-        || (outcome.kind === "refused" && outcome.code === "memory_entry_character");
-      setChosen({ id: change.memoryEntryId });
-      setDraft({ ...change, saving: false, sentence, kept: outcome.kind === "unknown" && kept,
-        waitsRead: outcome.kind === "changed" ? readAfter : undefined, present: undefined,
-        blocked: gone ? sentence : undefined });
-    });
   };
   const remove = (entry: MemoryEntryInspect) => {
     const at = ids.indexOf(entry.memory_entry_id);
@@ -299,7 +214,6 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     else column.current?.querySelector<HTMLElement>("[data-memory-edit-text]")?.focus({ preventScroll: true });
     focusRow({ row: `[data-memory-item="${entry.entry_number}"]`, mark: true, focus: editing === undefined });
   };
-  const readOnly = useReadOnlyTab();
   const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;
   const columns = editing !== undefined || selected !== undefined;
   return (
@@ -335,12 +249,10 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
           </div>
           {/* Each entry has its own column, so that the column starts at the top for each chosen entry. */}
           <article key={current} className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
-            {editing !== undefined ? (
-              <div className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
+            {fieldsOpen(draft) ? (
+              <div className="memory-entry" data-memory-entry-id={draft.editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
-                <EntryEdit edit={editing} sentence={blocked ?? editing.sentence} cardFocus={cardFocus === true}
-                  canSave={!readOnly && blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
-                  onSave={() => save(editing)} />
+                <EntryEdit draft={draft} labels={{ title: "标题", text: "内容" }} cardFocus={cardFocus === true} />
               </div>
             ) : (
               <div className="memory-entry" data-memory-entry={selected!.entry_number}
@@ -352,11 +264,9 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
                     <OriginLine entry={selected!} projectId={scope.project_id} now={now} />
                   </div>
                   <div className="memory-entry-buttons">
-                    <button type="button" data-memory-edit=""
-                      {...draft === undefined && !readOnly ? {} : { "aria-disabled": true }}
-                      onClick={() => { if (draft === undefined && !readOnly) open(selected!); }}>编辑</button>
+                    <EntryEditButton entry={selected!} draft={draft} />
                     <EntryDelete entry={selected!} memory={memory}
-                      editing={draft?.memoryEntryId === selected!.memory_entry_id} onDelete={remove} />
+                      editing={draft.entryId === selected!.memory_entry_id} onDelete={remove} />
                   </div>
                 </div>
                 <EntryText entry={selected!} landing={landing} />
@@ -367,53 +277,6 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
         </div>
       )}
     </section>
-  );
-}
-
-/**
- * The fields of a change in place: 标题, 内容, 取消, and 保存, with the focus in 内容. 保存 is disabled while the title
- * or the text is empty, and while `canSave` is false. After `entry_changed`, the present entry shows below the fields.
- */
-function EntryEdit({ edit, sentence, cardFocus, canSave, onChange, onCancel, onSave }: {
-  edit: Draft;
-  cardFocus: boolean;
-  sentence: string | undefined;
-  canSave: boolean;
-  onChange: (edit: Draft) => void;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const readOnly = useReadOnlyTab();
-  const text = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const field = text.current;
-    if (field === null) return;
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, []);
-  return (
-    <form className="memory-edit" data-memory-edit-form="" onSubmit={(event) => {
-      event.preventDefault();
-      if (canSave) onSave();
-    }}>
-      <label>标题<input type="text" value={edit.title} readOnly={readOnly} data-memory-edit-title=""
-        onChange={(event) => onChange({ ...edit, title: event.currentTarget.value })} /></label>
-      <label>内容<textarea ref={text} value={edit.text} readOnly={readOnly} data-memory-edit-text=""
-        {...cardFocus ? { "data-card-focus": "" } : {}}
-        onChange={(event) => onChange({ ...edit, text: event.currentTarget.value })} /></label>
-      {sentence === undefined ? null : <p role="alert" data-memory-edit-notice="">{sentence}</p>}
-      <div className="memory-edit-actions">
-        <button type="button" className="card-cancel" data-memory-edit-cancel="" onClick={onCancel}>取消</button>
-        <button type="submit" data-memory-save=""
-          disabled={!canSave || edit.title.trim() === "" || edit.text.trim() === ""}>保存</button>
-      </div>
-      {edit.present === undefined ? null : (
-        <div className="memory-edit-current" data-memory-edit-current="">
-          <h4>{edit.present.title}</h4>
-          <p className="memory-entry-text">{edit.present.text}</p>
-        </div>
-      )}
-    </form>
   );
 }
 
@@ -480,7 +343,7 @@ function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: st
 export function Flag({ entry, projectId, tagged = false }: {
   entry: MemoryEntryInspect;
   projectId: string;
-  /** The title has 可能已过时 as a tag and the entry has 编辑, so the note has only the reason and asks for a change. */
+  /** The title has 可能已过时 as a tag, so the note has only the reason. 人物 has no tag. */
   tagged?: boolean;
 }) {
   const { flag } = entry;
@@ -490,7 +353,7 @@ export function Flag({ entry, projectId, tagged = false }: {
     <div className="memory-entry-flag" data-memory-entry-flag="flagged">
       <p>{tagged ? null : <><strong>{FLAG_WORDS}</strong> </>}<span data-memory-flag-reason="">{flag.reason}</span></p>
       <p><SourceLine source={flag.source} line={line} projectId={projectId} mark="data-memory-flag-source" /></p>
-      <p>{tagged ? FLAG_EDIT_SENTENCE : FLAG_SENTENCE}</p>
+      <p>{tagged ? FLAG_SENTENCE : CHARACTER_FLAG_SENTENCE}</p>
     </div>
   );
 }

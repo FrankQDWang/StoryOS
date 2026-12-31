@@ -399,6 +399,19 @@ const COMMANDS: CommandRows = {
     },
     expected: { effect: { kind: "authoritative_applied" } },
   },
+  replaceAllMatches: {
+    arrange: async () => {
+      const project = await createStory(server, { title: "Smoke Replace Novel" });
+      const session = await project.openEditorSession();
+      return { project, input: { request: {
+        command_schema: "storyos.command.replace-all-matches.request.v1",
+        replace_all_matches_input: { editor_session_id: session.editor_session.editor_session_id, source: { kind: "search", text: "林舟", replacement: "林晚" },
+          ...project.binding() },
+      } } };
+    },
+    // `replace-all-matches-http.integration.test.ts` proves the applied path.
+    expected: { effect: { kind: "no_effect", reason: "no_match_replaced", kept_block_ids: [] } },
+  },
   setCurrentChapter: {
     arrange: async () => {
       const project = await createStory(server, { title: "Smoke Current Novel", chapters: ["Chapter A", "Chapter B"] });

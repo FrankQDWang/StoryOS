@@ -1,4 +1,4 @@
-use super::{PairMatch, ReplacementPair, pair_matches, with_matches_replaced};
+use super::{PairMatch, ReplacementPair, pair_matches, with_places_replaced};
 
 fn pairs(pairs: &[(&str, &str)]) -> Vec<ReplacementPair> {
     (pairs.iter())
@@ -10,7 +10,12 @@ fn pairs(pairs: &[(&str, &str)]) -> Vec<ReplacementPair> {
 }
 
 fn all_replaced(block: &str, of: &[(&str, &str)]) -> (String, u64) {
-    with_matches_replaced(block, &pairs(of), |_| true)
+    let pairs = pairs(of);
+    let found = pair_matches(block, &pairs);
+    (
+        with_places_replaced(block, &pairs, &found),
+        found.len() as u64,
+    )
 }
 
 /// Case 5: with names inside names, the longest old text wins at each position, in each order of the
@@ -98,12 +103,10 @@ fn one_pair_has_the_matches_of_the_search() {
 #[test]
 fn a_match_that_stays_keeps_all_of_its_text() {
     let names = pairs(&[("小舟", "小晚"), ("舟", "晚")]);
-    let stays = PairMatch { pair: 0, start: 0 };
-
+    let found = pair_matches("小舟里，小舟叫舟。", &names);
     assert_eq!(
-        with_matches_replaced("小舟里，小舟叫舟。", &names, |found| *found
-            != stays),
-        ("小舟里，小晚叫晚。".to_owned(), 2)
+        with_places_replaced("小舟里，小舟叫舟。", &names, &found[1..]),
+        "小舟里，小晚叫晚。"
     );
 }
 

@@ -173,6 +173,9 @@ pub enum DomainReceiptCommandKind {
     #[serde(rename = "restoreManuscriptObject")]
     #[ts(rename = "restoreManuscriptObject")]
     RestoreManuscriptObject,
+    #[serde(rename = "replaceAllMatches")]
+    #[ts(rename = "replaceAllMatches")]
+    ReplaceAllMatches,
     #[serde(rename = "setCurrentChapter")]
     #[ts(rename = "setCurrentChapter")]
     SetCurrentChapter,

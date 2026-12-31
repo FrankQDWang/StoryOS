@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PairMatch, ReadableChapter, ReplacementPair, pair_matches};
+use crate::{PairMatch, ReplacementPair, pair_matches};
 
 /// What happens to one place.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -77,12 +77,9 @@ pub enum PlaceReason {
     LaterText,
 }
 
-/// One place in the present text.
+/// One place in the present text of a Block.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReplacementPlace {
-    /// The index of the Chapter, and the index of the Block in it.
-    pub chapter: usize,
-    pub block: usize,
     pub place: PairMatch,
     pub side: PlaceSide,
     pub reason: Option<PlaceReason>,
@@ -95,72 +92,79 @@ pub fn block_text_digest(text: &str) -> String {
     format!("sha256:{}", crate::hex_sha256(text.as_bytes()))
 }
 
-/// Each place of `suggestion` in the present text of `chapters`, in manuscript order. The choice of
-/// the author comes first. A place of a name with doubt with no result for the present text is for
-/// the author to decide, and so is a place of another name when the author kept a place of it in an
-/// earlier text of the Block.
-pub fn replacement_places(
-    suggestion: &ReplacementSuggestion,
-    choices: &[PlaceChoice],
-    chapters: &[ReadableChapter],
-) -> Vec<ReplacementPlace> {
-    let pairs = suggestion.texts();
-    let judged: HashMap<&str, &JudgedBlock> = (suggestion.judged.iter())
-        .map(|block| (block.block_id.as_str(), block))
-        .collect();
-    let mut chosen: HashMap<&str, Vec<&PlaceChoice>> = HashMap::new();
-    for choice in choices {
-        chosen.entry(&choice.block_id).or_default().push(choice);
-    }
-    let mut places = Vec::new();
-    for (chapter, read) in chapters.iter().enumerate() {
-        for (block, readable) in read.blocks.iter().enumerate() {
-            let found = pair_matches(&readable.text, &pairs);
-            if found.is_empty() {
-                continue;
-            }
-            let block_id = readable.block_id.as_str();
-            let judged = judged.get(block_id);
-            let chosen = chosen.get(block_id).map_or(&[][..], Vec::as_slice);
-            // A Block with no result and no choice needs no digest.
-            let digest =
-                (judged.is_some() || !chosen.is_empty()).then(|| block_text_digest(&readable.text));
-            let now = |of: &str| digest.as_deref() == Some(of);
-            for place in found {
-                let result = judged
-                    .filter(|judged| now(&judged.text_digest))
-                    .and_then(|judged| judged.results.iter().find(|result| result.place == place));
-                let choice = (chosen.iter())
-                    .find(|choice| choice.place == place && now(&choice.text_digest));
-                let kept_before = (chosen.iter()).any(|choice| {
-                    !choice.change && choice.place.pair == place.pair && !now(&choice.text_digest)
-                });
-                let (side, reason) = match result {
-                    Some(result) => (
-                        result.side,
-                        result.reason.clone().map(PlaceReason::Assistant),
-                    ),
-                    None if suggestion.pairs[place.pair].doubt || kept_before => {
-                        (PlaceSide::Unsure, Some(PlaceReason::LaterText))
-                    }
-                    None => (PlaceSide::Change, None),
-                };
-                places.push(ReplacementPlace {
-                    chapter,
-                    block,
-                    place,
-                    side: match choice {
-                        Some(PlaceChoice { change: true, .. }) => PlaceSide::Change,
-                        Some(PlaceChoice { change: false, .. }) => PlaceSide::Keep,
-                        None => side,
-                    },
-                    reason,
-                    chosen: choice.is_some(),
-                });
-            }
+/// What a suggestion and the choices of the author do with each place of the present text. The choice of
+/// the author comes first. A place of a name with doubt with no result for the present text is for the
+/// author to decide, and so is a place of another name when the author kept a place of it in an earlier
+/// text of the Block.
+pub struct ReplacementRule<'a> {
+    suggestion: &'a ReplacementSuggestion,
+    pub pairs: Vec<ReplacementPair>,
+    judged: HashMap<&'a str, &'a JudgedBlock>,
+    chosen: HashMap<&'a str, Vec<&'a PlaceChoice>>,
+}
+
+impl<'a> ReplacementRule<'a> {
+    pub fn new(
+        suggestion: &'a ReplacementSuggestion,
+        choices: impl IntoIterator<Item = &'a PlaceChoice>,
+    ) -> Self {
+        let mut chosen: HashMap<&str, Vec<&PlaceChoice>> = HashMap::new();
+        for choice in choices {
+            chosen.entry(&choice.block_id).or_default().push(choice);
+        }
+        Self {
+            suggestion,
+            pairs: (suggestion.pairs.iter())
+                .map(|pair| pair.pair.clone())
+                .collect(),
+            judged: (suggestion.judged.iter())
+                .map(|block| (block.block_id.as_str(), block))
+                .collect(),
+            chosen,
         }
     }
-    places
+
+    /// Each place of the Block `block_id`, whose present text is `text`, from its start.
+    pub fn places(&self, block_id: &str, text: &str) -> Vec<ReplacementPlace> {
+        let found = pair_matches(text, &self.pairs);
+        let judged = self.judged.get(block_id);
+        let chosen = self.chosen.get(block_id).map_or(&[][..], Vec::as_slice);
+        // A Block with no place, or with no result and no choice, needs no digest.
+        let digest = (!found.is_empty() && (judged.is_some() || !chosen.is_empty()))
+            .then(|| block_text_digest(text));
+        let now = |of: &str| digest.as_deref() == Some(of);
+        let place = |place: PairMatch| {
+            let result = judged
+                .filter(|judged| now(&judged.text_digest))
+                .and_then(|judged| judged.results.iter().find(|result| result.place == place));
+            let choice =
+                (chosen.iter()).find(|choice| choice.place == place && now(&choice.text_digest));
+            let kept_before = (chosen.iter()).any(|choice| {
+                !choice.change && choice.place.pair == place.pair && !now(&choice.text_digest)
+            });
+            let (side, reason) = match result {
+                Some(result) => (
+                    result.side,
+                    result.reason.clone().map(PlaceReason::Assistant),
+                ),
+                None if self.suggestion.pairs[place.pair].doubt || kept_before => {
+                    (PlaceSide::Unsure, Some(PlaceReason::LaterText))
+                }
+                None => (PlaceSide::Change, None),
+            };
+            ReplacementPlace {
+                place,
+                side: match choice {
+                    Some(PlaceChoice { change: true, .. }) => PlaceSide::Change,
+                    Some(PlaceChoice { change: false, .. }) => PlaceSide::Keep,
+                    None => side,
+                },
+                reason,
+                chosen: choice.is_some(),
+            }
+        };
+        found.into_iter().map(place).collect()
+    }
 }
 
 impl ReplacementSuggestion {
@@ -176,11 +180,6 @@ impl ReplacementSuggestion {
             judged: Vec::new(),
             revision_ids: Vec::new(),
         }
-    }
-
-    /// The pairs of the texts, in the order that each `PairMatch` names.
-    pub fn texts(&self) -> Vec<ReplacementPair> {
-        (self.pairs.iter()).map(|pair| pair.pair.clone()).collect()
     }
 }
 

@@ -3,8 +3,8 @@
 
 use serde_json::{Value, json};
 use storyos_application::{
-    AgentRunReadSelection, EditorSessionId, ReplacementSource, RunPlace, UndoEditor,
-    UndoLatestAuthorActionInput,
+    AgentRunReadSelection, EditorSessionId, ReplaceAllMatchesInput, ReplacementSource, RunPlace,
+    UndoEditor, UndoLatestAuthorActionInput,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
@@ -20,7 +20,9 @@ use crate::shared_tests::agent_run_propose_replacement::{
 };
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::{issued, stores};
+use crate::shared_tests::command_sequence_replace::{REPLACE_ALL_MATCHES, replace_all_matches};
+use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
+use crate::shared_tests::command_sequence_support::{issued, run_without_foreign_keys, stores};
 use crate::shared_tests::command_sequence_undo::{issued_undo, latest_forward};
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
 use crate::shared_tests::json_row::json_of;
@@ -96,6 +98,74 @@ impl Card {
             TransitionOutcome::Conflicted(ChooseReplacementPlaceConflict::TextChanged) => "text",
             TransitionOutcome::Refused(ReplacementDecisionRefusal::SuggestionClosed) => "closed",
         }
+    }
+
+    /// The press 全部替换 of the card: its count and the Blocks that stay, or the label of its outcome.
+    async fn press(&mut self) -> Value {
+        let input = ReplaceAllMatchesInput {
+            editor_session_id: EditorSessionId::new(self.session.clone()),
+            source: self.source(),
+        };
+        let suffix = self.next_suffix();
+        let call = issued(
+            &self.store,
+            &self.scope,
+            suffix,
+            &REPLACE_ALL_MATCHES,
+            input,
+        )
+        .await;
+        let settle = || replace_all_matches(&self.store, &call);
+        let first = settle().await.unwrap();
+        let again = settle().await.unwrap();
+        assert_eq!(again.zero_authority_effect, first.zero_authority_effect);
+        assert_eq!(again.outcome, first.outcome, "an exact retry");
+        match first.outcome {
+            TransitionOutcome::Applied(applied) => {
+                json!([applied.effect.replaced_count, applied.effect.kept_block_ids])
+            }
+            TransitionOutcome::NoEffect(_) => {
+                json!([
+                    "nothing",
+                    first.zero_authority_effect.unwrap().kept_block_ids
+                ])
+            }
+            TransitionOutcome::Refused(reason) => json!(format!("{reason:?}")),
+            TransitionOutcome::Conflicted(reason) => match reason {},
+        }
+    }
+
+    /// Puts an open suggestion on the first paragraph of the Chapter, or ends it.
+    async fn hold(&self, holds: bool) {
+        let head = read_head(&self.admin, &self.chapter).await;
+        let scope = format!(
+            "'{}'::uuid, '{}'::uuid",
+            self.scope.owner_user_id.as_ref(),
+            self.scope.project_id.as_ref()
+        );
+        let id = &self.tool_call_id;
+        let (block, revision) = (&head.block_ids[0], &head.revision_id);
+        let rows = if holds {
+            format!(
+                "INSERT INTO storyos.proposals (owner_user_id, project_id, proposal_id, kind,
+                     chapter_id, manuscript_block_id, source_run_id, source_decision_id)
+                   VALUES ({scope}, '{id}', 'block_edit', '{}', '{block}', '{id}', '{id}');
+                 INSERT INTO storyos.proposal_revisions (owner_user_id, project_id, proposal_id,
+                     revision_id, generation, validation, closure, candidate_text,
+                     base_authoritative_revision_id)
+                   VALUES ({scope}, '{id}', '{id}', 'ready', 'valid', 'open', '雨', '{revision}');
+                 INSERT INTO storyos.proposal_heads (owner_user_id, project_id, proposal_id,
+                     current_revision_id) VALUES ({scope}, '{id}', '{id}');
+                 INSERT INTO storyos.proposal_operations (owner_user_id, project_id, proposal_id,
+                     operation_id, manuscript_block_id, resolution, reservation_state,
+                     candidate_text)
+                   VALUES ({scope}, '{id}', '{id}', '{block}', 'pending', 'unresolved', '雨')",
+                self.chapter
+            )
+        } else {
+            format!("DELETE FROM storyos.proposal_operations WHERE operation_id = '{id}'")
+        };
+        run_without_foreign_keys(&self.admin, &rows).await;
     }
 
     /// ⌘Z of the latest act. The answer says whether it took the act back.
@@ -284,6 +354,46 @@ async fn a_refusal_and_its_undo_keep_the_choices() {
     assert_eq!(first, json!([]));
     assert_eq!(card.refuse().await, closed);
     assert_eq!(card.choose(BOAT, 0, true).await, "closed");
+}
+
+/// Cases 2, 12, 15, and 17: a press changes the places that change and leaves a paragraph with an open
+/// suggestion. The card then has only that paragraph, and the next press ends it. Each ⌘Z takes one
+/// press back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_press_in_two_parts_and_the_undo_of_each_part() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let mut card = Card::new(["648", "649"], 0x64c0).await;
+    let before = card.places(&card.source()).await;
+    let first = json!(["林舟来了。", "change", "None", false]);
+    let held = read_head(&card.admin, &card.chapter).await.block_ids[0].clone();
+    card.hold(true).await;
+    assert_eq!(card.press().await, json!([1, [held]]));
+    let partly = json!(["partly_replaced", ["0", "1"]]);
+    assert_eq!(card.result().await, partly);
+    assert_eq!(card.places(&card.source()).await, json!([first]));
+    assert_eq!(card.press().await, json!(["nothing", [held]]));
+    assert_eq!(
+        card.refuse().await,
+        Some(ReplacementDecisionRefusal::SuggestionClosed)
+    );
+    assert_eq!(card.choose("小晚说，小舟靠岸了。", 0, true).await, "closed");
+
+    card.hold(false).await;
+    assert_eq!(card.press().await, json!([1, []]));
+    assert_eq!(card.result().await, json!(["replaced", ["1", "1"]]));
+    assert_eq!(card.places(&card.source()).await, json!([]));
+    assert_eq!(card.press().await, json!("SuggestionClosed"));
+    let blocks = chapter_blocks(&card.store, &card.scope, &card.chapter).await;
+    let texts: Vec<_> = blocks.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(texts, ["林晚来了。", "小晚说，小舟靠岸了。"]);
+
+    assert!(card.undo().await);
+    assert_eq!(card.result().await, partly);
+    assert_eq!(card.places(&card.source()).await, json!([first]));
+    assert!(card.undo().await);
+    assert_eq!(card.result().await, json!(["waiting", ["1", "1"]]));
+    assert_eq!(card.places(&card.source()).await, before);
 }
 
 /// Case 11: a result and a choice are for the exact text of the paragraph. A later text makes its places

@@ -372,9 +372,7 @@ impl ProposedReplacement {
                     match results.remove(&(block_id, index, place.start)) {
                         Some(result) => of_block.push(result),
                         None => {
-                            let number = (numbered_starts(&block.text, &proposed.text).iter())
-                                .take_while(|&&start| start <= place.start)
-                                .count();
+                            let number = match_number(&block.text, &proposed.text, place.start);
                             faults.missing.push(format!(
                                 "{} in Chapter {chapter}, block {position}, block_id {block_id}, \
                                  match {number}",
@@ -410,8 +408,15 @@ impl ProposedReplacement {
                 .map(|chapter| chapter.revision_id.clone())
                 .collect(),
         };
-        for found in crate::replacement_places(&suggestion, &[], chapters) {
-            suggestion.pairs[found.place.pair].count += u64::from(found.side == PlaceSide::Change);
+        let rule = crate::ReplacementRule::new(&suggestion, []);
+        let blocks = chapters.iter().flat_map(|chapter| &chapter.blocks);
+        let changes: Vec<usize> = blocks
+            .flat_map(|block| rule.places(&block.block_id, &block.text))
+            .filter(|found| found.side == PlaceSide::Change)
+            .map(|found| found.place.pair)
+            .collect();
+        for pair in changes {
+            suggestion.pairs[pair].count += 1;
         }
         Ok(suggestion)
     }

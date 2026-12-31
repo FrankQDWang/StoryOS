@@ -65,6 +65,18 @@ pub(crate) struct StoredSuggestion {
 }
 
 impl StoredSuggestion {
+    /// The replacement of the text that the author searches, which has no doubt and no decision.
+    pub(crate) fn of_search(pair: storyos_core::ReplacementPair) -> Self {
+        Self {
+            suggestion: storyos_core::ReplacementSuggestion::of_search(pair),
+            decisions: CardDecisions {
+                state: ReplacementCardState::Waiting,
+                choices: Vec::new(),
+            },
+            newest_version: true,
+        }
+    }
+
     pub(crate) fn decided(&self) -> storyos_core::DecidedSuggestion<'_> {
         storyos_core::DecidedSuggestion {
             state: &self.decisions.state,
@@ -118,8 +130,8 @@ pub(crate) async fn read_suggestion(
 }
 
 impl crate::PostgresProjectReader {
-    /// The places of a replacement in the live manuscript, or `None` when the Project has no such
-    /// suggestion.
+    /// The places of a replacement in the live manuscript, or `None` when the User has no such Project
+    /// or the Project has no such suggestion.
     pub async fn read_replacement_places(
         &self,
         scope: &ProjectScope,
@@ -128,22 +140,29 @@ impl crate::PostgresProjectReader {
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         crate::set_scope(&transaction, scope).await?;
-        let (suggestion, state, choices) = match source {
+        let stored = match source {
             ReplacementSource::Suggestion { tool_call_id } => {
-                let stored = read_suggestion(&transaction, scope, tool_call_id)
+                read_suggestion(&transaction, scope, tool_call_id)
                     .await
-                    .map_err(|error| ProjectReadError::unavailable(std::io::Error::other(error)))?;
-                let Some(stored) = stored else {
-                    return Ok(None);
-                };
-                let decisions = stored.decisions;
-                (stored.suggestion, decisions.state, decisions.choices)
+                    .map_err(|error| ProjectReadError::unavailable(std::io::Error::other(error)))?
             }
-            ReplacementSource::Search(pair) => (
-                storyos_core::ReplacementSuggestion::of_search(pair.clone()),
-                ReplacementCardState::Waiting,
-                Vec::new(),
-            ),
+            ReplacementSource::Search(pair) => transaction
+                .query_opt(
+                    "SELECT 1 FROM storyos.projects
+                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
+                    &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+                )
+                .await
+                .map_err(read_error)?
+                .map(|_| StoredSuggestion::of_search(pair.clone())),
+        };
+        let Some(StoredSuggestion {
+            suggestion,
+            decisions: CardDecisions { state, choices },
+            ..
+        }) = stored
+        else {
+            return Ok(None);
         };
         let every = LiveChapterReadExtent::AllChapters;
         let (chapters, held, earlier) = tokio::join!(

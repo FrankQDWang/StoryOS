@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use storyos_core::{
-    PlaceReason, PlaceSide, ReadableChapter, RecordedChoice, ReplacementCardState, ReplacementPair,
-    ReplacementSuggestion, block_text_digest, replacement_places, sentence_of,
+    PairMatch, PlaceReason, PlaceSide, ReadableBlock, ReadableChapter, RecordedChoice,
+    ReplacementCardState, ReplacementPair, ReplacementRule, ReplacementSuggestion,
+    block_text_digest, sentence_of,
 };
 
 /// The pairs and the sides that a read uses.
@@ -84,71 +85,55 @@ pub fn replacement_places_page(
     choices: &[RecordedChoice],
     manuscript: &PlacesManuscript<'_>,
 ) -> ReplacementPlacesPage {
-    let pairs = suggestion.texts();
-    let choices: Vec<_> = (choices.iter())
-        .map(|recorded| recorded.choice.clone())
-        .collect();
-    let mut chapters: Vec<ShownPlacesChapter> = Vec::new();
-    let mut last = None;
-    for place in replacement_places(suggestion, &choices, manuscript.chapters) {
-        let chapter = &manuscript.chapters[place.chapter];
-        let block = &chapter.blocks[place.block];
-        let waits = match &state {
-            ReplacementCardState::Waiting => true,
-            ReplacementCardState::Refused => false,
-            ReplacementCardState::Replaced { kept_block_ids, .. } => {
-                kept_block_ids.contains(&block.block_id)
-            }
-        };
-        if !waits {
-            continue;
+    let rule = ReplacementRule::new(suggestion, choices.iter().map(|recorded| &recorded.choice));
+    let shown_block = |block: &ReadableBlock| {
+        if !state.is_open(&block.block_id) {
+            return None;
         }
-        if chapters.last().map(|shown| &shown.chapter_id) != Some(&chapter.chapter_id) {
-            chapters.push(ShownPlacesChapter {
-                chapter_id: chapter.chapter_id.clone(),
-                blocks: Vec::new(),
-            });
-        }
-        let blocks = &mut chapters.last_mut().expect("the Chapter is there").blocks;
-        if last != Some((place.chapter, place.block)) {
-            last = Some((place.chapter, place.block));
-            blocks.push(ShownBlock {
-                manuscript_block_id: block.block_id.clone(),
-                text: block.text.clone(),
-                text_digest: block_text_digest(&block.text),
-                held: manuscript.held_block_ids.contains(&block.block_id),
-                places: Vec::new(),
-            });
-        }
-        let (start, end) = (
-            place.place.start,
-            place.place.start + pairs[place.place.pair].text.len(),
-        );
-        let (sentence_start, sentence_end) = sentence_of(&block.text, start, end);
         let utf16 = |byte: usize| block.text[..byte].encode_utf16().count();
-        let shown = ShownPlace {
-            pair: place.place.pair,
-            start: utf16(start),
-            end: utf16(end),
-            sentence_start: utf16(sentence_start),
-            sentence_end: utf16(sentence_end),
-            side: place.side,
-            reason: place.reason.map(|reason| match reason {
-                PlaceReason::Assistant(text) => ShownReason::Assistant(text),
-                PlaceReason::LaterText
-                    if manuscript.earlier_block_ids.contains(&block.block_id) =>
-                {
-                    ShownReason::ParagraphChanged
+        let places: Vec<ShownPlace> = (rule.places(&block.block_id, &block.text).into_iter())
+            .map(|found| {
+                let PairMatch { pair, start } = found.place;
+                let end = start + rule.pairs[pair].text.len();
+                let (sentence_start, sentence_end) = sentence_of(&block.text, start, end);
+                ShownPlace {
+                    pair,
+                    start: utf16(start),
+                    end: utf16(end),
+                    sentence_start: utf16(sentence_start),
+                    sentence_end: utf16(sentence_end),
+                    side: found.side,
+                    reason: found.reason.map(|reason| match reason {
+                        PlaceReason::Assistant(text) => ShownReason::Assistant(text),
+                        PlaceReason::LaterText
+                            if manuscript.earlier_block_ids.contains(&block.block_id) =>
+                        {
+                            ShownReason::ParagraphChanged
+                        }
+                        PlaceReason::LaterText => ShownReason::ParagraphNew,
+                    }),
+                    chosen: found.chosen,
                 }
-                PlaceReason::LaterText => ShownReason::ParagraphNew,
-            }),
-            chosen: place.chosen,
-        };
-        (blocks.last_mut().expect("the Block is there").places).push(shown);
-    }
+            })
+            .collect();
+        (!places.is_empty()).then(|| ShownBlock {
+            manuscript_block_id: block.block_id.clone(),
+            text: block.text.clone(),
+            text_digest: block_text_digest(&block.text),
+            held: manuscript.held_block_ids.contains(&block.block_id),
+            places,
+        })
+    };
+    let chapters = (manuscript.chapters.iter())
+        .map(|chapter| ShownPlacesChapter {
+            chapter_id: chapter.chapter_id.clone(),
+            blocks: chapter.blocks.iter().filter_map(shown_block).collect(),
+        })
+        .filter(|chapter| !chapter.blocks.is_empty())
+        .collect();
     ReplacementPlacesPage {
         state,
-        pairs,
+        pairs: rule.pairs,
         chapters,
     }
 }

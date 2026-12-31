@@ -10,6 +10,8 @@ pub enum MemoryVersionKind<'a> {
     Change,
     /// A flag version (ADR 0094). It changes no text.
     Flag,
+    /// An edit of the author on the memory page (ADR 0171). The result stays until the next pass.
+    AuthorEdit,
     /// A version with an intent. `author` is the entry of the author and the version of it that
     /// the result names, when the pass read one.
     Intent { author: Option<(&'a str, u64)> },
@@ -61,7 +63,8 @@ fn current_character<'v, 'a>(
 /// part of the author with the same title, or no version when the Project has no such part.
 ///
 /// The result is current when (1) the part of the background work is a current character entry,
-/// (2) its newest version that is not a flag version is a version with an intent, and (3) the part
+/// (2) its newest version that is not a flag version and not an edit of the author (ADR 0171) is a
+/// version with an intent, and (3) the part
 /// of the author that the result names is current at the version of its last change that the
 /// result names, or the result names no part and the Project has no current part of the author. A
 /// flag version changes no text, so it does not end a result. The version of the last change is
@@ -74,7 +77,12 @@ pub(crate) fn current_intent<'v, 'a>(
     memory_revision: u64,
 ) -> Option<&'v MemoryVersionFacts<'a>> {
     let background = current_character(entry, memory_revision).filter(|latest| !latest.author)?;
-    let result = newest(at(entry, memory_revision).filter(|v| v.kind != MemoryVersionKind::Flag))?;
+    let result = newest(at(entry, memory_revision).filter(|v| {
+        !matches!(
+            v.kind,
+            MemoryVersionKind::Flag | MemoryVersionKind::AuthorEdit
+        )
+    }))?;
     let MemoryVersionKind::Intent { author: named } = result.kind else {
         return None;
     };
@@ -86,7 +94,7 @@ pub(crate) fn current_intent<'v, 'a>(
         (None, None) => true,
         (Some((memory_entry_id, version)), Some(part)) => {
             part.memory_entry_id == memory_entry_id
-                && last_change.map(|change| change.version) == Some(version)
+                && last_change.is_none_or(|change| change.version <= version)
         }
         _ => false,
     };

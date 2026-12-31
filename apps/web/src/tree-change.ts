@@ -48,7 +48,7 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
  * of each act. `applied` runs at its answer with the Author Action, and with the Current Chapter after a delete. The view that
  * shows at the end of an act does this for it, also for an act of a press in an earlier view.
  */
-type TreeWork = { steps: QueueView["steps"]; applied: (entry: QueueEntry, action: string | null, open?: ProjectOpenState) => void } & (
+type TreeWork = Pick<QueueView, "steps" | "replaced"> & { applied: (entry: QueueEntry, action: string | null, open?: ProjectOpenState) => void } & (
   | { shown?: undefined }
   | { shown: Pick<ShownWork, "start">; read: () => void; begins: (act: AuthorAct) => void });
 
@@ -87,7 +87,7 @@ export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tre
     if (!("treeRead" in end)) return;
     if (!end.treeRead) readAgain();
   };
-  useLayoutEffect(() => queue.around({ steps: work.steps, ended }));
+  useLayoutEffect(() => queue.around({ steps: work.steps, replaced: work.replaced, ended }));
   // The acts of an earlier view are work of this one too.
   useLayoutEffect(startWorks, []);
   const refuses = () => tree !== undefined && !editsProject(tree.project_scope.project_id);

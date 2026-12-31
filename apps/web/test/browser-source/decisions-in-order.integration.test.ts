@@ -239,20 +239,24 @@ it("shows the sentence in Chapter B when 撤回 of Chapter A before it gets no a
   expect(sends(workspace, REJECTIONS_2)).toBe(0);
 });
 
-it("sends no decision in a deleted Chapter, and ⌘Z after it does not take the delete back", async () => {
-  const workspace = await open(ONE, (server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
+it("sends no decision from after the delete of its Chapter, and ⌘Z after it does not take the delete back", async () => {
+  const workspace = await open(TWO, (server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
   const removal = `DELETE ${P}/chapters/${CHAPTER}`;
-  workspace.server.hold(removal);
+  for (const name of [ROUTES.accept, removal]) workspace.server.hold(name);
+  // The Chapter shows until the answer of the first decision.
+  await press("accept", PARTS[0]!);
+  await held(workspace, ROUTES.accept);
   await click(`[data-chapter-menu="${CHAPTER}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
-  await held(workspace, removal);
-  await press("accept", PARTS[0]!);
+  await press("reject", PARTS[1]!);
   await undo();
+  workspace.server.release(ROUTES.accept);
+  await held(workspace, removal);
   workspace.server.release(removal);
   await expect.poll(() => [workspace.shown().title, page(workspace)], { timeout: 5_000 }).toEqual(["Chapter B", READY]);
   await frames(5);
-  expect([workspace.button(CHAPTER), sends(workspace, ROUTES.accept), sends(workspace, UNDO)]).toEqual([null, 0, 0]);
+  expect([workspace.button(CHAPTER), sends(workspace, ROUTES.reject), sends(workspace, UNDO)]).toEqual([null, 0, 0]);
 });
 
 it("gives the card of a refused decision back before the reads of the new editor part", async () => {

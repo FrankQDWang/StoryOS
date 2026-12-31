@@ -48,13 +48,20 @@
 .assistant-last-conversation button { min-width: 0; overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ink-soft); font: inherit; text-decoration: underline; text-overflow: ellipsis; text-underline-offset: 3px; cursor: pointer; }
 .assistant-last-conversation button:hover:not(:disabled) { color: var(--ink); }
 
-/* The follow of a text that grows owns the place of the view, and it is a little behind the end. */
+/* The follow of a text that grows owns the place of the view, and it is a little behind the end. While it is off, the
+   browser keeps the line that the author reads at its place. The view goes 22 px behind the composer dock: 8 px of free
+   space of the dock and 14 px of the round corners of the composer. So text shows up to the border of the composer, and
+   none shows beside it or below it. These 22 px are in four places: the margin, the padding (56 + 22), and the scroll
+   padding here, and the cover of the plan below (64 + 22). */
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
-  overflow-anchor: none;
-  padding-bottom: 56px;
+  overscroll-behavior: contain;
+  margin-bottom: -22px;
+  padding-bottom: 78px;
+  scroll-padding-bottom: 22px;
 }
+.assistant-conversation[data-follows-end] { overflow-anchor: none; }
 
 .assistant-exchange {
   padding: 26px 28px 8px;
@@ -66,7 +73,7 @@
 .assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
 /* A steering input in the work of its Run (run-work-list.tsx): 12 px after the part before it, 18 px before the next. */
 .assistant-author.work-author { margin: 12px 0 18px; }
-.assistant-author-message, .assistant-question-pin p {
+.assistant-author-message {
   max-width: 85%;
   margin: 0;
   padding: 8px 14px;
@@ -78,22 +85,12 @@
   text-wrap: pretty;
 }
 
-/* The question at the top (question-pin.tsx): a copy of the bubble of at most 3 lines on a band of the panel colour,
-   then 8 px of the band and a soft edge of 4 px. The band starts 1 px above the view, so a scroll of a part of a pixel
-   shows no line above it. The band takes a press. The bubble has the padding, and its text has the
-   cut, so no fourth line shows in the padding. */
-.assistant-question-pin { position: sticky; z-index: 1; top: 0; height: 0; }
-.assistant-question-pin[hidden] { display: none; }
-.assistant-question-pin > div { position: absolute; top: -1px; right: 0; left: 0; padding: 11px 28px 8px; background: var(--assistant-panel); color: var(--ink-soft); font: var(--text-13)/1.9 var(--font-ui); }
-.assistant-question-pin > div::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); }
-.assistant-question-pin p { width: fit-content; margin-left: auto; }
-.assistant-question-pin span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-
 .assistant-result { margin: 0; white-space: pre-wrap; }
-/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover. */
+/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover.
+   The cover ends where the view ends, 22 px behind the composer dock. */
 .assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
 [data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
-[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 64px; background: var(--assistant-panel); }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 86px; background: var(--assistant-panel); }
 [data-follows-end] > [role="status"] { position: relative; }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {
@@ -122,6 +119,7 @@
   z-index: 61;
   width: var(--assistant-panel-width);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 0 28px 28px;
   background: var(--assistant-panel);
   border-left: 1px solid var(--line);

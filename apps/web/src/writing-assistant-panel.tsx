@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -27,10 +27,10 @@ import {
   type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
-import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu, LastConversationLine } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
+import { closedReplacements, Replacements } from "./replacement-card.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
@@ -94,6 +94,8 @@ function answerText(run: ShownRun): string | undefined {
 
 /** The time between two reads of the clock of the panel, which gives each relative time. */
 const CLOCK_STEP = 60_000;
+/** The distance from the top of the view to a steering input that comes in. */
+const STEERING_TOP = 10;
 
 /**
  * The labels of the references and of the Skills that went with one message: a line symbol, else the spark, and the
@@ -123,7 +125,7 @@ function AuthorMessage({ text, labels, skills, catalog, work = false }: {
 }) {
   return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
-    <p className="assistant-author-message" data-question="">{text}</p>
+    <p className="assistant-author-message">{text}</p>
   </div>;
 }
 
@@ -231,13 +233,11 @@ export function WritingAssistantPanel({
     return () => onRequestRecord?.(undefined);
   }, [requests, onRequestRecord]);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
-  // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
-  // bottom of the panel when the content after it is lower than the view.
+  // puts it `STEERING_TOP` below the top of the view, or at the bottom when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
   const follower = useRef<ReturnType<typeof followView>>(undefined);
   const [endBelow, setEndBelow] = useState(false);
   const toEndButton = useRef<HTMLButtonElement>(null);
-  const placeEnd = useRef(() => {});
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
@@ -246,16 +246,14 @@ export function WritingAssistantPanel({
     revealSteering.current = undefined;
     // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom.
     follower.current!.moveTo(view.scrollTop + line.getBoundingClientRect().top - view.getBoundingClientRect().top
-      - PIN_TOP);
+      - STEERING_TOP);
     return true;
   };
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const follow = followView(view, followNewest, () => placeEnd.current());
-    follower.current = follow;
     // The button shows while the follow is off and the end is below.
-    placeEnd.current = () => {
+    const placeEnd = () => {
       // With the follow on, the plan stays at the end of the view while the spring moves the text.
       view.toggleAttribute("data-follows-end", followNewest.current);
       const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
@@ -264,24 +262,21 @@ export function WritingAssistantPanel({
       }
       setEndBelow(below);
     };
-    const placed = () => {
-      placeQuestionPin(view);
-      placeEnd.current();
-    };
+    const follow = followView(view, followNewest, placeEnd);
+    follower.current = follow;
     // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
-    // size change for the follow, and places the copy of the question again.
+    // size change for the follow.
     const resized = new ResizeObserver(() => {
       follow.resized();
-      placed();
+      placeEnd();
     });
     const watch = () => {
-      // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
-      for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
+      for (const part of view.children) resized.observe(part);
     };
     const changedContent = () => {
       watch();
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
-      placed();
+      placeEnd();
     };
     // A change of `hidden` in the frame of a click on the control of a fold is a fold of the author (the steps of a
     // group, the sources of a step, the memory). With no click, it is a change of the content: the groups of a Run
@@ -292,21 +287,21 @@ export function WritingAssistantPanel({
       clicked = true;
       requestAnimationFrame(() => { clicked = false; });
     };
-    // The copy of the question at the top and the time of the live line move no view.
+    // The time of the live line moves no view.
     const still = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest("[data-question-pin], [data-work-time]") != null;
+      (node instanceof Element ? node : node.parentElement)?.closest("[data-work-time]") != null;
     const changed = new MutationObserver((records) => {
       const parts = records.filter((record) => !still(record.target));
       const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
       if (folds.length > 0) {
         follow.folded(folds.some((record) => record.oldValue !== null
           && !(record.target as Element).hasAttribute("hidden")));
-        placed();
+        placeEnd();
       }
       if (parts.length > folds.length) changedContent();
     });
     view.addEventListener("click", click, true);
-    view.addEventListener("scroll", placed);
+    view.addEventListener("scroll", placeEnd);
     changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
       attributeOldValue: true });
     resized.observe(view);
@@ -315,15 +310,11 @@ export function WritingAssistantPanel({
       changed.disconnect();
       resized.disconnect();
       view.removeEventListener("click", click, true);
-      view.removeEventListener("scroll", placed);
+      view.removeEventListener("scroll", placeEnd);
       follow.dispose();
       follower.current = undefined;
     };
   }, []);
-  // Each render can change the exchange at the top, so the copy of its question is placed again.
-  useLayoutEffect(() => {
-    if (conversationView.current !== null) placeQuestionPin(conversationView.current);
-  });
   // The clock of the relative times of the panel.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -336,6 +327,9 @@ export function WritingAssistantPanel({
     const view = conversationView.current;
     if (!collapsed && view !== null && !reveal(view) && followNewest.current) follower.current?.toEnd(false);
   }, [collapsed]);
+  // The drawer of a replacement comes out of the panel.
+  const closesDrawer = useContext(Replacements)?.closes;
+  useEffect(() => { if (collapsed) closesDrawer?.(); }, [collapsed, closesDrawer]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
     const owned = response.project_scope.owner_user_id === scope.owner_user_id
@@ -560,6 +554,10 @@ export function WritingAssistantPanel({
     : [...shownHistory, ...current === undefined ? [] : [current]]
       .findIndex((turn) => turnVersions(turn, switching)?.all.includes(switching) === true);
   const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
+  const closedCards = closedReplacements([...shownHistory, ...current === undefined ? [] : [current]].map((turn) => {
+    const versions = turnVersions(turn, undefined);
+    return { results: turn.run && listedResults(turn.run), newest: versions === undefined || versions.shown === versions.all.length - 1 };
+  }));
   const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
     actions: VersionSwitch | undefined) => <>
     <AuthorMessage text={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills} />
@@ -614,8 +612,7 @@ export function WritingAssistantPanel({
             onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
             : null}
         </header>
-        <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
-          <QuestionPin />
+        <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {empty ? <LastConversationLine scope={context.scope} baseUrl={context.baseUrl} fetchImpl={context.fetchImpl}
             after={context.reads?.ended} now={now} disabled={historyLocked} onSelect={(conversationId) => {
               requests?.select(conversationId);
@@ -636,7 +633,7 @@ export function WritingAssistantPanel({
               {exchange.run === undefined ? null
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} asEnded />}
               {exchange.run !== undefined && listedResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history
+                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history closed={closedCards}
                   tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -690,7 +687,7 @@ export function WritingAssistantPanel({
                 {listedResults(currentRun) === undefined ? null
                   : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
                     catalog={skills}
-                    history={false}
+                    history={false} closed={closedCards}
                     tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows

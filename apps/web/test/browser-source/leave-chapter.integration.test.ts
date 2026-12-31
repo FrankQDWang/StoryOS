@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { CHAPTER_C, READ_C, JUMP, SWITCH, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
@@ -20,7 +20,10 @@ it.each((Object.keys(LINKS) as (keyof typeof LINKS)[]).flatMap((link) => [[link,
       suggestFromRun(server);
     });
     const { server, root } = workspace;
-    if (link === "a match of the search") await searchManuscriptFor(root, "Gamma");
+    if (link === "a match of the search") {
+      await searchManuscriptFor(root, "Gamma");
+      await showMatches(root);
+    }
     await expect.poll(() => root.querySelector(LINKS[link])).not.toBeNull();
     // The letters from before the click go to the Server first.
     await workspace.typeAtEnd("!");

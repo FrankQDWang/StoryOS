@@ -20,6 +20,16 @@ export const ReferenceSymbol = () => <svg {...symbol} width="12" height="12">
   <path d="M3 4h10M3 8h10M3 12h6" {...line} />
 </svg>;
 
+/** The arrow from the old words of a replacement to the new ones. */
+export const ToSymbol = () => <svg {...symbol} width="12" height="12">
+  <path d="M2.5 8h11M9.7 4.2L13.5 8l-3.8 3.8" {...line} />
+</svg>;
+
+/** The arrow of 替换为, at the place of the search symbol. */
+export const ReplaceSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M3.5 3.5v3.7a2 2 0 0 0 2 2h7M9.7 6.4l2.8 2.8-2.8 2.8" {...line} />
+</svg>;
+
 export const ClockSymbol = () => <svg {...symbol} width="16" height="16">
   <circle cx="8" cy="8" r="5.7" {...line} />
   <path d="M8 4.8V8l2.2 1.5" {...line} />

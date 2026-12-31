@@ -4,6 +4,7 @@
 use storyos_application::UndoRecords;
 
 use crate::command_replay::{CommandReplay, ReplayFault};
+use crate::command_sequence::receipt_commits;
 use crate::open_author_action::open_author_actions;
 use crate::undo_compensation::{
     AcceptanceChildReplay, CompensationReplay, ForwardCommand, UndoDisposition,
@@ -14,6 +15,9 @@ pub(super) const UNDO_REPLAY_EFFECT: &str = concat!(
     "SELECT jsonb_build_object(
         'compensated_source_sequence', action.compensated_source_sequence::text,
         'authoritative_commit_id', authoritative_commit.authoritative_commit_id::text,
+        'commits', ",
+    receipt_commits!(),
+    ",
         'source_command_kind', source_receipt.command_kind,
         'source_result_kind', source_receipt.result_kind,
         'restored_proposal_revision_id', restored_proposal.revision_id::text,
@@ -46,6 +50,7 @@ LEFT JOIN storyos.authoritative_commits AS authoritative_commit
      ON (authoritative_commit.owner_user_id, authoritative_commit.project_id,
          authoritative_commit.receipt_id) =
         (receipt.owner_user_id, receipt.project_id, receipt.receipt_id)
+    AND cardinality(receipt.authoritative_commit_ids) < 2
 LEFT JOIN storyos.author_action_entries AS source_action
      ON (source_action.owner_user_id, source_action.project_id,
          source_action.author_action_sequence) =
@@ -155,6 +160,7 @@ impl UndoReplay {
             receipt_payload: replay.receipt_fields(),
             revision: replay.revision.as_ref(),
             acceptance: self.acceptance()?,
+            effect: &self.fields,
         })
     }
 

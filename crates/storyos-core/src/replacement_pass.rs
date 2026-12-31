@@ -2,10 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The largest length of an old text and of a new text, in UTF-16 code units. The search field of the
-/// page has this limit.
-pub const REPLACEMENT_TEXT_MAX_UTF16: usize = 1024;
-
 /// One old text and the text that takes its place.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ReplacementPair {
@@ -45,38 +41,23 @@ pub fn pair_matches(block: &str, pairs: &[ReplacementPair]) -> Vec<PairMatch> {
     matches
 }
 
-/// `block` with the new text in the place of each match that `changes` names, and the count of these
-/// matches. Each other match keeps all of its text.
-pub fn with_matches_replaced(
+/// `block` with the new text in the place of each of `changes`, which are matches of the pass from its
+/// start. Each other match keeps all of its text.
+pub fn with_places_replaced(
     block: &str,
     pairs: &[ReplacementPair],
-    mut changes: impl FnMut(&PairMatch) -> bool,
-) -> (String, u64) {
+    changes: &[PairMatch],
+) -> String {
     let mut new_text = String::with_capacity(block.len());
-    let mut count = 0;
     let mut end = 0;
-    for found in pair_matches(block, pairs) {
-        if !changes(&found) {
-            continue;
-        }
+    for found in changes {
         let pair = &pairs[found.pair];
         new_text.push_str(&block[end..found.start]);
         new_text.push_str(&pair.replacement);
         end = found.start + pair.text.len();
-        count += 1;
     }
     new_text.push_str(&block[end..]);
-    (new_text, count)
-}
-
-/// Whether a replacement can have the old text `text` and the new text `replacement`. The new text can
-/// be empty. The two are one line, as the fields of the page.
-pub fn replacement_texts_are_valid(text: &str, replacement: &str) -> bool {
-    !text.is_empty()
-        && [text, replacement].iter().all(|text| {
-            !text.contains(['\0', '\n', '\r'])
-                && text.encode_utf16().count() <= REPLACEMENT_TEXT_MAX_UTF16
-        })
+    new_text
 }
 
 #[cfg(test)]

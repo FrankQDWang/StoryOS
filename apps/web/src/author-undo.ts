@@ -21,10 +21,10 @@ export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId:
 
 /**
  * True when the Server took a Rejection, or a letter in a rejected candidate, back and no card can come back (ADR 0157):
- * the answer has no commit and no Proposal Revision.
+ * the answer has no commit and no Proposal Revision. The Undo of 全部替换 has its commits only in the receipt.
  */
 export const givesNoCard = (answer: UndoLatestAuthorActionResponse): boolean =>
-  answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id == null && answer.proposal_revision_id == null;
+  answer.effect.kind === "compensated" && answer.receipt.authoritative_commit_ids.length === 0 && answer.proposal_revision_id == null;
 
 /**
  * An Author Undo with no usable answer. `refused`: it changed nothing. `no_answer`: the page does not know its result, and

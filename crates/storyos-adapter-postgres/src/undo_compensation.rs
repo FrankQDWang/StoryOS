@@ -123,6 +123,8 @@ pub(crate) struct CompensationReplay<'a> {
     pub(crate) revision: Option<&'a crate::command_replay::ReplayedRevision>,
     /// The `undo_acceptance_receipts` row of an Undo Acceptance.
     pub(crate) acceptance: Option<AcceptanceChildReplay>,
+    /// The complete row of the effect query.
+    pub(crate) effect: &'a serde_json::Map<String, serde_json::Value>,
 }
 
 /// The stored `undo_acceptance_receipts` row of one Undo Acceptance.
@@ -142,6 +144,7 @@ pub(crate) enum ForwardCommand {
     SetCurrentChapter,
     WithdrawProposal,
     RejectProposalOperations,
+    ReplaceAllMatches,
     RefuseReplacement,
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
     UndoReversalRequired,
@@ -173,6 +176,7 @@ pub(crate) enum UndoDisposition {
     CurrentChapter,
     AuthorWithdrawal,
     Rejection,
+    Replacement,
     ReplacementRefusal,
     Barrier,
 }
@@ -199,6 +203,7 @@ impl ForwardCommand {
             CommandKind::SetCurrentChapter => Self::SetCurrentChapter,
             CommandKind::WithdrawProposal => Self::WithdrawProposal,
             CommandKind::RejectProposalOperations => Self::RejectProposalOperations,
+            CommandKind::ReplaceAllMatches => Self::ReplaceAllMatches,
             CommandKind::RefuseReplacement => Self::RefuseReplacement,
             CommandKind::UndoLatestAuthorAction => Self::UndoReversalRequired,
             CommandKind::CreateProject
@@ -236,6 +241,7 @@ impl ForwardCommand {
             Self::SetCurrentChapter => CommandKind::SetCurrentChapter,
             Self::WithdrawProposal => CommandKind::WithdrawProposal,
             Self::RejectProposalOperations => CommandKind::RejectProposalOperations,
+            Self::ReplaceAllMatches => CommandKind::ReplaceAllMatches,
             Self::RefuseReplacement => CommandKind::RefuseReplacement,
             Self::UndoReversalRequired => CommandKind::UndoLatestAuthorAction,
         }
@@ -248,6 +254,7 @@ impl ForwardCommand {
             | Self::AcceptProposal
             | Self::Structure(_)
             | Self::SetCurrentChapter
+            | Self::ReplaceAllMatches
             | Self::RefuseReplacement
             | Self::UndoReversalRequired => "authoritative_applied",
             Self::AuthorEdit(AuthorEditVariant::ProposalRevised) => "proposal_revised",
@@ -265,6 +272,7 @@ impl ForwardCommand {
             Self::SetCurrentChapter => UndoDisposition::CurrentChapter,
             Self::WithdrawProposal => UndoDisposition::AuthorWithdrawal,
             Self::RejectProposalOperations => UndoDisposition::Rejection,
+            Self::ReplaceAllMatches => UndoDisposition::Replacement,
             Self::RefuseReplacement => UndoDisposition::ReplacementRefusal,
             Self::UndoReversalRequired => UndoDisposition::Barrier,
         }

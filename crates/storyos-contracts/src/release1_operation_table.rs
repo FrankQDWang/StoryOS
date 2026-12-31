@@ -37,6 +37,8 @@ mod project_settings_rows;
 mod proposal_rows;
 #[path = "release1_operation_rows_query.rs"]
 mod query_rows;
+#[path = "release1_operation_rows_replace.rs"]
+mod replace_rows;
 #[path = "release1_operation_rows_replacement.rs"]
 mod replacement_rows;
 #[path = "release1_operation_rows_research_artifact.rs"]
@@ -340,6 +342,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &chapter_rows::UPDATE_CHAPTER_ROW,
     &chapter_rows::DELETE_CHAPTER_ROW,
     &restore_rows::RESTORE_MANUSCRIPT_OBJECT_ROW,
+    &replace_rows::REPLACE_ALL_MATCHES_ROW,
     &project_settings_rows::SET_CURRENT_CHAPTER_ROW,
     &author_edit_rows::APPLY_AUTHOR_EDIT_ROW,
     &proposal_rows::ACCEPT_PROPOSAL_ROW,

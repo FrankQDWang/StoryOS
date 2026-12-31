@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { type AuthorAct, kindOf, type Tree } from "../../src/tree-acts.ts";
+import { type AuthorAct, kindOf, nextAfterDelete, type Tree } from "../../src/tree-acts.ts";
 
 // The kinds of the queue (ADR 0164): what the page shows, and what it sends.
 
@@ -26,7 +26,7 @@ const A = "A:Volume A@1 [a1:One@1 a2:Two@2 a3:Three@3]";
 const B = "B:Volume B@2 []";
 /** The request without the Project and the tree revision. */
 const requestOf = (act: AuthorAct) => {
-  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act);
+  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act, "");
   expect([projectId, expectedTreeRevision]).toEqual([TREE.project_scope.project_id, "7"]);
   return request;
 };
@@ -100,5 +100,9 @@ describe("the kinds of the queue (ADR 0164)", () => {
   it("shows a Volume with Chapters during its delete, because the Server refuses the delete", () => {
     const act: AuthorAct = { kind: "delete", item: "volume", target: "A" };
     expect(outline(kindOf(act).apply(TREE, act))).toBe(`${A} ${B}`);
+  });
+
+  it("opens no Chapter after the delete of one that the tree does not have", () => {
+    expect([nextAfterDelete(TREE, "a1", TREE), nextAfterDelete(TREE, "x", TREE)]).toEqual(["a2", undefined]);
   });
 });

@@ -2,7 +2,7 @@ use std::convert::Infallible;
 
 use storyos_core::{UndoLatestAuthorActionConflict, UndoLatestAuthorActionUnavailable};
 
-use crate::{EditorSessionId, ManuscriptBlock, Project, ProjectCommandSettlement};
+use crate::{ChapterCommit, EditorSessionId, ManuscriptBlock, Project, ProjectCommandSettlement};
 
 /// The typed input of one Undo Latest Author Action.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,6 +53,11 @@ pub enum UndoRecords {
         project_activity_position: u64,
         proposal_id: Option<String>,
         proposal_revision_id: Option<String>,
+    },
+    /// The Compensation of a replacement: each changed Chapter has its text of before again.
+    Revisions {
+        commits: Vec<ChapterCommit>,
+        project_activity_position: u64,
     },
     Structure {
         authoritative_commit_id: String,

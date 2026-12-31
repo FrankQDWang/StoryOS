@@ -709,6 +709,8 @@ LEFT JOIN storyos.authoritative_commits AS authoritative_commit
      ON (authoritative_commit.owner_user_id, authoritative_commit.project_id,
          authoritative_commit.receipt_id) =
         (receipt.owner_user_id, receipt.project_id, receipt.receipt_id)
+    -- The Receipt of a replacement names a Commit for each Chapter. Its effect query reads them.
+    AND cardinality(receipt.authoritative_commit_ids) < 2
 LEFT JOIN storyos.author_action_entries AS action
      ON (action.owner_user_id, action.project_id, action.receipt_id) =
         (receipt.owner_user_id, receipt.project_id, receipt.receipt_id)

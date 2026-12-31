@@ -1,0 +1,16 @@
+/* The card of a replacement that the assistant suggests (docs/design/ui-standards.md, "Writing assistant"). */
+.replacement-card { margin-top: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-12); background: var(--surface); color: var(--muted); font-size: var(--text-13); line-height: 20px; }
+.replacement-card > ul { margin: 0; padding: 14px 15px 0; list-style: none; }
+.replacement-card > ul > li { display: flex; align-items: baseline; gap: 10px; margin-bottom: 11px; }
+.replacement-card :is(del, ins) { min-width: 0; overflow-wrap: anywhere; }
+.replacement-card del { color: var(--faint); }
+.replacement-card ins { color: var(--ink); text-decoration: none; }
+.replacement-card > ul svg { flex: none; align-self: center; }
+.replacement-card > ul span { flex: none; margin-left: auto; font-size: var(--text-12); }
+.replacement-card > p { margin: 0; padding: 0 15px 11px; font-size: var(--text-12); line-height: 18px; }
+.replacement-foot { display: flex; align-items: center; gap: 4px; padding: 7px 8px 7px 15px; border-top: 1px solid var(--line); }
+.replacement-card .replacement-foot button { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink); font-size: var(--text-13); cursor: pointer; }
+.replacement-card .replacement-foot button:is(.replacement-press, :hover:not(.replacement-each, :disabled)) { background: var(--fill); }
+.replacement-card .replacement-foot .replacement-press:hover:not(:disabled) { background: var(--fill-strong); }
+.replacement-card .replacement-foot .replacement-each { height: auto; margin-right: auto; padding: 0; border-radius: 0; color: var(--ink-soft); font-size: var(--text-12); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; }
+.replacement-card:is([data-replacement-state="newer_card"], [data-replacement-state="newer_version"]) :is(ins, ul, p) { color: var(--faint); }

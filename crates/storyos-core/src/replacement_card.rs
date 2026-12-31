@@ -38,6 +38,17 @@ pub enum ReplacementCardState {
     },
 }
 
+impl ReplacementCardState {
+    /// The places of the Block can change: after a press, only those of the Blocks that it left.
+    pub fn is_open(&self, block_id: &str) -> bool {
+        match self {
+            Self::Waiting => true,
+            Self::Refused => false,
+            Self::Replaced { kept_block_ids, .. } => kept_block_ids.iter().any(|id| id == block_id),
+        }
+    }
+}
+
 /// The state of the suggestion with `decisions`, from the oldest.
 pub fn replacement_card_state(decisions: &[ReplacementDecision]) -> ReplacementCardState {
     let mut state = ReplacementCardState::Waiting;

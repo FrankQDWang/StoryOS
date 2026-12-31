@@ -44,6 +44,7 @@ command_kinds! {
     UpdateChapter => "updateChapter",
     DeleteChapter => "deleteChapter",
     RestoreManuscriptObject => "restoreManuscriptObject",
+    ReplaceAllMatches => "replaceAllMatches",
     SetCurrentChapter => "setCurrentChapter",
     ApplyAuthorEdit => "applyAuthorEdit",
     AcceptProposal => "acceptProposal",

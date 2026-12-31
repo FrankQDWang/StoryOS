@@ -77,8 +77,8 @@ impl CompensationAdapter for AcceptanceCompensation {
             .map(|link| Placement::linked(facts, link))
             .transpose()?;
         let (commit_id, base) = (
-            sequences.ids.authoritative_commit_id.clone(),
-            sequences.ids.revision_id.clone(),
+            sequences.commit.authoritative_commit_id.clone(),
+            sequences.commit.revision_id.clone(),
         );
         let child = ChildReceipt {
             commit_id: Some(&commit_id),

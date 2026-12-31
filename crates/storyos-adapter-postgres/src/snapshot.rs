@@ -564,7 +564,9 @@ fn payload_aggregate(
                 id: field("volume_id")?,
             },
         },
-        ProjectActivityKind::ProjectCreated
+        // One replacement can change more than one Chapter.
+        ProjectActivityKind::ManuscriptTextReplaced
+        | ProjectActivityKind::ProjectCreated
         | ProjectActivityKind::ProjectUpdated
         | ProjectActivityKind::ProjectAssistanceUpdated
         | ProjectActivityKind::ProjectInstructionUpdated => ActivityAggregateRef {

@@ -2,6 +2,8 @@
 //! Entry whose text the final answer used, with one sentence of its text. The list is the
 //! statement of the model, and the Host keeps only what the facts of the Run support.
 
+use std::ops::Range;
+
 /// The strict JSON Schema of the arguments of the `finish` call of a Run of the author: the
 /// answer and the list `used_memory` (ADR 0131).
 pub(crate) fn author_finish_parameters() -> serde_json::Value {
@@ -53,16 +55,16 @@ const END_MARKS: [char; 3] = ['。', '！', '？'];
 /// brackets of Chinese text, and `"` and `'`.
 const CLOSING_MARKS: [char; 8] = ['”', '’', '」', '』', '》', '）', '"', '\''];
 
-/// The sentences of `text`, in order: each part up to and with its end marks and the closing marks
-/// after them, or up to a line break or the end. White space at the two ends of a part goes, and
-/// an empty part is no sentence. The Host is the one owner of this rule (ADR 0131).
-pub(crate) fn sentences(text: &str) -> Vec<&str> {
+/// The byte range of each sentence of `text`, in order: each part up to and with its end marks and
+/// the closing marks after them, or up to a line break or the end. A part can have white space at
+/// its two ends, and it can be empty. The Host is the one owner of this rule (ADR 0131).
+pub fn sentence_ranges(text: &str) -> Vec<Range<usize>> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut chars = text.char_indices().peekable();
     while let Some((at, character)) = chars.next() {
         if character == '\n' {
-            parts.push(&text[start..at]);
+            parts.push(start..at);
             start = at + 1;
         } else if END_MARKS.contains(&character) {
             let mut end = at + character.len_utf8();
@@ -73,14 +75,20 @@ pub(crate) fn sentences(text: &str) -> Vec<&str> {
                 end = next + mark.len_utf8();
                 chars.next();
             }
-            parts.push(&text[start..end]);
+            parts.push(start..end);
             start = end;
         }
     }
-    parts.push(&text[start..]);
+    parts.push(start..text.len());
     parts
+}
+
+/// The sentences of `text`, in order. White space at the two ends of a part goes, and an empty part
+/// is no sentence.
+pub(crate) fn sentences(text: &str) -> Vec<&str> {
+    sentence_ranges(text)
         .into_iter()
-        .map(str::trim)
+        .map(|part| text[part].trim())
         .filter(|part| !part.is_empty())
         .collect()
 }

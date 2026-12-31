@@ -1,18 +1,26 @@
 //! The Host Tool `propose_replacement` (ADR 0170) in the store: the record of an accepted call, the
-//! refusal that names each place to correct, one change for each Run, and more than 500 places.
+//! refusal that names each place to correct, one change for each Run, more than 500 places, and a Run
+//! that the author stops.
 
 use serde_json::{Value, json};
-use storyos_application::ConversationSelection;
+use storyos_adapter_fake_destination::FakeDestination;
+use storyos_application::{
+    AgentRunReadSelection, ConversationSelection, NoContractFaults, complete_agent_run,
+};
 use storyos_core::REPLACEMENT_WAITS_RESULT;
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
 use crate::shared_tests::agent_run_propose_replacement::{doubt, script};
 use crate::shared_tests::agent_run_read_chapter::{call_ids, finish, project, read_head};
+use crate::shared_tests::agent_run_steering::{
+    AuthorAction, AuthorAt, Moment, cancellation, claim_duties, settle,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::model_gateway::RuntimeClock;
 
 fn accepted() -> Value {
     json!([
@@ -155,5 +163,57 @@ async fn a_name_with_more_than_500_places_gets_a_result_for_each_one() {
     assert_eq!(
         records(&admin, &run_id).await[0][0]["pairs"],
         json!([{"text": "小舟", "replacement": "小晚", "doubt": true, "count": 600}])
+    );
+}
+
+/// Case 18: a Run that the author stops during the request of the call has no card. A Run that the author
+/// stops after the call keeps its card.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_stopped_run_keeps_the_card_of_its_settled_call() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_a, _, _) = project(&store, &admin, "64d", 0x64e0, &["林舟来了。"]).await;
+    let message = script(&json!([
+        {"text": "林舟", "replacement": "林晚", "places": null}
+    ]));
+    let mut states = Vec::new();
+    for (lead, base, request) in [("64f", 0x6550, 1), ("653", 0x6560, 2)] {
+        let new = ConversationSelection::New;
+        let run_id = admitted(&store, &scope, &chapter_a, lead, &message, new).await;
+        let cancel = Box::new(cancellation(&store, &scope, base, &run_id).await);
+        let moment = Moment::DuringRequest(request);
+        let author = AuthorAt::new(&store, moment, AuthorAction::Cancel(cancel));
+        let _cancelled = settle(&store, &admin, &scope, &run_id, &author).await;
+        // The claim does the duties of the request that was out, so the Run leaves no work.
+        let claim = claim_duties(&admin, &scope, &run_id).await.unwrap();
+        complete_agent_run(
+            &store,
+            &FakeDestination,
+            &NoContractFaults,
+            &RuntimeClock,
+            &claim,
+        )
+        .await
+        .unwrap();
+        let run = store
+            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        let results = json!(run.results.unwrap_or_default());
+        states.push((
+            run.status,
+            results[0]["kind"].clone(),
+            results[0]["state"].clone(),
+        ));
+    }
+    let stopped = storyos_core::AgentRunStatus::Cancelled;
+    assert_eq!(
+        states,
+        [
+            (stopped, json!(null), json!(null)),
+            (stopped, json!("replacement"), json!("waiting")),
+        ]
     );
 }

@@ -179,6 +179,27 @@ pub(super) async fn choose_replacement_place(
     }))
 }
 
+/// The source of a replacement, whose texts have the limits of a search.
+pub(super) fn replacement_source(
+    source: contracts::ReplacementPlacesSource,
+) -> Result<ReplacementSource, ApiError> {
+    match source {
+        contracts::ReplacementPlacesSource::Suggestion { tool_call_id } => {
+            valid_uuid(&tool_call_id)?;
+            Ok(ReplacementSource::Suggestion { tool_call_id })
+        }
+        contracts::ReplacementPlacesSource::Search { text, replacement } => {
+            if !replacement_texts_are_valid(&text, &replacement) {
+                return Err(invalid_request());
+            }
+            Ok(ReplacementSource::Search(ReplacementPair {
+                text,
+                replacement,
+            }))
+        }
+    }
+}
+
 pub(super) async fn read_replacement_places(
     State(state): State<Arc<ServerState>>,
     Path(project_id): Path<String>,
@@ -201,18 +222,7 @@ pub(super) async fn read_replacement_places(
     if body.schema_id != contracts::READ_REPLACEMENT_PLACES_REQUEST_SCHEMA_ID {
         return Err(invalid_request());
     }
-    let source = match body.source {
-        contracts::ReplacementPlacesSource::Suggestion { tool_call_id } => {
-            valid_uuid(&tool_call_id)?;
-            ReplacementSource::Suggestion { tool_call_id }
-        }
-        contracts::ReplacementPlacesSource::Search { text, replacement } => {
-            if !replacement_texts_are_valid(&text, &replacement) {
-                return Err(invalid_request());
-            }
-            ReplacementSource::Search(ReplacementPair { text, replacement })
-        }
-    };
+    let source = replacement_source(body.source)?;
     let reader = project_reader(&state).await?;
     let page = reader
         .read_replacement_places(&scope, &source)

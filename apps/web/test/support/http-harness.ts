@@ -480,6 +480,22 @@ export function authorEditInput(story: TestStory, options: { chapterId: string; 
   } };
 }
 
+/** The input of `setCurrentChapter`. An Editor Session writes in the Current Chapter. */
+export function setCurrentChapterInput(story: TestProject, editorSessionId: string, options: {
+  chapterId: string; expectedCurrentChapterId: string; expectedTargetRevisionId: string;
+}): CommandInput<"setCurrentChapter"> {
+  return { request: {
+    command_schema: "storyos.command.set-current-chapter.request.v1",
+    set_current_chapter_input: {
+      chapter_id: options.chapterId,
+      expected_current_chapter_id: options.expectedCurrentChapterId,
+      expected_target_revision_id: options.expectedTargetRevisionId,
+      editor_session_id: editorSessionId,
+      ...story.binding(),
+    },
+  } };
+}
+
 /** The input of `deleteMemoryEntry`. */
 export function deleteMemoryEntryInput(project: TestProject, memoryEntryId: string,
   expectedVersion: string): CommandInput<"deleteMemoryEntry"> {

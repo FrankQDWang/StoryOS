@@ -8,6 +8,7 @@ import type { BlockProposalProjection } from "../../src/block-proposal-decoratio
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-0000002321b1";
 const LINE = "江上的雾一直没有散，渡口的人都在等那条迟到的船。";
@@ -88,6 +89,7 @@ it("shows at most 24 lines, the small headings first, and lists each paragraph w
     candidateEditable: true }]);
   const mixed = lines();
   const rows = await openCard();
+  expect(await softEdgeOf(document.querySelector("[data-paragraph-rail-card]")!)).toEqual(SOFT_EDGE);
   expect({ headings, mixed: { count: mixed.length, headings: mixed.filter((line) => line.startsWith("h")).length },
     rows: { count: rows.length, first: rows[0]!.textContent, heading: rows[1]!.hasAttribute("data-heading"),
       candidate: rows.some((row) => row.textContent === "候选的文字。") } }).toEqual({

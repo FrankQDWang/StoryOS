@@ -14,22 +14,21 @@ const PROJECT_MENU_WIDTH = 232;
 /**
  * The top row of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree"): the Project title with its
  * menu, the search symbol, and the place of the plus symbol, which the tree puts there. While the search is open, its
- * field takes the row. The other parts stay mounted and hidden, so that they keep their state.
+ * box takes the place of the row. The row stays mounted and hidden, so that its parts keep their state.
  */
 export function TreeTop({ title, search, plusSlot }: {
   title: ReactNode;
   search: ManuscriptSearch;
   plusSlot: (slot: HTMLElement | null) => void;
 }) {
-  return <div className="tree-top" data-searching={search.open ? "" : undefined}>
-    {search.field}
-    <div className="tree-top-parts" hidden={search.open}>
+  return <>{search.box}
+    <div className="tree-top" hidden={search.open}>
       {title}
       <SymbolButton ref={search.toggle} name="搜索稿件" data-search-toggle=""
         aria-keyshortcuts="Meta+Shift+F Control+Shift+F" onClick={search.start}><SearchSymbol /></SymbolButton>
       <span className="tree-top-plus" ref={plusSlot} />
     </div>
-  </div>;
+  </>;
 }
 
 /**

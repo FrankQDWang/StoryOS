@@ -280,6 +280,7 @@
         "deleteChapter",
         "deleteVolume",
         "restoreManuscriptObject",
+        "replaceAllMatches",
         "setCurrentChapter",
         "undoLatestAuthorAction",
         "exportHumanReadableManuscript",

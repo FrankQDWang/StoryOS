@@ -1,0 +1,21 @@
+/* The places of a replacement in the drawer over the manuscript (docs/design/ui-standards.md, "Workspace"). */
+.replacement-list { flex: 1; min-height: 0; margin-bottom: 8px; padding: 6px 12px 4px; overflow: auto; outline: 0; color: var(--ink); font-size: var(--text-13); line-height: 20px; scrollbar-width: thin; }
+.replacement-list h3 { margin: 14px 14px 4px; font: 600 var(--text-13) var(--font-ui); line-height: 20px; }
+.replacement-list h3 > small { margin-left: 8px; color: var(--muted); font-size: var(--text-12); font-weight: 400; }
+.replacement-place { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-radius: var(--radius-8); }
+.replacement-place:is(:hover, :focus-within) { background: var(--fill); }
+.replacement-sentence { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink-soft); font-size: var(--text-13); line-height: 20px; text-align: left; cursor: pointer; }
+.replacement-sentence > span { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+.replacement-sentence > small { display: block; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.replacement-list del { color: var(--faint); }
+.replacement-list del + mark { margin-left: 3px; }
+.replacement-list mark { border-radius: var(--radius-4); background: var(--mark); color: var(--ink); }
+.replacement-chapter { display: flex; align-items: center; gap: 8px; width: 100%; margin: 6px 0 4px; padding: 0 14px; border: 0; background: transparent; color: var(--ink); font: 600 var(--text-13) var(--font-serif); line-height: 20px; text-align: left; cursor: pointer; }
+.replacement-chapter > svg { flex: none; color: var(--faint); }
+.replacement-chapter[aria-expanded="true"] > svg { rotate: 90deg; }
+.replacement-chapter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replacement-chapter > small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-ui); line-height: 20px; }
+/* It has its place from the start, so the sentence does not move at hover. */
+.replacement-keep { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill-strong); color: var(--ink); font-size: var(--text-13); opacity: 0; cursor: pointer; }
+.replacement-place:is(:hover, :focus-within) > .replacement-keep { opacity: 1; }
+.replacement-place:is(:hover, :focus-within) > .settings-choice { background: var(--fill-strong); }

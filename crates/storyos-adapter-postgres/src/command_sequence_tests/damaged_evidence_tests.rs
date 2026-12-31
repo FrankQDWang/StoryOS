@@ -30,7 +30,7 @@ async fn every_replay_separates_pre_capture_from_damaged_evidence() {
         delete_memory_entry: 0xad30, update_memory_entry: 0xae50, reject_proposal_operations: 0x7b50,
         withdraw_proposal: 0x7490, pause_agent_run: 0xb240, cancel_agent_run: 0xd540,
         create_agent_run: call create, steer_agent_run: 0xc740, accept_proposal: 0xa850,
-        restore_manuscript_object: 0x5ec0,
+        restore_manuscript_object: 0x5ec0, replace_all_matches: 0x2bc0,
         refuse_replacement: 0x5630, choose_replacement_place: 0x5640,
     );
     park_run(&admin, &create).await;
@@ -45,7 +45,7 @@ async fn every_replay_separates_pre_capture_from_damaged_evidence() {
     };
     let mut expected = vec![separated(ReceiptResult::AuthoritativeApplied); 17];
     expected.push(separated(ReceiptResult::NoEffect));
-    expected.extend(vec![separated(ReceiptResult::AuthoritativeApplied); 4]);
+    expected.extend(vec![separated(ReceiptResult::AuthoritativeApplied); 5]);
     assert_eq!(observed, expected);
 }
 

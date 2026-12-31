@@ -1,6 +1,7 @@
 -- The author decides a replacement that the assistant suggests (issue 2744, ADR 0170). The suggestion is the record of
 -- its ToolCall, and each decision is a Domain Receipt that names the call. refuseReplacement is one Author Action.
 -- chooseReplacementPlace puts one place on the other side: it is one Activity and no Author Action.
+-- replaceAllMatches with a suggestion names the call and gives the count of each pair.
 -- This migration adds the two kinds to each closed list. It reads each present definition, so it keeps each change of an
 -- earlier migration, and it changes no row. A change that does not find its text stops the migration.
 
@@ -107,6 +108,16 @@ BEGIN
                 AND (result_payload ->> 'suggested'::text) = ANY (ARRAY['change'::text, 'keep'::text, 'unsure'::text])
                 AND result_payload - '{tool_call_id,block_id,text_digest,pair,start,number,change,suggested}'::text[]
                     = '{}'::jsonb))))
+      ) IS TRUE) OR ((
+        command_kind = 'replaceAllMatches'::text
+        AND ((result_kind = 'refused'::text
+            AND result_payload = '{"reason": "suggestion_closed", "kept_block_ids": []}'::jsonb)
+          OR (result_kind = 'authoritative_applied'::text
+            AND jsonb_typeof(result_payload -> 'tool_call_id'::text) = 'string'::text
+            AND jsonb_typeof(result_payload -> 'pair_counts'::text) = 'array'::text
+            AND jsonb_typeof(result_payload -> 'kept_block_ids'::text) = 'array'::text
+            AND (result_payload ->> 'replaced_count'::text) ~ '^[1-9][0-9]*$'::text
+            AND result_payload - '{tool_call_id,pair_counts,replaced_count,kept_block_ids}'::text[] = '{}'::jsonb))
       ) IS TRUE))$$;
 
   -- The Activity of an applied choice.

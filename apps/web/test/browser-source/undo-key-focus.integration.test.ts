@@ -386,7 +386,8 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
-    await click('[data-search-query="Beta"] [data-search-match]');
+    await click('[data-search-query="Beta"] [data-search-each]');
+    await click("[data-search-match]");
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
     await expect.poll(() => shown().title).toBe("Chapter B!");
     focused().blur();

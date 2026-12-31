@@ -298,8 +298,10 @@ fn a_conflict_item_names_an_entry_of_the_author_with_a_short_reason() {
                 .result()
                 .text
                 .contains(
-                    "the conflict 2 names no current entry of the author. An entry of the author \
-                     has the origin author_request in the result of read_memory_entry"
+                    "the conflict 2 names no current entry with a text of the author. An entry of \
+                     the author has the origin author_request in the result of read_memory_entry. \
+                     An entry with \"author_edited\": true in the section Memory index has a text \
+                     of the author too"
                 )
         ),
         (

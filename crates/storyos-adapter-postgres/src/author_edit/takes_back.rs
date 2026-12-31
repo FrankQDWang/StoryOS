@@ -101,7 +101,7 @@ async fn chapter_actions(
                 "SELECT open_action.author_action_sequence::text,
                         coalesce(receipt.command_kind = 'applyAuthorEdit'
                           AND receipt.result_kind = 'authoritative_applied'
-                          AND commit.manuscript_object_id = $3::text::uuid, false),
+                          AND commit.manuscript_object_id IS NOT NULL, false),
                         convert_from(payload.canonical_bytes, 'UTF8'),
                         ARRAY(
                           SELECT member.manuscript_block_id::text
@@ -121,6 +121,7 @@ async fn chapter_actions(
               LEFT JOIN storyos.authoritative_commits AS commit
                      ON (commit.owner_user_id, commit.project_id, commit.receipt_id) =
                         (receipt.owner_user_id, receipt.project_id, receipt.receipt_id)
+                    AND commit.manuscript_object_id = $3::text::uuid
               -- Only the named action needs its text.
               LEFT JOIN storyos.authoritative_revisions AS prior
                      ON (prior.owner_user_id, prior.project_id, prior.manuscript_object_id,

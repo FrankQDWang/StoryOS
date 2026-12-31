@@ -11,13 +11,14 @@ import createChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import deleteVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-volume.json";
+import replaceFixture from "../../../../generated/golden-wire/storyos-public-release-1/replace-all-matches.json";
 import restoreFixture from "../../../../generated/golden-wire/storyos-public-release-1/restore-manuscript-object.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
-import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry, ReplaceAllMatchesRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -53,6 +54,8 @@ export const ACTIVITY = `GET ${P}/activity`;
 export const SEARCH = `POST ${P}/queries/manuscript-search`;
 export const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 export const UNDO = `POST ${P}/author-actions/undo`;
+type Replacement = ReplaceAllMatchesRequest["replace_all_matches_input"];
+export const REPLACE = `POST ${P}/manuscript/replacements`;
 export const RUN_START = `POST ${P}/agent-runs`;
 export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
@@ -126,6 +129,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
+ * With `undoEdits`, 全部替换 changes each Chapter, apart from the Blocks of `candidateBlocks`. `replacedBlock` gives the new text
+ * of one Block with the count of its places, and `replacedAll` gets the Blocks that stay and gives the undo of its own state.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. The tree read gives the removed Chapters and Volumes, and a
  * restore puts one back before the first Chapter that was after it. `deletedAt` has the time of each delete. A close of the key of a save with no answer
  * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0159). While `hidesOutcomes` is true, no
@@ -173,6 +178,8 @@ export function arrivalServer() {
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
+  // The response of each 全部替换, by its idempotency key.
+  const replaceReplies = new Map<string, object>();
   // The response of each Undo with no Editor Session, by its idempotency key.
   const undoReplies = new Map<string, Response>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
@@ -180,6 +187,8 @@ export function arrivalServer() {
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false,
+    /** The Chapter that refuses 全部替换, because its new text is too large. */
+    tooLarge: undefined as string | undefined,
     /** The idempotency key of each send of a save, also of one with no answer. */
     saveKeys: [] as string[],
     /** The answer of each save, in place of its effect. */
@@ -209,6 +218,9 @@ export function arrivalServer() {
       before: string; after: string; head: string; revise: () => { revision: string; back: () => void } }>),
     /** The Blocks of Chapter A with an open candidate. */
     candidateBlocks: async (): Promise<string[]> => [],
+    replacedBlock: ({ source }: Replacement, _chapterId: string, { text }: { manuscript_block_id: string; text: string }): readonly [string, number] =>
+      source.kind === "search" ? [text.replaceAll(source.text, () => source.replacement), text.split(source.text).length - 1] : [text, 0],
+    replacedAll: (_request: Replacement, _kept: readonly string[]): (() => void) => () => {},
     /** The state of the Editor Session, as the answer of an applied command has it. */
     sessionState: () => stateFor(undefined),
     stateOf: (id: string) => stateFor(id),
@@ -309,9 +321,9 @@ export function arrivalServer() {
      * `crates/storyos-server/src/undo_latest_author_action.rs`). It has a Proposal Revision, but the Undo of a
      * Rejection whose card cannot come back has none: then `back` gives "no_card".
      */
-    act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => unknown, prior = texts[current]!): string {
+    act(act: "tree" | "acceptance" | "plain" | "barrier" | "replace", back?: () => unknown, prior = texts[current]!): string {
       actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back },
-        ...act === "tree" || act === "barrier" ? {} : { chapter: current } });
+        ...act === "tree" || act === "barrier" || act === "replace" ? {} : { chapter: current } });
       return actions.at(-1)!.sequence;
     },
     /** Another tab does a command of the tree that the tree of this fake does not show. */
@@ -387,7 +399,7 @@ export function arrivalServer() {
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
-  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => unknown;
+  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier" | "replace"; back?: () => unknown;
     chapter?: string; candidate?: { operation: string; before: string } }[] = [];
   // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
   let lastAction = 0;
@@ -625,6 +637,14 @@ export function arrivalServer() {
       const back = action.back?.();
       if (current !== shown) server.moveSnapshot();
       const author_undo_frontier_sequence = actions.at(-1)?.sequence ?? null;
+      if (action.act === "replace") {
+        const { authoritative_revision: _none, authoritative_commit_id: _commit, ...effect } = undoFixture.effect;
+        server.moveBase(String((request.undo_latest_author_action_input as { editor_session_id?: string }).editor_session_id));
+        // Its commits are only in the receipt.
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          receipt: { ...undoFixture.receipt, ...back as object },
+          effect: { ...effect, author_undo_frontier_sequence, source_sequence: action.sequence } });
+      }
       if (action.act === "tree" || action.act === "plain") {
         const { authoritative_revision: _none, authoritative_commit_id: commit, ...effect } = undoFixture.effect;
         const tree = action.act === "tree";
@@ -929,6 +949,64 @@ export function arrivalServer() {
       treeRevision += 1;
       return jsonResponse({ ...updateVolumeFixture, receipt: { ...updateVolumeFixture.receipt, author_action_sequence },
         effect: { ...updateVolumeFixture.effect, volume_id: VOLUME, title, order: "1", tree_revision: String(treeRevision) } });
+    }
+    if (name === REPLACE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    const replaceKey = requestHeaders(init).get("idempotency-key") ?? "";
+    if (name === REPLACE && replaceReplies.has(replaceKey)) return jsonResponse(replaceReplies.get(replaceKey));
+    if (name === REPLACE && server.undoEdits) {
+      const request = (JSON.parse(String(init?.body)) as { replace_all_matches_input: Replacement }).replace_all_matches_input;
+      const { editor_session_id: own } = request;
+      const held = await server.candidateBlocks();
+      if (server.tooLarge !== undefined) {
+        return jsonResponse({ ...replaceFixture, project: { ...replaceFixture.project, open: open() },
+          effect: { kind: "refused", reason: "chapter_too_large", chapter_id: server.tooLarge },
+          receipt: { ...replaceFixture.receipt, result: "refused", author_action_sequence: null, authoritative_commit_ids: [], authoritative_revision_ids: [] } });
+      }
+      const before = Object.entries(texts);
+      const kept_block_ids: string[] = [];
+      let count = 0;
+      for (const [id, text] of before) {
+        const { blocks } = revisionOf(text);
+        const after = blocks.map((block) => {
+          const [text, matches] = server.replacedBlock(request, id, block);
+          if (matches > 0 && id === CHAPTER && held.includes(block.manuscript_block_id)) {
+            kept_block_ids.push(block.manuscript_block_id);
+            return block;
+          }
+          count += matches;
+          return { ...block, text };
+        });
+        if (paragraphsEqual(blocks, after)) continue;
+        texts[id] = { ...text, revision: uuidV7(crypto), body: after.map((block) => block.text).join("\n"),
+          blocks: after as NonNullable<Text["blocks"]> };
+      }
+      const { effect, receipt } = replaceFixture;
+      if (count === 0) {
+        return jsonResponse({ ...replaceFixture, project: { ...replaceFixture.project, open: open() },
+          effect: { kind: "no_effect", reason: "no_match_replaced", kept_block_ids },
+          receipt: { ...receipt, result: "no_effect", author_action_sequence: null, authoritative_commit_ids: [], authoritative_revision_ids: [] } });
+      }
+      const changed = before.filter(([id, text]) => text.revision !== texts[id]!.revision);
+      const back = server.replacedAll(request, kept_block_ids);
+      /** The records of the changed Chapters, in their order, from the Revisions `prior`. */
+      const heads = (prior: readonly string[]) => {
+        const revisions = changed.map(([id]) => texts[id]!.revision);
+        return { prior_heads: prior, resulting_heads: revisions, authoritative_revision_ids: revisions,
+          authoritative_commit_ids: revisions.map(() => uuidV7(crypto)) };
+      };
+      const author_action_sequence = server.act("replace", () => {
+        back();
+        const prior = changed.map(([id]) => texts[id]!.revision);
+        for (const [id, text] of changed) texts[id] = { ...text, revision: uuidV7(crypto) };
+        server.moveSnapshot();
+        return heads(prior);
+      });
+      snapshot = { id: uuidV7(crypto), position: author_action_sequence };
+      server.moveBase(own);
+      const reply = { ...replaceFixture, project: { ...replaceFixture.project, open: open() }, receipt: { ...receipt, ...heads(changed.map(([, text]) => text.revision)),
+        author_action_sequence }, effect: { ...effect, replaced_count: String(count), kept_block_ids, author_action_sequence, project_activity_position: snapshot.position } };
+      replaceReplies.set(replaceKey, reply);
+      return jsonResponse({ ...reply, editor_session_state: await stateFor(own) });
     }
     const expectedTree = () => (Object.values(JSON.parse(String(init?.body)) as object) as { expected_tree_revision?: string }[])
       .find((input) => input.expected_tree_revision !== undefined)!.expected_tree_revision;
@@ -1317,13 +1395,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     root = lastLoad.root;
     await expect.poll(() => root.querySelector("[data-save-state], .no-chapter-line")).not.toBeNull();
   };
-  /** The button of a Chapter in the tree. While the matches of a search hide the tree, the author cannot reach it. */
-  const button = (chapterId: string) => {
-    if (root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden) {
-      throw new Error("The matches of the search hide the tree");
-    }
-    return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
-  };
+  /** The button of a Chapter in the tree. */
+  const button = (chapterId: string) => root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
   const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
   const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");

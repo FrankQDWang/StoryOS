@@ -37,6 +37,7 @@ mod release1_proposal;
 mod release1_readable_export;
 mod release1_readable_export_query;
 mod release1_reject_proposal_operations;
+mod release1_replace_all_matches;
 mod release1_replacement_suggestion;
 mod release1_research_artifact;
 mod release1_research_source;
@@ -286,6 +287,12 @@ pub use release1_reject_proposal_operations::{
     RejectProposalOperationsEffect, RejectProposalOperationsRefusalReason,
     RejectProposalOperationsRequest, RejectProposalOperationsResponse, RejectionReceipt,
     RejectionReceiptResult,
+};
+pub use release1_replace_all_matches::{
+    REPLACE_ALL_MATCHES_DIGEST_PROFILE, REPLACE_ALL_MATCHES_METHOD, REPLACE_ALL_MATCHES_PATH,
+    REPLACE_ALL_MATCHES_REQUEST_SCHEMA_ID, REPLACE_ALL_MATCHES_RESPONSE_SCHEMA_ID,
+    ReplaceAllMatchesEffect, ReplaceAllMatchesNoEffectReason, ReplaceAllMatchesRefusalReason,
+    ReplaceAllMatchesRequest, ReplaceAllMatchesResponse,
 };
 pub use release1_replacement_suggestion::{
     CHOOSE_REPLACEMENT_PLACE_DIGEST_PROFILE, CHOOSE_REPLACEMENT_PLACE_METHOD,

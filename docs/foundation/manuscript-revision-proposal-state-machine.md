@@ -1270,6 +1270,7 @@ undo-allocation matrix is:
 | Undo result | Handler Receipt | Authoritative Commit | Author Action | Proposal effect |
 | --- | --- | ---: | ---: | --- |
 | compensate ordinary Direct Author Action | `DomainReceipt` | exactly 1 | exactly 1 Compensation | none |
+| compensate Replace All Matches | `DomainReceipt` | 1 for each changed Chapter | exactly 1 Compensation | none |
 | compensate ordinary author Proposal edit | `DomainReceipt` | 0 | exactly 1 Compensation | exact new Proposal Revision |
 | compensate withdrawal | `DomainReceipt` | 0 | exactly 1 Compensation | exact resolution/lifecycle event |
 | compensate rejection | `DomainReceipt` | 0 | exactly 1 Compensation | exact new Proposal Revision, or none when the Operations cannot open again |

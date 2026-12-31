@@ -20,7 +20,7 @@ The first author-visible StoryOS release capability: from a new or controlled Pr
 _Avoid_: Chat-only demo, AI-dependent editor, pre-seeded current-passage demo
 
 **Direct Author Action**:
-A deterministic, immediately visible change caused through the author's own editor input path against one exact authoritative target under direct manipulation, including manual paste. Bulk, cross-location, not-fully-previsible, Agent-, Tool-, MCP-, or extension-produced changes remain Proposal-gated even when an author click initiates them.
+A deterministic, immediately visible change caused through the author's own editor input path against one exact authoritative target under direct manipulation, including manual paste. Replace All Matches is the one Direct Author Action with many targets ([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)), also when the author presses it on a Replacement Suggestion ([ADR 0170](../adr/0170-keep-the-replacement-suggestion-of-the-assistant-as-its-stored-call.md)). Other bulk, cross-location, not-fully-previsible, Agent-, Tool-, MCP-, or extension-produced changes remain Proposal-gated even when an author click initiates them.
 _Avoid_: Author-triggered automation, silent bulk edit
 
 **Author Edit**:
@@ -56,5 +56,5 @@ The immediate author-facing editor view composed from one durable Server Snapsho
 _Avoid_: Optimistic authority, hidden pending state, network acknowledgement as domain truth
 
 **Arriving Chapter**:
-The Chapter that the author made, selected, or gets back with ⌘Z, on the page from that press until its editor is open, or until the page goes to another Chapter. The page shows it at once, a selected one from a copy in the memory of the tab. Its letters go into the Local Edit Journal at once ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
+The Chapter that the author made, selected, or gets back with ⌘Z, or the next one after a delete, on the page from that press until its editor is open, or until the page goes to another Chapter. The page shows it at once, a selected one from a copy in the memory of the tab. Its letters go into the Local Edit Journal at once ([ADR 0168](../adr/0168-put-the-letters-of-an-arriving-chapter-into-the-store-at-once.md)).
 _Avoid_: Current Chapter, provisional Chapter, preview Chapter

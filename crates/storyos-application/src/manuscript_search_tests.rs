@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::{
     MANUSCRIPT_SEARCH_PAGE_ITEM_LIMIT, MANUSCRIPT_SEARCH_PROJECTION_KIND,
     ManuscriptSearchBlockFact, ManuscriptSearchChapterFact, ManuscriptSearchCompleteness,
@@ -66,6 +68,7 @@ fn facts(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchFacts {
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-a")),
         chapters,
+        suggested_block_ids: HashSet::new(),
     }
 }
 
@@ -116,6 +119,7 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
                     end: 6,
                     before: whole("😀a"),
                     after: whole("b😀cx😀d"),
+                    open_suggestion: false,
                 },
                 ManuscriptSearchMatch {
                     chapter_id: ChapterId::new("chapter-a"),
@@ -124,6 +128,7 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
                     end: 13,
                     before: whole("😀ax😀b😀c"),
                     after: whole("d"),
+                    open_suggestion: false,
                 },
             ],
             page_count: 2,
@@ -217,18 +222,28 @@ async fn sides_of(text: &str, query: &str) -> Vec<(ManuscriptSearchSide, Manuscr
 }
 
 #[tokio::test]
-async fn match_in_a_long_block_shows_twenty_characters_on_each_side_with_cut_signs() {
-    let before = "前".repeat(5) + "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸";
-    let after = "子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒".to_owned() + &"后".repeat(5);
+async fn match_in_a_long_sentence_shows_two_hundred_characters_on_each_side_with_cut_signs() {
+    let before = "前".to_owned() + &"甲乙".repeat(100);
+    let after = "丙丁".repeat(100) + "后";
 
     let sides = sides_of(&format!("{before}星辰{after}"), "星辰").await;
 
     assert_eq!(
         sides,
-        vec![(
-            cut("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸"),
-            cut("子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒"),
-        )]
+        vec![(cut(&"甲乙".repeat(100)), cut(&"丙丁".repeat(100)))]
+    );
+}
+
+#[tokio::test]
+async fn match_shows_its_complete_sentence_and_each_sentence_that_it_is_in() {
+    let text = "江上有雾。　老人说：“星辰落了。”他没有抬头。";
+
+    assert_eq!(
+        (sides_of(text, "星辰").await, sides_of(text, "”他").await),
+        (
+            vec![(whole("老人说：“"), whole("落了。”"))],
+            vec![(whole("老人说：“星辰落了。"), whole("没有抬头。"))],
+        )
     );
 }
 
@@ -250,14 +265,14 @@ async fn match_at_the_start_or_the_end_of_a_block_has_an_empty_side_with_no_cut_
 
 #[tokio::test]
 async fn side_near_characters_of_more_than_one_utf16_unit_or_byte_keeps_whole_characters() {
-    let before = "a".repeat(3) + &"😀é".repeat(10);
-    let after = "漢😀".repeat(10) + "z";
+    let before = "a".repeat(3) + &"😀é".repeat(100);
+    let after = "漢😀".repeat(100) + "z";
 
     let sides = sides_of(&format!("{before}X{after}"), "X").await;
 
     assert_eq!(
         sides,
-        vec![(cut(&"😀é".repeat(10)), cut(&"漢😀".repeat(10)))]
+        vec![(cut(&"😀é".repeat(100)), cut(&"漢😀".repeat(100)))]
     );
 }
 
@@ -272,4 +287,40 @@ async fn two_matches_in_one_block_each_have_their_own_sides() {
             (whole("甲星辰乙"), whole("丙")),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_match_tells_whether_its_block_has_an_open_suggestion() {
+    let scope = owned_scope();
+    let chapters = vec![
+        chapter(
+            "chapter-a",
+            /*volume_order*/ 1,
+            /*chapter_order*/ 1,
+            "block-a",
+            "雨",
+        ),
+        chapter(
+            "chapter-b",
+            /*volume_order*/ 1,
+            /*chapter_order*/ 2,
+            "block-b",
+            "雨",
+        ),
+    ];
+    let reader = FixtureReader {
+        read: ready(ManuscriptSearchFacts {
+            suggested_block_ids: HashSet::from(["block-b".to_owned()]),
+            ..facts(chapters)
+        }),
+    };
+    let SearchManuscript::Ready(page) =
+        search_manuscript(&reader, &scope, &manuscript_request("雨"))
+            .await
+            .unwrap()
+    else {
+        panic!("the search is not ready");
+    };
+    let flags: Vec<bool> = page.items.iter().map(|item| item.open_suggestion).collect();
+    assert_eq!(flags, [false, true]);
 }

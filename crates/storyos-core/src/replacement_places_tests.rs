@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    PlaceChoice, PlaceReason, PlaceSide, ReplacementSuggestion, block_text_digest,
-    replacement_places, sentence_of,
+    PlaceChoice, PlaceReason, PlaceSide, ReplacementRule, ReplacementSuggestion, block_text_digest,
+    sentence_of,
 };
 use crate::ReadableChapter;
 use crate::propose_replacement::tests::{admitted, certain, chapters, judged};
@@ -34,9 +34,14 @@ fn choice(block_id: &str, text: &str, (pair, start): (usize, usize), change: boo
 
 /// Each place: its Block, its side, its reason, and whether the author chose the side.
 fn sides(present: &[ReadableChapter], choices: &[PlaceChoice]) -> Vec<String> {
-    (replacement_places(&suggestion(), choices, present).iter())
-        .map(|at| {
-            let block = &present[at.chapter].blocks[at.block];
+    let suggestion = suggestion();
+    let rule = ReplacementRule::new(&suggestion, choices);
+    (present.iter().flat_map(|chapter| &chapter.blocks))
+        .flat_map(|block| {
+            let places = rule.places(&block.block_id, &block.text);
+            places.into_iter().map(move |at| (block, at))
+        })
+        .map(|(block, at)| {
             let reason = match &at.reason {
                 Some(PlaceReason::Assistant(reason)) => reason,
                 Some(PlaceReason::LaterText) => "later",

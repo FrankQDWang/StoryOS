@@ -24,6 +24,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   updateChapter: Object.freeze({ method: "PATCH", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}", requestSchema: "storyos.command.update-chapter.request.v1" }),
   deleteChapter: Object.freeze({ method: "DELETE", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}", requestSchema: "storyos.command.delete-chapter.request.v1" }),
   restoreManuscriptObject: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations", requestSchema: "storyos.command.restore-manuscript-object.request.v1" }),
+  replaceAllMatches: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/replacements", requestSchema: "storyos.command.replace-all-matches.request.v1" }),
   setCurrentChapter: Object.freeze({ method: "PUT", routeTemplate: "/api/v1/projects/{project_id}/current-chapter", requestSchema: "storyos.command.set-current-chapter.request.v1" }),
   applyAuthorEdit: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edits", requestSchema: "storyos.command.apply-author-edit.request.v2" }),
   acceptProposal: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", requestSchema: "storyos.command.accept-proposal.request.v1" }),
@@ -426,6 +427,22 @@ export async function restoreManuscriptObject({ projectId, manuscriptObjectId, r
   if (typeof idempotencyKey !== "string") throw new TypeError("restoreManuscriptObject requires an idempotency key");
   const commandHeaders = { "idempotency-key": idempotencyKey };
   return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/objects/${encodeURIComponent(manuscriptObjectId)}/restorations`, body: request, commandHeaders });
+}
+
+export async function digestReplaceAllMatches(request, cryptoImpl = globalThis.crypto) {
+  if (!request || typeof request !== "object") throw new TypeError("digestReplaceAllMatches requires request");
+  const canonical = canonicalJson(request);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return { algorithm: "sha256", profile: "storyos.command.replaceAllMatches.jcs.v1", value_hex_lowercase: [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export async function replaceAllMatches({ projectId, request, idempotencyKey, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("replaceAllMatches requires projectId");
+  if (!request || typeof request !== "object") throw new TypeError("replaceAllMatches requires request");
+  if (typeof idempotencyKey !== "string") throw new TypeError("replaceAllMatches requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/replacements`, body: request, commandHeaders });
 }
 
 export async function digestSetCurrentChapter(request, cryptoImpl = globalThis.crypto) {

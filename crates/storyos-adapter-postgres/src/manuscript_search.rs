@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use crate::open_candidates::suggested_blocks;
 use crate::statement_cache::GenericClient;
 use storyos_application::{
     ChapterId, ManuscriptSearchBlockFact, ManuscriptSearchChapterFact, ManuscriptSearchFactExtent,
@@ -38,33 +41,39 @@ impl ManuscriptSearchReader for PostgresProjectReader {
             CanonicalSnapshotQuery::Missing => ManuscriptSearchRead::Missing,
             CanonicalSnapshotQuery::Expired => ManuscriptSearchRead::SnapshotExpired,
             CanonicalSnapshotQuery::Available(snapshot) => {
-                let chapters = match fact_extent {
-                    ManuscriptSearchFactExtent::AllChapters => {
-                        read_live_chapter_blocks(
-                            &transaction,
-                            scope,
-                            LiveChapterReadExtent::AllChapters,
-                        )
-                        .await?
+                let extent = match (fact_extent, current_chapter_id.as_ref()) {
+                    (
+                        ManuscriptSearchFactExtent::AllChapters
+                        | ManuscriptSearchFactExtent::AllChapterTexts,
+                        _,
+                    ) => Some(LiveChapterReadExtent::AllChapters),
+                    (ManuscriptSearchFactExtent::CurrentChapter, Some(chapter_id)) => {
+                        Some(LiveChapterReadExtent::CurrentChapter { chapter_id })
                     }
-                    ManuscriptSearchFactExtent::CurrentChapter => {
-                        match current_chapter_id.as_ref() {
-                            Some(chapter_id) => {
-                                read_live_chapter_blocks(
-                                    &transaction,
-                                    scope,
-                                    LiveChapterReadExtent::CurrentChapter { chapter_id },
-                                )
-                                .await?
-                            }
-                            None => Vec::new(),
+                    (ManuscriptSearchFactExtent::CurrentChapter, None) => None,
+                };
+                let suggestions = async {
+                    match fact_extent {
+                        ManuscriptSearchFactExtent::AllChapterTexts => Ok(HashSet::new()),
+                        ManuscriptSearchFactExtent::AllChapters
+                        | ManuscriptSearchFactExtent::CurrentChapter => {
+                            suggested_blocks(&transaction, scope).await
                         }
                     }
+                };
+                let (chapters, suggested_block_ids) = match extent {
+                    Some(extent) => tokio::join!(
+                        biased;
+                        read_live_chapter_blocks(&transaction, scope, extent),
+                        suggestions,
+                    ),
+                    None => (Ok(Vec::new()), Ok(HashSet::new())),
                 };
                 ManuscriptSearchRead::Ready(Box::new(ManuscriptSearchFacts {
                     snapshot,
                     current_chapter_id,
-                    chapters,
+                    chapters: chapters?,
+                    suggested_block_ids: suggested_block_ids.map_err(read_error)?,
                 }))
             }
         };

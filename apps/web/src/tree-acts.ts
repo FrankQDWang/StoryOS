@@ -1,13 +1,14 @@
-import type { CreateChapterPlacement, GetManuscriptTreeResponse }
+import type { CreateChapterPlacement, GetManuscriptTreeResponse, ReplaceAllMatchesRequest }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { TreeRequest } from "./tree-command.ts";
+import type { DecidedChange } from "./undone-decision.ts";
 
 export type Tree = GetManuscriptTreeResponse;
 export type TreeItem = "chapter" | "volume";
 
 /**
  * A command of the author on the manuscript tree: what the author saw at its target, and what the act makes of it. The
- * target of a create is the id of the new item, which the page makes.
+ * target of a create is the id of the new item, which the page makes. 全部替换 is in the same queue, and it changes no tree.
  */
 export type AuthorAct =
   | { kind: "rename"; item: TreeItem; target: string; before: string; after: string }
@@ -20,16 +21,30 @@ export type AuthorAct =
   | { kind: "restore"; item: TreeItem; target: string }
   | { kind: "create-chapter"; target: string; firstBlockId: string; volumeId: string;
     placement?: CreateChapterPlacement | undefined; title: string }
-  | { kind: "create-volume"; target: string; title: string };
+  | { kind: "create-volume"; target: string; title: string }
+  /** 全部替换 of a search, or 替换 of a card of the assistant. `text` is its change of the Chapter `target`, which the page shows. */
+  | { kind: "replace"; target: string; source: ReplacementSource; text: NonNullable<DecidedChange["text"]> }
+  /** 不换 on the card of the ToolCall `target`. */
+  | { kind: "refuse-replacement"; target: string }
+  /** The choice of the author for one place of a paragraph in the drawer of the card `target`. No ⌘Z takes it back. */
+  | { kind: "choose-place"; target: string; chapterId: string; blockId: string; digest: string; place: number; change: boolean };
 
+/** Where the old and the new words come from: the search of the author, or a card of the assistant. */
+export type ReplacementSource = ReplaceAllMatchesRequest["replace_all_matches_input"]["source"];
+
+export type ReplaceAct = Extract<AuthorAct, { kind: "replace" }>;
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
+/** True for a command on the manuscript tree. The others decide the replacement of words. */
+export const changesTree = (act: AuthorAct): boolean => act.kind !== "replace" && act.kind !== "refuse-replacement" && act.kind !== "choose-place";
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
 /**
  * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create or of a
- * restore leaves its Chapter, and the one of the delete of the open Chapter opens that one.
+ * restore leaves its Chapter, and the one of the delete of the open Chapter opens that one. The undo of 全部替换 opens none, but
+ * it changes the text of each Chapter.
  */
 export const leavesOf = (act: AuthorAct, openChapterId: string | undefined): string | true | undefined =>
-  act.kind === "create-chapter" || act.kind === "restore" && act.item === "chapter" ? act.target : act.kind === "delete" && act.target === openChapterId ? true : undefined;
+  act.kind === "create-chapter" || act.kind === "restore" && act.item === "chapter" ? act.target
+    : act.kind === "replace" || act.kind === "delete" && act.target === openChapterId ? true : undefined;
 /** True when `act` names the item that `create` makes. */
 export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
   || act.kind === "move" && act.of === target
@@ -46,7 +61,8 @@ interface Kind<Act> {
   done(tree: Tree, act: Act): boolean;
   /** True when the target still is as the author saw it. */
   fits(tree: Tree, act: Act): boolean;
-  request(tree: Tree, act: Act): TreeRequest;
+  /** `session` is the Editor Session of the page. */
+  request(tree: Tree, act: Act, session: string): TreeRequest;
   /** What ⌘Z of the act shows. `from` is the tree that the author saw at its press. `undefined`: that tree does not tell it. */
   undone(from: Tree, act: Act): TreeChange | undefined;
 }
@@ -113,6 +129,13 @@ const putBack = <Each extends Row>(tree: Tree, rows: readonly Each[], row: Each)
 
 /** The Volume that has the Chapter `id`. */
 const volumeOf = (tree: Tree, id: string) => tree.volumes.find(({ chapters }) => chapters.some((chapter) => chapter.chapter_id === id));
+export const hasChapter = (tree: Tree | undefined, id: string): boolean => tree !== undefined && volumeOf(tree, id) !== undefined;
+/** The Chapter that the Server opens after the delete of `id`, in the order of `from`: the next one in `left`, or else the one before it. `undefined`: `from` does not have `id`. */
+export const nextAfterDelete = (from: Tree, id: string, left: Tree): string | undefined => {
+  const ids = from.volumes.flatMap(({ chapters }) => chapters.map((chapter) => chapter.chapter_id)).filter((each) => each === id || hasChapter(left, each));
+  const at = ids.indexOf(id);
+  return at < 0 ? undefined : ids[at + 1] ?? ids[at - 1];
+};
 /** `tree` with the Chapter `id` out of its Volume and in the Volume `volumeId`, whose rows `put` gives. */
 const moved = (tree: Tree, id: string, volumeId: string, put: (rows: readonly Chapter[], row: Chapter) => Chapter[]): Tree => {
   const row = volumeOf(tree, id)!.chapters.find((chapter) => chapter.chapter_id === id)!;
@@ -274,6 +297,27 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     fits: () => true,
     request: (tree, { target, title }) => ({ ...base(tree), kind: "create-volume", volumeId: target, title }),
     undone: (_from, { target }) => (tree) => chaptersOf(tree, target)?.length === 0 ? takenOut(tree, { item: "volume", target }) : tree,
+  },
+  replace: {
+    apply: (tree) => tree,
+    done: () => false,
+    fits: () => true,
+    request: (tree, { source }, editorSessionId) => ({ ...base(tree), kind: "replace", editorSessionId, source }),
+    undone: () => (tree) => tree,
+  },
+  "refuse-replacement": {
+    apply: (tree) => tree,
+    done: () => false,
+    fits: () => true,
+    request: (tree, { target }) => ({ ...base(tree), kind: "refuse-replacement", toolCallId: target }),
+    undone: () => (tree) => tree,
+  },
+  "choose-place": {
+    apply: (tree) => tree,
+    done: () => false,
+    fits: () => true,
+    request: (tree, { target, kind, ...place }) => ({ ...base(tree), ...place, kind, toolCallId: target }),
+    undone: () => undefined,
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];

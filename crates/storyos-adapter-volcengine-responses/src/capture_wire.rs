@@ -68,7 +68,9 @@ two entries with the same title: the line with \"author_part\": true is the entr
 Do not record a fact that an entry already holds, unless the input changes it. When the input is \
 against an entry of the author, give a conflict item with the id of the entry and a reason of \
 one line. Do not record the fact as an observation that corrects the entry. An entry of the \
-author has the origin {author} in the result of read_memory_entry. The section Chapter list has each \
+author has the origin {author} in the result of read_memory_entry. An entry with \
+\"author_edited\": true in the section Memory index has a text of the author too: give a conflict item \
+for it by the same rule. The section Chapter list has each \
 Chapter of the manuscript in its order, with its number, its length in characters, and its \
 title. The section Deleted Memory entries lists entries that the author deleted: they are \
 examples of content that the author does not want. A deleted entry with \"author_part\": true was the entry of the author for a character. It \

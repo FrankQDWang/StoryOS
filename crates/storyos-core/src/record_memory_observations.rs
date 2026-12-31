@@ -202,7 +202,7 @@ pub enum ObservationRefusal {
     TooLong {
         position: usize,
     },
-    /// A conflict names a number that is not a current entry of the author.
+    /// A conflict names a number that is not a current entry with a text of the author.
     ConflictEntryUnavailable {
         position: usize,
     },
@@ -237,8 +237,10 @@ impl ObservationRefusal {
                  entry and a reason of one line"
             ),
             Self::ConflictEntryUnavailable { position } => format!(
-                "the conflict {position} names no current entry of the author. An entry of the \
-                 author has the origin author_request in the result of read_memory_entry"
+                "the conflict {position} names no current entry with a text of the author. An entry \
+                 of the author has the origin author_request in the result of read_memory_entry. An \
+                 entry with \"author_edited\": true in the section Memory index has a text of the \
+                 author too"
             ),
             Self::ReasonTooLong { position } => format!(
                 "the reason of the conflict {position} is too long. A reason has at most \

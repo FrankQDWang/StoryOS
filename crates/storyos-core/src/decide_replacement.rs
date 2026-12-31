@@ -5,8 +5,8 @@ use std::convert::Infallible;
 
 use crate::transition_outcome::reason_codes;
 use crate::{
-    PlaceChoice, PlaceSide, ReadableBlock, ReadableChapter, RecordedChoice, ReplacementCardState,
-    ReplacementSuggestion, TransitionOutcome, block_text_digest, match_number, replacement_places,
+    PlaceChoice, PlaceSide, RecordedChoice, ReplacementCardState, ReplacementRule,
+    ReplacementSuggestion, TransitionOutcome, block_text_digest, match_number,
 };
 
 /// The suggestion does not wait for this decision: the author decided it, or its Run is not the
@@ -36,6 +36,18 @@ pub struct DecidedSuggestion<'a> {
     pub state: &'a ReplacementCardState,
     /// The Run of the suggestion is the newest version of its turn.
     pub newest_version: bool,
+}
+
+impl DecidedSuggestion<'_> {
+    /// A press can change a place: the suggestion waits, or the last press left some paragraphs.
+    pub fn can_replace(&self) -> bool {
+        self.newest_version
+            && match self.state {
+                ReplacementCardState::Waiting => true,
+                ReplacementCardState::Refused => false,
+                ReplacementCardState::Replaced { kept_block_ids, .. } => !kept_block_ids.is_empty(),
+            }
+    }
 }
 
 /// A refusal of a suggestion that waits.
@@ -75,14 +87,7 @@ pub type ChooseReplacementPlaceResult = TransitionOutcome<
 pub fn choose_replacement_place(
     command: &ChooseReplacementPlace<'_>,
 ) -> ChooseReplacementPlaceResult {
-    let open = match command.decided.state {
-        ReplacementCardState::Waiting => true,
-        ReplacementCardState::Refused => false,
-        ReplacementCardState::Replaced { kept_block_ids, .. } => {
-            kept_block_ids.iter().any(|id| id == command.block_id)
-        }
-    };
-    if !open || !command.decided.newest_version {
+    if !command.decided.newest_version || !command.decided.state.is_open(command.block_id) {
         return TransitionOutcome::Refused(ReplacementDecisionRefusal::SuggestionClosed);
     }
     let conflict = TransitionOutcome::Conflicted(ChooseReplacementPlaceConflict::TextChanged);
@@ -92,20 +97,10 @@ pub fn choose_replacement_place(
     if block_text_digest(text) != command.text_digest {
         return conflict;
     }
-    let block = [ReadableChapter {
-        chapter_id: String::new(),
-        title: String::new(),
-        revision_id: String::new(),
-        blocks: vec![ReadableBlock {
-            block_id: command.block_id.to_owned(),
-            text: text.to_owned(),
-        }],
-    }];
-    let choices: Vec<PlaceChoice> = (command.choices.iter())
-        .map(|recorded| recorded.choice.clone())
-        .collect();
-    let places = replacement_places(command.suggestion, &choices, &block);
-    let suggested = replacement_places(command.suggestion, &[], &block);
+    let choices = (command.choices.iter()).map(|recorded| &recorded.choice);
+    let places = |rule: ReplacementRule<'_>| rule.places(command.block_id, text);
+    let suggested = places(ReplacementRule::new(command.suggestion, []));
+    let places = places(ReplacementRule::new(command.suggestion, choices));
     let (Some(now), Some(suggested)) = (places.get(command.place), suggested.get(command.place))
     else {
         return conflict;

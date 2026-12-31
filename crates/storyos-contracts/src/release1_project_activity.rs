@@ -66,6 +66,7 @@ activity_kinds! {
     ChapterDeleted => ("chapter_deleted", "storyos.event.chapter-deleted.v1"),
     VolumeDeleted => ("volume_deleted", "storyos.event.volume-deleted.v1"),
     ManuscriptObjectRestored => ("manuscript_object_restored", "storyos.event.manuscript-object-restored.v1"),
+    ManuscriptTextReplaced => ("manuscript_text_replaced", "storyos.event.manuscript-text-replaced.v1"),
     ReplacementPlaceChosen => ("replacement_place_chosen", "storyos.event.replacement-place-chosen.v1"),
     HumanReadableManuscriptExportSettled => ("human_readable_manuscript_export_settled", "storyos.event.human-readable-manuscript-export-settled.v1"),
     ProjectExportSettled => ("project_export_settled", "storyos.event.project-export-settled.v1"),

@@ -11,6 +11,7 @@ import {
 } from "./manuscript-editor-harness.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, REVISION } from "./scenario.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 // The card of selected text (docs/design/ui-standards.md, "Manuscript"). The composer is a test port here: the send
 // of the composer has its own tests (selection-card-send).
@@ -281,9 +282,9 @@ it.each([[1440, 860], [1000, 700]])("keeps the card in a window of %i × %i px w
     // The list has its own limit: four rows and a half, so that a cut row shows that more follow.
     expect({ inside: box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
       scrolls: list.scrollHeight > list.clientHeight, limit: list.clientHeight <= 135,
-      edge: list.classList.contains("soft-edge"),
+      ...await softEdgeOf(list),
       field: field().getBoundingClientRect().bottom <= box.bottom })
-      .toEqual({ inside: true, scrolls: true, limit: true, edge: true, field: true });
+      .toEqual({ inside: true, scrolls: true, limit: true, ...SOFT_EDGE, field: true });
   });
 
 /** Fills the draft of the composer with references to another Chapter text. */

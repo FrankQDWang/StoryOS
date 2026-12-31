@@ -4,10 +4,10 @@
 //! before it, and with the reason and the source of the flag.
 
 use crate::{
-    AdmittedOperation, MEMORY_DESCRIPTION_MAX_CHARS, MemoryEntryOrigin, MemoryObservation,
-    MemoryOperationCandidate, MemoryOperationRefusal, MemorySourceReference, MemoryVersionWrite,
-    MemoryWriteAction, MemoryWriteRefusal, ObservationCandidate, ObservationRefusal, PassConflict,
-    PassMemoryEntry, PassObservation,
+    AdmittedOperation, MEMORY_DESCRIPTION_MAX_CHARS, MemoryObservation, MemoryOperationCandidate,
+    MemoryOperationRefusal, MemorySourceReference, MemoryVersionWrite, MemoryWriteAction,
+    MemoryWriteRefusal, ObservationCandidate, ObservationRefusal, PassConflict, PassMemoryEntry,
+    PassObservation,
 };
 
 /// The reason of a flag as one line with no space at its ends, or `None` when it is empty or has
@@ -59,7 +59,7 @@ pub struct MemoryConflictFlag {
 
 /// The decision of one `flag_conflict` operation after the checks of the list. The operation has
 /// an entry, a reason, and one or more observations, and no other value. The entry must be current
-/// and must have the origin `author_request`. The reason is one line, and it obeys the limit of a
+/// and must have a text of the author. The reason is one line, and it obeys the limit of a
 /// description.
 pub(crate) fn decide_flag(
     candidate: &MemoryOperationCandidate,
@@ -96,7 +96,7 @@ pub(crate) fn decide_flag(
         .iter()
         .find(|entry| i64::try_from(entry.entry.number).is_ok_and(|current| current == number))
         .ok_or(MemoryOperationRefusal::Write(MemoryWriteRefusal::NotFound))?;
-    if entry.origin != MemoryEntryOrigin::AuthorRequest {
+    if !entry.has_author_text() {
         return Err(MemoryOperationRefusal::FlagNeedsAuthorEntry);
     }
     if reason.chars().count() > MEMORY_DESCRIPTION_MAX_CHARS {
@@ -143,9 +143,9 @@ pub(crate) fn host_flags(
     let mut current = current.to_vec();
     let mut flags = Vec::new();
     for conflict in conflicts {
-        let Some(entry) = current.iter_mut().find(|entry| {
-            entry.entry.number == conflict.entry && entry.origin == MemoryEntryOrigin::AuthorRequest
-        }) else {
+        let Some(entry) = (current.iter_mut())
+            .find(|entry| entry.entry.number == conflict.entry && entry.has_author_text())
+        else {
             continue;
         };
         let flag = MemoryConflictFlag {

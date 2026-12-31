@@ -25,6 +25,7 @@ export function removeAddressParameter(name: "conversation" | "chapter"): void {
 export function WritingWorkspace({
   tree,
   editor,
+  drawer,
   assistant,
   onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener, onRequestRecord,
 }: {
@@ -37,6 +38,8 @@ export function WritingWorkspace({
   onConversationOpener?: (open: ConversationOpener | undefined) => void;
   tree: ReactNode;
   editor: ReactNode;
+  /** The open `ManuscriptDrawer`. */
+  drawer?: ReactNode;
   assistant?: AssistantContext;
   onNavigateProposal?: (destination: ProposalFocus) => void;
   onOpenedProposal?: (locator: ProposalLocator, state: string) => void;
@@ -76,6 +79,7 @@ export function WritingWorkspace({
       <ColumnDividers workspace={workspace} collapsed={collapsed} />
       <aside className="tree-panel">{tree}</aside>
       <section className="editor-panel">{editor}</section>
+      {drawer}
       <WritingAssistantPanel
         key={assistant === undefined ? "unbound" : `${assistant.scope.owner_user_id}:${assistant.scope.project_id}`}
         collapsed={collapsed}

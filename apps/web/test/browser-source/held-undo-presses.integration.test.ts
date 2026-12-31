@@ -447,7 +447,8 @@ it("does the presses in their Chapter, and then opens the Chapter that the autho
 const resultWaits = async (workspace: Workspace, name: string) => {
   await searchManuscriptFor(document, "Beta");
   workspace.server.hold(name);
-  await click('[data-search-query="Beta"] [data-search-match]');
+  await click('[data-search-query="Beta"] [data-search-each]');
+  await click("[data-search-match]");
   await held(workspace, name);
   (document.activeElement as HTMLElement).blur();
 };
