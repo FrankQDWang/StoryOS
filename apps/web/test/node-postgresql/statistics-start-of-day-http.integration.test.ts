@@ -65,9 +65,11 @@ test("getStatistics gives the count of the manuscript at each earlier instant, a
   const created = await act("a new Chapter", create);
   await act("the Undo of the new Chapter", () => undo(created));
   await act("a new title and place", rename);
+  await open(second, first);
+  await act("a text after the new place", () => save(second, 0, 0, "夜"));
 
   assert.deepEqual(noted.map((instant) => instant.count),
-    ["0", "0", "6", "11", "9", "3", "9", "3", "9", "3", "9", "9", "9", "9"]);
+    ["0", "0", "6", "11", "9", "3", "9", "3", "9", "3", "9", "9", "9", "9", "10"]);
   const read = await Promise.all(noted.map(async ({ act, at }) => ({ act, at,
     count: (await client.getStatistics({ ...call, startOfDay: String(at) })).character_count_at_start_of_day })));
   assert.deepEqual(read, noted);
