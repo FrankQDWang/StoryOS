@@ -1,0 +1,21 @@
+[
+  {
+    "receipt_id": "01a2cc18-2094-7463-a6c5-82f0b396547c",
+    "command_kind": "replaceAllMatches",
+    "result_kind": "authoritative_applied",
+    "result_payload": {
+      "pair_counts": [
+        29,
+        5,
+        8
+      ],
+      "tool_call_id": "01a2cc13-655f-7cb2-9744-7ec9367245b7",
+      "kept_block_ids": [
+        "018f0000-0000-7001-8000-fda10bfd0083",
+        "018f0000-0000-7001-8000-fda10bfd0032"
+      ],
+      "replaced_count": "42"
+    },
+    "created_at": "2026-12-31T12:34:23.020799+00:00"
+  }
+]

@@ -1,0 +1,298 @@
+[
+  {
+    "at": "2026-12-31T12:26:58.28596+00:00",
+    "kind": "run",
+    "ref": "01a2cc11-5759-7f20-ae3e-f4292c3791c0",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:26:58.326304+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-5793-7dc1-acfc-501aca3bd313",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc11-5759-7f20-ae3e-f4292c3791c0"
+  },
+  {
+    "at": "2026-12-31T12:27:04.058292+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-6df5-7073-b370-55da8892167a",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc11-5759-7f20-ae3e-f4292c3791c0"
+  },
+  {
+    "at": "2026-12-31T12:27:08.537382+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-7f72-78c0-b512-ec89949aa29b",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2cc11-5759-7f20-ae3e-f4292c3791c0"
+  },
+  {
+    "at": "2026-12-31T12:27:14.572511+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-9707-7313-962e-ebe095b6a56e",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2cc11-5759-7f20-ae3e-f4292c3791c0"
+  },
+  {
+    "at": "2026-12-31T12:27:18.439849+00:00",
+    "kind": "run",
+    "ref": "01a2cc11-a61e-78a2-83e7-f54064c3304b",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:27:18.455604+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-a636-7483-9786-32238a15d666",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc11-a61e-78a2-83e7-f54064c3304b"
+  },
+  {
+    "at": "2026-12-31T12:27:24.47727+00:00",
+    "kind": "model",
+    "ref": "01a2cc11-bdb6-7220-ac1f-e3d00f94e829",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc11-a61e-78a2-83e7-f54064c3304b"
+  },
+  {
+    "at": "2026-12-31T12:28:09.37613+00:00",
+    "kind": "model",
+    "ref": "01a2cc12-6d1b-7442-8185-f9e4ee1bff67",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2cc11-a61e-78a2-83e7-f54064c3304b"
+  },
+  {
+    "at": "2026-12-31T12:28:52.829706+00:00",
+    "kind": "model",
+    "ref": "01a2cc13-16d6-7921-8caa-535f4e0b8506",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2cc11-a61e-78a2-83e7-f54064c3304b"
+  },
+  {
+    "at": "2026-12-31T12:29:13.010539+00:00",
+    "kind": "model",
+    "ref": "01a2cc13-65ac-7cd0-8486-70f11339b465",
+    "role": "decision",
+    "position": 4,
+    "run": "01a2cc11-a61e-78a2-83e7-f54064c3304b"
+  },
+  {
+    "at": "2026-12-31T12:29:18.381684+00:00",
+    "kind": "run",
+    "ref": "01a2cc13-7aa6-7ba1-b833-394eba6c72b8",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:29:18.395609+00:00",
+    "kind": "model",
+    "ref": "01a2cc13-7aba-7680-b8f8-76205c4494ed",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc13-7aa6-7ba1-b833-394eba6c72b8"
+  },
+  {
+    "at": "2026-12-31T12:29:22.813393+00:00",
+    "kind": "model",
+    "ref": "01a2cc13-8bfa-7672-b633-5261b6f8b08a",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc13-7aa6-7ba1-b833-394eba6c72b8"
+  },
+  {
+    "at": "2026-12-31T12:29:46.551726+00:00",
+    "kind": "model",
+    "ref": "01a2cc13-e8b3-7cd2-a10b-b09325e613c1",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2cc13-7aa6-7ba1-b833-394eba6c72b8"
+  },
+  {
+    "at": "2026-12-31T12:30:58.662505+00:00",
+    "kind": "model",
+    "ref": "01a2cc15-025f-7303-9cb3-313158e695aa",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2cc13-7aa6-7ba1-b833-394eba6c72b8"
+  },
+  {
+    "at": "2026-12-31T12:31:08.131365+00:00",
+    "kind": "run",
+    "ref": "01a2cc15-275b-7712-a985-057acbf6303c",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:31:08.14957+00:00",
+    "kind": "model",
+    "ref": "01a2cc15-2774-7a91-bc23-29b5853bfe9c",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc15-275b-7712-a985-057acbf6303c"
+  },
+  {
+    "at": "2026-12-31T12:31:16.362362+00:00",
+    "kind": "model",
+    "ref": "01a2cc15-4785-7953-9445-f28bf1dbfaae",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc15-275b-7712-a985-057acbf6303c"
+  },
+  {
+    "at": "2026-12-31T12:31:48.446113+00:00",
+    "kind": "model",
+    "ref": "01a2cc15-c4d9-7ea2-94b3-8f10bb85af82",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2cc15-275b-7712-a985-057acbf6303c"
+  },
+  {
+    "at": "2026-12-31T12:32:19.451766+00:00",
+    "kind": "model",
+    "ref": "01a2cc16-3df5-7d91-b0c6-51c94980a547",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2cc15-275b-7712-a985-057acbf6303c"
+  },
+  {
+    "at": "2026-12-31T12:32:24.155514+00:00",
+    "kind": "run",
+    "ref": "01a2cc16-5053-7e30-a7ad-51eda25ed360",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:32:24.173687+00:00",
+    "kind": "model",
+    "ref": "01a2cc16-506c-7643-9b16-8909033585f2",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc16-5053-7e30-a7ad-51eda25ed360"
+  },
+  {
+    "at": "2026-12-31T12:32:33.277834+00:00",
+    "kind": "model",
+    "ref": "01a2cc16-73fa-75b0-a1a3-142e493ef72e",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc16-5053-7e30-a7ad-51eda25ed360"
+  },
+  {
+    "at": "2026-12-31T12:34:45.078994+00:00",
+    "kind": "run",
+    "ref": "01a2cc18-76c9-7760-bafb-96b8c63682f2",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:34:45.100911+00:00",
+    "kind": "model",
+    "ref": "01a2cc18-76eb-77b2-96ab-c313a45129cb",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc18-76c9-7760-bafb-96b8c63682f2"
+  },
+  {
+    "at": "2026-12-31T12:35:09.177439+00:00",
+    "kind": "model",
+    "ref": "01a2cc18-d4f2-7bf0-86f8-5f1ee46142cc",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc18-76c9-7760-bafb-96b8c63682f2"
+  },
+  {
+    "at": "2026-12-31T12:35:14.384662+00:00",
+    "kind": "run",
+    "ref": "01a2cc18-e94a-7721-b586-5cda38bcb9c1",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-31T12:35:14.401931+00:00",
+    "kind": "model",
+    "ref": "01a2cc18-e95f-71b2-9301-dd3a4175ea56",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:24.732627+00:00",
+    "kind": "exa",
+    "ref": "01a2cc19-11a2-7ca2-b620-54dc1b5a9ef2",
+    "role": "web_search",
+    "position": 0,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:27.030424+00:00",
+    "kind": "exa",
+    "ref": "01a2cc19-11a3-73b1-b6d5-80ac238d9385",
+    "role": "web_search",
+    "position": 0,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:29.546384+00:00",
+    "kind": "exa",
+    "ref": "01a2cc19-11a4-7f93-93d6-a8996f3bf635",
+    "role": "web_search",
+    "position": 0,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:32.417178+00:00",
+    "kind": "model",
+    "ref": "01a2cc19-2fb8-73a0-bc8c-4f482f177eb8",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:47.3303+00:00",
+    "kind": "exa",
+    "ref": "01a2cc19-69e3-7a33-a0e6-a58614ca005f",
+    "role": "web_search",
+    "position": 1,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:35:50.683348+00:00",
+    "kind": "model",
+    "ref": "01a2cc19-770e-7da1-ac7f-2ee77715e0b7",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:36:52.052485+00:00",
+    "kind": "model",
+    "ref": "01a2cc1a-66c8-7671-81dc-714f17ffdf7f",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  },
+  {
+    "at": "2026-12-31T12:36:57.623449+00:00",
+    "kind": "model",
+    "ref": "01a2cc1a-7c8c-7443-a56a-b129c49d926f",
+    "role": "decision",
+    "position": 4,
+    "run": "01a2cc18-e94a-7721-b586-5cda38bcb9c1"
+  }
+]
