@@ -14,3 +14,11 @@
 .replacement-card .replacement-foot .replacement-press:hover:not(:disabled) { background: var(--fill-strong); }
 .replacement-card .replacement-foot .replacement-each { height: auto; margin-right: auto; padding: 0; border-radius: 0; color: var(--ink-soft); font-size: var(--text-12); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; }
 .replacement-card:is([data-replacement-state="newer_card"], [data-replacement-state="newer_version"]) :is(ins, ul, p) { color: var(--faint); }
+.replacement-card[data-replacement-ended] { display: flex; flex-wrap: wrap; align-items: center; }
+.replacement-card[data-replacement-ended] > ul { flex: 1 0 100%; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.replacement-card[data-replacement-ended] > p { flex: 1; padding: 13px 15px; }
+.replacement-card[data-replacement-state="replaced"] > p { color: var(--ink-soft); }
+.replacement-card[data-replacement-ended] > .replacement-foot { border: 0; }
+.replacement-card[data-replacement-ended] > .replacement-foot button { background: var(--fill); }
+.replacement-card[data-replacement-ended] > .replacement-foot button:hover { background: var(--fill-strong); }
+.replacement-card .replacement-foot button:disabled { color: var(--faint); cursor: default; }

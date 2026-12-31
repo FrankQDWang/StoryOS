@@ -34,6 +34,9 @@ it("shows each name with its count, and one press changes each Chapter", async (
   await expect.poll(() => [seen(workspace), serverText(workspace), workspace.server.texts[CHAPTER_B]!.body])
     .toEqual([[CHANGED, DONE, DONE_CONTROLS], CHANGED, "林晚和小舟。"]);
   expect(rows()).toEqual(["林舟林晚2 处", "小舟小晚1 处"]);
+  // The line stands in the foot, with 撤销 at the right.
+  const [sentence, back] = ["p", "[data-replacement-undo]"].map((part) => element(`[data-replacement-card] ${part}`)!.getBoundingClientRect());
+  expect([sentence!.top + sentence!.height / 2 - back!.top - back!.height / 2, sentence!.right <= back!.left]).toEqual([0, true]);
   await rests(workspace);
 });
 

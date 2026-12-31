@@ -293,7 +293,7 @@ impl Card {
     }
 }
 
-/// Cases 12 and 16: 不换 is one act, and ⌘Z opens the card again with each choice of the author.
+/// Cases 12, 15, and 24: 不换 is one act, and ⌘Z opens the card again with each choice of the author.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_refusal_and_its_undo_keep_the_choices() {
@@ -356,7 +356,7 @@ async fn a_refusal_and_its_undo_keep_the_choices() {
     assert_eq!(card.choose(BOAT, 0, true).await, "closed");
 }
 
-/// Cases 2, 12, 15, and 17: a press changes the places that change and leaves a paragraph with an open
+/// Cases 2, 11, and 12: a press changes the places that change and leaves a paragraph with an open
 /// suggestion. The card then has only that paragraph, and the next press ends it. Each ⌘Z takes one
 /// press back.
 #[tokio::test]
@@ -396,7 +396,7 @@ async fn a_press_in_two_parts_and_the_undo_of_each_part() {
     assert_eq!(card.places(&card.source()).await, before);
 }
 
-/// Case 11: a result and a choice are for the exact text of the paragraph. A later text makes its places
+/// Case 8: a result and a choice are for the exact text of the paragraph. A later text makes its places
 /// undecided, and the earlier text gives the results back.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

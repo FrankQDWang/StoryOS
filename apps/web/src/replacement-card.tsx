@@ -79,7 +79,8 @@ export function ReplacementCard({ result, closed }: { result: ReplacementResult;
   useEffect(() => lists ? () => { closes?.(id); } : undefined, [closes, id, lists]);
   const change = now?.change ?? sum(result.counts);
   const off = waits || host?.waits === true || now === undefined || change === 0 || allHeld;
-  return <div className="replacement-card" data-replacement-card={id} data-replacement-state={closed ?? state}
+  // With no place to look at, the line stands in the foot beside 撤销.
+  return <div className="replacement-card" data-replacement-card={id} data-replacement-state={closed ?? state} data-replacement-ended={lists || line === "" ? undefined : ""}
     onPointerEnter={() => { if (open) cards?.comes(id); }} onFocus={() => { if (open) cards?.comes(id); }}>
     <ul>
       {result.pairs.map((pair, index) => <li key={index}>

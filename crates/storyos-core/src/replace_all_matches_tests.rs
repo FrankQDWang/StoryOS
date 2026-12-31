@@ -278,7 +278,7 @@ fn counts_and_texts(result: ReplaceAllMatchesResult) -> (Vec<u64>, Vec<String>) 
 }
 
 /// Case 2: a press changes the places of each name that change, and it counts each name. A place that
-/// stays and a place with no side keep their text. Case 11: the choices of the author come first.
+/// stays and a place with no side keep their text. Case 9: the choices of the author come first.
 #[test]
 fn a_press_of_a_suggestion_changes_only_the_places_that_change() {
     let manuscript: [&[ManuscriptBlock]; 1] =
@@ -314,7 +314,7 @@ fn a_press_of_a_suggestion_changes_only_the_places_that_change() {
     );
 }
 
-/// Case 15: a paragraph with an open suggestion stays, and the next press changes only the paragraphs
+/// Case 11: a paragraph with an open suggestion stays, and the next press changes only the paragraphs
 /// that the last press left, also when an old name is in a new paragraph.
 #[test]
 fn the_next_press_changes_only_the_paragraphs_that_stayed() {
@@ -340,7 +340,7 @@ fn the_next_press_changes_only_the_paragraphs_that_stayed() {
     );
 }
 
-/// Case 17: a refused suggestion, a complete one, and one of an earlier version of the turn change no
+/// Case 15: a refused suggestion, a complete one, and one of an earlier version of the turn change no
 /// text.
 #[test]
 fn a_closed_suggestion_refuses_the_press() {
