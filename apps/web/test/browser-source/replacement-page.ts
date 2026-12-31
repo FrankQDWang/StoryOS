@@ -24,7 +24,7 @@ const JUDGED = new Map<string, Pick<ReplacementPlaceInspect, "side" | "reason">>
   [`${TEXT_B}:3`, { side: "unsure", reason: { kind: "assistant", text: "都说得通" } }]]);
 
 /** A digest of the form of the contract. */
-const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
+export const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
 const BLOCK_B = "018f0000-0000-7001-8000-0000002744b1";
 type State = ReadReplacementPlacesResponse["state"];
 /** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, and `text` is the one of Chapter A. */

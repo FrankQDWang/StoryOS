@@ -50,10 +50,18 @@ export function beforeChange(blocks: Blocks, { text }: DecidedChange): Manuscrip
 /** A change that shows in no text and in no card of a candidate: 不换 on a replacement of the assistant. */
 export const NO_CHANGE: DecidedChange = { cards: [] };
 
-/** The change of `search` to `replacement` in each of `blocks`, apart from the ones that `keeps` names. */
-export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean): NonNullable<DecidedChange["text"]> {
-  const before = blocks.filter((block) => block.text.includes(search) && !keeps(block.manuscript_block_id));
-  return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
+/** The change of `search` to `replacement` in each of `blocks`, apart from the ones that `keeps` names and from the matches that `stays` names. */
+export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean,
+  stays: (block: ManuscriptParagraph) => (at: number) => boolean): NonNullable<DecidedChange["text"]> {
+  const [before, after]: [ManuscriptParagraph[], ManuscriptParagraph[]] = [[], []];
+  for (const block of blocks) {
+    const [first, ...rest] = block.text.split(search);
+    const kept = stays(block);
+    if (keeps(block.manuscript_block_id) || rest.every((_part, at) => kept(at))) continue;
+    before.push(block);
+    after.push({ ...block, text: rest.reduce((text, part, at) => `${text}${kept(at) ? search : replacement}${part}`, first!) });
+  }
+  return { before, after };
 }
 
 /**

@@ -5,9 +5,11 @@ import { useManuscriptSearch } from "../../src/manuscript-search.tsx";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
-import { ONE, ROUTES, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
+import { ONE, ROUTES, SECOND, THIRD, cards, click, element, lostAnswer, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
+import { PLACES } from "./replacement-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
+import { named, rows, TEXT } from "./search-manuscript-page.ts";
 import { body, count, eachFrame, end, opens, redo, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
 // 全部替换 of the search (issue 2653). The paragraph `BLOCK` of Chapter A has the open suggestion of `start`.
@@ -16,24 +18,7 @@ useDecisionPage();
 vi.mock("../../src/manuscript-search.tsx", { spy: true });
 
 const DELETE = `DELETE ${P}/chapters/${CHAPTER}`;
-const TEXT = "Base\n林舟来了\nThird";
 const CHANGED = "Base\n林晚来了\nThird";
-/** Chapter A has a match in its second paragraph, and Chapter B two matches. The search reads the texts of the Server. */
-const named = (first = "Base", second = "林舟来了", other = "林舟和林舟") => (server: Server) => {
-  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: `${first}\n${second}\nThird`, blocks: [[BLOCK, first], [SECOND, second],
-    [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-  server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: other };
-  const open = (chapterId: string, blockId: string) => chapterId === CHAPTER && blockId === BLOCK && server.lists[CHAPTER] !== undefined;
-  Object.defineProperty(server, "search", { get: () => {
-    const query = server.searchQueries.at(-1)!;
-    return Object.entries(server.texts).flatMap(([id, { blocks, body: text }]) => (blocks ?? [{ manuscript_block_id: BLOCK, text }])
-      .flatMap((block) => [...block.text.matchAll(new RegExp(query, "g"))].map(({ index }) => searchMatch(id, block.manuscript_block_id,
-        index, index + query.length, { before_text: block.text.slice(0, index), after_text: block.text.slice(index + query.length),
-          open_suggestion: open(id, block.manuscript_block_id) }))));
-  } });
-};
-/** The matches of the open drawer. */
-const rows = () => [...document.querySelectorAll("[data-search-text]")].map((row) => row.textContent);
 const matches = () => Number(element("[data-search-outcome]")?.dataset.searchCount);
 const status = () => element("[data-search-status]")?.textContent;
 const drawer = () => element("[data-manuscript-drawer]");
@@ -68,7 +53,7 @@ it("shows the new words at each match before the act, and has its keys", async (
   await userEvent.keyboard("远{Enter}");
   // The paragraph with an open suggestion does not change.
   expect([all()!.disabled, rows()]).toEqual([false, ["林舟", "林舟林舟远来了", "林舟林舟远和林舟", "林舟和林舟林舟远"]]);
-  expect([...document.querySelectorAll("[data-search-text] del, [data-search-text] mark")].slice(0, 3).map((part) => part.localName))
+  expect([...document.querySelectorAll(".replacement-sentence del, .replacement-sentence mark")].slice(0, 3).map((part) => part.localName))
     .toEqual(["mark", "del", "mark"]);
   expect([drawer()?.querySelector("h2")?.textContent, drawer()?.querySelector("footer")?.textContent])
     .toEqual(["林舟 → 林舟远", "2 章，4 处全部替换"]);
@@ -132,7 +117,8 @@ it("changes the letters of a composition that is open at the press", async () =>
 });
 
 it("gives the count of the Server when the list does not have each match", async () => {
-  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; });
+  // Without the places, the page does not know the number.
+  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; server.routes.set(PLACES, lostAnswer); });
   await writes(workspace);
   workspace.server.hold(REPLACE);
   await press();

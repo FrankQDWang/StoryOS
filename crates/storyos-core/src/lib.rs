@@ -416,7 +416,8 @@ pub use replacement_card::{
 pub use replacement_pass::{PairMatch, ReplacementPair, pair_matches, with_places_replaced};
 pub use replacement_places::{
     JudgedBlock, PlaceChoice, PlaceReason, PlaceResult, PlaceSide, ReplacementPlace,
-    ReplacementRule, ReplacementSuggestion, SuggestedPair, block_text_digest, sentence_of,
+    ReplacementRule, ReplacementSuggestion, SearchChoice, SuggestedPair, block_text_digest,
+    search_choices, sentence_of,
 };
 pub use request_input::{
     REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,

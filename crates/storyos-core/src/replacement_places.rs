@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PairMatch, ReplacementPair, pair_matches};
+use crate::{PairMatch, RecordedChoice, ReplacementPair, last_choices, pair_matches};
 
 /// What happens to one place.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -181,6 +181,46 @@ impl ReplacementSuggestion {
             revision_ids: Vec::new(),
         }
     }
+}
+
+/// A choice of the author for one place of a search. The page keeps it until the search ends, so it comes
+/// with each read and with the press.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SearchChoice {
+    pub block_id: String,
+    pub text_digest: String,
+    /// The index of the place among the places of the Block.
+    pub place: usize,
+    pub change: bool,
+}
+
+/// The last choice for each place of the search of `pair`. `text_of` gives the present text of a Block. A
+/// choice for a place that this text does not have is no choice. One for an earlier text names only its
+/// Block, because the rule needs no more.
+pub fn search_choices<'a>(
+    pair: &ReplacementPair,
+    choices: &[SearchChoice],
+    text_of: impl Fn(&str) -> Option<&'a str>,
+) -> Vec<RecordedChoice> {
+    let recorded = |choice: &SearchChoice| {
+        let text = text_of(&choice.block_id)?;
+        let place = if block_text_digest(text) == choice.text_digest {
+            *pair_matches(text, std::slice::from_ref(pair)).get(choice.place)?
+        } else {
+            PairMatch { pair: 0, start: 0 }
+        };
+        Some(RecordedChoice {
+            choice: PlaceChoice {
+                block_id: choice.block_id.clone(),
+                text_digest: choice.text_digest.clone(),
+                place,
+                change: choice.change,
+            },
+            number: u32::try_from(choice.place + 1).ok()?,
+            suggested: PlaceSide::Change,
+        })
+    };
+    last_choices(choices.iter().filter_map(recorded).collect())
 }
 
 /// The complete sentence of `text` that has the bytes from `start` to `end`: its byte range. More

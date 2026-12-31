@@ -15,7 +15,8 @@ use crate::release1_replacement_suggestion::{
     RefuseReplacementEffect, RefuseReplacementInput, RefuseReplacementRequest,
     RefuseReplacementResponse, ReplacementBlockInspect, ReplacementChapterInspect,
     ReplacementDecisionRefusalReason, ReplacementPairInspect, ReplacementPlaceInspect,
-    ReplacementPlaceReason, ReplacementPlaceSide, ReplacementPlacesSource, ReplacementStateInspect,
+    ReplacementPlaceReason, ReplacementPlaceSide, ReplacementPlacesSource, ReplacementSearchChoice,
+    ReplacementStateInspect,
 };
 
 pub(super) const READ_REPLACEMENT_PLACES_ROW: OperationRow = OperationRow {
@@ -39,6 +40,7 @@ pub(super) const READ_REPLACEMENT_PLACES_ROW: OperationRow = OperationRow {
     typescript: &[
         ReplacementPairInspect::decl,
         ReplacementStateInspect::decl,
+        ReplacementSearchChoice::decl,
         ReplacementPlacesSource::decl,
         ReadReplacementPlacesRequest::decl,
         ReplacementPlaceSide::decl,
@@ -248,7 +250,14 @@ const TEXT_DIGEST: &str = "^sha256:[0-9a-f]{64}$";
 const REPLACEMENT_SOURCE: &[Patch] = &[
     Patch(
         UUID,
-        &["/$defs/ReplacementPlacesSource/oneOf/0/properties/tool_call_id"],
+        &[
+            "/$defs/ReplacementPlacesSource/oneOf/0/properties/tool_call_id",
+            "/$defs/ReplacementSearchChoice/properties/manuscript_block_id",
+        ],
+    ),
+    Patch(
+        Edit::Pattern(TEXT_DIGEST),
+        &["/$defs/ReplacementSearchChoice/properties/text_digest"],
     ),
     Patch(
         Edit::MinLength(1),

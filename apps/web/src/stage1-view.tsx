@@ -84,7 +84,7 @@ import { sessionWithState } from "./text-save.ts";
 import type { ReplaceAll } from "./replace-all.tsx";
 import { changeOf, type DecidedChange, replacedText, textWith } from "./undone-decision.ts";
 import { Replacements } from "./replacement-card.tsx";
-import { replacedPlaces } from "./replacement-view.ts";
+import { replacedPlaces, staysBy } from "./replacement-view.ts";
 import { useReplacements } from "./use-replacements.tsx";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
@@ -464,8 +464,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
       queue: props.authorQueue, acts: histories.acts,
       waits: textUnknown,
-      press: (text, replacement, ...ends) => {
-        editor.current?.replaceAll({ kind: "search", text, replacement }, (shown, keeps) => replacedText(shown, text, replacement, keeps), ...ends);
+      press: (text, replacement, choices, ...ends) => {
+        editor.current?.replaceAll({ kind: "search", text, replacement, choices: choices.map(({ blockId, digest, at, change }) =>
+          ({ manuscript_block_id: blockId, text_digest: digest, place: at, change })) },
+          (shown, keeps) => replacedText(shown, text, replacement, keeps, (block) => staysBy(choices, block)), ...ends);
       },
       undo: (pressed) => { shownControls.current?.run("undo", pressed); },
     },

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { flushSync } from "react-dom";
 
 import {
+  readReplacementPlaces,
   RELEASE_1_OPERATIONS,
   searchManuscript,
   StoryOSProtocolError,
@@ -13,6 +14,8 @@ import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./composing.ts";
 import { ManuscriptDrawer } from "./manuscript-drawer.tsx";
 import { type ReplaceAll, useReplaceAll } from "./replace-all.tsx";
+import { ReplacementList } from "./replacement-list.tsx";
+import type { PlaceRow } from "./replacement-view.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { focusIsFree } from "./tree-change.ts";
 import { FoldSymbol, RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
@@ -36,6 +39,7 @@ type SearchOutcome =
 
 type Match = SearchManuscriptResponse["items"][number];
 const NO_MATCHES: readonly Match[] = [];
+const NOT_DELETED = () => false;
 
 function problemCode(error: unknown): string | undefined {
   if (!(error instanceof StoryOSProtocolError)) return undefined;
@@ -101,7 +105,7 @@ export interface ManuscriptSearch {
  * then the search. When the author comes back to the matches (the focus in the field, the pointer over the box or the
  * drawer, or the open of the drawer) after a save, the search reads them again one time.
  */
-export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, isDeleted = () => false, currentChapterId, saved, onSelectMatch, onChapterPointer,
+export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, isDeleted = NOT_DELETED, currentChapterId, saved, onSelectMatch, onChapterPointer,
   replace, onDrawer, timers }: {
   projectId: string;
   baseUrl: string;
@@ -240,7 +244,10 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     }, () => { if (mine === latest.current) stale.current = true; });
   };
   const answered = open && outcome?.kind === "ready" ? outcome : undefined;
-  const replacing = useReplaceAll({ replace,
+  const replacing = useReplaceAll({ replace, answer: answered, isDeleted, placesFailed: () => { stale.current = true; },
+    readPlaces: (query, choices) => readReplacementPlaces({ baseUrl, projectId, fetchImpl, request: { schema_id: RELEASE_1_OPERATIONS.readReplacementPlaces.requestSchema,
+      source: { kind: "search", text: query, replacement: "", choices: choices.map(({ blockId, digest, at, change }) =>
+        ({ manuscript_block_id: blockId, text_digest: digest, place: at, change })) } } }),
     items: answered?.page.items.filter((item) => !isDeleted(item.chapter_id)) ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
     query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input,
     onPress: () => { setDrawerOpen(false); } });
@@ -273,6 +280,14 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     onSelectMatch?.({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start),
       end: Number(match.end), text: outcome.query });
   };
+  const choosePlace = (row: PlaceRow) => {
+    if (!current) return;
+    flushSync(() => {
+      replacing.opens(row);
+      setDrawerOpen(false);
+    });
+    onSelectMatch?.({ chapterId: row.chapterId, blockId: row.block.manuscript_block_id, start: row.place.start, end: row.place.end, text: outcome.query });
+  };
   // A new answer starts at the top of the list, and a later read of the same text moves nothing.
   const isAgain = outcome?.kind === "ready" && outcome.again === true;
   useLayoutEffect(() => {
@@ -290,10 +305,11 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   if (drawerOpen && !(showsMatches && items.length > 0)) setDrawerOpen(false);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
-    if (drawerOpen) list.current?.focus({ preventScroll: true });
+    // The list of the places can take the place of the list of the matches, which had the focus.
+    if (drawerOpen) { if (!wasOpen.current || focusIsFree()) list.current?.focus({ preventScroll: true }); }
     else if (wasOpen.current && focusIsFree()) boxElement.current?.querySelector<HTMLElement>("[data-search-each]")?.focus();
     wasOpen.current = drawerOpen;
-  }, [drawerOpen]);
+  }, [drawerOpen, replacing.places === undefined]);
   const openDrawer = () => {
     if (drawerOpen) list.current?.focus({ preventScroll: true });
     onDrawer?.();
@@ -365,7 +381,10 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
 
   const drawer = !drawerOpen || outcome === undefined ? null : <ManuscriptDrawer from="tree" title={`${outcome.query}${replacing.title}`}
     onClose={() => { setDrawerOpen(false); }} onPointerEnter={comesBack}
-    foot={replacing.foot && <><span>{count}</span>{replacing.foot}</>}>
+    foot={replacing.foot && <><span>{replacing.counts ?? count}</span>{replacing.foot}</>}>
+    {replacing.places !== undefined ? <ReplacementList key={outcome.query} places={replacing.places} titles={chapterTitles} currentChapterId={currentChapterId}
+      at={replacing.at} ofSearch focus={list} waits={false} onChoose={replacing.chooses} onOpen={choosePlace}
+      onPointer={(chapterId, inside) => { onChapterPointer?.(chapterId, inside); }} /> :
     <div ref={list} id={MATCHES_ID} className="search-matches soft-edge" role="listbox" aria-label="搜索结果" tabIndex={0}
       aria-activedescendant={activeIndex >= 0 ? matchId(activeIndex) : undefined}
       onKeyDown={(event) => {
@@ -399,7 +418,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
             onPointer={(inside) => { onChapterPointer?.(match.chapter_id, inside); }} />;
         })}
       </div>)}
-    </div>
+    </div>}
   </ManuscriptDrawer>;
 
   return { open, start, toggle, box, drawer, closeDrawer: () => { setDrawerOpen(false); } };

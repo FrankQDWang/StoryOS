@@ -429,15 +429,36 @@ async fn an_edit_of_the_paragraph_ends_its_results_until_the_text_comes_back() {
         ])
     );
     // The search of the author has the same read, and each match changes.
-    let search = ReplacementSource::Search(ReplacementPair {
-        text: "舟".to_owned(),
-        replacement: "船".to_owned(),
-    });
-    let rows = card.places(&search).await;
+    let search = |kept: &[&str]| ReplacementSource::Search {
+        pair: ReplacementPair {
+            text: "舟".to_owned(),
+            replacement: "船".to_owned(),
+        },
+        choices: (kept.iter())
+            .map(|text| storyos_core::SearchChoice {
+                block_id: card.block.clone(),
+                text_digest: storyos_core::block_text_digest(text),
+                place: 1,
+                change: false,
+            })
+            .collect(),
+    };
+    let rows = card.places(&search(&[])).await;
     assert_eq!(
         (rows.as_array().unwrap().len(), &rows[2]),
         (3, &json!([BOAT, "change", "None", false]))
     );
+    // The author keeps one place. After an edit of its paragraph, each place of it stays.
+    let rows = card.places(&search(&[BOAT])).await;
+    assert_eq!(
+        [&rows[1], &rows[2]],
+        [
+            &json!([BOAT, "change", "None", false]),
+            &json!([BOAT, "keep", "None", true])
+        ]
+    );
+    let rows = card.places(&search(&[later])).await;
+    assert_eq!(rows[2], json!([BOAT, "unsure", changed, false]));
 }
 
 /// R7: the next request has the decision and each moved place.

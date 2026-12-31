@@ -307,7 +307,8 @@ pub use release1_replacement_suggestion::{
     ReadReplacementPlacesResponse, RefuseReplacementEffect, RefuseReplacementRequest,
     RefuseReplacementResponse, ReplacementBlockInspect, ReplacementChapterInspect,
     ReplacementDecisionRefusalReason, ReplacementPairInspect, ReplacementPlaceInspect,
-    ReplacementPlaceReason, ReplacementPlaceSide, ReplacementPlacesSource, ReplacementStateInspect,
+    ReplacementPlaceReason, ReplacementPlaceSide, ReplacementPlacesSource, ReplacementSearchChoice,
+    ReplacementStateInspect,
 };
 pub use release1_research_artifact::{
     GET_RESEARCH_ARTIFACT_METHOD, GET_RESEARCH_ARTIFACT_PATH,
