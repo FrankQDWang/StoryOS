@@ -32,7 +32,7 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 | | `--surface` | `#ffffff` | `#282623` | Menu, card, composer |
 | | `--fill` | `#f0eeea` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
 | | `--fill-strong` | `#e9e6e1` | `#3b3934` | Hover of a filled button |
-| | `--pressed` | `#ffffff` | `#3b3934` | The pressed button of a choice |
+| | `--pressed` | `#ffffff` | `#4a4740` | The pressed button of a choice |
 | Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
 | | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
 | Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | `#cf6d49`, `#dd7d59` | The send button and the main button of the export card, and nothing else |
