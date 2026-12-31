@@ -1,5 +1,7 @@
-use super::{DecisionShows, RunPreview};
-use crate::{FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, StreamItemRole, StreamItemState};
+use super::{AttemptDecision, RunPreview};
+use crate::{
+    FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, RunStepLimit, StreamItemRole, StreamItemState,
+};
 
 fn message(text: &str) -> NativeStreamItem {
     NativeStreamItem {
@@ -49,9 +51,10 @@ fn call(name: &str, arguments: &str) -> NativeStreamItem {
     native(FUNCTION_CALL_NATIVE_TYPE, name, arguments)
 }
 
-/// The Run Preview of the items of an attempt with no stored call and no stored Decision.
+/// The Run Preview of the items of an attempt before the last RunStep, with no stored call and no
+/// stored Decision.
 fn of_items(items: &[NativeStreamItem]) -> Option<RunPreview> {
-    RunPreview::of_attempt(items, &[], &[], DecisionShows::Nothing)
+    RunPreview::of_attempt(items, RunStepLimit::Open, &[], &[], AttemptDecision::Absent)
 }
 
 fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
@@ -62,8 +65,16 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     })
 }
 
+/// `preview` with the Work Note `note`.
+fn with_note(note: &str, preview: Option<RunPreview>) -> Option<RunPreview> {
+    Some(RunPreview {
+        work_notes: Some(vec![note.to_owned()]),
+        ..preview.expect("a preview")
+    })
+}
+
 /// ADR 0109: the change texts of each `propose_edit` call, in call order. No reasoning summary, no
-/// refusal, no arguments of another Tool, and no message text beside a function call (issue 2524).
+/// refusal, and no arguments of another Tool. The message text is the Work Note (ADR 0172).
 #[test]
 fn each_propose_edit_call_gives_its_change_texts_in_call_order() {
     let items = [
@@ -84,7 +95,10 @@ fn each_propose_edit_call_gives_its_change_texts_in_call_order() {
 
     assert_eq!(
         of_items(&items),
-        preview(None, Some(&["Old.", "Rain.\nSea.", "Wi"]))
+        with_note(
+            "I revise\n\nthe passage.",
+            preview(None, Some(&["Old.", "Rain.\nSea.", "Wi"]))
+        )
     );
 }
 
@@ -106,7 +120,13 @@ fn a_resolved_propose_edit_call_gives_no_change_texts() {
     };
     let resolved = |items: &[NativeStreamItem], resolved: &[&str]| {
         let resolved: Vec<String> = resolved.iter().map(|&id| id.to_owned()).collect();
-        RunPreview::of_attempt(items, &[], &resolved, DecisionShows::Nothing)
+        RunPreview::of_attempt(
+            items,
+            RunStepLimit::Open,
+            &[],
+            &resolved,
+            AttemptDecision::Absent,
+        )
     };
 
     assert_eq!(
@@ -166,8 +186,8 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
 }
 
 /// ADR 0111: the started `answer` of the first `finish` call is the answer text, as only that
-/// call can give the final answer of the Run, and the message text beside it gives none (issue
-/// 2524). The preview decodes it up to the last complete character, so it shows no JSON syntax
+/// call can give the final answer of the Run, and the message text beside it is the Work Note (issue
+/// 2752). The preview decodes it up to the last complete character, so it shows no JSON syntax
 /// and no escape sequence.
 #[test]
 fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
@@ -184,103 +204,107 @@ fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
     assert_eq!(
         [of_items(&items), of_items(&cut_in_escape),],
         [
-            preview(Some("Line one.\n\"Run,\" she said. 中"), None),
+            with_note(
+                "I checked the Chapter.",
+                preview(Some("Line one.\n\"Run,\" she said. 中"), None)
+            ),
             preview(Some("Rain"), None),
         ]
     );
 }
 
-/// ADR 0144 and issue 2524 (finding 10): the started `note` of the first function call is a Work Note,
-/// also before the other arguments and beside an answer text. A later call gives none. A note of white
-/// space or null gives none, and the word null as a text gives none from its first letter.
+/// ADR 0172: the message text of a response is its Work Note from its first letter, and it stays the
+/// same text when a call starts and when a second call starts. With `finish`, the started answer is
+/// beside it. A response with no text has no note.
 #[test]
-fn the_started_note_of_the_first_call_gives_a_work_note() {
-    let note = |items: &[NativeStreamItem]| of_items(items).and_then(|preview| preview.work_notes);
-    let notes = |texts: &[&str]| Some(texts.iter().map(|&text| text.to_owned()).collect());
+fn the_message_text_is_the_work_note_from_its_first_letter() {
     let read = |arguments| call("read_chapter", arguments);
+    let text = || message("我先读第三章。");
+    let note = |items: &[NativeStreamItem]| of_items(items);
 
     assert_eq!(
         [
-            note(&[read(r#"{"note":"先读第三"#)]),
-            note(&[read(r#"{"note":"先读第三章。","chapter":3}"#)]),
-            note(&[
-                read(r#"{"note":"先读第三章。","chapter":3}"#),
-                call("web_search", r#"{"note":"再查灯塔","query":"#),
-            ]),
-            note(&[
-                read(r#"{"note":"先读第三章。","chapter":3}"#),
-                call("web_search", r#"{"note":null,"query":"灯塔"}"#),
-            ]),
-            note(&[
-                read(r#"{"note":null,"chapter":3}"#),
-                call("web_search", r#"{"note":"再查灯塔","query":"#),
-            ]),
-            note(&[read(r#"{"note":"nu"#)]),
-            note(&[read(r#"{"note":"null","chapter":3}"#)]),
-            note(&[read(r#"{"note":" ","chapter":3}"#)]),
-            note(&[message("Rain"), read(r#"{"note":"先读"#)]),
+            note(&[message("我先")]),
+            note(&[text()]),
+            note(&[text(), read(r#"{"chap"#)]),
+            note(&[text(), read(r#"{"chapter":3}"#), call("web_search", "")]),
+            note(&[text(), call("finish", "")]),
+            note(&[text(), call("finish", r#"{"answer":"雾"#)]),
+            note(&[read(r#"{"chapter":3}"#)]),
+            note(&[message(" \n"), read(r#"{"chapter":3}"#)]),
         ],
         [
-            notes(&["先读第三"]),
-            notes(&["先读第三章。"]),
-            notes(&["先读第三章。"]),
-            notes(&["先读第三章。"]),
+            with_note("我先", preview(None, None)),
+            with_note("我先读第三章。", preview(None, None)),
+            with_note("我先读第三章。", preview(None, None)),
+            with_note("我先读第三章。", preview(None, None)),
+            with_note("我先读第三章。", preview(None, None)),
+            with_note("我先读第三章。", preview(Some("雾"), None)),
             None,
             None,
-            None,
-            None,
-            notes(&["先读"]),
         ]
-    );
-    assert_eq!(
-        of_items(&[message("Rain"), read(r#"{"note":"先读"#)]),
-        Some(RunPreview {
-            work_notes: Some(vec!["先读".to_owned()]),
-            ..preview(None, None).expect("a preview")
-        })
     );
 }
 
-/// The Run Timeline gives the Work Note of a stored call, so the Run Preview gives none of it, and none of
-/// a later call that is not stored. The other texts stay.
+/// ADR 0172: the request of the last RunStep permits no call, so its message text is the answer from
+/// its first letter, also when the model starts a call.
 #[test]
-fn a_stored_call_gives_no_work_note() {
-    let read = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
-    let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
-    let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-    let note = |items: &[NativeStreamItem], ids: &[&str]| {
-        RunPreview::of_attempt(items, &stored(ids), &[], DecisionShows::Nothing)
-            .and_then(|preview| preview.work_notes)
-            .map(|notes| notes.join("|"))
+fn the_message_text_of_the_last_run_step_is_the_answer() {
+    let last = |items: &[NativeStreamItem]| {
+        RunPreview::of_attempt(items, RunStepLimit::Last, &[], &[], AttemptDecision::Absent)
     };
 
     assert_eq!(
         [
-            note(&[read.clone(), search.clone()], &["call_read_chapter"]),
-            note(
-                &[read.clone(), search.clone()],
-                &["call_read_chapter", "call_web_search"]
-            ),
-            note(std::slice::from_ref(&read), &["call_web_search"]),
+            last(&[message("雾")]),
+            last(&[message("雾港在北端。"), call("read_chapter", "")]),
+            last(&[call("finish", r#"{"answer":"雾"#)]),
         ],
-        [None, None, Some("先读第三章。".to_owned())]
+        [
+            preview(Some("雾"), None),
+            preview(Some("雾港在北端。"), None),
+            None
+        ]
     );
+}
+
+/// The Run Timeline gives the Work Note of a stored response, so the Run Preview does not. The other
+/// texts stay.
+#[test]
+fn a_stored_call_gives_no_work_note() {
+    let text = message("我先读第三章。");
+    let read = call("read_chapter", r#"{"chapter":3}"#);
+    let edit = call(
+        "propose_edit",
+        r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
+    );
+    let of = |items: &[NativeStreamItem], stored: &[&str]| {
+        let stored: Vec<String> = stored.iter().map(|&id| id.to_owned()).collect();
+        RunPreview::of_attempt(
+            items,
+            RunStepLimit::Open,
+            &stored,
+            &[],
+            AttemptDecision::Absent,
+        )
+    };
+
     assert_eq!(
         [
-            RunPreview::of_attempt(
-                std::slice::from_ref(&read),
-                &stored(&["call_read_chapter"]),
-                &[],
-                DecisionShows::Nothing
-            ),
-            RunPreview::of_attempt(
-                &[call("finish", r#"{"answer":"Rain","#), read],
-                &stored(&["call_read_chapter"]),
-                &[],
-                DecisionShows::Nothing
+            of(&[text.clone(), read.clone()], &["call_read_chapter"]),
+            of(&[text.clone(), read], &["call_other"]),
+            of(&[text.clone(), edit], &["call_propose_edit"]),
+            of(
+                &[text, call("finish", r#"{"answer":"雾"}"#)],
+                &["call_finish"]
             ),
         ],
-        [None, preview(Some("Rain"), None)]
+        [
+            None,
+            with_note("我先读第三章。", preview(None, None)),
+            preview(None, Some(&["Rain."])),
+            preview(Some("雾"), None),
+        ]
     );
 }
 
@@ -306,60 +330,40 @@ fn items_with_no_text_give_no_preview() {
     );
 }
 
-/// Issue 2524, finding 5: the message text is the answer text only while the response has no
-/// function call item. From the first function call item, the answer text is only the `answer`
-/// of `finish`.
-#[test]
-fn a_message_text_is_the_answer_text_only_while_no_function_call_started() {
-    let text = || message("雾港在海湾最北端。");
-    let cases = [
-        vec![text()],
-        vec![text(), call("read_chapter", r#"{"chap"#)],
-        vec![text(), call("finish", r#"{"answer":"雾"#)],
-    ];
-
-    assert_eq!(
-        cases.map(|items| of_items(&items)),
-        [
-            preview(Some("雾港在海湾最北端。"), None),
-            None,
-            preview(Some("雾"), None)
-        ]
-    );
-}
-
 /// Issue 2524: the answer of the attempt is in the Run Preview until the Decision of the same Run
 /// read is the `advisory` of the attempt. A `tool_request`, also of a `finish` call before the Run
-/// settles, and a Decision of an earlier attempt do not give it. A Work Note of a call that is not
-/// stored stays.
+/// settles, and a Decision of an earlier attempt do not give it. Issue 2752, row 7: with a stored
+/// Decision and no function call, the text is the answer and no Work Note, also when the read gives
+/// the Decision of an earlier Proposal.
 #[test]
 fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let edit = call(
         "propose_edit",
-        r#"{"note":"先改第一段。","changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
+        r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
     );
-    let finish = call("finish", r#"{"answer":"Done."}"#);
-    let both = [edit, finish];
+    let both = [edit, call("finish", r#"{"answer":"Done."}"#)];
     let stored = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
-    let of = |items: &[NativeStreamItem], shown| RunPreview::of_attempt(items, &stored, &[], shown);
+    let of = |items: &[NativeStreamItem], decision| {
+        RunPreview::of_attempt(items, RunStepLimit::Open, &stored, &[], decision)
+    };
+    let read = [message("Rain"), call("read_chapter", "")];
 
     assert_eq!(
         [
-            of(&[message("Rain")], DecisionShows::Answer),
-            of(&[message("Rain")], DecisionShows::Nothing),
-            of(&both, DecisionShows::Nothing),
-            of(&both, DecisionShows::Answer),
-            RunPreview::of_attempt(&both, &stored[1..], &[], DecisionShows::Answer),
+            of(&[message("Rain")], AttemptDecision::Absent),
+            of(&[message("Rain")], AttemptDecision::NotShown),
+            of(&[message("Rain")], AttemptDecision::Shown),
+            of(&read, AttemptDecision::NotShown),
+            of(&both, AttemptDecision::NotShown),
+            of(&both, AttemptDecision::Shown),
         ],
         [
-            None,
+            with_note("Rain", preview(None, None)),
             preview(Some("Rain"), None),
+            None,
+            with_note("Rain", preview(None, None)),
             preview(Some("Done."), Some(&["Rain."])),
             preview(None, Some(&["Rain."])),
-            Some(RunPreview {
-                work_notes: Some(vec!["先改第一段。".to_owned()]),
-                ..preview(None, Some(&["Rain."])).expect("a preview")
-            }),
         ]
     );
 }

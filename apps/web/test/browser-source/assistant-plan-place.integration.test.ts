@@ -146,9 +146,11 @@ it.each([
   expect({ sampled: pressed.length > 0, free: pressed.every(Boolean) }).toEqual({ sampled: true, free: true });
   expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
     .toEqual([plan()]);
-  // In rest, the text has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
-  expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(FREE);
-  const tops = [".assistant-work", ...change ? [] : [".proposal-locations"], selector, "[data-assistant-plan]"]
+  // In rest, the last part above the plan has the free space of the end of the conversation, and the parts are in the
+  // order of the ticket. No RunStep read the input, so its bubble is below the change text.
+  const above = change ? "[data-steering-input]" : selector;
+  expect(Math.round(top - turn().querySelector(above)!.getBoundingClientRect().bottom)).toBe(FREE);
+  const tops = [".assistant-work", ...change ? [selector, above] : [".proposal-locations", selector], "[data-assistant-plan]"]
     .map((part) => turn().querySelector(part)!.getBoundingClientRect().top);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 }, 30_000);

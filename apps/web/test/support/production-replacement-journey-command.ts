@@ -41,7 +41,7 @@ export async function verifyProductionReplacementJourney(context: BrowserContext
     await saved.waitFor();
     const block = (await text()).blocks[0]!.manuscript_block_id;
 
-    const { runId } = await send(page, `SCRIPT:propose_replacement ${JSON.stringify({ summary: "全书找到两种叫法。", note: null, pairs: [
+    const { runId } = await send(page, `SCRIPT:propose_replacement ${JSON.stringify({ summary: "全书找到两种叫法。", pairs: [
       { text: "林舟", replacement: "林晚", places: null },
       { text: "小舟", replacement: "小晚", places: { change: [{ block_id: block, match: 1 }], keep: [{ block_id: block, match: 2, reason: "说的是船" }], unsure: [] } },
     ] })}`);

@@ -4,8 +4,8 @@ use storyos_application::{
 };
 use storyos_core::{
     ADVISORY_TEXT, AgentRunKind, DeclaredTargetKind, ExposureFacts, NativeStreamItem,
-    PROSE_CHANGE_TEXT, ProseChangeCandidate, RunPreview, StreamItemState, ToolExposure,
-    ToolOperation,
+    PROSE_CHANGE_TEXT, ProseChangeCandidate, RunPreview, RunStepLimit, StreamItemState,
+    ToolExposure, ToolOperation,
 };
 
 use crate::FakeDestination;
@@ -57,6 +57,16 @@ fn decision(message: &str) -> DestinationRequest {
     })
 }
 
+fn preview_of(items: &[NativeStreamItem]) -> Option<RunPreview> {
+    RunPreview::of_attempt(
+        items,
+        RunStepLimit::Open,
+        &[],
+        &[],
+        storyos_core::AttemptDecision::Absent,
+    )
+}
+
 /// The Run Preview of each batch that the fake appends for `request`.
 async fn batch_previews(request: DestinationRequest) -> Vec<Option<RunPreview>> {
     let prepared = FakeDestination.prepare(&request).await.ok().unwrap();
@@ -64,23 +74,21 @@ async fn batch_previews(request: DestinationRequest) -> Vec<Option<RunPreview>> 
     FakeDestination
         .exchange(prepared.prepared, &mut batches)
         .await;
-    (batches.0.iter())
-        .map(|batch| RunPreview::of_attempt(batch, &[], &[], storyos_core::DecisionShows::Nothing))
-        .collect()
+    (batches.0.iter()).map(|batch| preview_of(batch)).collect()
 }
 
-fn preview(answer_text: &str, change_text: &str) -> Option<RunPreview> {
+fn preview(note: Option<&str>, answer_text: &str, change_text: &str) -> Option<RunPreview> {
     Some(RunPreview {
         answer_text: Some(answer_text.to_owned()),
         change_texts: Some(vec![change_text.to_owned()]),
-        work_notes: None,
+        work_notes: note.map(|note| vec![note.to_owned()]),
     })
 }
 
 /// The script commits the partial message, the partial change, and the partial `answer` of the
 /// `finish` call first, then the complete items. With no script, the fake commits its complete
-/// items once. The preview shows the answer of `finish` as text (ADR 0111), and not the message
-/// beside the calls (issue 2524).
+/// items once. The preview shows the answer of `finish` as text (ADR 0111), and the message beside
+/// the calls as the Work Note (ADR 0172).
 #[tokio::test]
 async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_complete_items() {
     let half: String = (ADVISORY_TEXT.chars())
@@ -98,10 +106,18 @@ async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_com
         previews,
         [
             vec![
-                preview(&half, "Guard the narrator v"),
-                preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT),
+                preview(
+                    Some("I revise the passage and"),
+                    &half,
+                    "Guard the narrator v"
+                ),
+                preview(
+                    Some(super::STREAM_PREVIEW_NOTE),
+                    ADVISORY_TEXT,
+                    PROSE_CHANGE_TEXT
+                ),
             ],
-            vec![preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
+            vec![preview(None, ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
         ]
     );
 }
@@ -126,10 +142,7 @@ fn the_partial_call_stops_in_the_first_half_of_the_decoded_candidate_text() {
     let partial = super::partial_call(&call).unwrap();
 
     assert_eq!(
-        (
-            partial.state,
-            RunPreview::of_attempt(&[partial], &[], &[], storyos_core::DecisionShows::Nothing)
-        ),
+        (partial.state, preview_of(&[partial])),
         (
             StreamItemState::Provisional,
             Some(RunPreview {

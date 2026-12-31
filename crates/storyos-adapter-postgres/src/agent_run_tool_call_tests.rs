@@ -65,9 +65,9 @@ async fn decision_facts(admin: &Client, run_id: &str) -> serde_json::Value {
     .await
 }
 
-/// The one member of the batch of a complete `web_search` call, validated against the pinned
-/// research Exposure.
-fn validated_search_call() -> storyos_core::RequestedToolCall {
+/// The item of a complete `web_search` call, and the one member of its batch, validated against the
+/// pinned research Exposure.
+fn validated_search_call() -> (NativeStreamItem, storyos_core::RequestedToolCall) {
     let exposure = ToolExposure::compute(&ExposureFacts {
         bound: &[BoundTool {
             registration_revision: EXA_TOOL_REGISTRATION.revision.to_owned(),
@@ -92,9 +92,9 @@ fn validated_search_call() -> storyos_core::RequestedToolCall {
         native_type: Some("function_call".to_owned()),
         name: Some("web_search".to_owned()),
     };
-    match validate_tool_call_batch(
+    let call = match validate_tool_call_batch(
         StreamItemState::Complete,
-        &[item],
+        std::slice::from_ref(&item),
         &ExposureSnapshot::decode(Some(&exposure.snapshot())).unwrap(),
         &[CurrentToolAuthority {
             registration_id: "web_research".to_owned(),
@@ -104,7 +104,8 @@ fn validated_search_call() -> storyos_core::RequestedToolCall {
     ) {
         ToolCallBatch::Valid(mut calls) => calls.remove(0),
         ToolCallBatch::Invalid(refusal) => panic!("{}", refusal.label()),
-    }
+    };
+    (item, call)
 }
 
 #[tokio::test]
@@ -133,13 +134,15 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
     let rows = tool_call_rows(&admin, &run_id).await;
     let decision_id = facts["decision_id"].as_str().unwrap().to_owned();
     let attempt_id = facts["model_attempt_id"].as_str().unwrap().to_owned();
-    let call = validated_search_call();
+    let (item, call) = validated_search_call();
     // A second delivery of the same batch, and a row of another identity for the same call.
     crate::agent_run_tool_call::insert_tool_calls(
         &admin,
         &claim,
         &crate::agent_run_tool_call::ToolCallOwner {
             run_id: &run_id,
+            run_kind: storyos_core::AgentRunKind::Author,
+            response_items: std::slice::from_ref(&item),
             decision_position: "0",
             model_attempt_id: &attempt_id,
             decision_id: &decision_id,
@@ -214,7 +217,7 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
                 "argument_digest": SEARCH_DIGEST,
                 "state": "refused",
                 "refusal": "destination_request_unsupported",
-                "work_note": null,
+                "work_note": "Looking it up.",
                 "destination_attempt_id": null,
                 "attempt": null,
                 "effect_outcome": null,

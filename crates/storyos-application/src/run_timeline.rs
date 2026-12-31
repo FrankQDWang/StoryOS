@@ -15,7 +15,7 @@ pub enum RunTimelineItem {
     },
     SteeringInput(AgentRunSteeringInspect),
     Subrun(SubrunEntry),
-    /// The Work Note of one call (ADR 0144). It comes before the item of its call.
+    /// The Work Note of one call (ADR 0172). It comes before the item of its call.
     WorkNote {
         tool_call_id: String,
         text: String,

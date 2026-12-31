@@ -24,7 +24,7 @@ export async function suggested(server: TestServer, title: string) {
     await story.send("applyAuthorEdit", authorEditInput(story, { chapterId, editorSessionId, sequence: index + 1, head, from: 0, to: 0, text }));
   }
   const block = (await chapters())[1]!.blocks[0]!.manuscript_block_id;
-  const script = JSON.stringify({ summary: "全书找到两种叫法。", note: null, pairs: [
+  const script = JSON.stringify({ summary: "全书找到两种叫法。", pairs: [
     { text: "林舟", replacement: "林晚", places: null },
     { text: "小舟", replacement: "小晚", places: { change: [{ block_id: block, match: 1 }],
       keep: [{ block_id: block, match: 2, reason: "说的是船" }], unsure: [] } }] });

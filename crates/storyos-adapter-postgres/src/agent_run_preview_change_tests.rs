@@ -168,7 +168,7 @@ fn expected(rows: Vec<Row>, shown: Option<&Shown>) -> Vec<Read> {
         .collect()
 }
 
-fn projection() -> WirePayloadProjection {
+pub(super) fn projection() -> WirePayloadProjection {
     WirePayloadProjection {
         execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
         mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
@@ -178,7 +178,7 @@ fn projection() -> WirePayloadProjection {
     }
 }
 
-fn complete(items: Vec<NativeStreamItem>) -> Observation {
+pub(super) fn complete(items: Vec<NativeStreamItem>) -> Observation {
     Observation::Terminal(ModelResponse {
         state: StreamItemState::Complete,
         items,
@@ -188,7 +188,7 @@ fn complete(items: Vec<NativeStreamItem>) -> Observation {
     })
 }
 
-fn provisional(items: &[NativeStreamItem]) -> Vec<NativeStreamItem> {
+pub(super) fn provisional(items: &[NativeStreamItem]) -> Vec<NativeStreamItem> {
     (items.iter().cloned())
         .map(|item| NativeStreamItem {
             state: StreamItemState::Provisional,
@@ -198,7 +198,7 @@ fn provisional(items: &[NativeStreamItem]) -> Vec<NativeStreamItem> {
 }
 
 /// The next request of the Run.
-async fn next_request(
+pub(super) async fn next_request(
     store: &PostgresProjectReader,
     claim: &ClaimedAgentRun,
 ) -> Box<DestinationRequest> {
@@ -209,7 +209,7 @@ async fn next_request(
     }
 }
 
-async fn record(
+pub(super) async fn record(
     store: &PostgresProjectReader,
     claim: &ClaimedAgentRun,
     (dispatch, request): (&DispatchClaim, &DestinationRequest),
@@ -313,6 +313,22 @@ fn target(request: &DestinationRequest) -> String {
         panic!("the request is a Create");
     };
     create.declared_targets[0].block_id.clone()
+}
+
+/// The next response of the Run has one `propose_edit` call of the declared target, and the call
+/// opens its Proposal.
+pub(super) async fn open_a_proposal(store: &PostgresProjectReader, claim: &ClaimedAgentRun) {
+    let request = next_request(store, claim).await;
+    let change = change(&request, &target(&request), FIRST);
+    let dispatch = (store
+        .commit_dispatch_claim(claim, &request, &projection())
+        .await)
+        .unwrap()
+        .unwrap();
+    let items = vec![propose_edit_item("call_edit", &change)];
+    record(store, claim, (&dispatch, &request), complete(items)).await;
+    // A Host call has no remote work, so the first look runs each call of the Decision.
+    assert!(store.next_tool_call(claim).await.unwrap().is_none());
 }
 
 /// The reads of a Run whose first response has `calls` and whose second response has the call

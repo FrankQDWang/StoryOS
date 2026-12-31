@@ -13,18 +13,18 @@ import { createStory, drainLeftoverWork, inspectRun, serverForFile, settleHeld, 
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
 const server = serverForFile();
-const NOTE = "先读第一章。";
+const NOTES = ["先查第二章的雾,同时读第一章。", "第一章没有雾,再读第二章。"];
 
 // The Run read gives the work of a Run as one list in time order, and the stored start and end times of the Run.
 test("the Run read gives the Run Timeline in the order of the RunSteps and the calls, with the times of the Run",
   async () => {
     await drainLeftoverWork();
     const story = await createStory(server, { title: "Run Timeline Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
-    // RunStep 0 starts a Subrun and then reads Chapter 1, and RunStep 1 reads Chapter 2. Each read writes a note, and the
-    // Host keeps only the one of the first call of a response (ADR 0144). The Subrun
-    // call comes first, so only the call positions put it before the read. The Worker holds at the first request of the Subrun, and the
-    // input comes then. The hold file is in a folder of this test only.
-    const { runId, conversationId } = await admit(story, message(story, `SCRIPT:read_chapter subrun,1|${NOTE};2|${NOTE}`), false);
+    // RunStep 0 starts a Subrun and then reads Chapter 1, and RunStep 1 reads Chapter 2. Each response has a text beside
+    // its calls, which is one Work Note before its first call (ADR 0172). The Subrun call comes first, so only the call
+    // positions put it before the read. The Worker holds at the first request of the Subrun, and the input comes then.
+    // The hold file is in a folder of this test only.
+    const { runId, conversationId } = await admit(story, message(story, `SCRIPT:read_chapter subrun,1|${NOTES[0]};2|${NOTES[1]}`), false);
     const holds = mkdtempSync(join(tmpdir(), "storyos-2497-"));
     const hold = join(holds, "dispatch.hold");
     let working: GetAgentRunResponse;
@@ -50,6 +50,9 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       SELECT string_agg(tool_call_id::text || ':' || decision_position::text, ' ' ORDER BY decision_position, call_position)
         FROM storyos.tool_calls WHERE run_id = '${runId}'::uuid AND function_name = 'read_chapter'`)).split(" ");
     const calls = reads.map((read) => read.split(":")[0]);
+    const subrunCall = await queryStoryOSPostgres(`
+      SELECT tool_call_id::text FROM storyos.tool_calls
+       WHERE run_id = '${runId}'::uuid AND function_name = 'start_subrun'`);
     const times = await queryStoryOSPostgres(`
       SELECT to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' '
              || to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
@@ -67,7 +70,8 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
       title: number === 1 ? "Chapter A" : "Fog" } });
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...timelineSubruns(settled)[0], state } });
-    const note = { kind: "work_note", tool_call_id: calls[1], text: NOTE };
+    const note = (index: number, call: string | undefined) => ({ kind: "work_note", tool_call_id: call, text: NOTES[index] });
+    const [first, second] = [note(0, subrunCall), note(1, calls[1])];
     /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. An input
      * that no RunStep read has no snapshot key and no Model Attempt key. */
     type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";
@@ -76,13 +80,13 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       ...(reader === "unread" ? {} : { input_snapshot_id: reader.snapshot, model_attempt_id: reader.attempt }) } });
     assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1])], ["completed", ["0", "1"]]);
     // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
-    // Neither the Run Timeline nor the Run Preview gives the note of the read, which is a later call of its response.
+    // The Run Timeline has the note of the stored call, so the Run Preview does not give it a second time.
     assert.deepEqual([working.status, working.timeline, working.run_preview],
-      ["claimed", [subrun("working"), steering("unread")], undefined]);
+      ["claimed", [first, subrun("working"), steering("unread")], undefined]);
     assert.equal(working.ended_at, undefined);
-    // The input comes before the read of RunStep 1, which read it.
+    // The input comes after the note of RunStep 0 and before the note of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
-      [subrun("completed"), read(0, 1), steering({ snapshot, attempt }), note, read(1, 2)]);
+      [first, subrun("completed"), read(0, 1), steering({ snapshot, attempt }), second, read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
     // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload. Its
@@ -91,5 +95,6 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       fetchImpl: story.fetchImpl, conversationId });
     const row = conversation.runs.find((item) => item.run_id === runId);
     assert.deepEqual([row?.created_at, row?.ended_at, row?.timeline],
-      [settled.started_at, settled.ended_at, [subrun("completed"), read(0, 1), steering("unread"), note, read(1, 2)]]);
+      [settled.started_at, settled.ended_at,
+        [first, subrun("completed"), read(0, 1), steering("unread"), second, read(1, 2)]]);
   });

@@ -69,10 +69,7 @@ fn each_current_mapping_declares_read_chapter_with_a_strict_schema() {
             ]
         );
         assert_eq!(
-            (
-                tools[3].description,
-                &crate::shared_tests::without_work_note(tools[3].parameters.clone())
-            ),
+            (tools[3].description, &tools[3].parameters),
             (
                 "Reads the text of one Chapter of the manuscript. Call it when the author request \
                  needs the text of a Chapter that is not the Working text. Give a range of Blocks \

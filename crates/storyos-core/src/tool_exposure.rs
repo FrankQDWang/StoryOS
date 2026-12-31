@@ -17,6 +17,12 @@ use crate::{
 /// The native type of the function call item of the Agent Plan route.
 pub const FUNCTION_CALL_NATIVE_TYPE: &str = "function_call";
 
+/// Whether `item` is a function call of a response, complete or started.
+pub(crate) fn is_function_call(item: &NativeStreamItem) -> bool {
+    item.role == StreamItemRole::Tool
+        && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+}
+
 /// The compatibility Decision of one research binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolCompatibilityDecision {
@@ -186,9 +192,6 @@ pub struct ExposedTool {
     pub registration_id: &'static str,
     pub registration_revision: &'static str,
     pub spec: &'static ToolSpec,
-    /// Whether the declaration has the Work Note `note`: each Tool of a Run of the author other
-    /// than `finish` (ADR 0144).
-    pub work_note: bool,
 }
 
 /// The function declaration of one exposed Tool: provider-neutral data that the adapter
@@ -245,7 +248,7 @@ impl ToolOperation {
             // no function call (ADR 0111).
             Self::Finish => {
                 "Ends your work on the request and gives your complete final answer in the \
-                 argument answer. A text that you write beside a function call is not given."
+                 argument answer. A text that you write beside this call is not given."
             }
             Self::ProposeEdit => {
                 "Proposes a change of blocks of the manuscript. You can change each block of the \
@@ -317,7 +320,7 @@ impl ExposedTool {
             properties.insert(field.name().to_owned(), field.schema());
             required.push(field.name());
         }
-        let mut parameters = match self.spec.operation {
+        let parameters = match self.spec.operation {
             ToolOperation::ProposeEdit => crate::propose_edit_parameters(),
             ToolOperation::ProposeReplacement => crate::propose_replacement::parameters(),
             ToolOperation::SubmitResearch => crate::submit_research::parameters(),
@@ -358,12 +361,6 @@ impl ExposedTool {
                 "additionalProperties": false,
             }),
         };
-        if self.work_note {
-            parameters["properties"][crate::WORK_NOTE] = crate::work_note::declaration();
-            if let Some(required) = parameters["required"].as_array_mut() {
-                required.insert(0, Value::from(crate::WORK_NOTE));
-            }
-        }
         FunctionDeclaration {
             name: self.name,
             description: self.spec.operation.description(),
@@ -410,8 +407,6 @@ impl ToolExposure {
             return Self::empty();
         };
         let mut tools: Vec<ExposedTool> = Vec::new();
-        let author = matches!(facts.run_kind, AgentRunKind::Author);
-        let work_note = |spec: &ToolSpec| author && spec.operation != ToolOperation::Finish;
         // A background Run and a Subrun get no research Tool.
         let bound = match facts.run_kind {
             AgentRunKind::Author => facts.bound,
@@ -439,7 +434,6 @@ impl ToolExposure {
                     registration_id: research.id,
                     registration_revision: research.revision,
                     spec: tool.spec,
-                    work_note: work_note(tool.spec),
                 });
             }
         }
@@ -453,7 +447,6 @@ impl ToolExposure {
                     registration_id: host.id,
                     registration_revision: host.revision,
                     spec,
-                    work_note: work_note(spec),
                 }),
         );
         Self { tools }
@@ -483,17 +476,12 @@ impl ToolExposure {
             .tools
             .iter()
             .map(|tool| {
-                let mut pinned = json!({
+                json!({
                     "name": tool.name,
                     "registration_id": tool.registration_id,
                     "registration_revision": tool.registration_revision,
                     "spec_revision": tool.spec.revision,
-                });
-                // Only a Tool that declares the Work Note names it (ADR 0144).
-                if tool.work_note {
-                    pinned["work_note"] = Value::Bool(true);
-                }
-                pinned
+                })
             })
             .collect();
         json!({ "digest": self.digest(), "tools": tools })
@@ -504,11 +492,7 @@ impl ToolExposure {
 /// makes no Agent Decision, its batch did not validate and derives no ToolCall: the Run settles
 /// with the call as evidence. A validated batch is an Agent Decision that derives its ToolCalls.
 pub fn requests_function(items: &[NativeStreamItem]) -> bool {
-    items.iter().any(|item| {
-        item.role == StreamItemRole::Tool
-            && item.state == StreamItemState::Complete
-            && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-    })
+    (items.iter()).any(|item| is_function_call(item) && item.state == StreamItemState::Complete)
 }
 
 /// The refusal capability of a Run whose function request batch did not validate because no Tool
