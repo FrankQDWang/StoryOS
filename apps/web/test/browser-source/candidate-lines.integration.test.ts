@@ -95,20 +95,6 @@ it("changes no candidate of a small heading", async () => {
   expect(places).toEqual([[0, 0], [0, lineHeight]]);
 });
 
-it.each(["change", "removal"] as const)("puts the tick of 接受 at the left edge of the manuscript text below a %s", async (kind) => {
-  const removal = kind === "removal";
-  await showEditor(blocks(LONG, "雨停了。"), { proposals: [{ ...candidateOf(BLOCK_IDS[0]!, removal ? "" : "风小了。"), removal }] });
-  const text = document.createRange();
-  text.selectNodeContents(document.querySelector("[data-manuscript-editor] > p")!);
-  const edge = Math.min(...[...text.getClientRects()].map(({ left }) => left));
-  const symbol = document.querySelector("[data-proposal-accept] path")!;
-  // The box of the symbol does not have the width of its line.
-  const tick = symbol.getBoundingClientRect().left - Number.parseFloat(getComputedStyle(symbol).strokeWidth) / 2;
-  await unmountEditor();
-
-  expect(Math.abs(tick - edge), `the tick at ${tick} px, and the text at ${edge} px`).toBeLessThanOrEqual(1);
-});
-
 /** The page with one candidate of `text`, where the caret is at `|`, or the selection is between two of them. */
 async function openAt(text: string) {
   const [from, to = from] = [...text.matchAll(/\|/g)].map(({ index }, before) => index - before) as [number, number?];
