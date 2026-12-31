@@ -458,7 +458,7 @@ export function ProjectSettingsCard({
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
                 now={now}
                 {...(ENTRY_SECTIONS.includes(key) ? { ask: (then: () => void) => ask(key, then),
-                  discards: discards[key] ?? 0, endDraft: endDrafts.get(key)!, cardFocus: fieldsFocus } : {})} />
+                  discards: discards[key] ?? 0, endDraft: endDrafts.get(key)!, cardFocus: key === section && fieldsFocus } : {})} />
             </div>
           ))}
         </div>

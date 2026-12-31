@@ -80,7 +80,7 @@ export function CharacterSection({ scope, memory, landing, now, onUnsavedChange,
   const draft = useEntryDraft({ memory, section: "characters", place, sentences: SENTENCES, onUnsavedChange, discards,
     endDraft, lost: (entry) => entry.entry_type === "character" ? undefined : OTHER_TYPE_SENTENCE,
     onShow: (id, title) => show(title, id) });
-  const { editing, listed, unsaved } = draft;
+  const { editing, unsaved } = draft;
   const focusText = () => place.current?.querySelector<HTMLElement>("[data-memory-edit-text]")
     ?.focus({ preventScroll: true });
   // With open fields, the part comes back with the landing mark on its name, and the selection and the focus stay with
@@ -139,7 +139,7 @@ export function CharacterSection({ scope, memory, landing, now, onUnsavedChange,
     ...files.has(chosen.name) ? [] : chosen.following ?? []];
   const selected = editing === undefined
     ? wanted.find((name) => name !== undefined && names.includes(name)) ?? names[0]
-    : listed?.title ?? editing.base.title;
+    : characterOf(editing.memoryEntryId)?.title ?? editing.base.title;
   const file = selected === undefined ? [] : files.get(selected) ?? [];
   // The fields of an entry that the read does not give stay in the place that they had.
   const fieldsListed = editing === undefined || file.some((entry) => entry.memory_entry_id === editing.memoryEntryId);
