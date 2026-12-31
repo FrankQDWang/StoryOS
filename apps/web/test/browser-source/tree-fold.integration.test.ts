@@ -73,7 +73,9 @@ it("opens for ⌘⇧F, and 专注模式 closes the drawer and keeps the search",
   await expect.poll(() => element("[data-search-each]")).not.toBeNull();
   await click("[data-search-each]");
   expect([tree()[0], element("[data-manuscript-drawer]") !== null]).toEqual(["收起目录", true]);
-  await click("[data-focus-mode-toggle]");
+  // The dim layer of the drawer covers the button for the pointer.
+  element("[data-focus-mode-toggle]")!.focus();
+  await userEvent.keyboard("{Enter}");
   expect([searchField()!.checkVisibility(), element("[data-manuscript-drawer]")]).toEqual([false, null]);
   await userEvent.keyboard(findsKey);
   const input = searchField()!;
