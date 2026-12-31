@@ -27,15 +27,17 @@ export async function softEdgeOf(list: HTMLElement) {
   const red = Object.assign(document.createElement("style"), {
     textContent: ".soft-edge::after { background: rgb(255, 0, 0) !important; }" });
   document.head.append(red);
-  list.style.maxHeight = "60px";
-  list.scrollTop = 0;
-  const more = await edgePlace(list);
-  list.scrollTop = list.scrollHeight;
-  const end = await edgePlace(list);
-  list.style.maxHeight = maxHeight;
-  list.scrollTop = scrollTop;
-  red.remove();
-  return { more, end };
+  try {
+    list.style.maxHeight = "60px";
+    list.scrollTop = 0;
+    const more = await edgePlace(list);
+    list.scrollTop = list.scrollHeight;
+    return { more, end: await edgePlace(list) };
+  } finally {
+    list.style.maxHeight = maxHeight;
+    list.scrollTop = scrollTop;
+    red.remove();
+  }
 }
 
 /** `bottom` for a red edge in the last 4 px of `list`, `none`, or the distances of its rows from the bottom. */

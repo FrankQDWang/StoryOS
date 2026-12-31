@@ -237,7 +237,6 @@ export function WritingAssistantPanel({
   const follower = useRef<ReturnType<typeof followView>>(undefined);
   const [endBelow, setEndBelow] = useState(false);
   const toEndButton = useRef<HTMLButtonElement>(null);
-  const placeEnd = useRef(() => {});
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
@@ -252,10 +251,8 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const follow = followView(view, followNewest, () => placeEnd.current());
-    follower.current = follow;
     // The button shows while the follow is off and the end is below.
-    placeEnd.current = () => {
+    const placeEnd = () => {
       // With the follow on, the plan stays at the end of the view while the spring moves the text.
       view.toggleAttribute("data-follows-end", followNewest.current);
       const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
@@ -264,12 +261,13 @@ export function WritingAssistantPanel({
       }
       setEndBelow(below);
     };
-    const placed = () => placeEnd.current();
+    const follow = followView(view, followNewest, placeEnd);
+    follower.current = follow;
     // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
     // size change for the follow.
     const resized = new ResizeObserver(() => {
       follow.resized();
-      placed();
+      placeEnd();
     });
     const watch = () => {
       for (const part of view.children) resized.observe(part);
@@ -277,7 +275,7 @@ export function WritingAssistantPanel({
     const changedContent = () => {
       watch();
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
-      placed();
+      placeEnd();
     };
     // A change of `hidden` in the frame of a click on the control of a fold is a fold of the author (the steps of a
     // group, the sources of a step, the memory). With no click, it is a change of the content: the groups of a Run
@@ -297,12 +295,12 @@ export function WritingAssistantPanel({
       if (folds.length > 0) {
         follow.folded(folds.some((record) => record.oldValue !== null
           && !(record.target as Element).hasAttribute("hidden")));
-        placed();
+        placeEnd();
       }
       if (parts.length > folds.length) changedContent();
     });
     view.addEventListener("click", click, true);
-    view.addEventListener("scroll", placed);
+    view.addEventListener("scroll", placeEnd);
     changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
       attributeOldValue: true });
     resized.observe(view);
@@ -311,7 +309,7 @@ export function WritingAssistantPanel({
       changed.disconnect();
       resized.disconnect();
       view.removeEventListener("click", click, true);
-      view.removeEventListener("scroll", placed);
+      view.removeEventListener("scroll", placeEnd);
       follow.dispose();
       follower.current = undefined;
     };

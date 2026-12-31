@@ -57,8 +57,7 @@ const place = () => viewEnd() - plan()!.getBoundingClientRect().bottom;
 const lag = () => view().scrollHeight - view().clientHeight - view().scrollTop;
 /** Waits until the view is at the end. The spring can need more than a second for a long way. */
 const atEnd = () => expect.poll(() => lag() < 1, { timeout: 10_000 }).toBe(true);
-/** The free space below the last part of a conversation: 8 px of the turn and 56 px of the conversation. The same space
- *  is above the plan, so the spring of the follow has the same room for the text with a plan and with no plan. */
+/** The free space from the last part of a conversation to the composer dock, which has 8 px more. The same space is above the plan, so the spring of the follow has the same room for the text with a plan and with no plan. */
 const FREE = 64;
 
 const toEnd = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');

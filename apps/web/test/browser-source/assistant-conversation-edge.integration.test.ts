@@ -3,7 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
-import { messageField, sendMessage, view } from "./assistant-workspace.ts";
+import { messageField, send, sendMessage, view } from "./assistant-workspace.ts";
 import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
@@ -35,10 +35,10 @@ const button = () => document.querySelector<HTMLButtonElement>('button[aria-labe
 /** True when the last line of the answer has its free space above the composer. The scroll has a place of a whole pixel. */
 const free = () => Math.abs(box(composer()).top - box(answer()).bottom - FREE) <= 1;
 
-/** Opens the workspace with a Run that works and shows `text` whole, with the view at the end. */
-async function showAnswer(text = LINKS, fields: object = {}) {
-  const shown = await sendMessage({ message: QUESTION, firstText: text });
-  shown.give({ ...fields, run_preview: { answer_text: text } });
+/** Opens the workspace with a Run that works and shows `LINKS` whole, with the view at the end. */
+async function showAnswer(fields: object = {}) {
+  const shown = await sendMessage({ message: QUESTION, firstText: LINKS });
+  shown.give({ ...fields, run_preview: { answer_text: LINKS } });
   await expect.poll(() => answer()?.querySelectorAll("a").length === 40 && lag() < 1, { timeout: 15_000 }).toBe(true);
   return shown;
 }
@@ -176,10 +176,7 @@ it("gives a press and a wheel at a visible text to the conversation, and on the 
 });
 
 it("moves no text and covers none while the author is above the end and the text grows", async () => {
-  const { give } = await showAnswer(LINKS);
-  // The live line above the text goes when the text grows.
-  give({ run_preview: { answer_text: `${LINKS}\n\n雨` } });
-  await expect.poll(() => answer().textContent!.endsWith("雨")).toBe(true);
+  const { give } = await showAnswer();
   await moveTo(400);
   const line = answer().querySelectorAll("a")[10]!;
   const place = box(line).top;
@@ -195,12 +192,77 @@ it("moves no text and covers none while the author is above the end and the text
   expect({ seen, covered }).toEqual({ seen: [place, place, place], covered: [] });
 });
 
+const search = (at: number) => ({ kind: "tool_use", tool_call_id: id(0x10e10 + at), tool_use: { kind: "keyword_search",
+  state: "done", query: "林舟", matches: at } });
+const note = (at: number) => ({ kind: "work_note", tool_call_id: id(0x10e20 + at), text: "我再找一处。" });
+const result = { kind: "answer", decision_id: id(0x10e01), text: LINKS };
+const ENDED = { status: "completed", run_preview: undefined, results: [result], decision: { kind: "advisory",
+  decision_id: result.decision_id, selected: true, text: LINKS, continuation: { kind: "absent" } } };
+const live = () => document.querySelector("[data-assistant-current-run] .work-live");
+const group = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] .assistant-steps > button")!;
+
+it("keeps the line that the author reads at its place while the parts above it change", async () => {
+  const { give } = await showAnswer({ timeline: [search(1), search(2), search(3)] });
+  await moveTo(400);
+  const place = () => Math.round(box(answer().querySelectorAll("a")[14]!).top);
+  const start = place();
+  const heights = [view().scrollHeight];
+  const seen: Record<string, number> = {};
+  const step = async (name: string, change: () => void, done: () => boolean) => {
+    change();
+    await expect.poll(done, { timeout: 5000 }).toBe(true);
+    await frames(4);
+    // The scroll has a place of a whole pixel.
+    seen[name] = Math.max(0, Math.abs(place() - start) - 1);
+    heights.push(view().scrollHeight);
+  };
+  await step("the live line goes", () => give({ run_preview: { answer_text: `${LINKS}雨` } }), () => live() === null);
+  await step("the live line comes", () => give({}), () => live() !== null);
+  await step("a Work Note comes", () => give({ timeline: [search(1), search(2), search(3), note(1), search(4)] }),
+    () => view().textContent!.includes("我再找一处。"));
+  await step("a fold opens", () => group().click(), () => group().getAttribute("aria-expanded") === "true");
+  await step("a fold closes", () => group().click(), () => group().getAttribute("aria-expanded") === "false");
+
+  expect({ seen, changed: heights.every((height, at) => height !== heights[at - 1]), button: button() !== null })
+    .toEqual({ seen: { "the live line goes": 0, "the live line comes": 0, "a Work Note comes": 0, "a fold opens": 0,
+      "a fold closes": 0 }, changed: true, button: true });
+});
+
+it("keeps the follow off when a part above comes while the author is a little above the end", async () => {
+  const { give } = await showAnswer();
+  give({ run_preview: { answer_text: `${LINKS}雨` } });
+  await expect.poll(() => live() === null && lag() < 1).toBe(true);
+  await moveTo(view().scrollTop - 12);
+  const before = { top: Math.round(box(answer()).bottom), lag: Math.round(lag()), height: view().scrollHeight };
+  give({});
+  await expect.poll(live).not.toBeNull();
+  await frames(20);
+
+  expect({ top: Math.round(box(answer()).bottom), lag: Math.round(lag()), button: button() !== null,
+    grew: view().scrollHeight > before.height }).toEqual({ top: before.top, lag: before.lag, button: true, grew: true });
+});
+
+it("keeps a steering input at its place when a part of the work comes above it", async () => {
+  const { give } = await showAnswer({ timeline: [search(1)] });
+  await send("再短一点。");
+  const bubble = () => document.querySelector<HTMLElement>("[data-steering-input]")!;
+  const place = () => Math.round(box(bubble()).top - box(view()).top);
+  await expect.poll(() => bubble() !== null && place() === 10).toBe(true);
+  const input = { kind: "steering_input", steering_input: { steering_input_id: bubble().dataset.steeringInput,
+    input_position: "1", author_message: "再短一点。" } };
+  give({ timeline: [search(1), note(1), search(2), input] });
+  await expect.poll(() => view().textContent!.includes("我再找一处。")).toBe(true);
+  await frames(4);
+
+  expect(place()).toBe(10);
+});
+
 // The cover of the plan (assistant.css) ends where the view ends, behind the composer.
 it("shows no text between a plan and the composer while the view goes to the end, and shows the last line at the end of the"
   + " Run",
   async () => {
     const plan = () => document.querySelector("[data-assistant-plan]")!;
-    const { give } = await showAnswer(LINKS, { plan: [{ text: "通读这一章", status: "in_progress" }] });
+    const { give } = await showAnswer({ plan: [{ text: "通读这一章", status: "in_progress" }] });
     await expect.poll(plan).not.toBeNull();
     await expect.poll(lag).toBeLessThan(1);
     const rest = Math.round(box(composer()).top - box(plan()).bottom);
@@ -214,9 +276,7 @@ it("shows no text between a plan and the composer while the view goes to the end
       places.push(Math.round(box(composer()).top - box(plan()).bottom));
       for (let y = box(plan()).bottom + 1; y < box(view()).bottom; y += 4) if (inAnswer(box(answer()).left + 4, y)) shows.push(y);
     }
-    const result = { kind: "answer", decision_id: id(0x10e01), text: LINKS };
-    give({ status: "completed", run_preview: undefined, results: [result], decision: { kind: "advisory",
-      decision_id: result.decision_id, selected: true, text: LINKS, continuation: { kind: "absent" } } });
+    give(ENDED);
     await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-copy-answer]")).not.toBeNull();
     await frames(10);
 

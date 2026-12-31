@@ -388,8 +388,6 @@ it("opens the drawer with the record, and closes it with the button, the dim lay
 });
 
 it("shows the text of the drawer to the edge of the window, with nothing over it", async () => {
-  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
-  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
   const size = [innerWidth, innerHeight] as const;
   // A picture of a window of at most 1280 x 720 px has the size of the page.
   await page.viewport(1200, 700);
@@ -413,7 +411,6 @@ it("shows the text of the drawer to the edge of the window, with nothing over it
       .toEqual({ bottom: innerHeight, more: true, covered: [] });
   } finally {
     await shown.panel.close();
-    styles.remove();
     await page.viewport(...size);
   }
 });
