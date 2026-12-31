@@ -6,9 +6,9 @@ import { textPlaceAt } from "./point-text.ts";
 import { FocusModeSymbol, LeaveFocusModeSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
 
-/** What Esc closes: a menu, the card of a text, a small card, and a drawer. In a drag of a Chapter, Esc ends the drag. */
+/** What Esc closes: a menu, the card of a text, a small card, a drawer, and the row of the looks. In a drag of a Chapter, Esc ends the drag. */
 const CLOSED_BY_ESCAPE = ".menu:not([hidden]), [data-manuscript-drawer], [data-count-card], [data-memory-line-sentence], "
-  + "li[data-dragged]";
+  + ".look-switch > .look-dots, li[data-dragged]";
 /** The fields that Esc closes. The message field of the assistant does nothing with it. */
 const FIELDS = "input, textarea:not([name='assistant-message'])";
 

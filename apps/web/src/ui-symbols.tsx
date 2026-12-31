@@ -79,6 +79,13 @@ export const AppearanceSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M13.2 9.7A5.6 5.6 0 0 1 6.3 2.8a5.6 5.6 0 1 0 6.9 6.9z" {...line} />
 </svg>;
 
+/** 外观: a drop of ink. The ink has the accent of the look (look-dots.css). */
+export const DropSymbol = () => <svg {...symbol} width="17" height="17">
+  <path className="look-accent" d="M3.37 9.29C4.87 9.58 6.4 10.03 8 9.4 9.53 8.8 11 8.53 12.44 8.58L12.7 10a4.7 4.7 0 0 1-9.4 0z"
+    fill="currentColor" />
+  <path d="M8 1.9C8 1.9 3.3 6.9 3.3 10a4.7 4.7 0 0 0 9.4 0C12.7 6.9 8 1.9 8 1.9z" {...line} />
+</svg>;
+
 /** The panel of the writing assistant, at the right of the window. */
 export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <rect x="2" y="3" width="12" height="10" rx="2" {...line} />

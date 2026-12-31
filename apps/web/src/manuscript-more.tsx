@@ -24,7 +24,7 @@ export interface HistoryControls {
 
 const KEYS = MAC ? { undo: "⌘Z", redo: "⇧⌘Z" } : { undo: "Ctrl+Z", redo: "Ctrl+Shift+Z" };
 
-/** The ⋯ of the manuscript: 撤销 and 重做. Another row needs a decision of the author. */
+/** The symbols at the top right of the manuscript: 外观, and the ⋯ with 撤销 and 重做. Another one needs a decision of the author. */
 export function ManuscriptMore({ controls }: { controls: RefObject<HistoryControls | null> }) {
   const [open, setOpen] = useState(false);
   const control = useRef<HTMLButtonElement>(null);

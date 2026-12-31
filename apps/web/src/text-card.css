@@ -9,8 +9,8 @@
 .text-card:focus-visible { outline: 0; }
 .text-card-kinds { display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 3px; }
 .text-card-kinds .symbol-button[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
-.text-card-divider { width: 1px; height: 16px; margin: 0 5px; background: var(--line); }
-.text-card-count { margin-left: auto; padding-right: 7px; color: var(--muted); font-size: var(--text-12); }
+.text-card-divider { width: 1px; height: 16px; margin: 0 5px; background: var(--line-strong); }
+.text-card-count { margin-left: auto; padding-right: 7px; color: var(--muted); font-size: var(--text-12); font-family: var(--font-count); }
 .text-card-acts { display: flex; }
 .text-card-acts .menu-row { width: auto; }
 .text-card-field { display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 34px; margin: 2px; padding: 0 3px 0 9px; border: 1px solid transparent; border-radius: var(--radius-8); background: var(--fill); }

@@ -6,16 +6,15 @@ import { expect } from "playwright/test";
 
 import { USER_A, prepare } from "./acceptance.ts";
 import { startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
-import { shownColours } from "./shown-colours.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const TITLE = "First frame of the colours";
 
-/** The set that a frame shows, and the ground of the page in the built style sheet. */
-const SAMPLE = `JSON.stringify([(${shownColours})(), getComputedStyle(document.body).backgroundColor])`;
+/** The look that a frame shows, and the ground of the page in the built style sheet. */
+const SAMPLE = `JSON.stringify([document.documentElement.dataset.look, getComputedStyle(document.body).backgroundColor])`;
 
 /**
- * The first frame of a page load has the colours that the author chose, or the ones of the system, before a Project
+ * The first frame of a page load has the look that the author chose, or the one of the system, before a Project
  * opens: on the home page with its list and the form of a new Project, and on the page with no answer of the Server.
  */
 export async function verifyProductionFirstFrame(context: BrowserContext): Promise<void> {
@@ -23,7 +22,7 @@ export async function verifyProductionFirstFrame(context: BrowserContext): Promi
     serverBinary: join(repositoryRoot, "target/release-package/storyos-server") });
   try {
     await prepare(baseUrl, "018f0000-0000-7001-8000-000000275400", TITLE, "2754a");
-    const load = async (answers: boolean, system: "light" | "dark", kept: "light" | "dark" | undefined) => {
+    const load = async (answers: boolean, system: "light" | "dark", kept: string | undefined) => {
       const page = await context.newPage();
       try {
         page.setDefaultTimeout(10_000);
@@ -48,16 +47,16 @@ export async function verifyProductionFirstFrame(context: BrowserContext): Promi
         await first.waitFor();
         const frames = [await first.getAttribute("data-first-frame"), await page.evaluate<string>(SAMPLE)];
         assert.equal(frames[0], frames[1]);
-        return JSON.parse(frames[1]!) as [set: string, ground: string];
+        return JSON.parse(frames[1]!) as [look: string, ground: string];
       } finally {
         await page.close();
       }
     };
     for (const answers of [true, false]) {
-      const [dark, light, system] = [await load(answers, "light", "dark"), await load(answers, "dark", "light"),
-        await load(answers, "dark", undefined)];
-      assert.deepEqual([dark[0], light[0], system], ["dark", "light", dark]);
-      assert.notEqual(dark[1], light[1]);
+      const [night, day, system] = [await load(answers, "light", "moon paper moon"),
+        await load(answers, "dark", "folio folio ink"), await load(answers, "dark", "auto paper moon")];
+      assert.deepEqual([night[0], day[0], system], ["moon", "folio", night]);
+      assert.notEqual(night[1], day[1]);
     }
   } finally {
     await stopStoryOSServer(server);

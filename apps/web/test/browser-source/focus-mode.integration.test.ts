@@ -116,6 +116,19 @@ it("leaves at Esc only when nothing else uses the key", async () => {
   expect(state()).toEqual(USUAL);
 });
 
+it("closes the row of the looks at Esc with the caret in the text, and then leaves", async () => {
+  await start();
+  await enter();
+  const row = () => element(".look-switch [role=group]");
+  await click("[data-look-switch]");
+  expect(row()).not.toBeNull();
+  manuscript().focus();
+  await userEvent.keyboard("{Escape}");
+  expect([row(), state(), document.activeElement?.ariaLabel]).toEqual([null, ONLY_TEXT, "外观"]);
+  await userEvent.keyboard("{Escape}");
+  expect(state()).toEqual(USUAL);
+});
+
 it("leaves at Esc from the message field, after the list of the Skills", async () => {
   await start();
   await enter();
@@ -197,7 +210,7 @@ it("opens the tree for ⌘⇧F, and hides it when the search closes", async () =
   await enter();
   await userEvent.keyboard(findsKey);
   const field = () => element<HTMLInputElement>('[name="manuscript-search-query"]');
-  expect([state(), document.activeElement === field()]).toEqual([WITH_TREE, true]);
+  expect([state(), document.activeElement === field()]).toEqual([["退出专注模式", "tree", "tree divider"], true]);
   await userEvent.keyboard("{Escape}");
   expect([field(), state(), document.activeElement === button()]).toEqual([null, ONLY_TEXT, true]);
   await userEvent.keyboard("{Escape}");

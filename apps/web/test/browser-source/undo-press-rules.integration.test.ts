@@ -147,7 +147,7 @@ it("shows the cards of two paragraphs that come back in the order of the text", 
 it("takes a letter in a candidate while a decision on another change of its Proposal runs", async () => {
   const workspace = await openPairs();
   await click(`[data-proposal-operation-id="${operation(0)}"] .block-proposal-text`);
-  await userEvent.keyboard("{End}");
+  // The click puts the caret at the end. The End key of macOS scrolls the text, so the next press can miss its button.
   workspace.server.holdAnswer(ROUTES.accept);
   await press(1, "accept");
   await userEvent.keyboard("y");

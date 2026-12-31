@@ -1,55 +1,81 @@
 /**
- * The colours that the author chose for this browser (docs/design/ui-standards.md, "Settings card"). index.html loads
- * this module before the first frame, so it imports nothing.
+ * The look of the page that the author chose for this browser (docs/design/ui-standards.md, "The looks"). index.html
+ * loads this module before the first frame, so it imports nothing.
  */
 
-export type Colours = "system" | "light" | "dark";
+export const DAY_LOOKS = ["paper", "folio", "moss", "swiss"] as const;
+export const NIGHT_LOOKS = ["ink", "moon"] as const;
+type DayLook = typeof DAY_LOOKS[number];
+type NightLook = typeof NIGHT_LOOKS[number];
+export type Look = DayLook | NightLook;
+
+/** The chosen look, or `auto` for the look of the system, and the last day look and the last night look for `auto`. */
+export interface LookChoice { readonly chosen: Look | "auto"; readonly day: DayLook; readonly night: NightLook }
 
 const KEY = "colours";
+const START: LookChoice = { chosen: "auto", day: "paper", night: "ink" };
+const systemNight = matchMedia("(prefers-color-scheme: dark)");
 const watchers = new Set<() => void>();
 
-/** A value that is no choice, and no value, are the colours of the system. */
-const choiceOf = (value: string | null | undefined): Colours => value === "light" || value === "dark" ? value : "system";
+const isDay = (value: string | undefined): value is DayLook => DAY_LOOKS.some((look) => look === value);
+const isNight = (value: string | undefined): value is NightLook => NIGHT_LOOKS.some((look) => look === value);
 
-/** The choice of this page. Its one place is the attribute of the root element that ui-base.css reads. */
-export function chosenColours(): Colours {
-  return choiceOf(document.documentElement.dataset.colours);
+const withLook = (choice: LookChoice, chosen: Look | "auto"): LookChoice => ({ ...choice, chosen,
+  ...isDay(chosen) ? { day: chosen } : {}, ...isNight(chosen) ? { night: chosen } : {} });
+
+/** The choice of a kept value: `chosen day night`, or one of the two words of an earlier release. */
+function choiceOf(value: string | null): LookChoice {
+  if (value === "light") return withLook(START, "paper");
+  if (value === "dark") return withLook(START, "ink");
+  const [chosen, day, night, ...more] = value?.split(" ") ?? [];
+  return isDay(day) && isNight(night) && (chosen === "auto" || chosen === day || chosen === night) && more.length === 0
+    ? { chosen, day, night } : START;
 }
 
-function show(value: string | null): void {
-  const colours = choiceOf(value);
-  if (colours === "system") delete document.documentElement.dataset.colours;
-  else document.documentElement.dataset.colours = colours;
-  for (const watcher of watchers) watcher();
-}
-
-function kept(): string | null {
+function kept(): LookChoice {
   try {
-    return globalThis.localStorage.getItem(KEY);
+    return choiceOf(globalThis.localStorage.getItem(KEY));
   } catch {
-    return null;
+    return START;
   }
 }
 
+let choice = kept();
+
+/** The root names the look that shows, for ui-base.css. */
+function show(): void {
+  const { chosen, day, night } = choice;
+  document.documentElement.dataset.look = chosen !== "auto" ? chosen : systemNight.matches ? night : day;
+}
+
+function change(next: LookChoice): void {
+  choice = next;
+  show();
+  for (const watcher of watchers) watcher();
+}
+
+/** The choice of this page, the same object until the next change. */
+export const lookChoice = (): LookChoice => choice;
+
 /** Shows the choice of the author now, and keeps it for each page of this browser. */
-export function chooseColours(colours: Colours): void {
-  show(colours);
+export function chooseLook(look: Look | "auto"): void {
+  change(withLook(choice, look));
   try {
-    if (colours === "system") globalThis.localStorage.removeItem(KEY);
-    else globalThis.localStorage.setItem(KEY, colours);
+    globalThis.localStorage.setItem(KEY, `${choice.chosen} ${choice.day} ${choice.night}`);
   } catch {
     // The page has the choice until its reload.
   }
 }
 
 /** Calls `watcher` after each change of the choice, also one of another tab, until the returned function runs. */
-export function watchColours(watcher: () => void): () => void {
+export function watchLook(watcher: () => void): () => void {
   watchers.add(watcher);
   return () => { watchers.delete(watcher); };
 }
 
-show(kept());
+show();
+systemNight.addEventListener("change", show);
 globalThis.addEventListener("storage", ({ key }) => {
   // The key is null when another tab clears the storage.
-  if (key === KEY || key === null) show(kept());
+  if (key === KEY || key === null) change(kept());
 });

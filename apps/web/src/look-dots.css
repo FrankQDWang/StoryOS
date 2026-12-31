@@ -1,0 +1,22 @@
+/* The row of the looks and the drop that opens it (docs/design/ui-standards.md, "The looks"). */
+.look-dots { display: flex; align-items: center; gap: 9px; height: 32px; }
+/* The width of the longest name, so that the dots stay when the name changes. */
+.look-dots > span { width: 49px; margin-right: 3px; color: var(--ink); font-size: var(--text-12); font-weight: 500; text-align: right; white-space: nowrap; }
+.look-dots > hr { width: 1px; height: 14px; margin: 0 1px; border: 0; background: var(--line-strong); }
+/* The attribute wins over the buttons of a card, and `.settings-section` over their hover (card.css). */
+.look-dots > button[aria-pressed] { position: relative; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-round); background: transparent; color: var(--line-strong); cursor: pointer; }
+.settings-section .look-dots > button[aria-pressed]:hover { background: transparent; }
+/* The line of the focus is outside the ring. */
+.look-dots > button:focus-visible { outline-offset: 4px; }
+/* The place of the pointer goes to the next dot. */
+.look-dots > button::before { position: absolute; inset: -7px -4.5px; content: ""; }
+.look-dots > button[aria-pressed="true"]::after { position: absolute; inset: -3.5px; border: 1.5px solid var(--ink); border-radius: var(--radius-round); content: ""; }
+.look-dots svg { display: block; }
+.look-dots > button:hover svg { scale: 1.16; }
+.look-paper { color: var(--canvas); }
+.look-accent { color: var(--accent); }
+
+.look-switch { position: relative; display: flex; }
+.look-switch > .look-dots { position: absolute; top: -2px; right: calc(100% + 8px); padding: 0 9px 0 12px; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-menu); animation: look-dots-come 160ms ease; }
+@keyframes look-dots-come { from { opacity: 0; translate: 12px 0; } }
+@media (prefers-reduced-motion: reduce) { .look-switch > .look-dots { animation: none; } }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 
 import { ColumnDividers } from "./column-dividers.tsx";
 import { FocusModeButton } from "./focus-mode.tsx";
+import { LookSwitch } from "./look-switch.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
@@ -97,6 +98,7 @@ export function WritingWorkspace({
         <div className="tree-body" hidden={!open.tree}><ShowTree value={showTree}>{tree}</ShowTree></div>
       </aside>
       <div className="manuscript-symbols">
+        <LookSwitch />
         <FocusModeButton ref={focusModeButton} on={focusMode} onToggle={toggleFocusMode} />
         {more}
       </div>

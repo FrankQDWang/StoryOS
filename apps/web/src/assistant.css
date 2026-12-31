@@ -153,6 +153,7 @@
    the live line of the step that works. A line of the list has the symbol of the kind of its step. */
 .assistant-steps { margin: 0 -8px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .assistant-exchange .assistant-steps > button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
+.assistant-exchange .assistant-steps > [data-assistant-steps] { font-family: var(--font-count); }
 .assistant-exchange .assistant-steps > button:hover { background: var(--fill); }
 .assistant-steps > button > svg, .work-step-opens > button > svg { flex: none; color: var(--faint); transition: transform 140ms; }
 .assistant-steps > [aria-expanded="true"] > svg, .work-step-opens > [aria-expanded="true"] > svg { transform: rotate(90deg); }
@@ -185,7 +186,7 @@ p.work-live { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; 
 .work-live .work-text { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 38%, var(--faint) 50%, var(--muted) 62%, var(--muted) 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: work-shimmer 1.8s linear infinite; animation-delay: -1.05s; }
 /* The time since the start of the Run, from 15 s. The words are cut before it. Its place is there from the start, for
    `59 分 59 秒`, so the ellipsis of cut words does not move. */
-.work-time { flex: none; min-width: 66px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.work-time { flex: none; min-width: 66px; color: var(--faint); font-family: var(--font-count); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @keyframes work-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A line of
@@ -219,7 +220,7 @@ p.work-live { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; 
 .assistant-branch-line button:hover:not(:disabled) { color: var(--ink); }
 .assistant-branch-line button:disabled { color: var(--faint); cursor: default; }
 /* The counter of the versions, with tabular figures, between its arrows of 20 px. */
-.answer-versions { display: flex; align-items: center; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.answer-versions { display: flex; align-items: center; margin-left: 4px; font-family: var(--font-count); font-variant-numeric: tabular-nums; }
 .answer-versions .symbol-button { width: 20px; }
 .answer-actions:is([data-newest], [data-copy-refused], :focus-within), .assistant-exchange:hover .answer-actions { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {

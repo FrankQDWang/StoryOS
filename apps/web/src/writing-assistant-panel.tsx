@@ -766,7 +766,7 @@ export function WritingAssistantPanel({
           context={context} available={availability === "available"} sending={busy} stopping={stopping}
           onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
-          toEnd={endBelow ? <ToEndButton ref={toEndButton} work={toEndWork({ works, run: currentRun, stopping, textGrows,
+          toEnd={endBelow ? <ToEndButton ref={toEndButton} run={currentRun} work={toEndWork({ works, run: currentRun, stopping, textGrows,
             offline: noConnection || steeringWaits, unseen: unseenRun !== undefined })} onClick={() => {
               follower.current?.start();
               follower.current?.toEnd(true);

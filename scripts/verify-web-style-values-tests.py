@@ -95,7 +95,7 @@ class RawValueTests(unittest.TestCase):
 
 
 class AccentTests(unittest.TestCase):
-    def test_the_accent_outside_its_buttons_fails(self):
+    def test_the_accent_outside_its_places_fails(self):
         for declaration, selector in (("background: var(--accent)", ".choice-button"),
                                       ("color: var(--accent-hover)", ".row"),
                                       ("background: var( --accent )", ".row"),
@@ -104,17 +104,18 @@ class AccentTests(unittest.TestCase):
                                       ("color: var(--accent)", ".send-button svg")):
             with self.subTest(declaration=declaration, selector=selector):
                 self.assertEqual(css(declaration, selector), [
-                    f"area.css:1: `--accent` is only for the send button, the export button, and 回到底部, and `{selector}` is "
-                    "another place"])
+                    f"area.css:1: `--accent` is only for the send button, the export button, 回到底部, and the "
+                    f"ink of a look, and `{selector}` is another place"])
 
     def test_the_accent_in_a_script_fails(self):
         self.assertEqual(tsx('{ background: "var(--accent)" }'), [
-            "part.tsx: `--accent` is only for the send button, the export button, and 回到底部, in CSS",
+            "part.tsx: `--accent` is only for the send button, the export button, 回到底部, and the ink of a look, in CSS",
             "part.tsx:1: An inline style sets `background`"])
 
-    def test_the_accent_on_its_buttons_passes(self):
+    def test_the_accent_on_its_places_passes(self):
         self.assertEqual(css("background: var(--accent)", ".composer-controls .send-button:hover:not(:disabled)"), [])
         self.assertEqual(css("background: var(--accent-hover)", ".send-button, .export-button:hover"), [])
+        self.assertEqual(css("color: var(--accent)", ".look-accent"), [])
         self.assertEqual(css("color: var(--accent)", ".assistant-to-end"), [])
 
 
@@ -143,7 +144,8 @@ class WayAroundTests(unittest.TestCase):
 
     def test_the_accent_in_capitals_fails(self):
         self.assertEqual(css("background: VAR(--accent)", ".row"), [
-            "area.css:1: `--accent` is only for the send button, the export button, and 回到底部, and `.row` is another place"])
+            "area.css:1: `--accent` is only for the send button, the export button, 回到底部, and the ink of a look, and `.row` is "
+            "another place"])
 
     def test_a_layout_variable_with_a_colour_fails(self):
         self.assertEqual(css("--tree-width: red"),
@@ -184,27 +186,52 @@ class WayAroundTests(unittest.TestCase):
                           "ui-base.css:3: `--glow` is in no table of docs/design/ui-standards.md and is no layout size"])
 
     def test_a_variable_of_ui_base_css_that_is_in_no_table_of_the_standard_fails(self):
-        base = f":root {{\n  {INK}\n  --glow: #ff00aa;\n}}\n"
-        self.assertEqual(guard.check_base(base, STANDARD), [
-            'apps/web/src/ui-base.css:3: --glow is in no table of docs/design/ui-standards.md, "Base values": '
-            "add its row there, or remove it here"])
+        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of the look `ink`"),
+                                 ('[data-look="sepia"] {', 4, "the rule of the look `sepia`")):
+            with self.subTest(rule=rule):
+                base = BASE.replace(rule, f"{rule} --glow: #ff00aa;") if rule in BASE else f"{BASE}{rule} --glow: #ff00aa; }}"
+                self.assertEqual(guard.check_base(base, STANDARD), [
+                    f"apps/web/src/ui-base.css:{line}: --glow of {name} is in no table of docs/design/ui-standards.md, "
+                    '"Base values": add it there, or remove it here'])
 
     def test_a_value_of_ui_base_css_that_differs_from_the_standard_fails(self):
-        standard = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
-                   "| Text | `--ink`, `--muted` | `#23221e`, `#77756e` | `#e4e1da`, `#9a968d` | Titles |\n\n" \
-                   "## Common parts\n"
-        muted = "--muted: light-dark(#77756e, #9a968d);"
-        for wrong in ("light-dark(#000, #e4e1da)", "light-dark(#23221e, #fff)"):
-            with self.subTest(wrong=wrong):
-                self.assertEqual(guard.check_base(f":root {{ --ink: {wrong}; {muted} }}\n", standard), [
-                    "docs/design/ui-standards.md:5: --ink is `light-dark(#23221e, #e4e1da)`, but "
-                    f"apps/web/src/ui-base.css:1 has `{wrong}`: change the one that is wrong"])
-        self.assertEqual(guard.check_base(f":root {{ {INK} }}\n", standard), [
-            "docs/design/ui-standards.md:5: --muted is not in apps/web/src/ui-base.css: add it there, or remove the row"])
+        for value, row, line, name, rule in (("#23221e", 5, 2, "--ink", "the rule of the look `paper`"),
+                                             ("#e4e1da", 5, 3, "--ink", "the rule of the look `ink`"),
+                                             ("4px", 9, 1, "--radius-4", "the :root rule")):
+            with self.subTest(value=value):
+                wrong = "#000" if value.startswith("#") else "5px"
+                self.assertEqual(guard.check_base(BASE.replace(value, wrong), STANDARD), [
+                    f"docs/design/ui-standards.md:{row}: {name} is `{value}`, but apps/web/src/ui-base.css:{line} has "
+                    f"`{wrong}` in {rule}: change the one that is wrong"])
+
+    def test_a_look_that_is_not_complete_fails(self):
+        self.assertEqual(guard.check_base(BASE, STANDARD), [])
+        self.assertEqual(guard.check_base(BASE.replace(" --ink: #e4e1da;", ""), STANDARD), [
+            "docs/design/ui-standards.md:5: --ink is not in the rule of the look `ink` of apps/web/src/ui-base.css: add "
+            "it there, or remove the value"])
+        self.assertEqual(guard.check_base(BASE.replace(" color-scheme: dark;", ""), STANDARD), [
+            "apps/web/src/ui-base.css: the rule of the look `ink` has no `color-scheme`. Add `light` for a day look, or "
+            "`dark` for a night look."])
+        only = "| Group | Variable | 纸 `paper` | Use |\n| --- | --- | --- | --- |\n| Text | `--caret` | `#fff` | Caret |\n"
+        self.assertEqual(guard.check_base(BASE.replace("--ink: #23221e;", "--ink: #23221e; --caret: #fff;"),
+                                          STANDARD.replace("## Common", f"{only}\n## Common")), [
+            "docs/design/ui-standards.md: --caret has no value for the look `ink`. Add it to the table and to "
+            "apps/web/src/ui-base.css."])
+
+    def test_a_look_can_change_a_value_of_the_root_rule(self):
+        only = "| Group | Variable | 纸 `paper` | Use |\n| --- | --- | --- | --- |\n| Radius | `--radius-4` | `0` | Mark |\n"
+        self.assertEqual(guard.check_base(BASE.replace("--ink: #23221e;", "--ink: #23221e; --radius-4: 0;"),
+                                          STANDARD.replace("## Common", f"{only}\n## Common")), [])
+
+    def test_a_colour_of_a_look_that_is_not_one_colour_value_fails(self):
+        for value in ("white", "var(--muted)", "light-dark(#fff, #000)", "#fff #000"):
+            with self.subTest(value=value):
+                self.assertEqual(guard.check_base(BASE.replace("#23221e", value), STANDARD.replace("#23221e", value)), [
+                    f"apps/web/src/ui-base.css:2: `--ink: {value}` is not one colour value. Give the colour of this look."])
 
     def test_a_colour_with_only_one_value_fails(self):
         standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-                   "| Text | `--ink` | `{ink}` | Titles |\n| Shadow | `--shadow-low` | `{shadow}` | Composer |\n\n" \
+                   "| Scrim | `--scrim` | `{ink}` | Card |\n| Shadow | `--shadow-low` | `{shadow}` | Composer |\n\n" \
                    "## Common parts\n"
         two = {"ink": "light-dark(#fff, #000)",
                "shadow": "0 1px 2px light-dark(rgba(0, 0, 0, .1), rgba(0, 0, 0, .2)), inset 0 1px light-dark(#fff, #000)"}
@@ -217,14 +244,14 @@ class WayAroundTests(unittest.TestCase):
                             ("shadow", f"{two['shadow']} light-dark(#fff, #000)")):
             with self.subTest(value=value):
                 now = {**two, name: value}
-                failures = guard.check_base(f":root {{ --ink: {now['ink']}; --shadow-low: {now['shadow']}; }}\n",
+                failures = guard.check_base(f":root {{ --scrim: {now['ink']}; --shadow-low: {now['shadow']}; }}\n",
                                             standard.format(**now))
-                variable = {"ink": "--ink", "shadow": "--shadow-low"}[name]
+                variable = {"ink": "--scrim", "shadow": "--shadow-low"}[name]
                 self.assertEqual([failure.split(". ")[0] for failure in failures],
                                  [f"apps/web/src/ui-base.css:1: `{variable}: {value}` does not have two values for each "
                                   "colour"])
                 self.assertRegex(failures[0], REMEDY)
-        self.assertEqual(guard.check_base(f":root {{ --ink: {two['ink']}; --shadow-low: {two['shadow']}; }}\n",
+        self.assertEqual(guard.check_base(f":root {{ --scrim: {two['ink']}; --shadow-low: {two['shadow']}; }}\n",
                                           standard.format(**two)), [])
 
     def test_another_file_that_asks_which_colours_show_fails(self):
@@ -234,18 +261,16 @@ class WayAroundTests(unittest.TestCase):
                            ("index.html", '<meta name="color-scheme" content="light dark">\n')):
             with self.subTest(text=text):
                 self.assertEqual(found({name: text}), [f"{name}:1: `color-scheme` is only for ui-base.css"])
-        self.assertEqual(found({"area.css": 'html[data-colours="dark"] .row { margin: 0; }\n'}),
-                         ["area.css:1: `data-colours` is only for ui-base.css"])
+        self.assertEqual(found({"area.css": 'html[data-look="ink"] .row { margin: 0; }\n'}),
+                         ["area.css:1: `data-look` is only for ui-base.css"])
         self.assertEqual(css("color: light-dark(var(--ink), var(--muted))"),
                          [raw("color: light-dark(var(--ink), var(--muted))", "colour")])
-        self.assertEqual(found({"ui-base.css": "html { color-scheme: light dark; }\n",
+        self.assertEqual(found({"ui-base.css": '[data-look="ink"] { color-scheme: dark; --ink: #fff; }\n',
+                                "colours.ts": 'matchMedia("(prefers-color-scheme: dark)");\n',
                                 "part.ts": "// The color-scheme of the page.\n"}), [])
 
     def test_the_groups_come_from_the_tables_of_the_standard(self):
-        standard = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
-                   "| Text | `--ink` | `#23221e` | `#e4e1da` | Titles |\n\n" \
-                   "| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-                   "| Radius | `--radius-4` | `4px` | Mark |\n| | `--round` | `50%` | Mark |\n\n## Common parts\n"
+        standard = STANDARD.replace("\n\n## Common", "\n| | `--round` | `50%` | Mark |\n\n## Common")
         self.assertEqual(guard.read_groups(standard), {"--ink": "colour", "--radius-4": "radius", "--round": "radius",
                                                        **{name: "layout size" for name in guard.LAYOUT_PROPERTIES}})
 
@@ -312,7 +337,7 @@ class WayAroundTests(unittest.TestCase):
             with self.subTest(html=html):
                 self.assertEqual(found({"index.html": f"{html}\n"}), ["index.html:1: An HTML file has a style"])
 
-    def test_the_accent_on_its_buttons_in_a_selector_with_brackets_passes(self):
+    def test_the_accent_on_its_places_in_a_selector_with_brackets_passes(self):
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button, .export-button)"), [])
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button:not(:disabled), .export-button)"), [])
 
@@ -331,9 +356,13 @@ class WayAroundTests(unittest.TestCase):
                          ["ui-base.css:1: `opacity: .5` gives a part opacity"])
 
 
-STANDARD = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
-           "| Text | `--ink` | `#23221e` | `#e4e1da` | Titles |\n\n## Common parts\n"
-INK = "--ink: light-dark(#23221e, #e4e1da);"
+STANDARD = "## Base values\n\n| Group | Variable | 纸 `paper` | 墨 `ink` | Use |\n| --- | --- | --- | --- | --- |\n" \
+           "| Text | `--ink` | `#23221e` | `#e4e1da` | Titles |\n\n" \
+           "| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
+           "| Radius | `--radius-4` | `4px` | Mark |\n\n## Common parts\n"
+BASE = ':root { --radius-4: 4px; }\n' \
+       ':root, [data-look="paper"] { color-scheme: light; --ink: #23221e; }\n' \
+       '[data-look="ink"] { color-scheme: dark; --ink: #e4e1da; }\n'
 REMEDY = r"\. (Use|Give|Set|Put|Remove|Add|Write) "
 
 
@@ -349,16 +378,18 @@ class GeneralRuleTests(unittest.TestCase):
         self.assertEqual(css("-webkit-line-clamp: 3; -webkit-box-orient: vertical; display: -webkit-box; "
                              "-webkit-box-shadow: var(--shadow-low)"), [])
 
-    def test_the_root_rule_of_the_base_file_has_only_the_variables_of_the_tables_each_one_time(self):
-        failures = guard.check_base(f":root {{\n  {INK}\n  filter: grayscale(1);\n  {INK}\n}}\n", STANDARD)
-        self.assertEqual([failure.split(". ")[0] for failure in failures], [
-            "apps/web/src/ui-base.css:3: `filter: grayscale(1)` is in the :root rule, which has only the variables of "
-            "the tables",
-            "apps/web/src/ui-base.css:4: `--ink` is in the :root rule a second time"])
-        for failure in failures:
-            with self.subTest(failure=failure):
-                self.assertRegex(failure, REMEDY)
-        self.assertEqual(guard.check_base(f":root {{ {INK} }}\nbody {{ margin: 0; }}\n", STANDARD), [])
+    def test_a_base_rule_has_only_the_variables_of_the_tables_each_one_time(self):
+        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of the look `ink`")):
+            with self.subTest(rule=rule):
+                variable = "--radius-4: 4px" if line == 1 else "--ink: #e4e1da"
+                failures = guard.check_base(BASE.replace(rule, f"{rule} {variable}; filter: grayscale(1);"), STANDARD)
+                self.assertEqual([failure.split(". ")[0] for failure in failures], [
+                    f"apps/web/src/ui-base.css:{line}: `filter: grayscale(1)` is in {name}, which has only the variables "
+                    "of the tables",
+                    f"apps/web/src/ui-base.css:{line}: `{variable.split(':')[0]}` is in {name} a second time"])
+                for failure in failures:
+                    self.assertRegex(failure, REMEDY)
+        self.assertEqual(guard.check_base(f"{BASE}body {{ margin: 0; }}\n", STANDARD), [])
 
     def test_a_string_in_a_script_is_no_colour_value(self):
         for value in ('"#ff0000"', "'#fff'", '"rgb(1, 2, 3)"', '"rgba(0,0,0,.2)"', '"hsl(0 0% 50%)"', '"1px solid #ccc"',
