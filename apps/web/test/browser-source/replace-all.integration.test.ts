@@ -249,7 +249,10 @@ it.each(["{Enter}", " "])("gives the focus to 撤销 after a press of 全部替�
   expect(document.activeElement).toBe(field());
   // From the foot of the drawer, and with 替换为 closed at the press of 撤销.
   await showMatches(workspace.root);
-  drawer()!.querySelector<HTMLElement>("[data-replace-all]")!.focus();
+  const inDrawer = () => drawer()?.querySelector<HTMLButtonElement>("[data-replace-all]");
+  // The button waits for the read of the matches after the Undo.
+  await expect.poll(() => inDrawer()?.disabled).toBe(false);
+  inDrawer()!.focus();
   await userEvent.keyboard(key);
   await expect.poll(() => document.activeElement).toBe(element("[data-replace-undo]"));
   field().focus();
@@ -261,19 +264,20 @@ it.each(["{Enter}", " "])("gives the focus to 撤销 after a press of 全部替�
   expect([document.activeElement?.getAttribute("name"), drawer()]).toEqual(["manuscript-search-query", null]);
 });
 
-it("takes the act back with ⌘Z directly after a press with Enter, and a held Enter takes nothing back", async () => {
-  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; });
-  await writes(workspace);
-  all()!.focus();
-  await userEvent.keyboard("{Enter>5}");
-  // 撤销 comes with the count of the answer.
-  await expect.poll(() => document.activeElement?.matches("[data-replace-undo]")).toBe(true);
-  await userEvent.keyboard("{Enter>5/}");
-  await applied(workspace);
-  expect([status(), count(workspace, UNDO)]).toEqual(["已替换 3 处。", 0]);
-  await undo();
-  await expect.poll(() => [body(workspace), serverText(workspace), field().value]).toEqual([TEXT, TEXT, "林晚"]);
-});
+// With each match in the list, 撤销 comes at the press, so the next key events of the held Enter go to it. Else it comes with the
+// count of the answer. A second call of `keyboard` lets the key go first, so the test holds it in one call.
+it.each(["complete", "truncated"] as const)("takes the act back with ⌘Z directly after a press with a held Enter, which takes nothing back: %s",
+  async (completeness) => {
+    const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = completeness; });
+    await writes(workspace);
+    all()!.focus();
+    await userEvent.keyboard("{Enter>5/}");
+    await expect.poll(() => document.activeElement?.matches("[data-replace-undo]")).toBe(true);
+    await applied(workspace);
+    expect([status(), count(workspace, UNDO)]).toEqual(["已替换 3 处。", 0]);
+    await undo();
+    await expect.poll(() => [body(workspace), serverText(workspace), field().value]).toEqual([TEXT, TEXT, "林晚"]);
+  });
 
 it("gives the focus to no field after a press with the pointer", async () => {
   const workspace = await start(ONE, named());
