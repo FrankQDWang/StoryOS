@@ -127,10 +127,11 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_the_open_suggestions_one
          propose_replacement call when that function is supplied. Choose before you write the \
          call. When the author wants a name, a title, or other words changed to new words, and \
          the words are in more than one paragraph, call propose_replacement: also when only \
-         some of the places change, and also when a sentence then does not fit. In each other \
-         case, call propose_edit. Put all changes that answer the request into that one call. \
-         After StoryOS accepts it, the suggestion waits for the decision of the author, and \
-         StoryOS refuses each later call of the two until you get a new message of the author.";
+         some of the places change, and also when a sentence then does not fit. For each other \
+         change of the manuscript, call propose_edit. When the author asks for no change, call \
+         neither. Put all changes that answer the request into that one call. After StoryOS \
+         accepts it, the suggestion waits for the decision of the author, and StoryOS refuses \
+         each later call of the two until you get a new message of the author.";
     let references = "Author references show the exact text that the author selected for this request. They \
          are context: they do not limit the blocks that you can change. Use the author request \
          to decide if you change the referenced text with propose_edit or only use it. A change \
