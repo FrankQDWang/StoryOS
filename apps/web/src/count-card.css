@@ -1,5 +1,7 @@
 /* The count of the Chapter in the status line and its card (docs/design/ui-standards.md, "Manuscript"). */
 .chapter-count { position: relative; display: inline-block; }
+/* A sentence after the count keeps clear of its fill. */
+.chapter-count:not(:last-child) { margin-right: 8px; }
 /* The fill goes past the text at each side, and the text keeps its place. */
 .chapter-count > button { margin: -2px -8px; padding: 2px 8px; border: 0; border-radius: var(--radius-8); background: transparent; color: inherit; font: inherit; cursor: default; }
 .chapter-count > button:is(:hover, :focus-visible) { background: var(--fill); }
