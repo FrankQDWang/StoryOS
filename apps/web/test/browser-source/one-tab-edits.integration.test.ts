@@ -105,8 +105,8 @@ it("shows the settings of the Project in a read-only tab with no control of an a
       .toEqual({ section, enabled: controls });
   }
   onTestFinished(() => { chooseLook("auto"); });
-  await click('[data-look-choice="moon"]');
-  expect(document.documentElement.dataset.look).toBe("moon");
+  await click('[data-look-choice="ink"]');
+  expect(document.documentElement.dataset.look).toBe("ink");
   expect(commands(page)).toEqual([]);
 });
 

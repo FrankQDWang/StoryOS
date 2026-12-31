@@ -166,6 +166,19 @@ it("opens, chooses, and closes with the keyboard", async () => {
   expect(document.activeElement).toBe(drop());
 });
 
+it("gives Esc to a modal card over the row, and then to the row", async () => {
+  await open();
+  const card = document.createElement("dialog");
+  onTestFinished(() => { card.remove(); });
+  document.body.append(card);
+  card.showModal();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => card.open).toBe(false);
+  expect(rowOfDrop()).not.toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(rowOfDrop).toBeNull();
+});
+
 it.each([
   { act: "a press on the drop", close: () => userEvent.click(drop()) },
   { act: "a click outside the row", close: () => userEvent.click(document.querySelector("#appearance-heading")!) },

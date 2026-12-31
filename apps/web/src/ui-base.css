@@ -223,9 +223,8 @@ body {
   font-family: var(--font-ui);
 }
 
-/* The counts and the times. */
-:is(time, small, .menu-count, .menu-heading, .work-time, .assistant-steps > [data-assistant-steps], .manuscript-drawer > footer > span,
-  [data-manuscript-statistics], [data-selection-count], [data-search-status], [data-export-count]) { font-family: var(--font-count); }
+/* Each count takes this font in its own rule. */
+time { font-family: var(--font-count); }
 
 button,
 textarea,

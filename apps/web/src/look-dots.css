@@ -3,8 +3,9 @@
 /* The width of the longest name, so that the dots stay when the name changes. */
 .look-dots > span { width: 49px; margin-right: 3px; color: var(--ink); font-size: var(--text-12); font-weight: 500; text-align: right; white-space: nowrap; }
 .look-dots > hr { width: 1px; height: 14px; margin: 0 1px; border: 0; background: var(--line-strong); }
-/* The attribute wins over the buttons of a card (card.css). */
+/* The attribute wins over the buttons of a card, and `.settings-section` over their hover (card.css). */
 .look-dots > button[aria-pressed] { position: relative; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-round); background: transparent; color: var(--line-strong); cursor: pointer; }
+.settings-section .look-dots > button[aria-pressed]:hover { background: transparent; }
 /* The line of the focus is outside the ring. */
 .look-dots > button:focus-visible { outline-offset: 4px; }
 /* The place of the pointer goes to the next dot. */

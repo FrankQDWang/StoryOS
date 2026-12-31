@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import { composing } from "./composing.ts";
 import { LookDots } from "./look-dots.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { DropSymbol } from "./ui-symbols.tsx";
+import { modalOpen } from "./workspace-card.tsx";
 
 /** The ink drop of the manuscript: a press shows the row of the looks at its left, until a press outside or Esc. */
 export function LookSwitch() {
@@ -14,9 +16,9 @@ export function LookSwitch() {
     const pressed = ({ target }: PointerEvent) => {
       if (!(target instanceof Node && box.current?.contains(target))) setOpen(false);
     };
-    // A menu that is open over the row takes its Esc before this.
+    // A menu or a card over the row and an IME composition have their Esc before this.
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || composing(event) || modalOpen()) return;
       event.preventDefault();
       setOpen(false);
       drop.current?.focus();

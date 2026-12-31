@@ -54,12 +54,12 @@
 /* 最近删除 at the end of the tree. */
 .recently-deleted { color: var(--muted); font-size: var(--text-12); }
 .tree-panel nav > ul > .recently-deleted { margin-top: 14px; }
-[data-recently-deleted-expand] { display: flex; align-items: center; gap: 3px; width: 100%; min-height: 40px; padding: 0 11px 0 26px; border: 0; background: transparent; font: var(--text-12) var(--font-ui); text-align: left; cursor: pointer; }
+[data-recently-deleted-expand] { display: flex; align-items: center; gap: 3px; width: 100%; min-height: 40px; padding: 0 11px 0 26px; border: 0; background: transparent; font: var(--text-12) var(--font-count); text-align: left; cursor: pointer; }
 [data-recently-deleted-expand]:hover { background: var(--fill); }
 [data-recently-deleted-expand][aria-expanded="true"] > svg { rotate: 90deg; }
 .recently-deleted li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin-bottom: 10px; padding: 0 11px 0 60px; }
 .recently-deleted li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--text-13) var(--font-serif); }
-.recently-deleted small { flex-basis: 100%; font-size: var(--text-12); line-height: 18px; }
+.recently-deleted small { flex-basis: 100%; font-size: var(--text-12); font-family: var(--font-count); line-height: 18px; }
 /* The row below the tree after a delete. */
 .tree-panel .undo-foot { padding: 8px 14px; }
 .tree-panel .undo-foot > span { display: flex; white-space: nowrap; }

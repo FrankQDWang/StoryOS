@@ -78,6 +78,7 @@ These values are the same in each look:
 | | `--shadow-card` | `0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5))` | Card over the workspace, the drawer over the manuscript |
 
 - The tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
+- A menu and a card have no border: the first layer of their shadow is the hairline.
 - An earlier text size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
 
 ### The looks
@@ -90,7 +91,6 @@ These values are the same in each look:
 - The colours change in 200 ms, and the row comes out in 160 ms. With reduced motion both take no time.
 - The choice is a value of the browser, as the column widths are. Each open tab shows it, and the first frame of a page load has it. When the browser refuses its storage or the kept value is damaged, the page has 自动, and a choice holds until the reload.
 - The settings have the same row, with no shadow ("Settings card").
-- A menu and a card have no border: the first layer of their shadow is the hairline.
 
 ## Common parts
 
