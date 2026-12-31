@@ -1,6 +1,7 @@
 .editor-panel { display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
 
 .manuscript-column { display: contents; }
+.manuscript-column[hidden] { display: none; }
 
 .editor-panel h2,
 .manuscript-notice,

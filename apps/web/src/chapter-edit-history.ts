@@ -70,6 +70,8 @@ export interface ServerAct {
   readonly leaves?: string | true | undefined;
   /** The Chapter that the undo then opens. */
   readonly opens?: string | undefined;
+  /** The Chapter that the command deleted. */
+  readonly deleted?: string | undefined;
   /** The names of a decision (`decisionNames`). */
   readonly decision?: readonly string[] | undefined;
 }
@@ -92,8 +94,9 @@ export class ServerActs {
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
-  addCommand({ place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
-    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens });
+  addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens,
+      deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
 

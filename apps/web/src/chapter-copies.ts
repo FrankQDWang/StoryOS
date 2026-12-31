@@ -62,6 +62,8 @@ export interface ChapterCopies {
    * the open suggestions of the open Chapter again. The first read of a page also gives the events from before `openedAt`.
    */
   activity(events: readonly Pick<ProjectActivityEvent, "event_kind" | "stream_sequence">[], openChapterId: string): void;
+  /** Reads the text, when the copy has none, and the open suggestions of a Chapter, with no command. */
+  read(chapterId: string): void;
   /** The pointer came onto (`inside`) or left a Chapter of the contents. */
   pointer(chapterId: string, inside: boolean): void;
   /** Stops the stay timers and the records of the reads in flight. */
@@ -128,6 +130,8 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
   };
   const stays = new Map<string, TimerHandle>();
   const reading = new Set<string>();
+  /** A copy with text and the fact "no open suggestion" needs no read. */
+  const known = (chapterId: string) => texts.has(chapterId) && noSuggestion.has(chapterId);
   // Each Proposal change starts a new epoch. A read of an earlier epoch records no fact.
   let epoch = 0;
   let closed = false;
@@ -221,30 +225,31 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
       // The display of the open Chapter reads the Proposals.
       void readList(openChapterId);
     },
+    read(chapterId) {
+      if (closed || known(chapterId) || reading.has(chapterId)) return;
+      reading.add(chapterId);
+      // The text, when the copy has none, and the list of the open suggestions with each Proposal that the copy does not have
+      // (#1934). No command goes (ADR 0168). Each read writes its result when it answers.
+      const reads: Promise<void>[] = [];
+      if (!texts.has(chapterId)) {
+        const write = copies.chapterRead(chapterId);
+        reads.push(openSelectedChapter({ baseUrl, projectId: scope.project_id, chapterId, expectedScope: scope,
+          fetchImpl }).then((opened) => { if (opened.kind === "opened") write(chapterText(opened.chapter)); }));
+      }
+      reads.push(copies.readSuggestions(chapterId));
+      void Promise.all(reads).finally(() => { reading.delete(chapterId); });
+    },
     pointer(chapterId, inside) {
       const stay = stays.get(chapterId);
       if (stay !== undefined) {
         clearTimeoutImpl(stay);
         stays.delete(chapterId);
       }
-      // A pointer that only moves across the list starts no read. A copy with text and the fact "no open suggestion"
-      // needs no read.
-      const known = () => texts.has(chapterId) && noSuggestion.has(chapterId);
-      if (!inside || closed || known()) return;
+      // A pointer that only moves across the list starts no read.
+      if (!inside || closed || known(chapterId)) return;
       stays.set(chapterId, setTimeoutImpl(() => {
         stays.delete(chapterId);
-        if (closed || known() || reading.has(chapterId)) return;
-        reading.add(chapterId);
-        // The text, when the copy has none, and the list of the open suggestions with each Proposal that the copy does not have
-        // (#1934). No command goes (ADR 0168). Each read writes its result when it answers.
-        const reads: Promise<void>[] = [];
-        if (!texts.has(chapterId)) {
-          const write = copies.chapterRead(chapterId);
-          reads.push(openSelectedChapter({ baseUrl, projectId: scope.project_id, chapterId, expectedScope: scope,
-            fetchImpl }).then((opened) => { if (opened.kind === "opened") write(chapterText(opened.chapter)); }));
-        }
-        reads.push(copies.readSuggestions(chapterId));
-        void Promise.all(reads).finally(() => { reading.delete(chapterId); });
+        copies.read(chapterId);
       }, POINTER_STAY_MS));
     },
     close() {
