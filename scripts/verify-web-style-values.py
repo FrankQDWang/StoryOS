@@ -15,6 +15,8 @@ an attacker. It allows a small set and refuses all else:
   `currentColor`. An SVG opacity (an attribute, a `setAttribute`, or a key whose name ends in `opacity`, in camel case
   or with a hyphen) is 0 or 1, as a number or a string. An HTML file has no style.
 - The :root rule of ui-base.css has only the variables of the tables of the standard, each one time, with their values.
+  Each colour, and each layer of a shadow, has one `light-dark(…, …)`. No other file has the text `color-scheme`, and
+  no other style sheet has `data-colours`: only ui-base.css knows which of the two values shows.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
 from pathlib import Path
@@ -64,19 +66,25 @@ STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])
 
 
 def table_rows(standard: str) -> dict[str, tuple[int, str, str]]:
-    """The variables of the tables of "Base values" in the standard, each with its line, its value, and its group."""
+    """The variables of the tables of "Base values" in the standard, each with its line, its value, and its group. A
+    table with the columns Light and Dark gives the value `light-dark(light, dark)`."""
     section = re.search(r"^## Base values\n(.*?)(?=^## )", standard, re.MULTILINE | re.DOTALL)
     if section is None:
         return {}
     first = standard.count("\n", 0, section.start(1)) + 1
-    rows, group = {}, "colour"
+    rows, group, two_values = {}, "colour", False
     for index, row in enumerate(section.group(1).split("\n")):
         cells = [cell.strip() for cell in row.strip().strip("|").split("|")] if row.startswith("|") else []
+        if cells and cells[0] == "Group":
+            two_values = cells[2:4] == ["Light", "Dark"]
         if len(cells) < 3 or cells[0] in ("Group", "---"):
             continue
         group = TABLE_GROUPS.get(cells[0], "colour") if cells[0] else group
         variables = re.findall(r"`(--[\w-]+)`", cells[1])
         values = re.findall(r"`([^`]*)`", cells[2])
+        if two_values:
+            values = [f"light-dark({light}, {dark})"
+                      for light, dark in zip(values, re.findall(r"`([^`]*)`", cells[3]))]
         for variable, value in zip(variables, values if len(values) == len(variables) else []):
             rows[variable] = (first + index, " ".join(value.split()), group)
     return rows
@@ -196,9 +204,16 @@ def alternatives(selector: str) -> list[str]:
             for each in alternatives(selector[:found.start()] + part.strip() + selector[end:])]
 
 
+def shown_colours(relative: str, text: str, *names: str) -> list[str]:
+    """Each line of a file other than ui-base.css that asks which of the two values of the colours shows, or sets it."""
+    return [f"{relative}:{number}: `{name}` is only for {BASE_FILE}. Use a colour variable of the tables: it has the "
+            "light value and the dark value."
+            for number, line in enumerate(text.split("\n"), 1) for name in names if name in line.lower()]
+
+
 def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
-    failures = []
     text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
+    failures = [] if relative == BASE_FILE else shown_colours(relative, text, "color-scheme", "data-colours")
     for line, selector, name, value in declarations(text):
         if relative != BASE_FILE or selector != ":root":
             failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
@@ -354,7 +369,7 @@ def check_script(relative: str, text: str) -> list[str]:
     def line(position: int) -> int:
         return text.count("\n", 0, position) + 1
 
-    failures = []
+    failures = shown_colours(relative, text, "color-scheme")
     if re.search("--accent", text, re.IGNORECASE):
         failures.append(f"{relative}: `--accent` is only for the send button and the export button, in CSS. Use a "
                         "class of a CSS file.")
@@ -430,7 +445,23 @@ def check_html(relative: str, text: str) -> list[str]:
     text = re.sub(r"<!--.*?-->", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
     return [f"{relative}:{text.count(chr(10), 0, match.start()) + 1}: An HTML file has a style. Put the look in a CSS "
             "file, and link the file."
-            for match in re.finditer(r"<style\b|\sstyle\s*=", text, re.IGNORECASE)]
+            for match in re.finditer(r"<style\b|\sstyle\s*=", text, re.IGNORECASE)] \
+        + shown_colours(relative, text, "color-scheme")
+
+
+def two_colours(value: str) -> bool:
+    """True when `value` is one `light-dark(light, dark)` of two colour values."""
+    return value.startswith("light-dark(") and closing(value, len("light-dark")) == len(value) \
+        and [COLOUR_VALUE.match(part.strip()) is not None and len(top_level(part.strip(), " ")) == 1
+             for part in top_level(value[len("light-dark("):-1], ",")] == [True, True]
+
+
+def each_colour_has_two_values(value: str, group: str) -> bool:
+    """True when a colour is one `light-dark(light, dark)`, or when each layer of a shadow has one, after its lengths."""
+    if group == "colour":
+        return two_colours(value)
+    return all(two_colours(parts[-1]) and all(NUMBER.fullmatch(part) or part == "inset" for part in parts[:-1])
+               for layer in top_level(value, ",") for parts in [top_level(layer.strip(), " ")])
 
 
 def check_base(base: str, standard: str) -> list[str]:
@@ -451,6 +482,11 @@ def check_base(base: str, standard: str) -> list[str]:
         else:
             defined[name] = (line, value)
     for name, (line, value) in defined.items():
+        if name in rows and rows[name][2] in ("colour", "shadow") \
+                and not each_colour_has_two_values(value, rows[name][2]):
+            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}: {value}` does not have two values for each "
+                            "colour. Give a colour, and the colour of each layer of a shadow, as `light-dark(…, …)`, "
+                            "first the light value and then the dark value.")
         if name not in rows:
             failures.append(f"apps/web/src/{BASE_FILE}:{line}: {name} is in no table of {STANDARD}, \"Base values\": "
                             "add its row there, or remove it here")
