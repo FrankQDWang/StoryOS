@@ -6,7 +6,7 @@ use storyos_application::{
 };
 use storyos_core::{
     PlaceSide, ReplacementCardState, ReplacementPair, SearchChoice, TransitionOutcome,
-    replacement_texts_are_valid,
+    is_sha256_digest, replacement_texts_are_valid,
 };
 
 use super::command_admission::{
@@ -199,6 +199,9 @@ pub(super) fn replacement_source(
             let choices = (choices.into_iter())
                 .map(|choice| {
                     valid_uuid(&choice.manuscript_block_id)?;
+                    if !is_sha256_digest(&choice.text_digest) {
+                        return Err(invalid_request());
+                    }
                     Ok(SearchChoice {
                         block_id: choice.manuscript_block_id,
                         text_digest: choice.text_digest,

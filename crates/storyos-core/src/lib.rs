@@ -353,8 +353,8 @@ pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
     ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive, MemberOrder,
     PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectArchiveBuildRefusal, ProjectArchiveRootFacts,
-    build_project_archive, canonical_json, classify_export_record, hex_sha256, ordered_json,
-    package_verified_project_archive_zip, require_delivered_families,
+    build_project_archive, canonical_json, classify_export_record, hex_sha256, is_sha256_digest,
+    ordered_json, package_verified_project_archive_zip, require_delivered_families,
 };
 pub use project_export_tables::{
     ArchiveCarry, PROJECT_EXPORT_TABLES, ProjectExportTable, project_export_table_of_path,
