@@ -417,7 +417,8 @@ it("gives the focus of the card to the fields of the section that shows, and not
     item("characters").click();
     await expect.poll(shownPanel).toBe("characters");
     press(7, "edit");
-    await expect.poll(inText).toBe(true);
+    // The fields take the focus one render before the card knows that its focus is for them.
+    await expect.poll(() => [inText(), one("[data-memory-edit-text]")?.hasAttribute("data-card-focus")]).toEqual([true, true]);
     // The browser closes the dialog after a second Esc, and the card shows again.
     const dialog = document.querySelector("[data-project-settings]")!.closest("dialog")!;
     let shownAgain = false;
