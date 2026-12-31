@@ -118,7 +118,7 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
   };
   const known = state === "none" || state === "applied" && made!.read ? places() : undefined;
   const counts = known && replacementCounts(known);
-  // A press leaves a paragraph with an open suggestion, and the drawer shows it so.
+  // A press leaves a paragraph with an open suggestion, and the drawer shows it so. `staying` has only the places that stay for a choice.
   const [changing, staying] = counts === undefined ? [undefined, 0] : [counts.change - counts.held, counts.keep + counts.unsure];
   const kept = new Set(known && placeRows(known).filter(({ place }) => place.side !== "change")
     .map(({ block, place }) => `${block.manuscript_block_id}:${place.start}`));
@@ -207,8 +207,8 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     at,
     chooses: (row: PlaceRow, change: boolean) => { setChoices((now) => chosenAlso(now, row, change)); },
     opens: (row: PlaceRow) => { setAt(placeKey(row)); },
-    /** The counts of the places, after a choice of the author. */
-    counts: counts === undefined || staying === 0 ? undefined : `要换 ${changing} 处，${staying + counts.held} 处不动`,
+    /** The counts of the places, when one of them stays. */
+    counts: counts === undefined || staying + counts.held === 0 ? undefined : `要换 ${changing} 处，${staying + counts.held} 处不动`,
     /** The new words of a match, while the field is open. */
     replacement: (match: Match) => writes && !stays(match) ? text : undefined,
     /** The words of the title of the drawer after the ones of the search. */

@@ -57,7 +57,7 @@ it("shows the new words at each match before the act, and has its keys", async (
   expect([...document.querySelectorAll(".replacement-sentence del, .replacement-sentence mark")].slice(0, 3).map((part) => part.localName))
     .toEqual(["mark", "del", "mark"]);
   expect([drawer()?.querySelector("h2")?.textContent, drawer()?.querySelector("footer")?.textContent])
-    .toEqual(["林舟 → 林舟远", "2 章，4 处全部替换"]);
+    .toEqual(["林舟 → 林舟远", "要换 3 处，1 处不动全部替换"]);
   await userEvent.keyboard("{Tab}{Tab}");
   expect(document.activeElement).toBe(all());
   await userEvent.click(field());

@@ -87,7 +87,7 @@ export function ReplacementList({ places, titles, currentChapterId, at, ofSearch
 function Place({ row, pairs, stays, where, element, waits, onChoose, onOpen, onPointer }: {
   row: PlaceRow;
   pairs: ReplacementPlaces["pairs"];
-  /** The search shows the present words in a paragraph with an open suggestion, which a press leaves. */
+  /** A press of the search leaves a place in a paragraph with an open suggestion, so it shows the present words and has no choice. */
   stays: boolean;
   /** The title of the Chapter, outside 要换. */
   where: string | undefined;
@@ -100,7 +100,7 @@ function Place({ row, pairs, stays, where, element, waits, onChoose, onOpen, onP
   const { block: { text }, place } = row;
   const { text: old, replacement } = pairs[place.pair]!;
   const changes = place.side === "change";
-  const reason = reasonOf(place);
+  const reason = stays ? "这一段有待处理的建议" : reasonOf(place);
   const line = [where, reason].filter((part) => part !== undefined).join(" · ");
   const settled = where === undefined && !place.chosen && changes;
   const choice = useRef<HTMLDivElement>(null);
@@ -113,7 +113,7 @@ function Place({ row, pairs, stays, where, element, waits, onChoose, onOpen, onP
         : <mark>{old}</mark>}{text.slice(place.end, place.sentence_end)}</span>
       {line === "" ? null : <small>{line}</small>}
     </button>
-    {onChoose === undefined ? null : settled
+    {onChoose === undefined || stays ? null : settled
       ? <button type="button" className="replacement-keep" data-replacement-keep="" disabled={waits} onClick={() => {
         // The choice comes in the place of this button, and the focus goes to it, so the keys stay in the drawer.
         flushSync(() => { onChoose(row, false); });

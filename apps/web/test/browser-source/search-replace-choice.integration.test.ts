@@ -110,6 +110,14 @@ it("shows the reason at the places of an edited paragraph, and gives the choices
   expect([sides(), rows()[0], element("[data-replacement-place] small")?.textContent]).toEqual([["unsure", "unsure", "change", "change"], "林舟看林舟又", "这一段后来改过"]);
   await presses(0, "换");
   expect(labels()[0]).toEqual(["替换 3 处", true]);
+  // ⌘Z of the letter gives the text of the choice back.
+  await userEvent.keyboard("{Escape}");
+  await undo();
+  await expect.poll(() => body(workspace)).toBe(TEXT);
+  await rests(workspace);
+  await userEvent.hover(element("[data-search-each]")!);
+  await showMatches(workspace.root);
+  await expect.poll(() => [sides(), labels()[0]]).toEqual([["change", "keep", "change", "change"], ["替换 3 处", true]]);
 });
 
 it("has each place also when the list of the search is not complete (S8)", async () => {
@@ -122,9 +130,13 @@ it("has each place also when the list of the search is not complete (S8)", async
   await expect.poll(() => texts(workspace)).toEqual(["Base\n林舟看林晚\nThird", "林晚和林晚"]);
 });
 
-it("counts no place in a paragraph with an open suggestion as a change, and leaves it (S9)", async () => {
+it("gives a place in a paragraph with an open suggestion no choice, counts it as no change, and leaves it (S9)", async () => {
   const workspace = await drawn(named("林舟", "林舟看林舟"));
+  const held = () => { const place = element("[data-replacement-place]")!; return [place.querySelector("small")?.textContent, place.querySelectorAll("button:not(.replacement-sentence)").length]; };
+  // The label of the buttons is about the choices of the author only.
+  expect([held(), foot(), labels()]).toEqual([["这一段有待处理的建议", 0], "要换 4 处，1 处不动全部替换", [["全部替换", true], ["全部替换", true]]]);
   await presses(1, "不换");
+  expect(held()).toEqual(["这一段有待处理的建议", 0]);
   expect([rows()[0], foot(), labels()[0], [...document.querySelectorAll(".replacement-chapter")].map((each) => each.textContent)])
     .toEqual(["林舟", "要换 3 处，2 处不动替换 3 处", ["替换 3 处", true], ["Chapter A1 处", "Chapter B2 处"]]);
   await userEvent.click(drawer()!.querySelector("[data-replace-all]")!);
