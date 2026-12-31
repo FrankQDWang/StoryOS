@@ -275,7 +275,7 @@ it("waits for the open of the next Chapter after a delete of the open one, and k
     .toEqual(["Chapter B", true, true, "1 章，2 处"]);
   server.release(DELETE);
   await workspace.opened("Chapter B");
-  await rests(workspace);
+  await expect.poll(() => all()?.disabled).toBe(false);
   await press();
   await expect.poll(() => [body(workspace), server.texts[CHAPTER_B]!.body, status()]).toEqual(["林晚和林晚", "林晚和林晚", "已替换 2 处。"]);
   await undo();
