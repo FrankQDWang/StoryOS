@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, ReadReplacementPlacesResponse,
+  AgentRunResultInspect, ReadReplacementPlacesResponse, ReplacementSearchChoice,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
@@ -24,10 +24,10 @@ export const placeRows = ({ chapters }: Pick<ReplacementPlaces, "chapters">): Pl
 
 /** `places` with the place `at` of the paragraph on the side that the author chose. */
 export const withChoice = <Places extends Pick<ReplacementPlaces, "chapters">>(places: Places,
-  { block: { manuscript_block_id: id, text_digest: digest }, at }: Pick<PlaceRow, "block" | "at">, side: "change" | "keep"): Places => ({
+  { blockId: id, digest, at, change }: Omit<SearchChoice, "text">): Places => ({
     ...places, chapters: places.chapters.map((chapter) => ({ ...chapter, blocks: chapter.blocks.map((block) =>
       block.manuscript_block_id !== id || block.text_digest !== digest ? block
-        : { ...block, places: block.places.map((place, index) => index === at ? { ...place, side, chosen: true } : place) }) })),
+        : { ...block, places: block.places.map((place, index) => index === at ? { ...place, side: change ? "change" : "keep", chosen: true } : place) }) })),
   });
 
 /** A choice of the author for one place of a search, which ends with the search. `text` is the one of the paragraph at the choice. */
@@ -38,6 +38,9 @@ export interface SearchChoice {
   readonly at: number;
   readonly change: boolean;
 }
+/** `choices` in the form of the contract. */
+export const placeChoices = (choices: readonly SearchChoice[]): ReplacementSearchChoice[] => choices.map(({ blockId, digest, at, change }) =>
+  ({ manuscript_block_id: blockId, text_digest: digest, place: at, change }));
 /** `choices` with the one of the author for `row` as the last one. */
 export const chosenAlso = (choices: readonly SearchChoice[], { block, at }: PlaceRow, change: boolean): SearchChoice[] => [
   ...choices.filter((each) => each.blockId !== block.manuscript_block_id || each.digest !== block.text_digest || each.at !== at),

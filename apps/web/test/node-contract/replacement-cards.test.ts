@@ -261,7 +261,7 @@ describe("a card at each press", () => {
     own.answer("applied");
     ends[1]!(true);
     expect(own.reads).toHaveLength(2);
-    const now = withChoice(PLACES, second, "change");
+    const now = withChoice(PLACES, { blockId: second.block.manuscript_block_id, digest: second.block.text_digest, at: second.at, change: true });
     own.reads[1]!.resolve(now);
     await settled();
     expect(own.shown()).toEqual({ places: now, waits: false, undoes: false });

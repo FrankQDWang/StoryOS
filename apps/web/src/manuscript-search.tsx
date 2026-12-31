@@ -15,7 +15,7 @@ import { composing } from "./composing.ts";
 import { ManuscriptDrawer } from "./manuscript-drawer.tsx";
 import { type ReplaceAll, useReplaceAll } from "./replace-all.tsx";
 import { ReplacementList } from "./replacement-list.tsx";
-import type { PlaceRow } from "./replacement-view.ts";
+import { placeChoices, type PlaceRow } from "./replacement-view.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { focusIsFree } from "./tree-change.ts";
 import { FoldSymbol, RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
@@ -246,8 +246,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const answered = open && outcome?.kind === "ready" ? outcome : undefined;
   const replacing = useReplaceAll({ replace, answer: answered, isDeleted, placesFailed: () => { stale.current = true; },
     readPlaces: (query, choices) => readReplacementPlaces({ baseUrl, projectId, fetchImpl, request: { schema_id: RELEASE_1_OPERATIONS.readReplacementPlaces.requestSchema,
-      source: { kind: "search", text: query, replacement: "", choices: choices.map(({ blockId, digest, at, change }) =>
-        ({ manuscript_block_id: blockId, text_digest: digest, place: at, change })) } } }),
+      source: { kind: "search", text: query, replacement: "", choices: placeChoices(choices) } } }),
     items: answered?.page.items.filter((item) => !isDeleted(item.chapter_id)) ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
     query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input,
     onPress: () => { setDrawerOpen(false); } });

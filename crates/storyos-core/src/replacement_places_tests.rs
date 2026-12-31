@@ -167,12 +167,20 @@ fn the_choices_of_a_search_name_the_places_of_the_present_text() {
             sides(FIRST, &[(FIRST, 1, false), (FIRST, 1, true)]),
             sides(FIRST, &[(FIRST, 3, false), ("another text", 0, true)]),
             sides(&edited, &[(FIRST, 1, false)]),
+            // The choice of one place takes no choice of another place away, also after an edit.
+            sides(
+                &edited,
+                &[(FIRST, 1, false), (FIRST, 2, false), (FIRST, 2, true)]
+            ),
+            sides(&edited, &[(FIRST, 1, false), (FIRST, 1, true)]),
         ],
         [
             vec![change, keep, change],
             vec![change, (PlaceSide::Change, true), change],
             vec![change; 3],
             vec![(PlaceSide::Unsure, false); 3],
+            vec![(PlaceSide::Unsure, false); 3],
+            vec![change; 3],
         ]
     );
 }

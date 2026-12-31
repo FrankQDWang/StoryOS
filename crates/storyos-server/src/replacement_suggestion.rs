@@ -198,12 +198,12 @@ pub(super) fn replacement_source(
             }
             let choices = (choices.into_iter())
                 .map(|choice| {
-                    valid_uuid(&choice.manuscript_block_id)?;
+                    let block_id = canonical_uuid(&choice.manuscript_block_id)?;
                     if !is_sha256_digest(&choice.text_digest) {
                         return Err(invalid_request());
                     }
                     Ok(SearchChoice {
-                        block_id: choice.manuscript_block_id,
+                        block_id,
                         text_digest: choice.text_digest,
                         place: choice.place as usize,
                         change: choice.change,

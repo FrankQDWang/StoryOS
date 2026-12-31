@@ -10,7 +10,7 @@ use crate::assemble_context::{
 };
 use crate::{
     ContextSourceClass, CurrentPassageAssemblyRecord, PlaceChoice, PlaceSide, ReplacementPair,
-    SuggestedPair, canonical_json,
+    canonical_json,
 };
 
 /// One Author Action about the suggestion that no Author Undo took back.
@@ -107,35 +107,6 @@ pub fn last_choices(choices: Vec<RecordedChoice>) -> Vec<RecordedChoice> {
     last
 }
 
-/// The choices are for the same place, also in two texts of its Block.
-fn is_same_place(a: &RecordedChoice, b: &RecordedChoice) -> bool {
-    (&a.choice.block_id, a.choice.place.pair, a.number)
-        == (&b.choice.block_id, b.choice.place.pair, b.number)
-}
-
-/// The places to change of each pair: the ones at the time of the call with the last choice of the
-/// author for each place.
-pub fn counts_with_choices(pairs: &[SuggestedPair], choices: &[RecordedChoice]) -> Vec<u64> {
-    let mut counts: Vec<u64> = pairs.iter().map(|pair| pair.count).collect();
-    for (index, first) in choices.iter().enumerate() {
-        if choices[..index].iter().any(|one| is_same_place(one, first)) {
-            continue;
-        }
-        let last = (choices.iter().rev())
-            .find(|one| is_same_place(one, first))
-            .unwrap_or(first);
-        let Some(count) = counts.get_mut(first.choice.place.pair) else {
-            continue;
-        };
-        match (first.suggested == PlaceSide::Change, last.choice.change) {
-            (true, false) => *count = count.saturating_sub(1),
-            (false, true) => *count += 1,
-            _ => {}
-        }
-    }
-    counts
-}
-
 /// The last replacement suggestion on the path of a request, with the decisions of the author.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EarlierReplacement {
@@ -164,8 +135,11 @@ impl EarlierReplacement {
         let mut text = canonical_json(&line);
         for (index, moved) in self.choices.iter().enumerate() {
             let choice = &moved.choice;
-            let mut later = self.choices[index + 1..].iter();
-            if later.any(|later| is_same_place(later, moved)) {
+            let place = |of: &RecordedChoice| (of.choice.place.pair, of.number);
+            let later = self.choices[index + 1..].iter().any(|later| {
+                later.choice.block_id == choice.block_id && place(later) == place(moved)
+            });
+            if later {
                 continue;
             }
             let suggested_change = moved.suggested == PlaceSide::Change;

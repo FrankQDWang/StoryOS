@@ -74,13 +74,16 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
     (await chapters()).slice(0, 2).map((revision) => revision.revision_id), "林舟看林舟。"]);
   assert.deepEqual(await manuscript(), before);
 
-  // The author keeps the second place of the first Chapter. After an edit of a paragraph, a kept place keeps all of it.
+  // The author keeps the second place of the first Chapter. After an edit of a paragraph, a kept place keeps all of it,
+  // also when the last choice of the paragraph is 换 of another place. An identity can have upper-case letters.
   const read = (choices: Choices) => client.readReplacementPlaces({ ...call, request: { schema_id: "storyos.query.replacement-places.request.v1",
     source: { kind: "search", text: "林舟", replacement: "", choices } } });
   const { chapters: [shown, later] } = await read([]);
   const keeps = (block: (typeof shown & {})["blocks"][number], place: number, digest = block.text_digest) =>
     ({ manuscript_block_id: block.manuscript_block_id, text_digest: digest, place, change: false });
-  const choices = [keeps(shown!.blocks[0]!, 1), keeps(later!.blocks[0]!, 0, shown!.blocks[0]!.text_digest)];
+  const [own, earlier] = [keeps(shown!.blocks[0]!, 1), shown!.blocks[0]!.text_digest];
+  const choices = [{ ...own, manuscript_block_id: own.manuscript_block_id.toUpperCase() }, keeps(later!.blocks[0]!, 0, earlier),
+    { ...keeps(later!.blocks[0]!, 1, earlier), change: true }];
   assert.deepEqual((await read(choices)).chapters.flatMap(({ blocks }) => blocks.flatMap(({ places }) => places.map(({ side, chosen, reason }) =>
     [side, chosen, reason?.kind]))), [["change", false, undefined], ["keep", true, undefined], ["unsure", false, "paragraph_changed"]]);
   const kept = (await story.send("replaceAllMatches", replacement("林舟", "林晚", choices))).response.effect;

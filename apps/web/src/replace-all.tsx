@@ -93,6 +93,8 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     setFound(undefined);
   };
   const input = useRef<HTMLInputElement>(null);
+  /** The field shows. A tab that does not edit has no 替换, also when it lost the edit with the open field. */
+  const writes = open && replace !== undefined;
   const entries = useSyncExternalStore(replace?.queue.subscribe ?? noChanges, () => replace?.queue.snapshot().entries ?? NONE);
   /** The act is on the line until the next act of the author. Each letter is one, so nothing else of `acts` draws the workspace. */
   const isLatest = useSyncExternalStore(replace?.acts.subscribe ?? noChanges, () => made !== undefined && replace?.acts.last === made.since);
@@ -109,11 +111,10 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
   }, [state]);
 
   const places = () => {
-    if (!open || found === undefined || found.query !== query) return undefined;
+    if (!writes || found === undefined || found.query !== query) return undefined;
     const chapters = found.places.chapters.filter(({ chapter_id: id }) => !isDeleted(id));
     // The read can be from before the last choice.
-    return choices.reduce<SearchPlaces>((now, { blockId, digest, at, change }) => withChoice(now, { block: { manuscript_block_id: blockId, text_digest: digest },
-      at } as PlaceRow, change ? "change" : "keep"), { chapters, pairs: [{ text: query, replacement: text }] });
+    return choices.reduce<SearchPlaces>((now, choice) => withChoice(now, choice), { chapters, pairs: [{ text: query, replacement: text }] });
   };
   const known = state === "none" || state === "applied" && made!.read ? places() : undefined;
   const counts = known && replacementCounts(known);
@@ -181,8 +182,10 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     reads: made !== undefined,
     /** The matches of now came. After a failed read they come with a later one, and the matches of the press stay. */
     wasRead: () => {
-      if (now.current === "gone") setMade(undefined);
-      else if (now.current === "applied") setMade((act) => act && { ...act, read: true });
+      if (now.current === "gone") {
+        setMade(undefined);
+        forgets();
+      } else if (now.current === "applied") setMade((act) => act && { ...act, read: true });
     },
     /** A new search text ends the last 全部替换 for the search. */
     ends: () => {
@@ -207,10 +210,10 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     /** The counts of the places, after a choice of the author. */
     counts: counts === undefined || staying === 0 ? undefined : `要换 ${changing} 处，${staying + counts.held} 处不动`,
     /** The new words of a match, while the field is open. */
-    replacement: (match: Match) => open && !stays(match) ? text : undefined,
+    replacement: (match: Match) => writes && !stays(match) ? text : undefined,
     /** The words of the title of the drawer after the ones of the search. */
-    title: open && text !== "" ? ` → ${text}` : "",
-    row: !open || replace === undefined ? null : <div className="tree-search-row" data-replace-row="">
+    title: writes && text !== "" ? ` → ${text}` : "",
+    row: !writes ? null : <div className="tree-search-row" data-replace-row="">
       <span className="tree-search-symbol"><ReplaceSymbol /></span>
       <input ref={input} name="manuscript-replacement" aria-label="替换为" placeholder="替换为" maxLength={1024} value={text}
         onChange={(event) => { setText(event.currentTarget.value); }}
@@ -239,6 +242,6 @@ export function useReplaceAll({ replace, items, answer, readPlaces, placesFailed
     kept: (each: ReactNode) => waiting.length === 0 ? null : <p data-replace-kept="">
       还有 {waiting.length} 处没换：{new Set(waiting.map((match) => match.manuscript_block_id)).size === 1 ? "那一段" : "那几段"}有待处理的建议，接受或拒绝之后可以再换。{
         done === undefined ? null : each}</p>,
-    foot: !open || replace === undefined ? undefined : all,
+    foot: writes ? all : undefined,
   };
 }

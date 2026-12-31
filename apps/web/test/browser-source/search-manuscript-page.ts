@@ -6,6 +6,13 @@ import { SECOND, THIRD, type Server } from "./decision-page.ts";
 import { digestOf, PLACES } from "./replacement-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
+/** The first and the last position of the sentence of the match from `start` to `end`, by the rule of the Server (`sentence_of` in Core). */
+function sentenceOf(text: string, start: number, end: number): readonly [number, number] {
+  const parts = [...text.matchAll(/[^。！？\n]*(?:[。！？][。！？”’」』》）"']*|(?=\n|$))/g)].filter(({ 0: part }) => part.trim() !== "")
+    .map(({ 0: part, index }) => [index + part.length - part.trimStart().length, index + part.trimEnd().length] as const);
+  return [parts.filter(([from]) => from <= start).at(-1)?.[0] ?? start, parts.find(([, to]) => to >= end)?.[1] ?? end];
+}
+
 export const TEXT = "Base\n林舟来了\nThird";
 /** Chapter A has a match in its second paragraph, and Chapter B two matches. The search reads the texts of the Server. */
 export const named = (first = "Base", second = "林舟来了", other = "林舟和林舟") => (server: Server) => {
@@ -26,7 +33,8 @@ export const named = (first = "Base", second = "林舟来了", other = "林舟�
     const earlier = own.some((choice) => !choice.change && choice.text_digest !== digestOf(block.text));
     return [...block.text.matchAll(new RegExp(query, "g"))].map(({ index: start }, place) => {
       const choice = own.find((each) => each.text_digest === digestOf(block.text) && each.place === place);
-      return { pair: 0, start, end: start + query.length, sentence_start: 0, sentence_end: block.text.length, chosen: choice !== undefined,
+      const [from, to] = sentenceOf(block.text, start, start + query.length);
+      return { pair: 0, start, end: start + query.length, sentence_start: from, sentence_end: to, chosen: choice !== undefined,
         side: choice !== undefined ? choice.change ? "change" : "keep" : earlier ? "unsure" : "change",
         ...earlier ? { reason: { kind: "paragraph_changed" as const } } : {} };
     });

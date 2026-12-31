@@ -59,10 +59,11 @@ export function ReplacementList({ places, titles, currentChapterId, at, ofSearch
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       const sentences = [...event.currentTarget.querySelectorAll<HTMLElement>(".replacement-sentence")];
-      const from = sentences.findIndex((each) => each.parentElement!.contains(document.activeElement));
-      const last = sentences.length - 1;
-      const to = event.key === "ArrowDown" ? (from === last ? 0 : from + 1) : from <= 0 ? last : from - 1;
-      sentences[to]?.focus();
+      const here = document.activeElement!;
+      const at = sentences.findIndex((each) => each.parentElement!.contains(here));
+      // The focus can also be on the title of a Chapter or on the list. After the last sentence comes the first one.
+      const below = Math.max(0, sentences.findIndex((each) => (here.compareDocumentPosition(each) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+      sentences.at(event.key === "ArrowDown" ? below : (at < 0 ? below : at) - 1)?.focus();
     }}>
     {parts.unsure.length === 0 ? null : <section data-replacement-part="unsure">
       {heading("unsure", "拿不准", <small>先不换，由你来定</small>)}{parts.unsure.map((each) => row(each, titleOf(each.chapterId)))}</section>}

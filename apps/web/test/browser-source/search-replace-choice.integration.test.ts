@@ -5,10 +5,11 @@ import { searchManuscriptFor, showMatches } from "../support/manuscript-search.t
 import "../support/short-poll.ts";
 import { CHAPTER_B, REPLACE, UNDO } from "./chapter-arrival-harness.ts";
 import { ONE, click, element, lostAnswer, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { editInOtherTab } from "./other-page-lock.ts";
 import { drawer, foot, placeButton, PLACES, presses } from "./replacement-page.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER, PROJECT } from "./scenario.ts";
 import { named, rows } from "./search-manuscript-page.ts";
-import { body, count, end, opens, rests, serverText, start, undo } from "./undo-decision-page.ts";
+import { body, count, eachFrame, end, opens, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
 // 换 and 不换 for one place of the search of the author (issue 2744, points 2, 3, 4, and 7 of the drawer).
 useDecisionPage();
@@ -144,8 +145,44 @@ it("ends the choices with the search, and keeps them while the drawer closes (S1
   expect(labels()[0]).toEqual(["全部替换", true]);
 });
 
+it("shows the matches from before the act first when the author takes it back, and then the places with the choices (S5)", async () => {
+  const workspace = await drawn();
+  const { server } = workspace;
+  await presses(1, "不换");
+  await userEvent.click(drawer()!.querySelector("[data-replace-all]")!);
+  await expect.poll(status).toBe("已替换 3 处。");
+  await rests(workspace);
+  // The read of the places from after the act.
+  await expect.poll(() => count(workspace, PLACES)).toBe(2);
+  await rests(workspace);
+  server.hold(UNDO);
+  await undo();
+  await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  await click("[data-search-each]");
+  const shown = eachFrame(() => rows().length);
+  server.hold(PLACES);
+  server.release(UNDO);
+  await expect.poll(() => server.isHeld(PLACES)).toBe(true);
+  await expect.poll(() => all()?.disabled).toBe(true);
+  expect(rows()).toHaveLength(4);
+  server.release(PLACES);
+  await expect.poll(sides).toEqual(["change", "keep", "change", "change"]);
+  expect(new Set(shown())).toEqual(new Set([4]));
+});
+
+it("shows the list of the search with no choice and no new words after another tab takes the edit (S16)", async () => {
+  await drawn();
+  await presses(1, "不换");
+  await editInOtherTab(PROJECT);
+  await expect.poll(() => element("[data-read-only-line]")).not.toBeNull();
+  expect([sides(), rows(), drawer()?.querySelector("h2")?.textContent, drawer()?.querySelector("footer"), [...drawer()!.querySelectorAll("button")].map((button) => button.textContent)
+    .filter((name) => name === "换" || name === "不换")]).toEqual([[], ["林舟看林舟", "林舟看林舟", "林舟和林舟", "林舟和林舟"], "林舟", null, []]);
+});
+
 it("opens the drawer again at the place that the author opened last (S11)", async () => {
   await drawn(named("Base", "林舟。".repeat(60)));
+  // Each match shows its own sentence.
+  expect(rows()[0]).toBe("林舟林晚。");
   const { replacementPlace: key } = document.querySelectorAll<HTMLElement>("[data-replacement-place]")[40]!.dataset;
   const opened = () => element(`[data-replacement-place="${key}"] .replacement-sentence`)!;
   const inView = () => {
@@ -164,6 +201,14 @@ it("shows a place in the manuscript, and has its keys (S11, S12, and S14)", asyn
   const workspace = await drawn();
   await userEvent.keyboard("{ArrowDown}{ArrowDown}");
   const sentence = () => [...document.querySelectorAll(".replacement-sentence")].indexOf(document.activeElement!);
+  expect(sentence()).toBe(1);
+  // From the title of a Chapter, a key goes to the nearest sentence.
+  const heading = document.querySelector<HTMLElement>(`[data-replacement-chapter="${CHAPTER_B}"] > button`)!;
+  heading.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(sentence()).toBe(2);
+  heading.focus();
+  await userEvent.keyboard("{ArrowUp}");
   expect(sentence()).toBe(1);
   await userEvent.keyboard("{Tab}{Enter}");
   expect([sides()[1], document.activeElement === placeButton(1, "不换")]).toEqual(["keep", true]);

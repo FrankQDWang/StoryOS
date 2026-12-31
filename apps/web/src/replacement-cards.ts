@@ -156,7 +156,7 @@ export function createReplacementCards({ queue, acts, read }: {
       const card = cardOf(id);
       if (card.places === undefined) return;
       endsRead(card);
-      card.places = withChoice(card.places, row, change ? "change" : "keep");
+      card.places = withChoice(card.places, { blockId: row.block.manuscript_block_id, digest: row.block.text_digest, at: row.at, change });
       tell();
       press((applied) => {
         if (applied) return;

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PairMatch, RecordedChoice, ReplacementPair, last_choices, pair_matches};
+use crate::{PairMatch, RecordedChoice, ReplacementPair, pair_matches};
 
 /// What happens to one place.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -194,14 +194,21 @@ pub struct SearchChoice {
     pub change: bool,
 }
 
-/// The last choice for each place of the search of `pair`. `text_of` gives the present text of a Block. A
-/// choice for a place that this text does not have is no choice. One for an earlier text names only its
-/// Block, because the rule needs no more.
+/// The last choice for each place of the search of `pair`: a Block, its text, and the number of the place.
+/// `text_of` gives the present text of a Block. A choice for a place that this text does not have is no
+/// choice. One for an earlier text names only its Block, because the rule needs no more.
 pub fn search_choices<'a>(
     pair: &ReplacementPair,
     choices: &[SearchChoice],
     text_of: impl Fn(&str) -> Option<&'a str>,
 ) -> Vec<RecordedChoice> {
+    let mut last = HashMap::new();
+    for choice in choices {
+        last.insert(
+            (&choice.block_id, &choice.text_digest, choice.place),
+            choice,
+        );
+    }
     let recorded = |choice: &SearchChoice| {
         let text = text_of(&choice.block_id)?;
         let place = if block_text_digest(text) == choice.text_digest {
@@ -220,7 +227,7 @@ pub fn search_choices<'a>(
             suggested: PlaceSide::Change,
         })
     };
-    last_choices(choices.iter().filter_map(recorded).collect())
+    last.into_values().filter_map(recorded).collect()
 }
 
 /// The complete sentence of `text` that has the bytes from `start` to `end`: its byte range. More

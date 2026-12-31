@@ -13,7 +13,7 @@ use storyos_contracts::{
 };
 use storyos_core::{
     EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision, SuggestedPair,
-    counts_with_choices, last_choices, replacement_card_state, search_choices,
+    last_choices, replacement_card_state, search_choices,
 };
 
 use crate::create_agent_run::earlier_turns::TurnsBefore;
@@ -262,13 +262,9 @@ pub(crate) fn result(
     let tool_call_id = serde_json::from_value(record["tool_call_id"].take())?;
     let summary = serde_json::from_value(record["summary"].take())?;
     let pairs: Vec<SuggestedPair> = serde_json::from_value(record["pairs"].take())?;
-    let CardDecisions { state, choices } = decode_decisions(decisions)?;
-    let (state, counted) = match state {
+    let (state, replaced) = match decode_decisions(decisions)?.state {
         ReplacementCardState::Waiting => (ReplacementStateInspect::Waiting, None),
-        ReplacementCardState::Refused => (
-            ReplacementStateInspect::Refused,
-            Some(counts_with_choices(&pairs, &choices)),
-        ),
+        ReplacementCardState::Refused => (ReplacementStateInspect::Refused, None),
         ReplacementCardState::Replaced {
             counts,
             kept_block_ids,
@@ -277,7 +273,7 @@ pub(crate) fn result(
             false => (ReplacementStateInspect::PartlyReplaced, Some(counts)),
         },
     };
-    let counts = counted.unwrap_or_else(|| pairs.iter().map(|pair| pair.count).collect());
+    let counts = replaced.unwrap_or_else(|| pairs.iter().map(|pair| pair.count).collect());
     Ok(AgentRunResultInspect::Replacement {
         decision_id,
         tool_call_id,
