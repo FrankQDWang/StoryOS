@@ -13,8 +13,8 @@ export type AuthorAct =
   | { kind: "rename"; item: TreeItem; target: string; before: string; after: string }
   /** The target goes to the place before or after its neighbour `of`. */
   | { kind: "move"; item: TreeItem; target: string; side: "before" | "after"; of: string }
-  /** The Chapter goes to the end of another Volume. */
-  | { kind: "move-to-volume"; target: string; volumeId: string }
+  /** The Chapter goes to another Volume: before its Chapter `before`, or to its end. */
+  | { kind: "move-to-volume"; target: string; volumeId: string; before?: string }
   | { kind: "delete"; item: TreeItem; target: string }
   /** A deleted Chapter comes back with its Volume, when that one is deleted too. */
   | { kind: "restore"; item: TreeItem; target: string }
@@ -33,7 +33,7 @@ export const leavesOf = (act: AuthorAct, openChapterId: string | undefined): str
 /** True when `act` names the item that `create` makes. */
 export const usesItemOf = (act: AuthorAct, { target }: CreateAct): boolean => act.target === target
   || act.kind === "move" && act.of === target
-  || act.kind === "move-to-volume" && act.volumeId === target
+  || act.kind === "move-to-volume" && (act.volumeId === target || act.before === target)
   || act.kind === "create-chapter" && (act.volumeId === target || act.placement?.chapter_id === target);
 
 /** A change of what the page shows. It gives a tree back as it is when that has nothing to change. */
@@ -116,7 +116,7 @@ const volumeOf = (tree: Tree, id: string) => tree.volumes.find(({ chapters }) =>
 /** `tree` with the Chapter `id` out of its Volume and in the Volume `volumeId`, whose rows `put` gives. */
 const moved = (tree: Tree, id: string, volumeId: string, put: (rows: readonly Chapter[], row: Chapter) => Chapter[]): Tree => {
   const row = volumeOf(tree, id)!.chapters.find((chapter) => chapter.chapter_id === id)!;
-  return { ...tree, volumes: tree.volumes.map((volume) => volume.volume_id === volumeId ? { ...volume, chapters: put(volume.chapters, row) }
+  return { ...tree, volumes: tree.volumes.map((volume) => volume.volume_id === volumeId ? { ...volume, chapters: put(volume.chapters.filter((each) => each !== row), row) }
     : volume.chapters.includes(row) ? { ...volume, chapters: numbered(volume.chapters.filter((each) => each !== row)) } : volume) };
 };
 /** The places of the target and of its neighbour in their list, -1 for one that is not there. */
@@ -166,11 +166,18 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
   },
   "move-to-volume": {
     apply: (tree, act) => !KINDS["move-to-volume"].fits(tree, act) || KINDS["move-to-volume"].done(tree, act) ? tree
-      : moved(tree, act.target, act.volumeId, (rows, row) => numbered([...rows, row])),
-    done: (tree, { target, volumeId }) => volumeOf(tree, target)?.volume_id === volumeId,
-    fits: (tree, { target, volumeId }) => volumeOf(tree, target) !== undefined && chaptersOf(tree, volumeId) !== undefined,
-    request: (tree, { target, volumeId }) => ({ ...base(tree), kind: "update-chapter", chapterId: target, volumeId,
-      title: rowOf(tree, { item: "chapter", target })!.title, order: String(chaptersOf(tree, volumeId)!.length + 1) }),
+      : moved(tree, act.target, act.volumeId, (rows, row) => act.before === undefined ? numbered([...rows, row]) : between(rows, row, act.before, undefined)),
+    done: (tree, { target, volumeId, before }) => {
+      const ids = chaptersOf(tree, volumeId)?.map(idOf) ?? [];
+      const next = before === undefined ? -1 : ids.indexOf(before);
+      return ids.includes(target) && (next < 0 || ids.indexOf(target) < next);
+    },
+    fits: (tree, { target, volumeId, before }) => volumeOf(tree, target) !== undefined && chaptersOf(tree, volumeId) !== undefined
+      && (before === undefined || volumeOf(tree, before)?.volume_id === volumeId),
+    request: (tree, act) => {
+      const { title, order } = rowOf(KINDS["move-to-volume"].apply(tree, act), { item: "chapter", target: act.target })!;
+      return { ...base(tree), kind: "update-chapter", chapterId: act.target, volumeId: act.volumeId, title, order };
+    },
     undone: (from, act) => {
       const volume = volumeOf(from, act.target);
       if (volume === undefined || volume.volume_id === act.volumeId) return undefined;
@@ -180,7 +187,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
         const rows = chaptersOf(tree, volumeId);
         const place = next ?? previous;
         // Without its Volume or its neighbour there, the Chapter stays where it is.
-        return !KINDS["move-to-volume"].done(tree, act) || rows === undefined
+        return volumeOf(tree, act.target)?.volume_id !== act.volumeId || rows === undefined
           || place !== undefined && !rows.some((chapter) => chapter.chapter_id === place) ? tree
           : moved(tree, act.target, volumeId, (chapters, row) => between(chapters, row, next, previous));
       };
@@ -277,3 +284,19 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];
+
+/** The place of a drop: the start of a Volume, or beside its Chapter `of`. */
+export type DropPlace = { volumeId: string } & ({ side?: undefined } | { side: "before" | "after"; of: string });
+/** The move that puts the Chapter `target` at `place`. None when it is there already, or when the tree does not have the place. */
+export function dropOf(tree: Tree, target: string, place: DropPlace): Extract<AuthorAct, { kind: "move" | "move-to-volume" }> | undefined {
+  const { volumeId } = place;
+  const ids = chaptersOf(tree, volumeId)?.map(idOf);
+  if (ids === undefined || volumeOf(tree, target) === undefined) return undefined;
+  const from = ids.indexOf(target);
+  // The gap between two rows, as the number of the rows above it.
+  const gap = place.side === undefined ? 0 : ids.indexOf(place.of) + (place.side === "after" ? 1 : 0);
+  if (place.side !== undefined && !ids.includes(place.of) || from >= 0 && (gap === from || gap === from + 1)) return undefined;
+  const [above, below] = [ids[gap - 1], ids[gap]];
+  if (from < 0) return { kind: "move-to-volume", target, volumeId, ...below === undefined ? {} : { before: below } };
+  return { kind: "move", item: "chapter", target, ...gap < from ? { side: "before", of: below! } : { side: "after", of: above! } };
+}

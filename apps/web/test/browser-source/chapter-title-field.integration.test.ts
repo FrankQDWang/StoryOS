@@ -1,0 +1,358 @@
+import { beforeAll, beforeEach, expect, it } from "vitest";
+import { page as browser, userEvent } from "vitest/browser";
+
+import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, READ_B, SWITCH, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { click, element } from "./decision-page.ts";
+import { frames } from "./frames.ts";
+import { editInOtherTab } from "./other-page-lock.ts";
+import { CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
+import { count, undo } from "./undo-decision-page.ts";
+
+// docs/design/ui-standards.md, "Manuscript": a click on the title above the text makes it a field (#2658).
+useArrivalWorkspace();
+beforeAll(async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+});
+beforeEach(async () => {
+  await browser.viewport(1440, 860);
+  // The pointer of the test before this one is not on the title.
+  await userEvent.unhover(document.body);
+});
+
+type Page = Awaited<ReturnType<typeof openWorkspace>>;
+type Server = Page["server"];
+const patch = (id: string) => `PATCH ${P}/chapters/${id}`;
+const TITLE = "第三章 渡口";
+const start = (prepare: (server: Server) => void = () => {}, title = TITLE) => openWorkspace((server) => {
+  Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true, sessionBases: true });
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, title };
+  prepare(server);
+});
+const heading = () => element(".editor-panel h2")!;
+const control = () => element<HTMLButtonElement>(".editor-panel h2 button");
+const field = () => element<HTMLTextAreaElement>('.editor-panel textarea[name="chapter-title"]');
+const row = (id = CHAPTER) => element(`[data-chapter-title][data-chapter-id="${id}"]`)?.textContent;
+const commands = ({ server }: Page) => server.requests.filter((name) => name.startsWith("PATCH "));
+const quiet = () => expect.poll(() => element("nav[aria-busy]")).toBeNull();
+const sentence = () => element('.editor-panel [role="alert"]')?.textContent;
+const inText = (page: Page) => document.activeElement === page.editor();
+/** The left edge of the character `at` of the title. */
+const edgeOf = (at: number) => {
+  const range = document.createRange();
+  range.setStart(control()!.firstChild!, at);
+  range.setEnd(control()!.firstChild!, at + 1);
+  return range.getBoundingClientRect();
+};
+const clickAt = async (at: number) => {
+  const [box, edge] = [control()!.getBoundingClientRect(), edgeOf(at)];
+  await userEvent.click(control()!, { position: { x: edge.left - box.left + 1, y: edge.top - box.top + edge.height / 2 } });
+};
+const LONG = "第三章 渡口的老人和客栈里的那个没有名字的人在下着雨的夜里说了很久很久的话然后各自走开";
+
+it.each([["one line", TITLE], ["two lines", LONG]])("makes a title of %s a field at its place, with the caret at the click", async (_name, title) => {
+  const page = await start(() => {}, title);
+  const text = page.editor().querySelector("p")!;
+  const places = () => [heading().getBoundingClientRect().height, text.getBoundingClientRect().top];
+  const before = places();
+  const lookOf = (item: Element) => { const { fontSize, fontWeight, fontFamily, lineHeight } = getComputedStyle(item); return [fontSize, fontWeight, fontFamily, lineHeight]; };
+  const [first, last, style, letters] = [edgeOf(0), edgeOf(title.length - 1), getComputedStyle(control()!), lookOf(control()!)];
+  expect([Math.round(last.top - first.top) > 0, style.backgroundColor, style.cursor]).toEqual([title === LONG, "rgba(0, 0, 0, 0)", "text"]);
+  await userEvent.hover(control()!);
+  const probe = getComputedStyle(control()!);
+  expect([probe.backgroundColor, probe.borderRadius]).toEqual(["rgb(240, 238, 234)", "8px"]);
+  await clickAt(4);
+  const own = field()!;
+  const box = own.getBoundingClientRect();
+  expect({ value: own.value, caret: [own.selectionStart, own.selectionEnd], focused: document.activeElement === own, places: places(),
+    left: Math.round(box.left - first.left), top: Math.round(box.top - heading().getBoundingClientRect().top),
+    whole: own.scrollHeight <= own.clientHeight, look: lookOf(own) })
+    .toEqual({ value: title, caret: [4, 4], focused: true, places: before, left: 0, top: 0, whole: true,
+      look: letters });
+  // The letters stay at their pixels: a caret of the browser at the last character is at its earlier place.
+  const at = document.caretPositionFromPoint(last.left + 1, last.top + last.height / 2);
+  expect([at?.offsetNode, at?.offset]).toEqual([own, title.length - 1]);
+});
+
+it("saves at Enter as one act, shows the title in the tree at once, and gives the focus back to the text", async () => {
+  const page = await start((server) => { server.hold(patch(CHAPTER)); });
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await userEvent.keyboard("{ArrowLeft}");
+  await clickAt(TITLE.length - 1);
+  await userEvent.keyboard("{End}的老人{Enter}");
+  const after = `${TITLE}的老人`;
+  await expect.poll(() => inText(page)).toBe(true);
+  expect([field(), heading().textContent, row(), document.title.split(" · ")[0], getSelection()!.anchorOffset])
+    .toEqual([null, after, after, after, 3]);
+  await expect.poll(() => page.server.isHeld(patch(CHAPTER))).toBe(true);
+  page.server.release(patch(CHAPTER));
+  await quiet();
+  await userEvent.keyboard("x");
+  await expect.poll(() => page.server.texts[CHAPTER]).toMatchObject({ title: after, body: "Basxe" });
+  await undo();
+  await expect.poll(() => page.shown().body).toBe("Base");
+  await undo();
+  await expect.poll(() => [heading().textContent, row()]).toEqual([TITLE, TITLE]);
+  await expect.poll(() => page.server.texts[CHAPTER]!.title).toBe(TITLE);
+  expect(commands(page)).toEqual([patch(CHAPTER)]);
+});
+
+it("saves at a blur, and gives up at Esc with the focus in the text", async () => {
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard("新{Escape}");
+  await expect.poll(() => inText(page)).toBe(true);
+  expect([field(), heading().textContent, row(), commands(page)]).toEqual([null, TITLE, TITLE, []]);
+  await clickAt(0);
+  await userEvent.keyboard("新");
+  await userEvent.click(page.editor());
+  expect([field(), heading().textContent, row(), inText(page)]).toEqual([null, `新${TITLE}`, `新${TITLE}`, true]);
+  await quiet();
+  expect([page.server.texts[CHAPTER]!.title, commands(page)]).toEqual([`新${TITLE}`, [patch(CHAPTER)]]);
+});
+
+it.each(["", "   "])("keeps the field open for the title %j at Enter and at a blur, as 重命名 does", async (typed) => {
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard(`{Meta>}a{/Meta}{Backspace}${typed}{Enter}`);
+  await frames(3);
+  expect([field()?.value, document.activeElement === field(), heading().getBoundingClientRect().height > 20]).toEqual([typed, true, true]);
+  await userEvent.click(page.editor());
+  await frames(3);
+  expect([field()?.value, row(), commands(page)]).toEqual([typed, TITLE, []]);
+  await userEvent.click(field()!);
+  await userEvent.keyboard("{Escape}");
+  expect([field(), heading().textContent]).toEqual([null, TITLE]);
+});
+
+it("does nothing for a title that did not change", async () => {
+  const page = await start();
+  await clickAt(2);
+  await userEvent.keyboard("a{Backspace}{Enter}");
+  await expect.poll(() => inText(page)).toBe(true);
+  await clickAt(2);
+  await userEvent.click(page.editor());
+  await undo();
+  await frames(5);
+  expect([field(), heading().textContent, commands(page), count(page, UNDO), sentence()]).toEqual([null, TITLE, [], 0, undefined]);
+});
+
+it("does not save at an Enter that ends a composition, and saves the composed letters at a click away", async () => {
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard("{End}");
+  await applyImeComposition({ text: "de", selectionStart: 2, selectionEnd: 2 });
+  await expect.poll(() => field()!.value).toBe(`${TITLE}de`);
+  // The key of an input method that ends its composition.
+  field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
+  await applyTrustedInput({ operation: "insert_text", text: "的" });
+  await frames(2);
+  expect([field()?.value, commands(page)]).toEqual([`${TITLE}的`, []]);
+  await applyImeComposition({ text: "ren", selectionStart: 3, selectionEnd: 3 });
+  await expect.poll(() => field()!.value).toBe(`${TITLE}的ren`);
+  await userEvent.click(page.editor());
+  await expect.poll(() => [field(), row()]).toEqual([null, `${TITLE}的ren`]);
+  await quiet();
+  expect(page.server.texts[CHAPTER]!.title).toBe(`${TITLE}的ren`);
+});
+
+it("takes a paste with a line feed as one line, and no more than 1024 characters", async () => {
+  await updateClipboardPermission({ action: "grant" });
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard("{Meta>}a{/Meta}");
+  await navigator.clipboard.writeText("一\r\n二\n三");
+  await applyTrustedInput({ operation: "paste" });
+  await expect.poll(() => field()!.value).toBe("一 二 三");
+  expect(heading().textContent).toBe("一 二 三");
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => field()!.value).toBe(TITLE);
+  await userEvent.keyboard("{Meta>}a{/Meta}");
+  for (const typed of ["长".repeat(1100), `${"长".repeat(1100)}\n`]) {
+    await navigator.clipboard.writeText(typed);
+    await userEvent.keyboard("{Meta>}a{/Meta}");
+    await applyTrustedInput({ operation: "paste" });
+    await expect.poll(() => field()!.value).toBe("长".repeat(1024));
+  }
+  await userEvent.keyboard("{Enter}");
+  await quiet();
+  expect([page.server.texts[CHAPTER]!.title.length, page.server.unexpected]).toEqual([1024, []]);
+  await updateClipboardPermission({ action: "clear" });
+});
+
+it("saves the title for its own Chapter at a click on another Chapter, and at 重命名 in the tree", async () => {
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard("新");
+  await userEvent.click(page.button(CHAPTER_B));
+  await page.opened("Chapter B");
+  await quiet();
+  expect([row(), row(CHAPTER_B), field(), heading().textContent]).toEqual([`新${TITLE}`, "Chapter B", null, "Chapter B"]);
+  await clickAt(0);
+  await userEvent.keyboard("{End}!");
+  await click(`[data-chapter-menu="${CHAPTER_B}"]`);
+  await click('[data-menu-row="rename"]');
+  expect([field(), heading().textContent, element<HTMLInputElement>("nav form input")!.value]).toEqual([null, "Chapter B!", "Chapter B!"]);
+  await userEvent.keyboard("{Escape}");
+  await quiet();
+  expect([page.server.texts[CHAPTER]!.title, page.server.texts[CHAPTER_B]!.title, commands(page)])
+    .toEqual([`新${TITLE}`, "Chapter B!", [patch(CHAPTER), patch(CHAPTER_B)]]);
+});
+
+it("saves the letters of the field for its Chapter when the page shows another one with no blur", async () => {
+  // With no copy of the other Chapter, the earlier one shows until the read ends.
+  const page = await start((server) => { server.hold(READ_B); });
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.server.isHeld(READ_B)).toBe(true);
+  await clickAt(0);
+  await userEvent.keyboard("新");
+  expect(field()?.value).toBe(`新${TITLE}`);
+  page.server.release(READ_B);
+  await page.opened("Chapter B");
+  await quiet();
+  expect([field(), row(), row(CHAPTER_B), page.server.texts[CHAPTER]!.title, commands(page)])
+    .toEqual([null, `新${TITLE}`, "Chapter B", `新${TITLE}`, [patch(CHAPTER)]]);
+});
+
+it.each(["letters", "a composition"])("keeps the field with its %s over the open of its Chapter", async (kind) => {
+  const page = await start((server) => { server.hold(SWITCH); });
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.shown().title).toBe("Chapter B");
+  await expect.poll(() => page.server.isHeld(SWITCH)).toBe(true);
+  await clickAt(0);
+  await userEvent.keyboard("新的{ArrowLeft}");
+  if (kind === "a composition") {
+    await applyImeComposition({ text: "zhong", selectionStart: 5, selectionEnd: 5 });
+    await expect.poll(() => field()!.value).toBe("新zhong的Chapter B");
+  }
+  page.server.release(SWITCH);
+  if (kind === "a composition") {
+    await frames(20);
+    expect([field()!.value, document.activeElement === field()]).toEqual(["新zhong的Chapter B", true]);
+    await applyTrustedInput({ operation: "insert_text", text: "中" });
+  }
+  await expect.poll(() => ["arriving" in page.ready(), page.shown().editable]).toEqual([false, true]);
+  await frames(5);
+  const typed = kind === "letters" ? "新的Chapter B" : "新中的Chapter B";
+  expect([field()?.value, heading().textContent, document.activeElement === field(), field()?.selectionStart, commands(page)])
+    .toEqual([typed, typed, true, typed.indexOf("的"), []]);
+  await userEvent.keyboard("1{Enter}");
+  await expect.poll(() => [row(CHAPTER_B), inText(page)]).toEqual([typed.replace("的", "1的"), true]);
+  await quiet();
+  expect([page.server.texts[CHAPTER_B]!.title, commands(page)]).toEqual([typed.replace("的", "1的"), [patch(CHAPTER_B)]]);
+});
+
+it("keeps the field of the first Chapter of a Project over its open", async () => {
+  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+  const page = await openEmpty((server) => { server.hold(create); });
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("第一章{Enter}");
+  await expect.poll(() => heading()?.textContent).toBe("第一章");
+  await clickAt(0);
+  await userEvent.keyboard("{End} 江");
+  page.release(create);
+  await expect.poll(() => element(".editor-status [data-unsettled-intent-count]")).not.toBeNull();
+  await frames(5);
+  expect([field()?.value, document.activeElement === field()]).toEqual(["第一章 江", true]);
+  await userEvent.keyboard("南{Enter}");
+  await quiet();
+  await expect.poll(() => [heading().textContent, page.texts[page.created[0]!]!.title]).toEqual(["第一章 江南", "第一章 江南"]);
+});
+async function openEmpty(prepare: (server: Server) => void): Promise<Server> {
+  const page = await start((server) => {
+    for (const id of Object.keys(server.texts)) if (id !== CHAPTER) Reflect.deleteProperty(server.texts, id);
+    server.texts["018f0000-0000-7001-8000-000000000804"] = { revision: "018f0000-0000-7001-8000-000000000806", title: "C", body: "" };
+  });
+  for (const id of ["018f0000-0000-7001-8000-000000000804", CHAPTER]) {
+    await click(`[data-chapter-menu="${id}"]`);
+    await click('[data-menu-row="delete"]');
+    await click("[data-confirm-delete-chapter]");
+    await quiet();
+  }
+  await expect.poll(() => element(".no-chapter-line")).not.toBeNull();
+  prepare(page.server);
+  return page.server;
+}
+
+it("undoes in the field with ⌘Z, and takes the new title back after the save", async () => {
+  const page = await start();
+  await clickAt(0);
+  await userEvent.keyboard("新{Meta>}z{/Meta}");
+  await expect.poll(() => field()!.value).toBe(TITLE);
+  await userEvent.keyboard("又");
+  // The key of the search saves no part of a title.
+  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  expect([field()?.value, commands(page)]).toEqual([`又${TITLE}`, []]);
+  await userEvent.keyboard("{Enter}");
+  await quiet();
+  expect(row()).toBe(`又${TITLE}`);
+  await undo();
+  await expect.poll(() => [row(), heading().textContent]).toEqual([TITLE, TITLE]);
+  await expect.poll(() => [count(page, UNDO), page.server.texts[CHAPTER]!.title]).toEqual([1, TITLE]);
+});
+
+it("saves the letters of the text that wait at the end of their pause, with the field open", async () => {
+  const page = await start();
+  page.stopIdle();
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await userEvent.keyboard("xy");
+  expect(count(page, AUTHOR_EDITS)).toBe(0);
+  await clickAt(0);
+  await userEvent.keyboard("新");
+  expect(page.runIdle()).toBe(true);
+  await expect.poll(() => [page.server.texts[CHAPTER]!.body, page.saveState()]).toEqual(["Basexy", "saved"]);
+  expect([field()?.value, document.activeElement === field()]).toEqual([`新${TITLE}`, true]);
+});
+
+it("opens from the keyboard with the caret at the end, and stays the heading of the manuscript", async () => {
+  await start();
+  const named = () => browser.getByRole("heading", { name: TITLE, exact: true }).elements().length;
+  expect([named(), browser.getByRole("button", { name: TITLE, exact: true }).elements().includes(control()!)]).toEqual([1, true]);
+  // From the control before it.
+  element<HTMLButtonElement>(".manuscript-more")!.focus();
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(control());
+  await userEvent.keyboard("{Enter}");
+  expect([field()!.selectionStart, field()!.value, named(), browser.getByRole("textbox", { name: "章标题" }).elements().length])
+    .toEqual([TITLE.length, TITLE, 1, 1]);
+});
+
+it("is a plain heading in a tab that does not edit", async () => {
+  await start();
+  await editInOtherTab(PROJECT);
+  await expect.poll(() => element("[data-read-only-line]")).not.toBeNull();
+  await userEvent.click(heading(), { position: { x: 100, y: 15 } });
+  expect([control(), field(), heading().textContent]).toEqual([null, null, TITLE]);
+});
+
+it.each(["refuses", "gives no answer"])("gives the typed title back with the sentence of 重命名 when the Server %s", async (end) => {
+  const page = await start((server) => {
+    server.routes.set(patch(CHAPTER), async () => {
+      if (end === "gives no answer") throw new TypeError("Failed to fetch");
+      return jsonResponse({ effect: { kind: "refused", reason: "invalid_title" } });
+    });
+  });
+  const top = heading().getBoundingClientRect().top;
+  await clickAt(0);
+  await userEvent.keyboard("新{Enter}");
+  const said = end === "refuses" ? "无法重命名章节。" : "重命名未确认，标题已保留。请按 Enter 重试。";
+  await expect.poll(sentence, { timeout: 20_000 }).toBe(said);
+  // One field has it, and the author types on in the text.
+  expect([field()?.value, element("nav form"), row(), heading().getBoundingClientRect().top, inText(page)])
+    .toEqual([`新${TITLE}`, null, TITLE, top, true]);
+  // While another Chapter shows, the row of the tree has the title.
+  await userEvent.click(page.button(CHAPTER_B));
+  await page.opened("Chapter B");
+  expect([field(), sentence(), element<HTMLInputElement>("nav form input")?.value, element("[data-rename-chapter-error]")?.textContent])
+    .toEqual([null, undefined, `新${TITLE}`, said]);
+  page.server.routes.delete(patch(CHAPTER));
+  await userEvent.click(element("nav form input")!);
+  await userEvent.keyboard("{Enter}");
+  await quiet();
+  expect([row(), page.server.texts[CHAPTER]!.title, element("[data-rename-chapter-error]")]).toEqual([`新${TITLE}`, `新${TITLE}`, null]);
+}, 60_000);

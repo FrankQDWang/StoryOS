@@ -1,0 +1,88 @@
+import { type ClipboardEvent, type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject, useState } from "react";
+
+import { givesKeyToComposition } from "./composing.ts";
+import { useTitleField } from "./title-field-focus.ts";
+import type { TreeItem } from "./tree-acts.ts";
+import { leftField } from "./tree-change.ts";
+import { sendItemAct, type TreeItemActs } from "./tree-item-acts.ts";
+
+const TITLE_LABELS: Record<TreeItem, string> = { chapter: "章标题", volume: "卷标题" };
+const LINE_FEEDS = /\r\n|[\r\n]/g;
+
+/** The field of a title above the text. It can take more than one line, and `typed` is its text from the view before. */
+export interface FieldAbove { ref: RefObject<HTMLTextAreaElement | null>; typed: string | undefined; onTyped: (typed: string) => void }
+
+/**
+ * The rename of a Chapter or a Volume at its place: in its row of the tree, or `above` the text. Enter or a blur saves the
+ * title, a blank title sends nothing, and Esc gives up, but not during an IME composition. After Enter and Esc, `focusText`
+ * gives the focus to the text. A failed rename opens the field again with the typed title.
+ */
+export function useItemRename({ item, target, title, acts, focusText, above, shownAbove = false }: {
+  item: TreeItem;
+  target: string;
+  title: string;
+  acts: TreeItemActs;
+  focusText: (() => void) | undefined;
+  above?: FieldAbove;
+  /** The title above the text is the one of this row, so that field has its failures. */
+  shownAbove?: boolean | undefined;
+}) {
+  const { changes, memory } = acts;
+  const kept = memory.failures.get(target);
+  const failure = kept?.above === true && shownAbove || above !== undefined && kept?.above !== true ? undefined : kept;
+  // The open field, with the text that it starts with when the view before this one had it.
+  const [begun, setBegun] = useState<{ typed?: string } | undefined>(above?.typed === undefined ? undefined : { typed: above.typed });
+  const editing = begun !== undefined || failure?.title !== undefined;
+  const focus = useTitleField(editing, focusText);
+  const close = () => { memory.fail(target, undefined); setBegun(undefined); };
+  const submit = (typed: string, byKey = false) => {
+    const after = typed.trim();
+    if (!after || changes.refuses()) return;
+    if (byKey) focus.closesByKey();
+    close();
+    sendItemAct(acts, { kind: "rename", item, target, before: title, after }, { title: typed, above: above !== undefined });
+  };
+  const name = `${item}-title`;
+  const field = { name, "aria-label": TITLE_LABELS[item], required: true, maxLength: 1024,
+    defaultValue: begun?.typed ?? failure?.title ?? title,
+    onBlur: ({ currentTarget }: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (leftField(currentTarget)) submit(currentTarget.value);
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (givesKeyToComposition(event)) return;
+      if (event.key === "Escape") { focus.closesByKey(); close(); }
+      // One line in a field that shows more: Enter submits, as in the other one.
+      if (above !== undefined && event.key === "Enter") {
+        event.preventDefault();
+        if (!event.repeat) event.currentTarget.form!.requestSubmit();
+      }
+    } };
+  const form = !editing ? null : <form {...{ [above === undefined ? `data-rename-${item}` : "data-rename-heading"]: target }}
+    onSubmit={(event) => {
+      event.preventDefault();
+      submit(String(new FormData(event.currentTarget).get(name) ?? ""), true);
+    }}>
+    {above === undefined
+      ? <label><input {...field} autoFocus={failure?.focus ?? true} onFocus={failure?.title === undefined ? focus.selectsTitle : undefined} /></label>
+      : <textarea {...field} ref={above.ref} rows={1} onPaste={pastesOneLine} onInput={(event) => { above.onTyped(oneLine(event)); }} />}
+  </form>;
+  return { editing, form, failure, close, submit,
+    begin: () => { memory.fail(target, undefined); setBegun({}); } };
+}
+
+/** A paste with a line feed goes in as one line, as in a field of one line, and it is one step of the undo of the field. */
+function pastesOneLine(event: ClipboardEvent<HTMLTextAreaElement>) {
+  const text = event.clipboardData.getData("text/plain");
+  if (text.search(LINE_FEEDS) < 0) return;
+  event.preventDefault();
+  document.execCommand("insertText", false, text.replace(LINE_FEEDS, " "));
+}
+/** The text of the field. Another input with a line feed, as a drop, becomes one line too. */
+function oneLine({ currentTarget: field }: FormEvent<HTMLTextAreaElement>): string {
+  if (field.value.search(LINE_FEEDS) >= 0) {
+    const { selectionEnd: caret } = field;
+    field.value = field.value.replace(LINE_FEEDS, " ");
+    field.setSelectionRange(caret, caret);
+  }
+  return field.value;
+}
