@@ -99,14 +99,15 @@ const trustedKeys = {
   undo_latest_author_action: `${modifier}+Z`,
 } as const;
 
-/** The test frame or its application frame, whichever holds the manuscript editor. */
-async function editorFrame(context: BrowserCommandContext) {
+/** The test frame or its application frame, whichever has `selector`. */
+async function frameWith(context: BrowserCommandContext, selector: string) {
   const testFrame = await context.frame();
   for (const frame of [testFrame, ...testFrame.childFrames()]) {
-    if (await frame.locator("[data-manuscript-editor]").count() > 0) return frame;
+    if (await frame.locator(selector).count() > 0) return frame;
   }
-  throw new Error("no frame holds the manuscript editor");
+  throw new Error(`no frame holds ${selector}`);
 }
+const editorFrame = (context: BrowserCommandContext) => frameWith(context, "[data-manuscript-editor]");
 
 export const storyOSBrowserCommands = {
   [storyOSBrowserCommandNames.authorEditSubmissionHold]: defineBrowserCommand<[request: unknown]>(
@@ -333,17 +334,27 @@ export const storyOSBrowserCommands = {
         if (request.key !== undefined) await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
       }
+      if (request.operation === "pointer_move") {
+        const frame = await frameWith(context, request.selector);
+        // The test frame can be scaled, and the mouse has the pixels of the page.
+        const box = await (await frame.frameElement()).boundingBox();
+        const width = await frame.evaluate(() => innerWidth);
+        if (box === null) throw new Error("the test frame has no box");
+        const scale = box.width / width;
+        await context.page.mouse.move(box.x + request.x * scale, box.y + request.y * scale);
+        return { kind: "trusted_input_applied" } as const;
+      }
       if (request.operation === "pointer_down") {
         // The position is in page pixels, as the box of Playwright is: on the element, and not on a symbol in it.
-        const element = (await context.frame()).locator(request.selector).first();
+        const element = (await frameWith(context, request.selector)).locator(request.selector).first();
         const box = await element.boundingBox();
         if (box === null) throw new Error(`no box for ${request.selector}`);
         await element.hover({ position: { x: Math.min(3, box.width / 2), y: box.height / 2 } });
-        await context.page.mouse.down();
+        await context.page.mouse.down({ button: request.right === true ? "right" : "left" });
         return { kind: "trusted_input_applied" } as const;
       }
       if (request.operation === "pointer_up") {
-        await context.page.mouse.up();
+        await context.page.mouse.up({ button: request.right === true ? "right" : "left" });
         return { kind: "trusted_input_applied" } as const;
       }
       await focusedApplicationFrame(context);

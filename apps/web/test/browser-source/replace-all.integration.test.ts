@@ -1,10 +1,11 @@
-import { expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { page as browser, userEvent } from "vitest/browser";
 
 import { useManuscriptSearch } from "../../src/manuscript-search.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
 import { ONE, ROUTES, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
@@ -505,4 +506,91 @@ it("gives the count back at a new search text", async () => {
   await expect.poll(status).toBe("已替换 3 处。");
   await searchManuscriptFor(workspace.root, "林晚");
   expect([status(), field().value]).toEqual(["2 章，3 处", "林晚"]);
+});
+
+// A drag of a Chapter and an edit of the title above the text are acts of the same queue (#2658).
+const patch = (chapterId: string) => `PATCH ${P}/chapters/${chapterId}`;
+const chapters = () => [...document.querySelectorAll("nav [data-chapter-title]")].map((title) => title.textContent);
+const sent = ({ server }: Workspace) => server.requests.filter((name) => name === REPLACE || name.startsWith("PATCH "));
+const line = () => element(".chapter-drop-line")?.getBoundingClientRect().top;
+/** Presses Chapter C and moves the pointer to the upper half of Chapter B. */
+const dragsC = async () => {
+  await browser.viewport(1440, 860);
+  await applyTrustedInput({ operation: "pointer_down", selector: `[data-chapter-title][data-chapter-id="${CHAPTER_C}"]` });
+  onTestFinished(async () => { await applyTrustedInput({ operation: "pointer_up" }); });
+  const { left, top } = element(`li[data-chapter-id="${CHAPTER_B}"]`)!.getBoundingClientRect();
+  await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 60, y: top + 6 });
+};
+
+it("drags a Chapter below the box of the search during the act, and ⌘Z takes the drag back first", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  // Esc ends the drag and not the search.
+  await dragsC();
+  expect(line()).toBeDefined();
+  await userEvent.keyboard("{Escape}");
+  await applyTrustedInput({ operation: "pointer_up" });
+  expect([line(), field().value, chapters()]).toEqual([undefined, "林晚", ["Chapter A", "Chapter B", "Chapter C"]]);
+  server.hold(REPLACE);
+  await press();
+  await expect.poll(() => server.isHeld(REPLACE)).toBe(true);
+  // The answer comes during the drag.
+  await dragsC();
+  server.release(REPLACE);
+  await applied(workspace);
+  expect(Math.abs(line()! + 1 - element(`li[data-chapter-id="${CHAPTER_B}"]`)!.getBoundingClientRect().top)).toBeLessThan(2);
+  await applyTrustedInput({ operation: "pointer_up" });
+  expect([chapters(), body(workspace)]).toEqual([["Chapter A", "Chapter C", "Chapter B"], CHANGED]);
+  await rests(workspace);
+  expect([sent(workspace), Object.keys(server.texts)]).toEqual([[REPLACE, patch(CHAPTER_C)], [CHAPTER, CHAPTER_C, CHAPTER_B]]);
+  await undo();
+  await expect.poll(() => [chapters(), Object.keys(server.texts), serverText(workspace)])
+    .toEqual([["Chapter A", "Chapter B", "Chapter C"], [CHAPTER, CHAPTER_B, CHAPTER_C], CHANGED]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), server.texts[CHAPTER_B]!.body]).toEqual([TEXT, TEXT, "林舟和林舟"]);
+});
+
+const title = () => element<HTMLTextAreaElement>('.editor-panel textarea[name="chapter-title"]');
+const edits = async () => {
+  await browser.viewport(1440, 860);
+  await userEvent.click(element(".editor-panel h2 button")!);
+  await userEvent.keyboard("{End}!");
+};
+it("saves the open title at the press of 全部替换 and then does the act, and ⌘Z takes the act back first", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  await edits();
+  server.hold(patch(CHAPTER));
+  await press();
+  await expect.poll(() => [title(), chapters()[0], body(workspace), sent(workspace)]).toEqual([null, "Chapter A!", CHANGED, [patch(CHAPTER)]]);
+  server.release(patch(CHAPTER));
+  await applied(workspace);
+  expect([sent(workspace), server.texts[CHAPTER]!.title, status()]).toEqual([[patch(CHAPTER), REPLACE], "Chapter A!", "已替换 3 处。"]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.shown().title]).toEqual([TEXT, TEXT, "Chapter A!"]);
+  await undo();
+  await expect.poll(() => [workspace.shown().title, chapters()[0], server.texts[CHAPTER]!.title, body(workspace)])
+    .toEqual(["Chapter A", "Chapter A", "Chapter A", TEXT]);
+});
+
+it("keeps a title that the author edits through the answer of 全部替换, and ⌘Z takes the title back first", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  server.hold(REPLACE);
+  await press();
+  await expect.poll(() => server.isHeld(REPLACE)).toBe(true);
+  await edits();
+  server.release(REPLACE);
+  await applied(workspace);
+  expect([title()?.value, document.activeElement === title(), title()?.selectionStart, sent(workspace)]).toEqual(["Chapter A!", true, 10, [REPLACE]]);
+  await userEvent.keyboard("?{Enter}");
+  await rests(workspace);
+  expect([server.texts[CHAPTER]!.title, sent(workspace)]).toEqual(["Chapter A!?", [REPLACE, patch(CHAPTER)]]);
+  await undo();
+  await expect.poll(() => [workspace.shown().title, server.texts[CHAPTER]!.title, body(workspace)]).toEqual(["Chapter A", "Chapter A", CHANGED]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual([TEXT, TEXT]);
 });

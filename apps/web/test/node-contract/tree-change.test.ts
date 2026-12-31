@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { type AuthorAct, kindOf, nextAfterDelete, type Tree } from "../../src/tree-acts.ts";
+import { type AuthorAct, dropOf, kindOf, nextAfterDelete, type Tree, usesItemOf } from "../../src/tree-acts.ts";
 
 // The kinds of the queue (ADR 0164): what the page shows, and what it sends.
 
@@ -70,6 +70,56 @@ const ROWS: { name: string; act: AuthorAct; shown: string; request: object }[] =
     shown: `${A} ${B} k:New@3 []`, request: { kind: "create-volume", volumeId: "k", title: "New" } },
 ];
 
+/** The tree with the Chapters `b1` and `b2` in the Volume `B`. */
+const FULL: Tree = { ...TREE, volumes: [TREE.volumes[0]!, { ...TREE.volumes[1]!, chapters: [
+  { chapter_id: "b1", title: "Four", order: "1" }, { chapter_id: "b2", title: "Five", order: "2" }] }] };
+const ids = (tree: Tree) => tree.volumes.map(({ volume_id: id, chapters }) => `${id}: ${chapters.map((chapter) => chapter.chapter_id).join(" ")}`);
+
+describe("a drop of a Chapter (#2658)", () => {
+  // The Server puts the Chapter at `order` in the list without it.
+  it.each<[string, Parameters<typeof dropOf>[2], string[] | undefined, string?]>([
+    ["a1", { volumeId: "A" }, undefined],
+    ["a1", { volumeId: "A", side: "before", of: "a1" }, undefined],
+    ["a1", { volumeId: "A", side: "after", of: "a1" }, undefined],
+    ["a1", { volumeId: "A", side: "before", of: "a2" }, undefined],
+    ["a2", { volumeId: "A", side: "after", of: "a1" }, undefined],
+    ["a1", { volumeId: "A", side: "after", of: "a2" }, ["A: a2 a1 a3", "B: b1 b2"], "2"],
+    ["a1", { volumeId: "A", side: "before", of: "a3" }, ["A: a2 a1 a3", "B: b1 b2"], "2"],
+    ["a1", { volumeId: "A", side: "after", of: "a3" }, ["A: a2 a3 a1", "B: b1 b2"], "3"],
+    ["a3", { volumeId: "A" }, ["A: a3 a1 a2", "B: b1 b2"], "1"],
+    ["a3", { volumeId: "A", side: "after", of: "a1" }, ["A: a1 a3 a2", "B: b1 b2"], "2"],
+    ["a2", { volumeId: "B" }, ["A: a1 a3", "B: a2 b1 b2"], "1"],
+    ["a2", { volumeId: "B", side: "before", of: "b1" }, ["A: a1 a3", "B: a2 b1 b2"], "1"],
+    ["a2", { volumeId: "B", side: "before", of: "b2" }, ["A: a1 a3", "B: b1 a2 b2"], "2"],
+    ["a2", { volumeId: "B", side: "after", of: "b2" }, ["A: a1 a3", "B: b1 b2 a2"], "3"],
+  ])("puts %s at %j as one act, and back", (target, place, shown, order) => {
+    const act = dropOf(FULL, target, place);
+    const kind = act && kindOf(act);
+    const made = act && kind!.apply(FULL, act);
+    expect(made && ids(made)).toEqual(shown);
+    if (act === undefined) return;
+    expect(kind!.request(FULL, act, "")).toMatchObject({ kind: "update-chapter", chapterId: target, order });
+    expect([kind!.done(FULL, act), kind!.done(made!, act), kind!.undone(FULL, act)!(made!)]).toEqual([false, true, FULL]);
+  });
+
+  it("goes at the end of a Volume with no Chapter, and not to a place that is gone", () => {
+    expect(dropOf(TREE, "a1", { volumeId: "B" })).toEqual({ kind: "move-to-volume", target: "a1", volumeId: "B" });
+    expect([dropOf(FULL, "x", { volumeId: "B" }), dropOf(FULL, "a1", { volumeId: "x" }),
+      dropOf(FULL, "a1", { volumeId: "B", side: "after", of: "x" })]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("puts a Chapter that another tab moved into the Volume before its neighbour", () => {
+    const act: AuthorAct = { kind: "move-to-volume", target: "b2", volumeId: "B", before: "b1" };
+    const kind = kindOf(act);
+    expect([kind.done(FULL, act), ids(kind.apply(FULL, act)), kind.request(FULL, act, "")]).toMatchObject([false, ["A: a1 a2 a3", "B: b2 b1"], { order: "1" }]);
+  });
+
+  it("needs the create of the Chapter that it goes before", () => {
+    const create = { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "B", title: "New" } as const;
+    expect(usesItemOf({ kind: "move-to-volume", target: "a1", volumeId: "B", before: "k" }, create)).toBe(true);
+  });
+});
+
 describe("the kinds of the queue (ADR 0164)", () => {
   it.each(ROWS)("shows and sends $name", ({ act, shown, request }) => {
     const before = JSON.stringify(TREE);
@@ -89,6 +139,7 @@ describe("the kinds of the queue (ADR 0164)", () => {
     { name: "a move whose neighbour is deleted", act: { kind: "move", item: "chapter", target: "a1", side: "after", of: "x" } },
     { name: "a move whose item is deleted", act: { kind: "move", item: "chapter", target: "x", side: "after", of: "a1" } },
     { name: "a move to a deleted Volume", act: { kind: "move-to-volume", target: "a1", volumeId: "x" } },
+    { name: "a move before a Chapter that is not in the Volume", act: { kind: "move-to-volume", target: "a1", volumeId: "B", before: "a2" } },
     { name: "a move of a deleted Chapter to another Volume", act: { kind: "move-to-volume", target: "x", volumeId: "B" } },
     { name: "a create beside a deleted Chapter", act: { kind: "create-chapter", target: "k", firstBlockId: "f", volumeId: "A",
       placement: { kind: "after", chapter_id: "x" }, title: "New" } },

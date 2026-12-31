@@ -47,9 +47,9 @@ function problemCode(error: unknown): string | undefined {
   }
 }
 
-/** The fields of the tree, where ⌘⇧F does nothing, so that their blur does not save a part of a title. */
+/** The fields of the tree and the title above the text, where ⌘⇧F does nothing, so that their blur does not save a part of a title. */
 const TREE_FIELDS = "form[data-rename], form[data-rename-chapter], form[data-rename-volume], form[data-create-chapter], "
-  + "form[data-create-volume]";
+  + "form[data-create-volume], form[data-rename-heading]";
 
 /**
  * ⌘⇧F (Ctrl+Shift+F) opens the search, but not while a modal card is open, and not when the focus is in a field of the

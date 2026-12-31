@@ -46,6 +46,11 @@
 
 .tree-panel li[data-volume-expanded="false"] > ul { display: none; }
 
+/* The drag of a Chapter: its earlier place, the title at the pointer, and the line where it goes. */
+.tree-panel li[data-dragged] > button[data-chapter-title] { color: var(--faint); }
+.chapter-drag-card { position: fixed; z-index: 60; box-sizing: border-box; max-width: 240px; height: 30px; padding: 0 12px; overflow: hidden; translate: -40% 11px; border-radius: var(--radius-8); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink); font: var(--text-13) var(--font-serif); line-height: 30px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.chapter-drop-line { position: fixed; z-index: 15; box-sizing: border-box; height: 2px; margin-top: -1px; padding: 0 11px 0 60px; background: var(--ink); background-clip: content-box; pointer-events: none; }
+
 /* 最近删除 at the end of the tree. */
 .recently-deleted { color: var(--muted); font-size: var(--text-12); }
 .tree-panel nav > ul > .recently-deleted { margin-top: 14px; }

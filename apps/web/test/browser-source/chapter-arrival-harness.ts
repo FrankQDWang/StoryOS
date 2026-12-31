@@ -908,8 +908,8 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.deleteChapter) {
-      const { title, identity: { chapter_id: created, first_block_id }, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
-        create_chapter_input: { title: string; identity: { chapter_id: string; first_block_id: string }; expected_tree_revision: string } }).create_chapter_input;
+      const { title, placement, identity: { chapter_id: created, first_block_id }, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        create_chapter_input: { title: string; placement?: { kind: "before" | "after"; chapter_id: string }; identity: { chapter_id: string; first_block_id: string }; expected_tree_revision: string } }).create_chapter_input;
       server.createRevisions.push(expected);
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const author_action_sequence = treeAction();
@@ -917,10 +917,16 @@ export function arrivalServer() {
       // The first Chapter of a Project becomes its Current Chapter.
       if (open().kind === "empty") current = created;
       texts[created] = { revision: uuidV7(crypto), title, body: "", blocks: [{ manuscript_block_id: first_block_id, text: "" }] };
+      if (placement !== undefined) {
+        const entries = Object.entries(texts);
+        const own = entries.pop()!;
+        entries.splice(entries.findIndex(([id]) => id === placement.chapter_id) + (placement.kind === "after" ? 1 : 0), 0, own);
+        order(entries);
+      }
       treeRevision += 1;
       return jsonResponse({ receipt: { ...createChapterFixture.receipt, author_action_sequence },
         effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
-        order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
+        order: String(chaptersOf(undefined).findIndex((chapter) => chapter.chapter_id === created) + 1), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `POST ${P}/volumes` && server.undoEdits) {
       const { title, volume_id: id, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
@@ -1114,34 +1120,42 @@ export function arrivalServer() {
       empty = server.emptyAfterSwitch;
       return jsonResponse(reply);
     }
-    if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
+    const updated = Object.keys(texts).find((id) => name === `PATCH ${P}/chapters/${id}`);
+    if (updated !== undefined && !server.routes.has(name) && (updated === CHAPTER_B || server.undoEdits)) {
       const input = (JSON.parse(String(init?.body)) as {
         update_chapter_input: { title: string; order: string; volume_id?: string } })
         .update_chapter_input;
-      const { title } = texts[CHAPTER_B]!;
+      const { title } = texts[updated]!;
       const entries = Object.entries(texts);
-      const from = entries.findIndex(([id]) => id === CHAPTER_B);
-      if (server.undoEdits && title === input.title && input.order === String(from + 1) && input.volume_id === undefined) {
+      const from = entries.findIndex(([id]) => id === updated);
+      const prior = server.volumeOf[updated];
+      const siblings = entries.map(([id]) => id).filter((id) => server.volumeOf[id] === prior);
+      if (server.undoEdits && title === input.title && input.order === String(siblings.indexOf(updated) + 1) && input.volume_id === undefined) {
         return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { kind: "no_effect", reason: "unchanged" } });
       }
+      const inVolume = (volumeId: string | undefined) => {
+        if (volumeId === undefined || volumeId === VOLUME) Reflect.deleteProperty(server.volumeOf, updated);
+        else server.volumeOf[updated] = volumeId;
+      };
       const author_action_sequence = treeAction(() => {
         const now = Object.entries(texts);
-        now.splice(from, 0, ...now.splice(now.findIndex(([id]) => id === CHAPTER_B), 1));
+        now.splice(from, 0, ...now.splice(now.findIndex(([id]) => id === updated), 1));
         order(now);
-        if (input.volume_id !== undefined) Reflect.deleteProperty(server.volumeOf, CHAPTER_B);
-        texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title };
+        inVolume(prior);
+        texts[updated] = { ...texts[updated]!, title };
       });
       if (server.undoEdits) {
-        // The page sends the last place of another Volume.
-        const place = input.volume_id === undefined ? Number(input.order) - 1 : entries.length - 1;
-        entries.splice(place, 0, ...entries.splice(from, 1));
+        // `order` is the place in the Volume without the Chapter (`UpdateChapterInput` of `storyos-contracts`).
+        const [own] = entries.splice(from, 1);
+        if (input.volume_id !== undefined) inVolume(input.volume_id);
+        const next = entries.map(([id]) => id).filter((id) => server.volumeOf[id] === server.volumeOf[updated])[Number(input.order) - 1];
+        entries.splice(next === undefined ? entries.length : entries.findIndex(([id]) => id === next), 0, own!);
         order(entries);
-        if (input.volume_id !== undefined) server.volumeOf[CHAPTER_B] = input.volume_id;
       }
-      texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
+      texts[updated] = { ...texts[updated]!, title: input.title };
       treeRevision += 1;
       return jsonResponse({ receipt: { ...updateChapterFixture.receipt, author_action_sequence },
-        effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
+        effect: { ...updateChapterFixture.effect, chapter_id: updated, title: input.title,
         order: input.order, tree_revision: String(treeRevision) } });
     }
     const route = server.routes.get(name);
