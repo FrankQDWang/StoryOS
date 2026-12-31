@@ -300,7 +300,7 @@ async fn marks(admin: &Client, scope: &ProjectScope) -> Vec<String> {
 async fn a_mark_does_not_apply_to_the_name_of_a_current_part() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _chapter_id, source) = project(&store, &admin, "2c8").await;
+    let (scope, _chapter_id, source) = project(&store, &admin, "32f").await;
     let rows = [
         (1, "character", "chapter", "杭小满"),
         (2, "character", "chapter", "小满"),
@@ -308,13 +308,13 @@ async fn a_mark_does_not_apply_to_the_name_of_a_current_part() {
         (4, "character", "author_request", "沈渡"),
     ];
     seed(&admin, &scope, &rows).await;
-    for (suffix, number) in [(0x2bc1, 1), (0x2bc2, 3)] {
+    for (suffix, number) in [(0x3381, 1), (0x3382, 3)] {
         let id = entry_id(&admin, &scope, number).await;
         delete(&store, &scope, suffix, &id, 1).await.unwrap();
     }
     let before = marks(&admin, &scope).await;
     let id = entry_id(&admin, &scope, 2).await;
-    let renamed = update(&store, &scope, 0x2bc3, (&id, 1), ("杭小满", "文。")).await;
+    let renamed = update(&store, &scope, 0x3383, (&id, 1), ("杭小满", "文。")).await;
     let after = marks(&admin, &scope).await;
     let addition = [addition(2, "他买了船。")];
     let pass = pass_on((&store, &admin), &scope, &source, &addition).await;
@@ -341,10 +341,10 @@ async fn a_mark_does_not_apply_to_the_name_of_a_current_part() {
 async fn a_flag_after_an_addition_keeps_the_source_of_the_addition() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _chapter_id, source) = project(&store, &admin, "2be").await;
+    let (scope, _chapter_id, source) = project(&store, &admin, "33a").await;
     seed(&admin, &scope, &[(1, "character", "chapter", "林舟")]).await;
     let id = entry_id(&admin, &scope, 1).await;
-    let edited = update(&store, &scope, 0x2c01, (&id, 1), ("林舟", "他怕水。")).await;
+    let edited = update(&store, &scope, 0x33b1, (&id, 1), ("林舟", "他怕水。")).await;
     let items = json!([
         scripted("脚本", &[addition(1, "他买了船。")]),
         conflict(1, "第三章说他会游泳。"),
