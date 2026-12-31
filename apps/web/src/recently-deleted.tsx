@@ -37,10 +37,9 @@ export function RecentlyDeleted({ chapters, onRestore }: { chapters: Chapters; o
 }
 
 /** The row below the tree directly after a delete of the author, with 撤销. */
-export function LastDelete({ tree, place, hidden, onUndo }: { tree: Tree; place: Place | undefined; hidden: boolean;
-  onUndo: (place: Place) => void }) {
+export function LastDelete({ tree, place, onUndo }: { tree: Tree; place: Place | undefined; onUndo: (place: Place) => void }) {
   const readOnly = useReadOnlyTab();
-  const title = readOnly || hidden || place === undefined ? undefined : deletedTitle(tree, place);
+  const title = readOnly || place === undefined ? undefined : deletedTitle(tree, place);
   return <>
     <FootStatus marks={{ "data-last-delete-status": "" }}>{title === undefined ? null : `已删除“${title}”。`}</FootStatus>
     {title === undefined ? null : <UndoFoot marks={{ "data-last-delete": place!.target }} undoMark="data-undo-delete"

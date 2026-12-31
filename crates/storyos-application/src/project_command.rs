@@ -133,6 +133,26 @@ pub struct RevisionApplied<A> {
     pub session: Option<Box<crate::EditorSession>>,
 }
 
+/// The applied value of an `AuthoritativeRevisions` command: its effect, the new Authoritative
+/// Revision of each changed Chapter, and their one Author Action and one Activity record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RevisionsApplied<A> {
+    pub effect: A,
+    /// The commits in manuscript order.
+    pub commits: Vec<ChapterCommit>,
+    pub author_action_sequence: u64,
+    pub project_activity_position: u64,
+}
+
+/// The new Authoritative Revision of one Chapter, and the Head that it replaced.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChapterCommit {
+    pub chapter_id: String,
+    pub prior_revision_id: String,
+    pub revision_id: String,
+    pub authoritative_commit_id: String,
+}
+
 /// The settled outcome of one Manuscript Structure Transition command.
 pub type StructureSettlement<A, N, C, R> = ProjectCommandSettlement<StructureApplied<A>, N, C, R>;
 

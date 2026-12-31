@@ -106,6 +106,12 @@
       ]
     },
     {
+      "event_kind": "manuscript_text_replaced",
+      "schema_ids": [
+        "storyos.event.manuscript-text-replaced.v1"
+      ]
+    },
+    {
       "event_kind": "human_readable_manuscript_export_settled",
       "schema_ids": [
         "storyos.event.human-readable-manuscript-export-settled.v1"
@@ -274,6 +280,12 @@
       "operation_id": "restoreManuscriptObject",
       "path": "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations",
       "response_schema": "storyos.command.restore-manuscript-object.response.v1"
+    },
+    {
+      "method": "POST",
+      "operation_id": "replaceAllMatches",
+      "path": "/api/v1/projects/{project_id}/manuscript/replacements",
+      "response_schema": "storyos.command.replace-all-matches.response.v1"
     },
     {
       "method": "PUT",

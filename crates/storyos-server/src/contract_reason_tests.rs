@@ -8,14 +8,15 @@ use storyos_core::{
     DeleteChapterRefusal, DeleteMemoryEntryConflict, DeleteMemoryEntryNoEffect,
     DeleteVolumeConflict, DeleteVolumeNoEffect, DeleteVolumeRefusal, PauseAgentRunConflict,
     PauseAgentRunNoEffect, ReasonCode, RejectProposalOperationsConflict,
-    RejectProposalOperationsRefusal, RestoreManuscriptObjectConflict,
-    RestoreManuscriptObjectNoEffect, RestoreManuscriptObjectRefusal, SetCurrentChapterConflict,
-    SetCurrentChapterNoEffect, SetCurrentChapterRefusal, SteerAgentRunConflict,
-    SteerAgentRunNoEffect, UpdateChapterConflict, UpdateChapterNoEffect, UpdateChapterRefusal,
-    UpdateProjectAssistanceConflict, UpdateProjectAssistanceNoEffect, UpdateProjectConflict,
-    UpdateProjectInstructionConflict, UpdateProjectInstructionNoEffect, UpdateProjectNoEffect,
-    UpdateVolumeConflict, UpdateVolumeNoEffect, UpdateVolumeRefusal, WithdrawProposalConflict,
-    WithdrawProposalNoEffect, WithdrawProposalRefusal,
+    RejectProposalOperationsRefusal, ReplaceAllMatchesNoEffect, ReplaceAllMatchesRefusal,
+    RestoreManuscriptObjectConflict, RestoreManuscriptObjectNoEffect,
+    RestoreManuscriptObjectRefusal, SetCurrentChapterConflict, SetCurrentChapterNoEffect,
+    SetCurrentChapterRefusal, SteerAgentRunConflict, SteerAgentRunNoEffect, UpdateChapterConflict,
+    UpdateChapterNoEffect, UpdateChapterRefusal, UpdateProjectAssistanceConflict,
+    UpdateProjectAssistanceNoEffect, UpdateProjectConflict, UpdateProjectInstructionConflict,
+    UpdateProjectInstructionNoEffect, UpdateProjectNoEffect, UpdateVolumeConflict,
+    UpdateVolumeNoEffect, UpdateVolumeRefusal, WithdrawProposalConflict, WithdrawProposalNoEffect,
+    WithdrawProposalRefusal,
 };
 
 use storyos_core::{
@@ -161,6 +162,18 @@ fn every_restore_reason_maps_to_its_public_reason() {
     assert_maps(vec![(
         RestoreManuscriptObjectRefusal::InvalidObjectJoin,
         contracts::RestoreManuscriptObjectRefusalReason::InvalidObjectJoin,
+    )]);
+}
+
+#[test]
+fn every_replacement_reason_maps_to_its_public_reason() {
+    assert_maps(vec![(
+        ReplaceAllMatchesNoEffect::NoMatchReplaced,
+        contracts::ReplaceAllMatchesNoEffectReason::NoMatchReplaced,
+    )]);
+    assert_maps(vec![(
+        ReplaceAllMatchesRefusal::ChapterTooLarge,
+        contracts::ReplaceAllMatchesRefusalReason::ChapterTooLarge,
     )]);
 }
 

@@ -31,6 +31,8 @@ export interface ChapterCopies {
   get(chapterId: string): ChapterCopy | undefined;
   /** Writes the copy now, for example from the settled base of the Chapter that the tab leaves. */
   write(chapterId: string, text: ChapterText): void;
+  /** 全部替换, or its Undo, changes the text of each Chapter: no copy has it, and no read in flight gives it. */
+  dropTexts(): void;
   /**
    * Starts a Chapter read. The returned function writes the copy from the read response, only when no other write of
    * that copy started after the read started (ADR 0168).
@@ -158,6 +160,11 @@ export function createChapterCopies({ scope, openedAt, baseUrl, fetchImpl, timer
     },
     write(chapterId, text) {
       copies.chapterRead(chapterId)(text);
+    },
+    dropTexts() {
+      texts.clear();
+      lastWrite.clear();
+      changed();
     },
     chapterRead(chapterId) {
       writes += 1;

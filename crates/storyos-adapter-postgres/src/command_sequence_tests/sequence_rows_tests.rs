@@ -26,13 +26,15 @@ macro_rules! sequence_rows {
      create_agent_run: $(call $create_agent_run_call:ident)? $($create_agent_run:literal)?,
      steer_agent_run: $steer_agent_run:literal,
      accept_proposal: $accept_proposal:literal,
-     restore_manuscript_object: $restore_manuscript_object:literal $(,)?) => {{
+     restore_manuscript_object: $restore_manuscript_object:literal,
+     replace_all_matches: $replace_all_matches:literal $(,)?) => {{
         use $crate::command_sequence::tests::sequence_rows::{row, SEQUENCE_KINDS};
         use $crate::shared_tests::{
             command_sequence_acceptance as acceptance, command_sequence_agent_run as agent_run,
             command_sequence_memory_entry as memory_entry,
             command_sequence_project_session as session,
             command_sequence_proposal_decision as decision,
+            command_sequence_replace as replace,
             command_sequence_steer_agent_run as steer,
             command_sequence_structure as structure,
         };
@@ -77,6 +79,8 @@ macro_rules! sequence_rows {
                 $store, $admin, $accept_proposal).await)).await,
             $check($($arg,)* row(19, &structure::restore_manuscript_object_call(
                 $store, $restore_manuscript_object).await)).await,
+            $check($($arg,)* row(20, &replace::replace_all_matches_call(
+                $store, $admin, $replace_all_matches).await)).await,
         ];
         assert_eq!(
             rows.len(),
@@ -104,7 +108,7 @@ pub(super) fn row<C: ProjectCommand>(index: usize, call: &CommandCall<C>) -> &Co
 }
 
 /// The command kinds of the rows of `sequence_rows!`, in the same order.
-pub(super) const SEQUENCE_KINDS: [CommandKind; 20] = [
+pub(super) const SEQUENCE_KINDS: [CommandKind; 21] = [
     CommandKind::CreateVolume,
     CommandKind::UpdateVolume,
     CommandKind::DeleteVolume,
@@ -125,6 +129,7 @@ pub(super) const SEQUENCE_KINDS: [CommandKind; 20] = [
     CommandKind::SteerAgentRun,
     CommandKind::AcceptProposal,
     CommandKind::RestoreManuscriptObject,
+    CommandKind::ReplaceAllMatches,
 ];
 
 /// Each command kind that has no row, with the reason.

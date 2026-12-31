@@ -23,7 +23,7 @@ import {
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody, trackDatabase, noConversations,
 } from "./scenario.ts";
 import { endPage, pageFetch } from "./page-end.ts";
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 
 const LATER_REVISION = "018f0000-0000-7001-8000-000000000a61";
@@ -1056,9 +1056,9 @@ it.each([
     await expect.poll(() => server.requests.includes(CREATION)
       && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
     await searchManuscriptFor(root, "渡口");
-    await expect.poll(() => root.querySelector<HTMLElement>("[data-search-match]")).not.toBeNull();
+    const [match] = await showMatches(root);
 
-    root.querySelector<HTMLElement>("[data-search-match]")!.click();
+    match!.click();
     // The read-only editor holds the place in its state until the new editor takes it.
     if (press) await userEvent.click(manuscriptEditor(root, window).querySelector("p")!);
     creation.open();

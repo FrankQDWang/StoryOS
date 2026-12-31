@@ -127,6 +127,16 @@ pub fn assemble_memory_consolidation_context(
             "origin": pass_entry.origin.as_str(),
             "changed_at": changed_at,
         });
+        // The pass changes only the text after the text of the author (ADR 0171).
+        if let Some(author_text) = &entry.author_text
+            && pass_entry.origin != MemoryEntryOrigin::AuthorRequest
+        {
+            line["author_text"] = serde_json::json!(author_text);
+            line["text"] = serde_json::json!(crate::memory_operation_decision::added_text(
+                author_text,
+                &entry.text
+            ));
+        }
         if input.unused.contains(&entry.number) {
             line["unused"] = serde_json::Value::Bool(true);
         }

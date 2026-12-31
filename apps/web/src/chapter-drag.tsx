@@ -27,7 +27,7 @@ interface Shown {
 }
 interface Page {
   tree: Tree;
-  /** The matches of the search have the place of the tree, or the tab does not edit. */
+  /** The tab does not edit. */
   off: () => boolean;
   onDrop: (act: ItemAct) => void;
   focusText: (() => void) | undefined;

@@ -30,7 +30,8 @@ it.each(["reject", "accept", "withdraw"] as const)("row 1: a card has no button 
   await userEvent.keyboard("Beta");
   workspace.server.hold(READ_B);
   // A result of an earlier part of the word takes no click.
-  await click('[data-search-query="Beta"] [data-search-match]');
+  await click('[data-search-query="Beta"] [data-search-each]');
+  await click("[data-search-match]");
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await expect.poll(() => element(`[data-proposal-${control}]`)).toBeNull();
   workspace.server.release(READ_B);
@@ -70,11 +71,14 @@ it.each(["the contents", "a search result"])("row 2: a click in %s during 拒绝
   if (place === "a search result") {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
-    await expect.poll(() => element("[data-search-match]")).not.toBeNull();
+    await expect.poll(() => element("[data-search-each]")).not.toBeNull();
   }
   await decide(workspace, "reject");
   if (place === "the contents") await userEvent.click(workspace.button(CHAPTER_B));
-  else await click('[data-search-query="Beta"] [data-search-match]');
+  else {
+    await click('[data-search-query="Beta"] [data-search-each]');
+    await click("[data-search-match]");
+  }
   // The decision runs, so nothing needs the author.
   expect([alert(workspace), workspace.saveState(), sends(workspace, SWITCH)]).toEqual([undefined, "saved", 0]);
   await answer(workspace, "reject");

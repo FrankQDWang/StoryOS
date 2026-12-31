@@ -58,14 +58,16 @@ pub struct ManuscriptSearchMatch {
     pub manuscript_block_id: String,
     pub start: String,
     pub end: String,
-    // The Block text before the match, and whether the Block has more text before it.
-    #[schemars(length(max = 20))]
+    // The text of the sentence before the match, and whether the sentence has more text before it.
+    #[schemars(length(max = 200))]
     pub before_text: String,
     pub before_truncated: bool,
-    // The Block text after the match, and whether the Block has more text after it.
-    #[schemars(length(max = 20))]
+    // The text of the sentence after the match, and whether the sentence has more text after it.
+    #[schemars(length(max = 200))]
     pub after_text: String,
     pub after_truncated: bool,
+    // The Block has an open suggestion, so a replacement of each match does not change it.
+    pub open_suggestion: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

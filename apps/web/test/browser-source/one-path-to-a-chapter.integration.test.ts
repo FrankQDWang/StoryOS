@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, JUMP_PROPOSAL, P, READ_C, SESSION_READ, SWITCH, openProposals, openWorkspace,
   searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -38,7 +38,10 @@ async function start(way: Way, prepare: (server: Server) => void = () => {}, { c
     if (way === "the location of a change") suggestFromRun(server, chapterId, blockId);
     changes(server);
   });
-  if (way === "a search result") await searchManuscriptFor(page.root, "Gamma");
+  if (way === "a search result") {
+    await searchManuscriptFor(page.root, "Gamma");
+    await showMatches(page.root);
+  }
   await expect.poll(() => target(page, way, chapterId)).not.toBeNull();
   return page;
 }
@@ -199,12 +202,8 @@ it.each(WAYS.flatMap((way) => [`GET ${P}`, SESSION_READ].flatMap((request) => NE
     page.server.release(SWITCH);
     await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: "无法打开这一章。" });
     page.server.refuse.delete(request);
-    if (way === "a search result" && next === CHAPTER_C) target(page, way).click();
-    else {
-      page.root.querySelector<HTMLElement>("[data-search-close]")?.click();
-      await expect.poll(() => page.root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden).toBe(false);
-      (next === CHAPTER_C ? target(page, way) : page.button(next)).click();
-    }
+    if (way === "a search result" && next === CHAPTER_C) await showMatches(page.root);
+    (next === CHAPTER_C ? target(page, way) : page.button(next)).click();
     await page.opened(title);
     expect(page.shown().alert).toBeUndefined();
     // The paragraph of an open change takes no letter.
@@ -225,8 +224,6 @@ it.each(["the location of a change", "a search result"].flatMap((way) => [READ_C
     else page.server.hold(READ_C);
     target(page, way).click();
     await expect.poll(() => page.server.isHeld(step)).toBe(true);
-    page.root.querySelector<HTMLElement>("[data-search-close]")?.click();
-    await expect.poll(() => page.root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden).toBe(false);
     page.button(later).click();
     page.server.release(step);
     await page.opened(title);
@@ -243,8 +240,6 @@ it.each(WAYS)("takes input again, with no sentence, at a click on the open Chapt
   target(page, way).click();
   await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: "无法打开这一章。" });
   page.server.refuse.delete(SESSION_READ);
-  page.root.querySelector<HTMLElement>("[data-search-close]")?.click();
-  await expect.poll(() => page.root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden).toBe(false);
   page.button(CHAPTER).click();
   await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined });
   expect(page.server.switches).toEqual([]);
@@ -268,6 +263,7 @@ it.each(WAYS)("keeps the open Chapter at a click on %s during an IME composition
   await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: "无法切换章节：请先完成当前输入。" });
   expect(page.server.requests.slice(requests)).toEqual([]);
   page.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  if (way === "a search result") await showMatches(page.root);
   target(page, way).click();
   await page.opened("Chapter C");
 });
@@ -292,9 +288,11 @@ it.each(WAYS.flatMap((way) => [["a copy", true], ["no copy", false]].map((copy) 
   "keeps the caret in the earlier text after a failed click on %s with %s", async (way, _name, hasCopy) => {
     const page = await start(way);
     if (hasCopy) await copied(page, way);
+    if (way === "a search result") await userEvent.keyboard("{Escape}");
     await userEvent.click(page.editor().querySelector("p")!);
     getSelection()!.collapse(page.editor().querySelector("p")!.firstChild, 2);
     await frames(3);
+    if (way === "a search result") await showMatches(page.root);
     page.server.refuse.add(READ_C);
     await userEvent.click(target(page, way));
     await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章：快照已过期。" });

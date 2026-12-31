@@ -107,7 +107,6 @@ fn refused(refusal: UpdateMemoryEntryRefusal) -> ApiError {
         | UpdateMemoryEntryRefusal::Write(
             MemoryWriteRefusal::NotFound | MemoryWriteRefusal::BackgroundPart(_),
         ) => return resource_unavailable(),
-        UpdateMemoryEntryRefusal::CharacterEntry => "The author cannot change a character entry.",
         UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Invalid) => {
             "A title is one line that is not empty, and a text is not empty."
         }

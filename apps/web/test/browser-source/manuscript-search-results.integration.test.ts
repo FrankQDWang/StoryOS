@@ -8,7 +8,7 @@ import {
   useArrivalWorkspace,
   journalFaults, openWorkspace, openProposals, JUMP, suggestFromRun,
 } from "./chapter-arrival-harness.ts";
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 
 useArrivalWorkspace();
@@ -24,30 +24,21 @@ const twoBlocks = (revision: string, title: string, second: string): Text => ({ 
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
-/** Searches the manuscript for `query`, and gives the element of each result. */
+/** Searches the manuscript for `query`, opens the drawer, and gives the element of each result. */
 async function searchFor(workspace: Workspace, query: string) {
   await searchManuscriptFor(workspace.root, query);
-  await expect.poll(() => workspace.root.querySelectorAll("[data-search-match]").length)
-    .toBe(workspace.server.search.length);
-  return [...workspace.root.querySelectorAll<HTMLElement>("[data-search-match]")];
+  return showMatches(workspace.root);
 }
 
 /**
- * The result of the match in `chapterId`. When the matches of `query` do not show, the author searches for it first.
- * The open Chapter is the first group, so a test finds a result by its Chapter.
+ * The result of the match in `chapterId`. A click on a result closes the drawer, so the author opens it again, and
+ * without an answer to `query` the author searches for it first. The open Chapter is the first group, so a test finds a
+ * result by its Chapter.
  */
 async function resultIn(workspace: Workspace, chapterId: string, query = "星辰") {
   const shown = workspace.root.querySelector("[data-search-outcome]")?.getAttribute("data-search-query") === query;
-  const rows = shown ? [...workspace.root.querySelectorAll<HTMLElement>("[data-search-match]")]
-    : await searchFor(workspace, query);
+  const rows = await (shown ? showMatches(workspace.root) : searchFor(workspace, query));
   return rows.find((row) => row.dataset.chapterId === chapterId)!;
-}
-
-/** The author gives the tree back with the cross before an action in the tree. */
-async function backToTree(workspace: Workspace) {
-  workspace.root.querySelector<HTMLElement>("[data-search-close]")!.click();
-  await expect.poll(() => workspace.root.querySelector('nav[aria-label="稿件目录"]')?.hasAttribute("hidden"))
-    .toBe(false);
 }
 
 /** The selection: the index of the Block of the editor that has it, its range in that Block, and its text. */
@@ -76,7 +67,7 @@ it("shows the Chapter title and the text around the match in each search result,
     const rows = await searchFor(workspace, "星辰");
     // The title at hover shows a cut Chapter title in full.
     const chapter = (row: HTMLElement) => row.closest("[role=group]")?.querySelector<HTMLElement>("[data-search-chapter]");
-    expect(rows.map((row) => ({ title: chapter(row)?.textContent?.trim(), hover: chapter(row)?.title,
+    expect(rows.map((row) => ({ title: chapter(row)?.textContent, hover: chapter(row)?.title,
       line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
       range: row.textContent.includes("第") }))).toEqual([
       { title: "Chapter A", hover: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
@@ -109,12 +100,12 @@ it("opens the Chapter of a result, and then selects the match of the latest resu
     server.texts[CHAPTER_B] = twoBlocks(server.texts[CHAPTER_B]!.revision, "Chapter B", "星辰甲星辰乙");
     server.search = [searchMatch(CHAPTER_B, BLOCK_2, 0, 2), searchMatch(CHAPTER_B, BLOCK_2, 3, 5)];
   });
-  const [first, second] = await searchFor(workspace, "星辰");
+  const [first] = await searchFor(workspace, "星辰");
   workspace.server.hold(READ_B);
 
   first!.click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  second!.click();
+  (await showMatches(workspace.root))[1]!.click();
   expect({ title: workspace.shown().title, text: selected(workspace.editor()).text })
     .toEqual({ title: "Chapter A", text: "" });
   workspace.server.release(READ_B);
@@ -149,11 +140,11 @@ it("removes an earlier selection when the Block text of a later result changed a
     server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
     server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4), searchMatch(CHAPTER, BLOCK_2, 0, 2)];
   });
-  const [current, changed] = await searchFor(workspace, "星辰");
+  const [current] = await searchFor(workspace, "星辰");
   current!.click();
   await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
 
-  changed!.click();
+  (await showMatches(workspace.root))[1]!.click();
 
   await expect.poll(() => selected(workspace.editor()).text).toBe("");
   expect({ inView: inView(workspace.editor().querySelectorAll(":scope > p")[1]!),
@@ -181,7 +172,6 @@ it("does not select a match again when the editor of its Chapter starts again af
   const [row] = await searchFor(workspace, "星辰");
   row!.click();
   await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
-  await backToTree(workspace);
   await workspace.copy(CHAPTER_B);
   workspace.server.refuse.add(READ_B);
   const arriving = workspace.editor();
@@ -201,12 +191,12 @@ it("opens the Chapter of a later result of another Chapter during the open, and 
     server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
     server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6), searchMatch(CHAPTER_C, BLOCK, 5, 7)];
   });
-  const [inB, inC] = await searchFor(workspace, "星辰");
+  const [inB] = await searchFor(workspace, "星辰");
   workspace.server.hold(READ_B);
 
   inB!.click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  inC!.click();
+  (await resultIn(workspace, CHAPTER_C)).click();
   workspace.server.release(READ_B);
 
   await expect.poll(() => workspace.shown().title).toBe("Chapter C");
@@ -329,13 +319,12 @@ it("keeps the shown Chapter of a later result while the read of the Chapter of a
     server.search = [searchMatch(CHAPTER_B, BLOCK, 0, 2), searchMatch(CHAPTER, BLOCK, 0, 2)];
   }, { editable: false });
   // The group of the open Chapter A is first, so the rows are found by their Chapter.
-  const rows = await searchFor(workspace, "Ba");
-  const [inB, inA] = [CHAPTER_B, CHAPTER].map((id) => rows.find((row) => row.dataset.chapterId === id));
+  await searchFor(workspace, "Ba");
   workspace.server.hold(READ_B);
-  inB!.click();
+  (await resultIn(workspace, CHAPTER_B, "Ba")).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
 
-  inA!.click();
+  (await resultIn(workspace, CHAPTER, "Ba")).click();
   workspace.server.release(READ_B);
 
   await expect.poll(() => workspace.server.answered.includes(READ_B)).toBe(true);
@@ -428,13 +417,13 @@ it.each([
   async ({ stage, result, switches }) => {
     const workspace = await openWorkspace((server) => { suggestFromRun(server); withMatches(server); });
     await expect.poll(() => workspace.root.querySelector(JUMP)?.tagName).toBe("BUTTON");
-    const rows = await searchFor(workspace, "星辰");
+    await searchFor(workspace, "星辰");
     const held = stage === "command" ? SWITCH : READ_C;
     workspace.server.hold(held);
     workspace.root.querySelector<HTMLButtonElement>(JUMP)!.click();
     await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
 
-    rows[Object.keys(MATCH).indexOf(result)]!.click();
+    (await resultIn(workspace, CHAPTER_OF[result])).click();
     workspace.server.release(held);
 
     await expect.poll(() => workspace.server.answered.includes(held)).toBe(true);
@@ -636,7 +625,6 @@ it("moves the Block of an earlier result into view no second time after selectio
   row!.click();
   await expect.poll(() => workspace.shown().title === "Chapter B" && inView(target())).toBe(true);
 
-  await backToTree(workspace);
   workspace.button(CHAPTER).click();
   await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   // The page is at its top, so the scroll anchor of the browser does not move it when the tall Block comes back.

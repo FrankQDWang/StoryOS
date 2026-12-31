@@ -397,8 +397,8 @@ async fn a_failing_new_file_keeps_the_earlier_state(
     assert_eq!(probe, None);
 }
 
-/// The shape of an Admission keeps each clause but the clauses of the Command Challenge, and 0027 adds one
-/// command kind with the columns of a delete. No table, no index, no
+/// The shape of an Admission keeps each clause but the clauses of the Command Challenge, 0027 adds one
+/// command kind with the columns of a delete, and 0028 adds one alternative. No table, no index, no
 /// function, and no column of an Admission names a Command Challenge.
 async fn the_command_challenge_is_gone(admin: &Client, shape: &str) {
     let expected = ["IS NOT NULL", "IS NULL"]
@@ -414,7 +414,19 @@ async fn the_command_challenge_is_gone(admin: &Client, shape: &str) {
         deletes,
         &format!("{deletes}, 'restoreManuscriptObject'::text"),
     );
-    assert_eq!(admission_shape(admin).await, expected);
+    let shape = admission_shape(admin).await;
+    let (earlier, replacement) = shape
+        .rsplit_once(" OR (((command_kind)::text = 'replaceAllMatches'::text)")
+        .or_else(|| shape.split_once(" OR ((((command_kind)::text = 'replaceAllMatches'::text)"))
+        .expect("0028 adds one alternative");
+    assert!(
+        expected.contains(earlier.trim_start_matches("CHECK (")),
+        "{earlier}"
+    );
+    assert!(
+        replacement.contains("(chapter_object_id IS NULL)"),
+        "{replacement}"
+    );
     let refused = admin
         .execute(
             "UPDATE storyos.author_command_admissions SET action_class = 'direct_editor_action'

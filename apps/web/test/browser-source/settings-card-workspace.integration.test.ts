@@ -992,13 +992,13 @@ const focusedField = () => document.activeElement?.hasAttribute("data-memory-edi
  * The workspace with the entries 铜铃 and 旧雨 on a memory line. `saves` gives the answer of each save of 铜铃 in
  * order, and `reads` the answer of each read of the list after the first one: a test holds each one until it gives it.
  */
-async function lineWithTwoEntries() {
+async function lineWithTwoEntries(type: MemoryEntryInspect["entry_type"] = "foreshadowing") {
   const saves: ((response: Response) => void)[] = [];
   const reads: ((ok: boolean) => void)[] = [];
   let instruction: (response: Response) => void = () => {};
-  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃"),
+  const workspace = await openLine([storedEntry(BELL, "1", type, "铜铃"),
     storedEntry(RAIN, "2", "foreshadowing", "旧雨")],
-  [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(RAIN, "foreshadowing", "旧雨")], (server) => {
+  [lineWrite(BELL, type, "铜铃"), lineWrite(RAIN, "foreshadowing", "旧雨")], (server) => {
     const list = server.routes.get(`GET ${P}/memory-entries`)!;
     let count = 0;
     server.routes.set(`GET ${P}/memory-entries`, (...args) => {
@@ -1017,14 +1017,15 @@ async function lineWithTwoEntries() {
  * The save of 铜铃 waits while the save of 项目指令 waits; the author goes to 项目指令 and closes the card. The save then
  * fails, and the fields of 铜铃 come back with the text in the hidden card.
  */
-async function failedSaveBehindTheCard() {
-  const line = await lineWithTwoEntries();
+async function failedSaveBehindTheCard(section: "memory" | "characters" = "memory") {
+  const line = await lineWithTwoEntries(section === "characters" ? "character" : "foreshadowing");
+  const edit = `[data-settings-panel="${section}"] [data-memory-edit]`;
   const { workspace } = line;
   click("[data-project-settings-link]");
   await expect.poll(() => field()?.value).toBe("Old rule.");
-  click('[data-settings-item="memory"]');
-  await expect.poll(() => document.querySelector("[data-memory-edit]")).not.toBeNull();
-  click("[data-memory-edit]");
+  click(`[data-settings-item="${section}"]`);
+  await expect.poll(() => document.querySelector(edit)).not.toBeNull();
+  click(edit);
   await expect.poll(fieldsText).not.toBeNull();
   typeInto(fieldsText()!, "铜铃不会再响。");
   click("[data-memory-save]");
@@ -1056,10 +1057,16 @@ it.each([
     shown: { section: "memory", text: "铜铃不会再响。", inField: true, marked: [] } },
   { name: "another entry, then 离开", id: RAIN, answer: "[data-settings-leave]",
     shown: { section: "memory", text: null, inField: false, marked: [RAIN] } },
+  { name: "another entry than the character of the fields, then 留下", section: "characters" as const, id: RAIN,
+    answer: "[data-settings-stay]",
+    shown: { section: "characters", text: "铜铃不会再响。", inField: true, marked: [] } },
+  { name: "another entry than the character of the fields, then 离开", section: "characters" as const, id: RAIN,
+    answer: "[data-settings-leave]",
+    shown: { section: "memory", text: null, inField: false, marked: [RAIN] } },
   { name: "the entry of the fields", id: BELL, answer: undefined,
     shown: { section: "memory", text: "铜铃不会再响。", inField: false, marked: [BELL] } },
-])("asks before an open at $name drops the change of an entry", async ({ id, answer, shown }) => {
-  const line = await failedSaveBehindTheCard();
+])("asks before an open at $name drops the change of an entry", async ({ section, id, answer, shown }) => {
+  const line = await failedSaveBehindTheCard(section);
   lineLink(id).click();
   await expect.poll(cardShown).toBe(true);
   const asked = await expect.poll(question).toBe(answer !== undefined).then(() => question());

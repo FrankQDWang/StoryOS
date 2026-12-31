@@ -9,16 +9,16 @@ use storyos_core::{AuthorUndoFrontierKind, chapter_capture_due};
 
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
-    ActionDisposition, AuthoritativeRevision, CommitCounters, RevisionBase, RevisionMembers,
-    RevisionSequences, RevisionWrite, SettlementProfile, SingleRecordSet, unavailable,
-    write_revision,
+    ActionDisposition, AuthoritativeRevision, ChapterWrite, CommitCounters, RevisionBase,
+    RevisionMembers, RevisionSequences, RevisionWrite, SettlementProfile, SingleRecordSet,
+    unavailable, write_revision,
 };
 use crate::manuscript_block::{blocks_from_stored_payload, display_body_from_stored};
 use crate::undo_compensation::{CompensationAdapter, CompensationReplay, UndoRequest};
-use crate::undo_frontier::head_lineage_revision;
+use crate::undo_frontier::head_lineage_revisions;
 
-/// The Forward evidence of one applied Author Edit or Acceptance whose Revision the Compensation
-/// reverses.
+/// The Forward evidence of one Chapter Revision that the Compensation reverses. An Author Edit and an
+/// Acceptance have one, and a replacement has one for each changed Chapter.
 pub(crate) struct ObservedProseFrontier {
     pub sequence: u64,
     pub chapter_id: String,
@@ -81,24 +81,54 @@ impl CompensationAdapter for ProseCompensation {
     }
 }
 
-/// Reads the Commit, the prior payload, the current Head with its lineage, and the due time of the
-/// capture for the Forward Author Action at `sequence`.
+impl ObservedProseFrontier {
+    /// The new Revision that gives the Chapter its prior text again. `None` when the store does not
+    /// hold that text.
+    pub(crate) fn restored_chapter(&self) -> Option<ChapterWrite> {
+        Some(ChapterWrite {
+            chapter_id: self.chapter_id.clone(),
+            prior_revision_id: self.current_head_revision_id.clone(),
+            payload: self.prior_payload.clone()?,
+            members: RevisionMembers::CopyFrom {
+                revision_id: self.prior_revision_id.clone(),
+                count: self.prior_member_count,
+            },
+            capture_due_at: self.capture_due_at,
+        })
+    }
+}
+
+/// The evidence of a Forward Author Action that changed one Chapter.
 pub(crate) async fn load_revision_evidence(
     client: &Client,
     command: &UndoRequest,
     sequence: u64,
 ) -> Result<Option<ObservedProseFrontier>, ProjectCommandError> {
-    let (row, lineage) = tokio::join!(
+    let revisions = load_revisions_evidence(client, command, sequence).await?;
+    Ok(revisions.and_then(|revisions| revisions.into_iter().next()))
+}
+
+/// Reads the Commit, the prior payload, the current Head with its lineage, and the due time of the
+/// capture for each Chapter that the Forward Author Action at `sequence` changed. `None` when a
+/// record is absent.
+pub(crate) async fn load_revisions_evidence(
+    client: &Client,
+    command: &UndoRequest,
+    sequence: u64,
+) -> Result<Option<Vec<ObservedProseFrontier>>, ProjectCommandError> {
+    let (rows, lineages) = tokio::join!(
         biased;
-        read_revision_evidence(client, command, sequence),
-        head_lineage_revision(client, command, sequence),
+        read_revisions_evidence(client, command, sequence),
+        head_lineage_revisions(client, command, sequence),
     );
-    let (row, lineage) = (row?, lineage?);
-    Ok(row.and_then(|row| {
+    let (rows, mut lineages) = (rows?, lineages?);
+    let revision = |row: &tokio_postgres::Row| {
         let current_head_revision_id: String = row.get::<_, Option<_>>(/*idx*/ 4)?;
+        let chapter_id: String = row.get::<_, Option<_>>(/*idx*/ 0)?;
+        let lineage = lineages.remove(&chapter_id);
         Some(ObservedProseFrontier {
             sequence,
-            chapter_id: row.get::<_, Option<_>>(/*idx*/ 0)?,
+            chapter_id,
             resulting_revision_id: row.get::<_, Option<_>>(/*idx*/ 1)?,
             prior_revision_id: row.get::<_, Option<_>>(/*idx*/ 2)?,
             prior_payload: row.get(/*idx*/ 3),
@@ -107,17 +137,18 @@ pub(crate) async fn load_revision_evidence(
             current_head_revision_id,
             capture_due_at: chapter_capture_due(row.get(/*idx*/ 5), row.get(/*idx*/ 6)),
         })
-    }))
+    };
+    Ok(rows.iter().map(revision).collect())
 }
 
 /// Each column of a record is null when the record is absent.
-async fn read_revision_evidence(
+async fn read_revisions_evidence(
     client: &Client,
     command: &UndoRequest,
     sequence: u64,
-) -> Result<Option<tokio_postgres::Row>, ProjectCommandError> {
+) -> Result<Vec<tokio_postgres::Row>, ProjectCommandError> {
     client
-        .query_opt(
+        .query(
             "SELECT commit.manuscript_object_id::text,
                     commit.resulting_revision_id::text,
                     commit.prior_revision_id::text,
@@ -136,9 +167,9 @@ async fn read_revision_evidence(
                FROM storyos.author_action_entries AS action
           LEFT JOIN storyos.authoritative_commits AS commit
                  ON (commit.owner_user_id, commit.project_id, commit.receipt_id,
-                     commit.receipt_result_kind, commit.authoritative_commit_id) =
+                     commit.receipt_result_kind) =
                     (action.owner_user_id, action.project_id, action.receipt_id,
-                     action.receipt_result_kind, action.authoritative_commit_id)
+                     action.receipt_result_kind)
           LEFT JOIN storyos.authoritative_heads AS head
                  ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
                     (action.owner_user_id, action.project_id, commit.manuscript_object_id)
@@ -155,7 +186,8 @@ async fn read_revision_evidence(
               WHERE action.owner_user_id = $1::text::uuid
                 AND action.project_id = $2::text::uuid
                 AND action.author_action_sequence = $3::text::numeric
-                AND action.disposition = 'forward'",
+                AND action.disposition = 'forward'
+              ORDER BY commit.authoritative_commit_sequence",
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
@@ -186,20 +218,12 @@ pub(crate) async fn compensate_revision(
         sequences,
         RevisionWrite {
             effect: (),
-            chapter_id: frontier.chapter_id.clone(),
-            prior_revision_id: frontier.current_head_revision_id.clone(),
-            payload: frontier
-                .prior_payload
-                .clone()
+            chapter: frontier
+                .restored_chapter()
                 .ok_or(ProjectCommandError::BindingConflict)?,
-            members: RevisionMembers::CopyFrom {
-                revision_id: frontier.prior_revision_id.clone(),
-                count: frontier.prior_member_count,
-            },
             disposition: ActionDisposition::Compensation { source_sequence },
             editor_session_id: editor.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::Required,
-            capture_due_at: frontier.capture_due_at,
             reports_session: false,
         },
     )

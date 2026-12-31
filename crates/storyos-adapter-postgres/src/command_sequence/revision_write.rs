@@ -4,13 +4,13 @@
 //! statement that failed, not the `25P02` of a statement after it.
 
 use storyos_application::{
-    AuthorCommandAdmissionIds, EditorSessionError, ProjectCommandError, ProjectScope,
-    RevisionApplied,
+    AuthorCommandAdmissionIds, AuthoritativeAppliedIds, EditorSessionError, ProjectCommandError,
+    ProjectScope, RevisionApplied,
 };
 use uuid::Uuid;
 
 use super::authoritative_revision::{
-    RevisionBase, RevisionMembers, RevisionSequences, RevisionWrite,
+    ChapterCommitIds, ChapterWrite, RevisionBase, RevisionMembers, RevisionSequences, RevisionWrite,
 };
 use super::{insert_author_action, one_row, unavailable};
 use crate::chapter_capture_schedule::write_due;
@@ -29,14 +29,10 @@ impl<E> RevisionWrite<E> {
     fn split_effect(self) -> (E, RevisionWrite<()>) {
         let write = RevisionWrite {
             effect: (),
-            chapter_id: self.chapter_id,
-            prior_revision_id: self.prior_revision_id,
-            payload: self.payload,
-            members: self.members,
+            chapter: self.chapter,
             disposition: self.disposition,
             editor_session_id: self.editor_session_id,
             session_base: self.session_base,
-            capture_due_at: self.capture_due_at,
             reports_session: self.reports_session,
         };
         (self.effect, write)
@@ -56,7 +52,16 @@ pub(crate) async fn write_revision<E>(
     let authority = Box::pin(async {
         let (head, authority) = tokio::join!(
             biased;
-            write_head(client, scope, ids, &sequences, &write),
+            async {
+                let changed = [write.chapter.chapter_id.as_str()];
+                let (head, index_work) = tokio::join!(
+                    biased;
+                    write_chapter_head(client, scope, ids, &sequences.commit, &write.chapter),
+                    mark_passage_index_work(client, scope, MarkedChapters::Changed(&changed)),
+                );
+                head?;
+                index_work.map_err(unavailable)
+            },
             write_authority(client, scope, ids, &sequences, &write),
         );
         head?;
@@ -67,7 +72,7 @@ pub(crate) async fn write_revision<E>(
         member_ids,
         session,
     } = authority;
-    let blocks = blocks_from_stored_payload(&write.payload, &member_ids);
+    let blocks = blocks_from_stored_payload(&write.chapter.payload, &member_ids);
     let session = match session {
         Some(reads) => reads
             .session(client, scope, &write.editor_session_id, blocks.clone())
@@ -77,26 +82,30 @@ pub(crate) async fn write_revision<E>(
     };
     Ok(RevisionApplied {
         effect,
-        body: display_body_from_stored(&write.payload, &blocks),
+        body: display_body_from_stored(&write.chapter.payload, &blocks),
         blocks,
         session: session.map(Box::new),
-        ids: sequences.ids,
+        ids: AuthoritativeAppliedIds {
+            revision_id: sequences.commit.revision_id,
+            payload_id: sequences.commit.payload_id,
+            authoritative_commit_id: sequences.commit.authoritative_commit_id,
+            project_activity_event_id: sequences.project_activity_event_id,
+        },
         author_action_sequence: sequences.author_action_sequence,
         project_activity_position: sequences.project_activity_position,
     })
 }
 
-/// The text, the Revision with its members, and the move of the Chapter head to it.
-async fn write_head(
+/// The text of one Chapter, its Revision with its members, and the move of its head to it.
+pub(super) async fn write_chapter_head(
     client: &Client,
     scope: &ProjectScope,
     ids: &AuthorCommandAdmissionIds,
-    sequences: &RevisionSequences,
-    write: &RevisionWrite<()>,
+    revision: &ChapterCommitIds,
+    write: &ChapterWrite,
 ) -> Result<(), ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
-    let revision = &sequences.ids;
     let payload_row = async {
         client
             .execute(
@@ -214,15 +223,13 @@ async fn write_head(
             )
             .await
     };
-    let changed = [write.chapter_id.as_str()];
-    let (payload_row, revision_row, member_rows, envelope_row, head_updates, index_work) = tokio::join!(
+    let (payload_row, revision_row, member_rows, envelope_row, head_updates) = tokio::join!(
         biased;
         payload_row,
         revision_row,
         member_rows,
         envelope_row,
         head_updates,
-        mark_passage_index_work(client, scope, MarkedChapters::Changed(&changed)),
     );
     one_row(payload_row, "the text of the Revision has no row")?;
     one_row(revision_row, "the Revision has no row")?;
@@ -239,8 +246,48 @@ async fn write_head(
     if head_updates.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }
-    index_work.map_err(unavailable)?;
     Ok(())
+}
+
+/// The due time of the capture of one Chapter, and its Authoritative Commit.
+pub(super) async fn write_chapter_commit(
+    client: &Client,
+    scope: &ProjectScope,
+    ids: &AuthorCommandAdmissionIds,
+    commit: &ChapterCommitIds,
+    write: &ChapterWrite,
+) -> Result<(), ProjectCommandError> {
+    let commit_row = async {
+        client
+            .execute(
+                "INSERT INTO storyos.authoritative_commits
+                   (owner_user_id, project_id, authoritative_commit_id, authoritative_commit_sequence,
+                    manuscript_object_id, prior_revision_id, resulting_revision_id,
+                    author_command_admission_id, receipt_id, receipt_result_kind)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
+                         $5::text::uuid, $6::text::uuid, $7::text::uuid, $8::text::uuid,
+                         $9::text::uuid, 'authoritative_applied')",
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &commit.authoritative_commit_id,
+                    &commit.authoritative_commit_sequence.to_string(),
+                    &write.chapter_id,
+                    &write.prior_revision_id,
+                    &commit.revision_id,
+                    &ids.author_command_admission_id,
+                    &ids.receipt_id,
+                ],
+            )
+            .await
+    };
+    let (capture_work, commit_row) = tokio::join!(
+        biased;
+        write_due(client, scope, &write.chapter_id, write.capture_due_at),
+        commit_row,
+    );
+    capture_work.map_err(unavailable)?;
+    one_row(commit_row, "the Authoritative Commit has no row")
 }
 
 /// The answers of `write_authority`.
@@ -262,34 +309,11 @@ async fn write_authority(
 ) -> Result<WrittenAuthority, ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
-    let revision = &sequences.ids;
+    let revision = &sequences.commit;
+    let chapter = &write.chapter;
     let author_action_sequence = sequences.author_action_sequence.to_string();
     let position = sequences.project_activity_position.to_string();
     let base_snapshot_id = Uuid::now_v7().to_string();
-    let commit_row = async {
-        client
-            .execute(
-                "INSERT INTO storyos.authoritative_commits
-                   (owner_user_id, project_id, authoritative_commit_id, authoritative_commit_sequence,
-                    manuscript_object_id, prior_revision_id, resulting_revision_id,
-                    author_command_admission_id, receipt_id, receipt_result_kind)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
-                         $5::text::uuid, $6::text::uuid, $7::text::uuid, $8::text::uuid,
-                         $9::text::uuid, 'authoritative_applied')",
-                &[
-                    &owner_user_id,
-                    &project_id,
-                    &revision.authoritative_commit_id,
-                    &sequences.authoritative_commit_sequence.to_string(),
-                    &write.chapter_id,
-                    &write.prior_revision_id,
-                    &revision.revision_id,
-                    &ids.author_command_admission_id,
-                    &ids.receipt_id,
-                ],
-            )
-            .await
-    };
     let event_row = async {
         client
             .execute(
@@ -306,7 +330,7 @@ async fn write_authority(
                     &owner_user_id,
                     &project_id,
                     &position,
-                    &revision.project_activity_event_id,
+                    &sequences.project_activity_event_id,
                     &ids.receipt_id,
                     &revision.authoritative_commit_id,
                     &revision.revision_id,
@@ -335,15 +359,15 @@ async fn write_authority(
                     &base_snapshot_id,
                     &revision.revision_id,
                     &position,
-                    &write.prior_revision_id,
-                    &write.chapter_id,
+                    &chapter.prior_revision_id,
+                    &chapter.chapter_id,
                     &matches!(write.session_base, RevisionBase::Required),
                 ],
             )
             .await
     };
     // The command wrote the members of its Blocks, so it does not read them back.
-    let written_ids = match &write.members {
+    let written_ids = match &chapter.members {
         RevisionMembers::CopyFrom { .. } => None,
         RevisionMembers::Blocks(blocks) => stored_block_ids(blocks),
     };
@@ -355,7 +379,7 @@ async fn write_authority(
                     client,
                     owner_user_id,
                     project_id,
-                    &write.chapter_id,
+                    &chapter.chapter_id,
                     &revision.revision_id,
                 )
                 .await
@@ -370,19 +394,9 @@ async fn write_authority(
             false => Ok(None),
         }
     };
-    let (
-        capture_work,
-        commit_row,
-        action_row,
-        event_row,
-        base_updates,
-        snapshot_rows,
-        member_ids,
-        session,
-    ) = tokio::join!(
+    let (committed, action_row, event_row, base_updates, snapshot_rows, member_ids, session) = tokio::join!(
         biased;
-        write_due(client, scope, &write.chapter_id, write.capture_due_at),
-        commit_row,
+        write_chapter_commit(client, scope, ids, revision, chapter),
         insert_author_action(
             client,
             scope,
@@ -402,8 +416,7 @@ async fn write_authority(
         member_ids,
         session,
     );
-    capture_work.map_err(unavailable)?;
-    one_row(commit_row, "the Authoritative Commit has no row")?;
+    committed?;
     action_row?;
     one_row(event_row, "the Project Activity event has no row")?;
     let base_moved = base_updates.map_err(unavailable)? == 1;

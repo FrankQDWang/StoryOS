@@ -226,11 +226,14 @@ async fn write_zero_activity<C: ProjectCommand>(
         write_counters(client, &envelope.project_scope, counters, taken),
         insert_activity_payload(
             client,
-            envelope,
+            &envelope.project_scope,
+            &envelope.ids.receipt_id,
             receipt.result,
             C::SPEC.activity_kind,
-            sequences.project_activity_position,
-            &sequences.project_activity_event_id,
+            (
+                sequences.project_activity_position,
+                &sequences.project_activity_event_id,
+            ),
             activity,
         ),
     );

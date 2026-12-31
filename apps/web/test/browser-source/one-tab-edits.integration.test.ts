@@ -44,7 +44,9 @@ const settings = ({ routes }: Page["server"]) => {
     text: "Old rule." } });
   read("memory-entries", { entries: [{ memory_entry_id: "018f0000-0000-7001-8000-0000000a2101", entry_number: "1",
     version: "1", entry_type: "other", title: "铜铃", description: "铃声。", text: "铜铃会再响。", origin: "author_request",
-    source: null, changed_at: "2026-11-17T08:30:00.000Z" }] });
+    source: null, changed_at: "2026-11-17T08:30:00.000Z" }, { memory_entry_id: "018f0000-0000-7001-8000-0000000a2104",
+    entry_number: "2", version: "1", entry_type: "character", title: "阿禾", description: "船夫。", text: "他不说话。",
+    origin: "chapter", source: null, changed_at: "2026-11-17T08:30:00.000Z" }] });
 };
 /** The names of the rows of the open menu that take a click. */
 const openRows = () => [...document.querySelectorAll("[role^=menuitem]:not(:disabled)")].map((row) => row.textContent);
@@ -81,7 +83,8 @@ it("shows the Project in a tab that does not edit, with no command and no Editor
   await expect.poll(page.shown).toEqual({ title: "Chapter B", body: "Beta", editable: false, alert: undefined });
   await click("[data-search-toggle]");
   await userEvent.keyboard("Beta");
-  await expect.poll(() => element("[data-search-match]")).not.toBeNull();
+  await expect.poll(() => element("[data-search-each]")).not.toBeNull();
+  expect(element("[data-replace-open]")).toBeNull();
   expect(commands(page)).toEqual([]);
   expect(page.server.requests.filter((name) => name.includes("/editor-sessions"))).toEqual([]);
 });
@@ -91,8 +94,9 @@ it("shows the settings of the Project in a read-only tab with no control of an a
   const page = await openWorkspace(settings, { editable: false });
   await click("[data-project-settings-link]");
   await expect.poll(() => element<HTMLTextAreaElement>("[data-project-instruction]")?.value).toBe("Old rule.");
-  // The entry of the list only shows its text.
-  for (const [section, controls] of [["instruction", []], ["body", []], ["memory", ["铜铃"]]] as const) {
+  // The entry of a list only shows its text, and the search only reads.
+  for (const [section, controls] of [["instruction", []], ["body", []], ["memory", ["铜铃"]],
+    ["characters", ["搜索人物", "阿禾"]]] as const) {
     await click(`[data-settings-item="${section}"]`);
     await expect.poll(() => ({ section, enabled: enabled(`[data-settings-panel="${section}"]`) }))
       .toEqual({ section, enabled: controls });

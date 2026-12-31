@@ -28,6 +28,8 @@ export interface TextHold {
   /** The sequences of the kept places: a text that comes in one of them goes before each letter of after the press. */
   readonly places: readonly number[];
   flush(): Promise<boolean>;
+  /** After `flush`: another Chapter with a text from before the press, for example with letters that wait for its open. */
+  elsewhere(): Promise<string | undefined>;
   end(): void;
 }
 
@@ -546,6 +548,10 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
           const saved = await sendsTo(last);
           own.to(0);
           return saved;
+        },
+        async elsewhere() {
+          await others.rests();
+          return texts.all.find(({ sequence, chapter_id: chapter }) => sequence <= last && chapter !== chapterId)?.chapter_id ?? undefined;
         },
         end: own.end,
       };

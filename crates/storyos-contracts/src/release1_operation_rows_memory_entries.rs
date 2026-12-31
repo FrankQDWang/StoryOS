@@ -45,6 +45,7 @@ pub(super) const LIST_MEMORY_ENTRIES_ROW: OperationRow = OperationRow {
       "correlation_id": "018f0000-0000-7001-8000-000000000940",
       "entries": [
         {
+          "author_part": true,
           "changed_at": "2026-11-16T03:00:00.000Z",
           "description": "The ferry worker, six years older than Lin Zhou.",
           "entry_number": "1",

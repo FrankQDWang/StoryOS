@@ -43,7 +43,6 @@ type Volume = GetManuscriptTreeResponse["volumes"][number];
 
 export function ManuscriptTree({
   plusSlot,
-  hidden = false,
   projectId,
   tree,
   changes,
@@ -61,8 +60,6 @@ export function ManuscriptTree({
 }: {
   /** The place of the plus symbol in the top row (`TreeTop`). */
   plusSlot?: HTMLElement | null;
-  /** The matches of the search are in the place of the tree. The tree keeps its scroll and its closed Volumes. */
-  hidden?: boolean;
   projectId: string;
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
@@ -110,7 +107,7 @@ export function ManuscriptTree({
   }
   const acts: TreeItemActs = { changes, memory, onUpdated: onVolumeUpdated };
   const list = useRef<HTMLUListElement>(null);
-  const { now: dragged, ...drag } = useChapterDrag(list, { tree, off: () => hidden || changes.refuses(),
+  const { now: dragged, ...drag } = useChapterDrag(list, { tree, off: changes.refuses,
     onDrop: (act) => { sendItemAct(acts, act); }, focusText });
   const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
   /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
@@ -191,7 +188,7 @@ export function ManuscriptTree({
             onChoose: () => open({ kind: "create-volume" }) },
         ] }]} /> : null}
     </>, plusSlot)}
-    <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
+    <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
       <ul ref={list} className="tree-list soft-edge" onPointerDown={drag.onPointerDown}>
         {tree.volumes.map((volume, volumeIndex) => {
           const expanded = !closed.has(volume.volume_id) || dragged?.opened.includes(volume.volume_id) === true;
@@ -271,7 +268,7 @@ export function ManuscriptTree({
       </ul>
       <ChapterDragLayer drag={drag} />
     </nav>
-    <LastDelete tree={tree} place={changes.lastDelete} hidden={hidden} onUndo={restore} />
+    <LastDelete tree={tree} place={changes.lastDelete} onUndo={restore} />
     </>
   );
 }

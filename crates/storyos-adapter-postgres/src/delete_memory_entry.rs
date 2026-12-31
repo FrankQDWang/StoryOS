@@ -121,7 +121,7 @@ impl ProjectCommand for DeleteMemoryEntryInput {
                 // title, the description, and the cause of this version (ADR 0094).
                 let receipt_id = &envelope.ids.receipt_id;
                 let source = VersionSource {
-                    origin: "author_request",
+                    origin: Some("author_request"),
                     cause: json!({ "kind": "author_delete", "receipt_id": receipt_id }),
                     source_references: SourceReferences::Set(json!([])),
                 };

@@ -17,7 +17,18 @@ export function typeSearch(field: HTMLInputElement, text: string): void {
   field.dispatchEvent(new view.Event("input", { bubbles: true }));
 }
 
-/** Searches the manuscript for `query`, waits for its answer, and gives the element of the answer. */
+/** Opens 逐处查看, if it is not open, and gives the matches in the order of the drawer. */
+export async function showMatches(root: ParentNode): Promise<HTMLElement[]> {
+  const rows = () => [...root.querySelectorAll<HTMLElement>("[data-search-match]")];
+  if (rows().length === 0) {
+    await expect.poll(() => root.querySelector("[data-search-each]")).not.toBeNull();
+    root.querySelector<HTMLElement>("[data-search-each]")!.click();
+    await expect.poll(() => rows().length).toBeGreaterThan(0);
+  }
+  return rows();
+}
+
+/** Searches the manuscript for `query`, waits for its answer, and gives the line of the count, which has its facts. */
 export async function searchManuscriptFor(root: ParentNode, query: string, timeout = 5_000): Promise<Element> {
   typeSearch(await openSearch(root), query);
   await expect.poll(() => root.querySelector("[data-search-outcome]")?.getAttribute("data-search-query"), { timeout })

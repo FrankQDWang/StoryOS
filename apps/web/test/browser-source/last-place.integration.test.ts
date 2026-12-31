@@ -303,6 +303,7 @@ it("goes to a search match in another Chapter, and not to the last place", async
   await opens(page, CHAPTER_B, "Chapter B");
   await click("[data-search-toggle]");
   await userEvent.keyboard("江上");
+  await click("[data-search-each]");
   await click("[data-search-match]");
   await page.opened("Chapter A");
   await frames(5);

@@ -246,17 +246,21 @@ it("scrolls a long tree at its two edges, and follows the pointer in a tree of 3
   await move(120, box.bottom - 60);
   await frames(5);
   expect(list.scrollTop).toBe(0);
-  // The longest time from a move of the pointer to the line in its place.
-  let longest = 0;
-  const pointerAt = (event: PointerEvent) => {
-    const from = performance.now();
-    queueMicrotask(() => { element(".chapter-drop-line")?.getBoundingClientRect(); longest = Math.max(longest, performance.now() - from); });
-    expect(event.clientX).toBe(120);
+  // The time from a move of the pointer to the line at its place. This listener is after the one of the drag.
+  const times: number[] = [];
+  let [from, y] = [0, 0];
+  const comes = () => { from = performance.now(); };
+  const drawn = () => {
+    // The line is at an edge of the row below the pointer, so it is at most half a row away.
+    expect(Math.abs(line()!.top + 1 - y)).toBeLessThanOrEqual(rowOf(CHAPTER).getBoundingClientRect().height / 2 + 2);
+    times.push(performance.now() - from);
   };
-  addEventListener("pointermove", pointerAt, true);
-  for (let y = 200; y < 600; y += 20) await move(120, y);
-  removeEventListener("pointermove", pointerAt, true);
-  expect(longest).toBeLessThan(50);
+  addEventListener("pointermove", comes, true);
+  addEventListener("pointermove", drawn);
+  for (y = 200; y < 600; y += 20) await move(120, y);
+  removeEventListener("pointermove", comes, true);
+  removeEventListener("pointermove", drawn);
+  expect([times.length, Math.max(...times) < 50]).toEqual([20, true]);
   await move(120, box.bottom - 10);
   await expect.poll(() => list.scrollTop).toBeGreaterThan(400);
   const line1 = line()!;

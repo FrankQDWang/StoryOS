@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
-import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isUndo, openWorks, type QueueEntry, shownTitle, type UndoEntry, undosOf,
+import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isReplace, isUndo, openWorks, type QueueEntry, shownTitle, type UndoEntry, undosOf,
   type UndoTarget } from "./author-queue.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { type ChapterHistory, type HistoryMove, type HistoryStep, type ServerAct, staysIn, type StepEnd } from "./chapter-edit-history.ts";
@@ -16,7 +16,7 @@ import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, closedAfter, type FreePlaces, runUndo, type UndoEnd } from "./undo-run.ts";
 import { leavesOf } from "./tree-acts.ts";
-import { beforeChange, changeOf, type DecidedChange } from "./undone-decision.ts";
+import { beforeChange, changeOf, type DecidedChange, textWith } from "./undone-decision.ts";
 import { undoneCard, unrejectedCard } from "./waiting-cards.ts";
 import { getEditorSession } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -175,10 +175,13 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     return entry !== undefined && entry.place === place ? { entry } : act && { act };
   };
   /** The change of the decision `act`, when the page can show the text from before it. */
-  const known = ({ action }: ServerAct, { history, writing }: Page): DecidedChange | undefined => {
+  const known = ({ action }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
     const change = history.decisions.get(String(action));
     if (change === undefined) return undefined;
-    const text = undos().reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
+    const { entries } = latest.current.queue.snapshot();
+    const text = entries.reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
+      if (isReplace(undo)) return shown && [...textWith(shown, "", [undo], chapterId, undefined)];
+      if (!isUndo(undo)) return shown;
       const earlier = changeOf(undo, history.decisions);
       // The Undo of a command of the tree and the step of a candidate change no text of the Chapter.
       return shown && earlier !== undefined ? beforeChange(shown, earlier) : undo.step?.candidate === false ? undefined : shown;
@@ -205,7 +208,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       return { text: workspace.texts.press(places), ended };
     };
     if (keepsTurn(besides)) {
-      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, back: undefined, step: undefined, out: false, chapterId, ...target,
+      queue.changeUndo(besides.key, { of: undefined, action: undefined, change: undefined, back: undefined, step: undefined, ofReplace: undefined, out: false, chapterId, ...target,
         // A press in a Project with no Chapter had no editor.
         ...besides.text === undefined ? inEditor(besides.ended) : {} });
       return;
@@ -253,11 +256,14 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       if (entry !== undefined) {
         const decided = isDecision(entry) ? entry.act : undefined;
         if (decided !== undefined) history.edits.undoes(decisionNames(decided));
-        const change = decided && { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
-          ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
+        const change = decided === undefined
+          ? isReplace(entry) && entry.act.target === chapterId ? { cards: [], text: entry.act.text } : undefined
+          : { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
+            ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
         const deleted = isCommand(entry) && entry.act.kind === "delete" && [chapterId, left].includes(entry.act.target) ? entry.act.target : undefined;
         goes(page, move, pressed, { at: entry.place, of: entry.key, change, back: isCommand(entry) ? entry.back : undefined,
-          closes: isCommand(entry) && !staysIn({ leaves: leavesOf(entry.act, deleted ?? chapterId) }, chapterId) }, besides);
+          closes: isCommand(entry) && change === undefined && !staysIn({ leaves: leavesOf(entry.act, deleted ?? chapterId) }, chapterId),
+          ofReplace: isReplace(entry) }, besides);
         if (deleted !== undefined) latest.current.onShows(deleted);
         return;
       }
@@ -273,7 +279,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       const opens = act.leaves === chapterId || act.deleted !== undefined && act.deleted === left;
       goes(page, move, pressed, { at: act.place, action: act.action, back: act.back,
         change: goesOn && keeps ? undefined : noCard ? { ...change, cards: [] } : change,
-        closes: change === undefined && (opens || !staysIn(act, chapterId)) }, besides);
+        closes: change === undefined && (opens || !staysIn(act, chapterId)), ofReplace: act.ofReplace }, besides);
       if (act.opens !== undefined && opens) latest.current.onShows(act.opens);
       if (!goesOn || keeps) return;
     }

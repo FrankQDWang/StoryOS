@@ -8,7 +8,8 @@ use storyos_core::{AssistanceAvailability, ProjectListing, TransitionOutcome};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_memory_entry::{
-    DELETE_MEMORY_ENTRY, clear_intent_pass_due, delete_character_call, update_memory_entry_call,
+    DELETE_MEMORY_ENTRY, clear_intent_pass_due, delete_character_call, rename_character_call,
+    update_memory_entry_call,
 };
 use crate::shared_tests::command_sequence_project_session::{
     UPDATE_PROJECT, UPDATE_PROJECT_ASSISTANCE, update_project_assistance_call, update_project_call,
@@ -50,9 +51,17 @@ async fn round_trips_test_body() {
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     // The first pass prepares each statement on the connection.
-    for [project, instruction, entry, character, proposal, assistance] in [
-        [0x1800_u16, 0x1870, 0x18c0, 0x18d0, 0x18f0, 0x1900],
-        [0x1d00, 0x1d50, 0x1d70, 0x1d90, 0x1db0, 0x1ef0],
+    for [
+        project,
+        instruction,
+        entry,
+        character,
+        character_name,
+        proposal,
+        assistance,
+    ] in [
+        [0x1800_u16, 0x1870, 0x18c0, 0x18d0, 0x33c0, 0x18f0, 0x1900],
+        [0x1d00, 0x1d50, 0x1d70, 0x1d90, 0x34d0, 0x1db0, 0x1ef0],
     ] {
         observed.clear();
         let call = update_project_call(&store, project).await;
@@ -95,6 +104,15 @@ async fn round_trips_test_body() {
             observed,
             "delete a character",
             store.delete_memory_entry(&call)
+        );
+        let scope = &call.envelope.project_scope;
+        assert_eq!(clear_intent_pass_due(&admin, scope).await, 1);
+
+        let call = rename_character_call(&store, &admin, character_name).await;
+        settle!(
+            observed,
+            "rename a character",
+            store.update_memory_entry(&call)
         );
         let scope = &call.envelope.project_scope;
         assert_eq!(clear_intent_pass_due(&admin, scope).await, 1);
@@ -146,6 +164,7 @@ async fn round_trips_test_body() {
             ("edit an entry", 3),
             ("delete an entry", 3),
             ("delete a character", 5),
+            ("rename a character", 5),
             ("withdraw", 3),
             ("first binding", 4),
             ("assistance", 4),

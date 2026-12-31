@@ -49,8 +49,10 @@ fn the_input_of_a_pass_has_one_line_for_each_entry_and_each_observation() {
             text: "沉默的船夫。".to_owned(),
             flagged: false,
             author_part: false,
+            author_text: None,
         },
         origin: MemoryEntryOrigin::Chapter,
+        author_named: false,
     };
     let observation = |text: String| PassObservation {
         entry_type: MemoryEntryType::Other,
@@ -233,8 +235,10 @@ fn the_expected_input_of_a_pass_counts_each_section() {
                 text: "沉默的船夫。".to_owned(),
                 flagged: false,
                 author_part: false,
+                author_text: None,
             },
             origin: MemoryEntryOrigin::Conversation,
+            author_named: false,
         },
         "2026-11-17T08:00:00.000Z".to_owned(),
     )];
@@ -365,6 +369,51 @@ fn the_line_of_an_observation_that_returned_has_the_label_of_its_refusal() {
                 "observation": 2, "type": "other", "title": "渡口", "text": "渡口在河边。",
                 "source": source
             }),
+        ]
+    );
+}
+
+/// ADR 0171: the line of a part that the author edited gives the text of the author apart from the
+/// text that the pass can change.
+#[test]
+fn the_line_of_an_edited_entry_has_the_text_of_the_author_apart() {
+    let line = |added: &str| {
+        let entry = PassMemoryEntry {
+            entry: CurrentMemoryEntry {
+                memory_entry_id: "entry".to_owned(),
+                number: 3,
+                version: 2,
+                entry_type: MemoryEntryType::Character,
+                title: "林舟".to_owned(),
+                description: "船夫。".to_owned(),
+                text: format!("他怕水。{added}"),
+                flagged: false,
+                author_part: false,
+                author_text: Some("他怕水。".to_owned()),
+            },
+            origin: MemoryEntryOrigin::Chapter,
+            author_named: true,
+        };
+        let record = assemble_memory_consolidation_context(&MemoryConsolidationAssembly {
+            operation_requirement_id: "requirement".to_owned(),
+            run_id: "run".to_owned(),
+            owner_user_id: "owner".to_owned(),
+            project_id: "project".to_owned(),
+            destination_identity: "destination".to_owned(),
+            memory_revision: 4,
+            entries: &[(entry, "2026-12-31T08:00:00.000Z".to_owned())],
+            unused: &[],
+            observations: &[],
+            marks: &[],
+        });
+        let line: Value = serde_json::from_str(&record.selected[0].content).unwrap();
+        [line["author_text"].clone(), line["text"].clone()]
+    };
+    assert_eq!(
+        [line("\n\n他去过对岸。"), line("")],
+        [
+            [json!("他怕水。"), json!("他去过对岸。")],
+            [json!("他怕水。"), json!("")]
         ]
     );
 }

@@ -187,7 +187,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     const log: string[] = [];
     const decide = (name: string) => at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [],
       target: { proposalId: "p", operationId: "o", revisionId: "r" }, proposal: proposalFixture.proposal as BlockProposalInspect },
-    { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
+    { places: [], flush: async () => true, elsewhere: async () => undefined, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
     const stop = at.queue.deciding({ dropped: (entries) => { log.push(`shows ${entries.map(({ act }) => act.chapterId).join()}`); },
       run: async ({ act, key }) => {
         log.push(`${act.chapterId} after ${at.sent.length} with ${at.shown()}`);
@@ -223,7 +223,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     for (const name of ["one", "two"]) {
       at.queue.decide({ kind: "accept", chapterId: name, operationIds: "*", cards: [], target: { proposalId: "p", operationId: "o", revisionId: "r" },
         proposal: proposalFixture.proposal as BlockProposalInspect },
-      { places: [], flush: async () => true, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
+      { places: [], flush: async () => true, elsewhere: async () => undefined, end: () => { log.push(`text of ${name}`); } }, (end) => { log.push(`${name} ${end}`); });
     }
     await waits();
     // Each draw ends the view of the one before it and gives a new view.
@@ -378,7 +378,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     at.queue.undoing(() => new Promise((resolve) => { ends = () => { resolve(); }; }));
     at.queue.undo({ move: "undo", at: 0, chapterId: undefined, since: 0, closes: true, pressed: null, ended: () => {} });
     at.queue.decide({ kind: "accept", chapterId: "one", operationIds: "*", cards: [], proposal: proposalFixture.proposal as BlockProposalInspect,
-      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: [], flush: async () => true, end: () => {} }, () => {});
+      target: { proposalId: "p", operationId: "o", revisionId: "r" } }, { places: [], flush: async () => true, elsewhere: async () => undefined, end: () => {} }, () => {});
     const runs = [at.queue.snapshot().runs];
     await Promise.resolve();
     at.queue.dropDecisions();

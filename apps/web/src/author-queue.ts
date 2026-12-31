@@ -1,4 +1,4 @@
-import type { ProjectOpenState } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ProjectOpenState, ReplaceAllMatchesResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
@@ -8,7 +8,7 @@ import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
 import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, type Place, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, type Place, type ReplaceAct, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 
@@ -77,6 +77,8 @@ export interface UndoEntry {
   step?: HistoryStep | undefined;
   /** The page cannot show the text of its result, so before its end the editor takes no input, and each later press waits. */
   closes: boolean;
+  /** It takes 全部替换 back, so it changes the text of Chapters that the page does not show. */
+  ofReplace?: boolean | undefined;
   /** Its request went out, and the page does not have the result. */
   out?: boolean | undefined;
   /** The letters from after the press wait until it left the queue. */
@@ -88,11 +90,12 @@ export interface UndoEntry {
 }
 export type UndoPress = Omit<UndoEntry, "key" | "place" | "out">;
 /** What a press takes back. A press whose act was not there goes on to the act before it, with the same place and texts. */
-export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "back" | "step" | "closes" | "chapterId">;
+export type UndoTarget = Pick<UndoEntry, "at" | "of" | "action" | "change" | "back" | "step" | "closes" | "chapterId" | "ofReplace">;
 /** It only reads whether the action `asks` is still open, after an Author Undo with no known result. */
 export interface AskEntry { key: string; place: number; asks: bigint; ended: () => void }
 export type Entry = QueueEntry | DecisionEntry | UndoEntry | AskEntry;
 export const isCommand = (entry: Entry): entry is QueueEntry => "needs" in entry;
+export const isReplace = (entry: Entry): entry is QueueEntry & { act: ReplaceAct } => isCommand(entry) && entry.act.kind === "replace";
 export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in entry;
 export const isUndo = (entry: Entry): entry is UndoEntry => "closes" in entry;
 /** An act of the author that is no ⌘Z. */
@@ -121,13 +124,14 @@ export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, r
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
 /**
  * `action` is the Author Action, or null when the page does not know it or when nothing changed. `open` is the Current
- * Chapter after a delete, when its answer gave it. `treeRead` is false
+ * Chapter after a delete, when its answer gave it, and `replaced` is the effect of 全部替换. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
- * answer. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * answer. `tooLarge` is the Chapter that refused 全部替换, and `unsavedIn` is another Chapter
+ * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
  * failed, and the author deleted its item already.
  */
-export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState } | { kind: "dropped" | "deleted" }
-  | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined };
+export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState; replaced?: ReplaceAllMatchesResponse["effect"] } | { kind: "dropped" | "deleted" }
+  | { kind: ActFailure; treeRead: boolean; lost?: SentRequest | undefined; tooLarge?: string | undefined; unsavedIn?: string | undefined };
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
 const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
@@ -179,6 +183,8 @@ export interface QueueView {
    * they fail or do not call `go`, the act is refused. A step waits only for work that is not in the queue.
    */
   steps: (act: AuthorAct, go: () => Promise<ActEnd>) => Promise<unknown>;
+  /** Shows the new text of an answer of 全部替换, before the act leaves the queue and before each text of after its press goes. */
+  replaced?: ((act: ReplaceAct, answer: ReplaceAllMatchesResponse) => Promise<void>) | undefined;
   /** Takes the end of each act for the page, before the function of its press gets it. */
   ended: (entry: QueueEntry, end: ActEnd) => void;
 }
@@ -230,9 +236,11 @@ export interface AuthorQueue {
 /** The part of the queue for decisions and Author Undos. */
 export type DecisionQueue = Omit<AuthorQueue, "add" | "forgetsDelete" | "around" | "started" | "take">;
 
-export function createAuthorQueue({ press = () => undefined, started, read, send, newKey }: {
+export function createAuthorQueue({ press = () => undefined, session = () => "", started, read, send, newKey }: {
   /** The text of the page at the press of a command of the tree. */
   press?: () => TextHold | undefined;
+  /** The Editor Session of the page now. */
+  session?: () => string;
   started: () => number;
   read: (projectId: string) => TreeRead;
   /** Sends one request with its key one time. */
@@ -354,13 +362,16 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     const { act, key } = head;
     const kind = kindOf(act);
     // Without the save, the command goes too: the network can be back for it, and the text then goes after it.
-    await head.text?.flush();
+    const saved = await head.text?.flush();
     const confirmed = state.confirmed!;
+    // 全部替换 changes text, and a text from before it cannot go after it.
+    const unsavedIn = act.kind === "replace" && saved !== false ? await head.text?.elsewhere() : undefined;
+    if (act.kind === "replace" && (saved === false || unsavedIn !== undefined)) return end(head, { kind: "unconfirmed", treeRead: true, unsavedIn }, confirmed);
     if (head.request === undefined) {
       if (kind.done(confirmed, act)) return end(head, APPLIED, confirmed);
       if (!kind.fits(confirmed, act)) return end(head, { kind: "conflicted", treeRead: true }, confirmed);
     }
-    const sent = { key, request: head.request ?? kind.request(confirmed, act) };
+    const sent = { key, request: head.request ?? kind.request(confirmed, act, session()) };
     let known: Awaited<ReturnType<typeof readAgain>> | undefined;
     const tries = await tryCommand((limitMs) => ask(sent, limitMs), async () => {
       known = await readAgain(sent.request.projectId);
@@ -371,8 +382,13 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       : !("error" in tries) ? undefined : historicalAcknowledgementUnavailable(tries.error) ? "historical" : "unconfirmed";
     if (failure !== undefined) known ??= await readAgain(sent.request.projectId);
     const { now, treeRead } = known ?? { now: state.confirmed!, treeRead: true };
+    if (failure === undefined && act.kind === "replace") {
+      const replaced = answer as ReplaceAllMatchesResponse;
+      await view?.replaced?.(act, replaced);
+      return end(head, { kind: "applied", action: replaced.receipt.author_action_sequence, replaced: replaced.effect }, state.confirmed!);
+    }
     if (failure === undefined) {
-      const effect = answer!.effect.kind === "authoritative_applied" ? answer!.effect : undefined;
+      const effect = answer!.effect.kind === "authoritative_applied" && "tree_revision" in answer!.effect ? answer!.effect : undefined;
       const action = effect === undefined ? null : answer!.receipt.author_action_sequence;
       // The tree can have the act already, from the read or from later acts when the answer is a stored one.
       return end(head, { kind: "applied", action, ...act.kind === "delete" ? { open: answer!.project.open } : {} }, effect === undefined ? kind.apply(now, act)
@@ -381,7 +397,8 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
     }
     // An act that the read shows as done leaves with no sentence.
     return end(head, kind.done(now, act) ? APPLIED
-      : { kind: failure, treeRead, lost: "error" in tries && tries.lost ? sent : undefined }, now);
+      : { kind: failure, treeRead, lost: "error" in tries && tries.lost ? sent : undefined,
+        tooLarge: answer?.effect.kind === "refused" && "chapter_id" in answer.effect ? answer.effect.chapter_id : undefined }, now);
   };
   /** The one end of each decision, also of one that no view did. */
   const endDecision = ({ key }: DecisionEntry, end: WorkEnd) => {
@@ -457,7 +474,7 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       // A command that ⌘Z took back is not under this act.
       const needed = lost !== undefined ? [] : entries.filter((entry) => isCommand(entry) && needs(act, entry.act)
         && !undosOf(entries).some(({ of }) => of === entry.key)).map((entry) => entry.key);
-      state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
+      if (act.kind !== "replace") state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
       enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press(), back: kind.undone(shown, act) });
       return true;
     },

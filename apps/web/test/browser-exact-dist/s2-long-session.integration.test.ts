@@ -105,7 +105,7 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
   const searchStarted = performance.now();
   const searchOutcome = await searchManuscriptFor(appRoot(frame), "Alpha", 10_000);
   expect({ outcome: searchOutcome.getAttribute("data-search-outcome"),
-    matches: searchOutcome.querySelectorAll("[data-search-match]").length > 0 })
+    matches: Number(searchOutcome.getAttribute("data-search-count")) > 0 })
     .toEqual({ outcome: "ready", matches: true });
   const searchMs = Math.round(performance.now() - searchStarted);
 

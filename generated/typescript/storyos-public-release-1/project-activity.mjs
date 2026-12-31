@@ -34,6 +34,9 @@ export const IMPLEMENTED_PROJECT_ACTIVITY_EVENTS = Object.freeze({
   "manuscript_object_restored": [
     "storyos.event.manuscript-object-restored.v1"
   ],
+  "manuscript_text_replaced": [
+    "storyos.event.manuscript-text-replaced.v1"
+  ],
   "memory_entry_changed": [
     "storyos.event.memory-entry-changed.v1"
   ],

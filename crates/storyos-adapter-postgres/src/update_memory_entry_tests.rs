@@ -35,7 +35,7 @@ use crate::shared_tests::memory_consolidation_merge::{flag_lines, seed};
 use crate::shared_tests::memory_entries::{archived_rows, write_versions};
 use crate::statement_cache::Client;
 
-type Outcome = Result<
+pub(crate) type Outcome = Result<
     TransitionOutcome<
         MemoryEntryChanged,
         UpdateMemoryEntryNoEffect,
@@ -46,7 +46,7 @@ type Outcome = Result<
 >;
 
 /// Changes `memory_entry_id` in the Project of `scope` with the command `suffix`.
-async fn update(
+pub(crate) async fn update(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     suffix: u16,
@@ -100,7 +100,7 @@ async fn cause_receipts(admin: &Client, scope: &ProjectScope) -> Value {
     .await
 }
 
-fn applied(memory_entry_id: &str, version: u64, memory_revision: u64) -> Outcome {
+pub(crate) fn applied(memory_entry_id: &str, version: u64, memory_revision: u64) -> Outcome {
     Ok(TransitionOutcome::Applied(MemoryEntryChanged {
         memory_entry_id: memory_entry_id.to_owned(),
         version,
@@ -113,7 +113,7 @@ fn applied(memory_entry_id: &str, version: u64, memory_revision: u64) -> Outcome
 /// `author_edit` with its Domain Receipt, also for an entry that a Conversation wrote, and keeps
 /// the source references of the version that it replaces. A deleted
 /// entry conflicts, the same values give no effect, and a refusal of the
-/// rules of `write_memory`, a character entry, and an entry of another Project are refused before
+/// rules of `write_memory` and an entry of another Project are refused before
 /// Admission. The Project Export Archive gives each version back.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -130,10 +130,9 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
     seed(&admin, &scope, &rows).await;
     let other = seed_project(&store, "ae88").await;
     seed(&admin, &other, &rows[..1]).await;
-    let (first, bell, character, foreign) = (
+    let (first, bell, foreign) = (
         entry_id(&admin, &scope, 1).await,
         entry_id(&admin, &scope, 2).await,
-        entry_id(&admin, &scope, 3).await,
         entry_id(&admin, &other, 1).await,
     );
     let deleted = delete(&store, &scope, 0xae8b, &bell, 1).await;
@@ -158,7 +157,6 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
         )
         .await,
         update(&store, &scope, 0xae89, (&bell, 1), ("铜铃", "新文。")).await,
-        update(&store, &scope, 0xae8a, (&character, 1), ("阿青", "新文。")).await,
         update(&store, &scope, 0xae8d, (&foreign, 1), ("渡口", "新文。")).await,
     ];
     let lines = flag_lines(&admin, &scope).await;
@@ -214,7 +212,6 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
                 Ok(TransitionOutcome::Conflicted(
                     UpdateMemoryEntryConflict::EntryDeleted
                 )),
-                Err(UpdateMemoryEntryRefusal::CharacterEntry),
                 Err(UpdateMemoryEntryRefusal::EntryNotFound),
             ],
             json!([

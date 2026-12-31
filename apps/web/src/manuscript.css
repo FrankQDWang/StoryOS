@@ -341,7 +341,7 @@
   right: 0;
   width: 232px;
   max-height: min(372px, 100vh - 120px);
-  padding: 6px;
+  padding: 6px 6px 0;
   overflow: auto;
   border-radius: var(--radius-12);
   background: var(--surface);
@@ -365,6 +365,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.paragraph-rail-card button:last-child { margin-bottom: 6px; }
 .paragraph-rail-card button[data-heading] { padding-left: 10px; color: var(--ink); font-weight: 600; }
 .paragraph-rail-card button:hover { background: var(--fill); }
 .paragraph-rail-card button[aria-current] { color: var(--ink); background: var(--fill); }

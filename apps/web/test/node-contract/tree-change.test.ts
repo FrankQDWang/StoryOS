@@ -26,7 +26,7 @@ const A = "A:Volume A@1 [a1:One@1 a2:Two@2 a3:Three@3]";
 const B = "B:Volume B@2 []";
 /** The request without the Project and the tree revision. */
 const requestOf = (act: AuthorAct) => {
-  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act);
+  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act, "");
   expect([projectId, expectedTreeRevision]).toEqual([TREE.project_scope.project_id, "7"]);
   return request;
 };
@@ -98,7 +98,7 @@ describe("a drop of a Chapter (#2658)", () => {
     const made = act && kind!.apply(FULL, act);
     expect(made && ids(made)).toEqual(shown);
     if (act === undefined) return;
-    expect(kind!.request(FULL, act)).toMatchObject({ kind: "update-chapter", chapterId: target, order });
+    expect(kind!.request(FULL, act, "")).toMatchObject({ kind: "update-chapter", chapterId: target, order });
     expect([kind!.done(FULL, act), kind!.done(made!, act), kind!.undone(FULL, act)!(made!)]).toEqual([false, true, FULL]);
   });
 
@@ -111,7 +111,7 @@ describe("a drop of a Chapter (#2658)", () => {
   it("puts a Chapter that another tab moved into the Volume before its neighbour", () => {
     const act: AuthorAct = { kind: "move-to-volume", target: "b2", volumeId: "B", before: "b1" };
     const kind = kindOf(act);
-    expect([kind.done(FULL, act), ids(kind.apply(FULL, act)), kind.request(FULL, act)]).toMatchObject([false, ["A: a1 a2 a3", "B: b2 b1"], { order: "1" }]);
+    expect([kind.done(FULL, act), ids(kind.apply(FULL, act)), kind.request(FULL, act, "")]).toMatchObject([false, ["A: a1 a2 a3", "B: b2 b1"], { order: "1" }]);
   });
 
   it("needs the create of the Chapter that it goes before", () => {

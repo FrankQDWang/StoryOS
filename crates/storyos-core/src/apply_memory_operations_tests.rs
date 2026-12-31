@@ -19,8 +19,10 @@ fn entry(number: u64, origin: MemoryEntryOrigin, title: &str) -> PassMemoryEntry
             text: "文。".to_owned(),
             flagged: false,
             author_part: false,
+            author_text: None,
         },
         origin,
+        author_named: false,
     }
 }
 
@@ -315,6 +317,7 @@ fn a_flag_of_the_pass_counts_for_the_index_bound_of_a_later_create() {
                 ..entry(number, MemoryEntryOrigin::Chapter, &format!("条目{number}")).entry
             },
             origin: MemoryEntryOrigin::Chapter,
+            author_named: false,
         };
         let mut entries = vec![entry(1, MemoryEntryOrigin::AuthorRequest, "条1")];
         entries.extend((2..=count).map(|number| long(number, MEMORY_DESCRIPTION_MAX_CHARS)));
@@ -884,5 +887,174 @@ fn the_host_flags_each_conflict_of_an_entry_of_the_author_after_the_operations()
             ),
             (ConsolidationOutcome::Stale, vec![]),
         ]
+    );
+}
+
+/// The part of the background work of 林舟 after an edit of the author, with one addition of an
+/// earlier pass.
+fn edited(number: u64) -> PassMemoryEntry {
+    let mut entry = character(number, MemoryEntryOrigin::Chapter, "林舟");
+    entry.entry.author_text = Some("他怕水。".to_owned());
+    entry.entry.text = "他怕水。\n\n他去过对岸。".to_owned();
+    entry.author_named = true;
+    entry
+}
+
+/// ADR 0171: an update of a part with a text of the author replaces only the text after it, also
+/// when the model repeats the text of the author, and it keeps the name. An empty text is no
+/// addition. A text with no room after the text of the author is refused.
+#[test]
+fn a_pass_writes_only_after_the_text_of_the_author() {
+    let text = |value: Value| {
+        let mut operation = update(1, "船夫");
+        operation["text"] = value;
+        operation
+    };
+    let long = |count: usize| json!("字".repeat(count));
+    let observations = [observation("chapter")];
+    let entries = [edited(1)];
+    let written = |value: Value| {
+        let facts = pass(&entries, &observations, &[]);
+        let settled = settle_operations_call(&operations(json!([text(value)])), &facts);
+        match &settled.decisions[0] {
+            Ok(admitted) => (
+                admitted.version.title.clone(),
+                admitted.version.text.clone(),
+            ),
+            Err(refusal) => (String::new(), refusal.label().to_owned()),
+        }
+    };
+    let kept = |text: &str| ("林舟".to_owned(), text.to_owned());
+    let measured = |(title, text): (String, String)| (title, text.chars().count().to_string());
+    let refused = |label: &str| (String::new(), label.to_owned());
+
+    assert_eq!(
+        [
+            written(json!("他买了船。")),
+            written(json!("他怕水。\n\n他买了船。")),
+            written(Value::Null),
+            written(json!(" ")),
+            measured(written(long(3994))),
+            written(long(3995)),
+        ],
+        [
+            kept("他怕水。\n\n他买了船。"),
+            kept("他怕水。\n\n他买了船。"),
+            kept("他怕水。\n\n他去过对岸。"),
+            kept("他怕水。"),
+            measured(kept(&"字".repeat(4000))),
+            refused("memory_entry_too_long"),
+        ]
+    );
+}
+
+/// ADR 0171: the model repeats the text of the author only when a line break or the end follows it.
+/// A new fact that starts with the same characters stays complete.
+#[test]
+fn a_new_fact_that_starts_as_the_text_of_the_author_stays_complete() {
+    let mut entry = edited(1);
+    entry.entry.text = "他怕火".to_owned();
+    entry.entry.author_text = Some("他怕火".to_owned());
+    let (entries, observations) = ([entry], [observation("chapter")]);
+    let written = |text: &str| {
+        let mut operation = update(1, "林舟");
+        operation["text"] = json!(text);
+        let facts = pass(&entries, &observations, &[]);
+        let settled = settle_operations_call(&operations(json!([operation])), &facts);
+        settled.decisions[0]
+            .as_ref()
+            .map(|admitted| admitted.version.text.clone())
+            .unwrap()
+    };
+    assert_eq!(
+        ["他怕火车晚点。", "他怕火\n他买了船。", "他怕火", ""].map(written),
+        [
+            "他怕火\n\n他怕火车晚点。",
+            "他怕火\n\n他买了船。",
+            "他怕火",
+            "他怕火",
+        ]
+    );
+}
+
+/// ADR 0171: a delete with a title is refused also when the author gave the entry its name.
+#[test]
+fn a_delete_with_a_title_of_a_named_entry_is_refused() {
+    let mut named = character(1, MemoryEntryOrigin::Chapter, "阿渡");
+    named.author_named = true;
+    let entries = [named];
+    let observations = [observation("chapter")];
+    let mut operation = delete(1);
+    operation["title"] = json!("阿渡");
+
+    assert_eq!(
+        decided(
+            &operations(json!([operation])),
+            &pass(&entries, &observations, &[])
+        ),
+        ["memory_entry_invalid"]
+    );
+}
+
+/// ADR 0171: with a text of the author of 4,000 characters, a pass adds nothing, and the text of
+/// the author stays.
+#[test]
+fn a_full_text_of_the_author_takes_no_addition() {
+    let mut full = edited(1);
+    full.entry.text = "字".repeat(4000);
+    full.entry.author_text = Some(full.entry.text.clone());
+    let entries = [full];
+    let observations = [observation("chapter")];
+    let facts = pass(&entries, &observations, &[]);
+
+    assert_eq!(
+        decided(&operations(json!([update(1, "林舟")])), &facts),
+        ["memory_entry_too_long"]
+    );
+}
+
+/// ADR 0171: a pass does not delete or merge a part with a text of the author, and it can flag it.
+/// A merge that removes a part with a name of the author is refused, and a merge into that part
+/// keeps the name.
+#[test]
+fn a_pass_keeps_the_part_that_the_author_edited_or_named() {
+    let mut named = character(2, MemoryEntryOrigin::Chapter, "阿渡");
+    named.author_named = true;
+    let entries = [
+        edited(1),
+        named,
+        character(3, MemoryEntryOrigin::Chapter, "阿青"),
+    ];
+    let observations = [observation("chapter")];
+    let facts = pass(&entries, &observations, &[]);
+    let one = |operation: Value| decided(&operations(json!([operation])), &facts).concat();
+    let merged = settle_operations_call(&operations(json!([merge(json!([2, 3]), "阿青")])), &facts);
+
+    assert_eq!(
+        (
+            [
+                one(delete(1)),
+                one(merge(json!([1, 3]), "林舟")),
+                one(merge(json!([3, 1]), "阿青")),
+                one(merge(json!([3, 2]), "阿青")),
+                one(flag(1, "第三章说他会游泳。", json!([1]))),
+                one(delete(2)),
+            ],
+            merged.decisions[0]
+                .as_ref()
+                .map(|admitted| admitted.version.title.clone()),
+        ),
+        (
+            [
+                "author_entry",
+                "author_entry",
+                "author_entry",
+                "author_entry",
+                "Change 1 chapter 0",
+                "Delete 2 chapter 0",
+            ]
+            .map(str::to_owned),
+            Ok("阿渡".to_owned()),
+        )
     );
 }

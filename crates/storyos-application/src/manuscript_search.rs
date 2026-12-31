@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use crate::{CanonicalSnapshot, ChapterId, ProjectReadError, ProjectScope};
@@ -6,8 +7,8 @@ pub const MANUSCRIPT_SEARCH_LIMIT_PROFILE_REVISION: &str = "storyos.foundation.a
 pub(super) const MANUSCRIPT_SEARCH_PROJECTION_KIND: &str = "manuscript_search";
 pub(super) const MANUSCRIPT_SEARCH_PAGE_ITEM_LIMIT: usize =
     storyos_core::MANUSCRIPT_SEARCH_MATCH_LIMIT;
-/// The count of characters of the Block text that a match shows on each side of the match.
-const MANUSCRIPT_SEARCH_SIDE_CHARS: usize = 20;
+/// The limit of characters on each side of a match, for a sentence that has no near end.
+const MANUSCRIPT_SEARCH_SIDE_CHARS: usize = 200;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ManuscriptSearchSelection {
@@ -18,10 +19,12 @@ pub enum ManuscriptSearchSelection {
 /// Live Chapter facts one manuscript-search or statistics read may load.
 ///
 /// `CurrentChapter` loads at most the current Chapter of the scoped Project.
-/// `AllChapters` loads every live Chapter.
+/// `AllChapters` loads every live Chapter. The two load the open suggestions also.
+/// `AllChapterTexts` loads every live Chapter and no open suggestion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ManuscriptSearchFactExtent {
     AllChapters,
+    AllChapterTexts,
     CurrentChapter,
 }
 
@@ -58,6 +61,8 @@ pub struct ManuscriptSearchFacts {
     pub snapshot: CanonicalSnapshot,
     pub current_chapter_id: Option<ChapterId>,
     pub chapters: Vec<ManuscriptSearchChapterFact>,
+    /// The Blocks of the Project that have an open suggestion, when the extent loads them.
+    pub suggested_block_ids: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,8 +86,8 @@ pub trait ManuscriptSearchReader: Sync {
     ) -> impl Future<Output = Result<ManuscriptSearchRead, ProjectReadError>> + Send;
 }
 
-/// The text of the Block on one side of a match: whole characters up to the side limit, and
-/// `truncated` when the Block has more text on that side.
+/// The text of the sentence on one side of a match: whole characters up to the side limit, and
+/// `truncated` when the sentence has more text on that side.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchSide {
     pub text: String,
@@ -97,6 +102,8 @@ pub struct ManuscriptSearchMatch {
     pub end: u64,
     pub before: ManuscriptSearchSide,
     pub after: ManuscriptSearchSide,
+    /// The Block has an open suggestion, so a replacement of each match does not change it (ADR 0125).
+    pub open_suggestion: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -183,6 +190,7 @@ fn evaluate_search(
             for block in &chapter.blocks {
                 let mut byte = 0;
                 let mut utf16 = 0;
+                let mut sentences = None;
                 // The author search and the Host Tool `search_manuscript` have one exact match.
                 for start_byte in storyos_core::exact_matches(&block.text, &request.query_text) {
                     if items.len() == MANUSCRIPT_SEARCH_PAGE_ITEM_LIMIT {
@@ -191,8 +199,14 @@ fn evaluate_search(
                     }
                     utf16 += utf16_len(&block.text[byte..start_byte]);
                     byte = start_byte + request.query_text.len();
-                    let head = &block.text[..start_byte];
-                    let tail = &block.text[byte..];
+                    // The sentences that have the match, with no white space at their two ends.
+                    let parts =
+                        sentences.get_or_insert_with(|| storyos_core::sentence_ranges(&block.text));
+                    let first_part = &parts[parts.partition_point(|part| part.end <= start_byte)];
+                    let last_part = &parts[parts.partition_point(|part| part.end < byte)];
+                    let head =
+                        block.text[first_part.start.min(start_byte)..start_byte].trim_start();
+                    let tail = block.text[byte..last_part.end].trim_end();
                     // Each side has whole characters, so a cut divides no UTF-8 or UTF-16 sequence.
                     let first = head
                         .char_indices()
@@ -216,6 +230,9 @@ fn evaluate_search(
                             text: tail[..last].to_owned(),
                             truncated: last < tail.len(),
                         },
+                        open_suggestion: facts
+                            .suggested_block_ids
+                            .contains(&block.manuscript_block_id),
                     });
                     utf16 += query_utf16;
                 }

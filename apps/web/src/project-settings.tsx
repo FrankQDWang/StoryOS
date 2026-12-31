@@ -23,8 +23,8 @@ export type SettingsSectionProps = {
   /** The one read of the Memory Entries of the card. */
   memory: MemoryEntries;
   /**
-   * The section tells the card when its field has a text that is not saved. The memory section also gives the entry of
-   * open fields, so that an open at another entry asks first.
+   * The section tells the card when its field has a text that is not saved. 记忆 and 人物 also give the entry of open
+   * fields, so that an open at another entry asks first.
    */
   onUnsavedChange: (unsaved: boolean, entry?: string) => void;
   /** The section tells the card when its command waits for its answer, and how it ended. */
@@ -66,6 +66,9 @@ const SECTIONS: ReadonlyArray<{
   { key: "characters", item: "人物", Symbol: CharacterSymbol, Section: CharacterSection },
   { key: "body", item: "正文", Symbol: TextLinesSymbol, Section: BodyTextSection },
 ];
+
+/** The sections with the open fields of an entry (ADR 0132). */
+const ENTRY_SECTIONS: readonly string[] = ["memory", "characters"];
 
 export const projectSettingsPath = (projectId: string) => `/projects/${projectId}/settings`;
 
@@ -125,7 +128,8 @@ function sourceOf(href: string): SettingsSource | undefined {
 }
 
 type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource }
-  | { kind: "action"; then: () => void; landing?: boolean };
+  /** An action in the card that drops the change of the sections `keys`. 留下 at an open at another entry shows it. */
+  | { kind: "action"; then: () => void; keys: readonly string[]; landing?: boolean };
 type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource };
 
 /**
@@ -187,13 +191,13 @@ export function ProjectSettingsCard({
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();
   const [section, setSection] = useState(target === undefined ? SECTIONS[0]!.key
     : target.character ? "characters" : "memory");
-  // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
-  const [instructionStart, setInstructionStart] = useState(0);
-  // 离开 drops the change of an entry in the memory section.
-  const [memoryDiscards, setMemoryDiscards] = useState(0);
-  const endDraft = useRef<() => void>(undefined);
-  // The entry of the open fields of 记忆.
-  const [fieldsEntry, setFieldsEntry] = useState<string>();
+  // 离开 drops the text that is not saved: 项目指令 starts again with the saved text, and 记忆 and 人物 drop the change of
+  // an entry. The count of the drops of each section.
+  const [discards, setDiscards] = useState<Readonly<Record<string, number>>>({});
+  const [endDrafts] = useState(() => new Map(ENTRY_SECTIONS.map((key) =>
+    [key, { current: undefined } as { current: (() => void) | undefined }])));
+  // The entry of the open fields of each section.
+  const [fieldsEntries, setFieldsEntries] = useState<Readonly<Record<string, string | undefined>>>({});
   // A new number at each failure of a command whose source link waited in the shown card.
   const [sectionFocusRequest, setSectionFocusRequest] = useState(0);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
@@ -219,8 +223,9 @@ export function ProjectSettingsCard({
       setSection(at.character ? "characters" : "memory");
       setRefused(undefined);
     };
-    if (unsaved.has("memory") && fieldsEntry !== undefined && fieldsEntry !== at.memoryEntryId) {
-      setLeaving({ kind: "action", then: land, landing: true });
+    const keys = ENTRY_SECTIONS.filter((key) => unsaved.has(key) && fieldsEntries[key] !== at.memoryEntryId);
+    if (keys.length > 0) {
+      setLeaving({ kind: "action", then: land, keys, landing: true });
     } else {
       land();
     }
@@ -255,7 +260,7 @@ export function ProjectSettingsCard({
     showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean, entry?: string) => {
-    if (key === "memory") setFieldsEntry(entry);
+    if (ENTRY_SECTIONS.includes(key)) setFieldsEntries((now) => ({ ...now, [key]: entry }));
     setUnsaved((current) => {
       if (current.has(key) === value) return current;
       const next = new Set(current);
@@ -268,8 +273,8 @@ export function ProjectSettingsCard({
   // wait of one section does not skip the question of another.
   const asking = [...unsaved].filter((key) => key !== "instruction" || !saveWaits);
   const commandWaits = saveWaits || bodyWaits || memory.waiting;
-  // A show of the card at 记忆 with open fields gives the first focus to 内容, else to the selected item.
-  const fieldsFocus = section === "memory" && fieldsEntry !== undefined;
+  // A show of the card at a section with open fields gives the first focus to their text, else to the selected item.
+  const fieldsFocus = fieldsEntries[section] !== undefined;
   const runWaits = saveWaits || memory.waiting;
   useEffect(() => { onCommands(commandWaits, runWaits); }, [commandWaits, runWaits]);
   const failures = saveFailures + memory.failed.length;
@@ -286,13 +291,11 @@ export function ProjectSettingsCard({
   };
   const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures + bodyFailures,
     memoryEnds: memory.failed.length });
-  const discard = (keys: readonly string[] = [...unsaved]) => {
-    if (keys.includes("instruction")) setInstructionStart((count) => count + 1);
-    if (keys.includes("memory")) setMemoryDiscards((count) => count + 1);
-  };
-  const ask = (then: () => void) => {
+  const discard = (keys: readonly string[] = [...unsaved]) => setDiscards((now) =>
+    ({ ...now, ...Object.fromEntries(keys.map((key) => [key, (now[key] ?? 0) + 1])) }));
+  const ask = (key: string, then: () => void) => {
     leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setLeaving({ kind: "action", then });
+    setLeaving({ kind: "action", then, keys: [key] });
   };
   const open = (source: SettingsSource) => {
     const result = onSource(source);
@@ -305,7 +308,7 @@ export function ProjectSettingsCard({
     const sent = memory.flush() > 0;
     if (sent) onCommands(true, true);
     if (sent || commandWaits) hold({ kind: "close" });
-    endDraft.current?.();
+    for (const end of endDrafts.values()) end.current?.();
     setRefused(undefined);
   };
   const close = (via: SettingsClose) => {
@@ -378,11 +381,12 @@ export function ProjectSettingsCard({
   // card puts it.
   const stay = (move = true) => {
     if (leaving?.kind === "action" && leaving.landing === true) {
-      // 留下 at an open at another entry shows the fields of the change, with the focus in 内容.
-      if (section !== "memory") memory.endRestored();
-      setSection("memory");
+      // 留下 at an open at another entry shows the fields of the change, with the focus in their text.
+      const key = leaving.keys.includes(section) ? section : leaving.keys[0]!;
+      if (section !== key) memory.endRestored();
+      setSection(key);
       leaveFrom.current = body.current?.querySelector<HTMLElement>(
-        '[data-settings-panel="memory"] [data-memory-edit-text]') ?? null;
+        `[data-settings-panel="${key}"] [data-memory-edit-text]`) ?? null;
     } else if (leaveFrom.current?.checkVisibility() !== true) {
       leaveFrom.current = cardStart(body.current?.closest("dialog"));
     }
@@ -402,7 +406,7 @@ export function ProjectSettingsCard({
     }
     if (leaving.kind === "action") {
       leaveFrom.current = null;
-      setMemoryDiscards((count) => count + 1);
+      discard(leaving.keys);
       leaving.then();
       return;
     }
@@ -422,7 +426,7 @@ export function ProjectSettingsCard({
           <ul>
             {SECTIONS.map(({ key, item, Symbol }) => (
               <li key={key}>
-                {/* The card gives the first focus to the selected item, and not to the cross, unless 内容 has it. */}
+                {/* The card gives the first focus to the selected item, and not to the cross, or to the text of open fields. */}
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
                   {...(key === section && !fieldsFocus ? { "data-card-focus": "" } : {})}
                   onClick={() => {
@@ -433,7 +437,8 @@ export function ProjectSettingsCard({
                       endLanding();
                     };
                     // The change of an entry asks before another section shows (ADR 0132).
-                    if (key !== section && section === "memory" && unsaved.has("memory")) ask(go); else go();
+                    if (key !== section && ENTRY_SECTIONS.includes(section) && unsaved.has(section)) ask(section, go);
+                    else go();
                   }}><Symbol />{item}</button>
               </li>
             ))}
@@ -445,21 +450,22 @@ export function ProjectSettingsCard({
           )}
           {/* Each section stays mounted, so that a text that is not saved stays when the author selects another item. */}
           {SECTIONS.map(({ key, Section }) => (
-            <div key={key === "instruction" ? `${key}:${instructionStart}` : key} hidden={key !== section}
+            <div key={key === "instruction" ? `${key}:${discards[key] ?? 0}` : key} hidden={key !== section}
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
                 now={now}
-                {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft, cardFocus: fieldsFocus } : {})} />
+                {...(ENTRY_SECTIONS.includes(key) ? { ask: (then: () => void) => ask(key, then),
+                  discards: discards[key] ?? 0, endDraft: endDrafts.get(key)!, cardFocus: key === section && fieldsFocus } : {})} />
             </div>
           ))}
         </div>
       </div>
     </WorkspaceCard>
     {leaving === undefined || !shown ? null : (
-      <WorkspaceCard title={questionTitle(leaving.kind === "action" ? ["memory"]
+      <WorkspaceCard title={questionTitle(leaving.kind === "action" ? leaving.keys
         : leaving.kind === "close" ? asking : [...unsaved])}
         className="question-card" question mark="data-settings-leave-confirm"
         opener={leaveFrom} onClose={() => stay()}
@@ -475,7 +481,8 @@ export function ProjectSettingsCard({
 
 /** The title of the question of the card for the sections `keys` with a text that is not saved. */
 function questionTitle(keys: readonly string[]): string {
-  const memory = keys.includes("memory");
-  if (memory && keys.includes("instruction")) return "项目指令和这条记忆有未保存的修改";
-  return memory ? "这条记忆有未保存的修改" : "项目指令有未保存的修改";
+  const names = [["instruction", "项目指令"], ["memory", "这条记忆"], ["characters", "这个人物"]]
+    .flatMap(([key, name]) => keys.includes(key!) ? [name!] : []);
+  const last = names.pop() ?? "项目指令";
+  return `${names.length === 0 ? "" : `${names.join("、")}和`}${last}有未保存的修改`;
 }

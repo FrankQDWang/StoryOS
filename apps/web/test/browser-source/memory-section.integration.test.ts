@@ -9,6 +9,7 @@ import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import { frames } from "./frames.ts";
 import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
+import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 
 // The Memory section of the settings card (ADR 0094).
@@ -658,14 +659,16 @@ async function openCharacters(entries: MemoryEntryInspect[], deletes: (Answer | 
   return Object.assign(server, { events });
 }
 
+/** The fields of the part of the author of a character. */
+const AUTHOR_PART = { origin: "author_request" as const, author_part: true };
 const character = (number: number, title: string, fields: Partial<MemoryEntryInspect> = {}) =>
   entry(number, { entry_type: "character", title, origin: "chapter",
     source: { kind: "chapter", chapter_id: CHAPTER, title: "渡口", availability: "available" }, ...fields });
 
 it("lists each character one time, and the search 搜索人物 keeps the names that hold the text (ADR 0101)",
   async () => {
-    await openCharacters([character(5, "林舟"), entry(1, {}), character(6, "阿青", { origin: "author_request" }),
-      character(7, "林舟", { origin: "author_request" }), character(8, "青石")]);
+    await openCharacters([character(5, "林舟"), entry(1, {}), character(6, "阿青", AUTHOR_PART),
+      character(7, "林舟", AUTHOR_PART), character(8, "青石")]);
     await expect.poll(names).toEqual(["林舟", "阿青", "青石"]);
     expect([chosenName(), document.querySelector("[data-character-search]")?.getAttribute("placeholder")])
       .toEqual(["林舟", "搜索人物"]);
@@ -687,12 +690,12 @@ it("lists each character one time, and the search 搜索人物 keeps the names t
     expect([document.querySelector("[data-character-file] h3")?.textContent, fileEntries()]).toEqual(["青石", ["8"]]);
   });
 
-it("shows the file 档案 with the entry of the author first, its flag, and only the delete controls (ADR 0101)",
+it("shows the file 档案 with the entry of the author first, its flag, and the controls of each part (ADR 0101)",
   async () => {
     const flag = { reason: "第三章说他会说话。", flagged_at: "2026-11-17T09:00:00.000Z",
       source: { kind: "chapter" as const, chapter_id: CHAPTER, title: "渡口", availability: "available" as const } };
     await openCharacters([character(5, "林舟", { text: "他看灯。" }),
-      character(7, "林舟", { origin: "author_request", text: "他怕水。", flag,
+      character(7, "林舟", { ...AUTHOR_PART, text: "他怕水。", flag,
         source: { kind: "conversation", conversation_id: CONVERSATION, availability: "available" } })]);
     await expect.poll(fileEntries).toEqual(["7", "5"]);
     const file = document.querySelector<HTMLElement>("[data-character-file]")!;
@@ -704,21 +707,21 @@ it("shows the file 档案 with the entry of the author first, its flag, and only
       links: [...item.querySelectorAll("a")].map((link) => link.getAttribute("href")),
       time: item.querySelector("time")?.textContent,
     }))).toEqual([
-      { flag: ["可能已过时 第三章说他会说话。", "来自章节《渡口》", "可以在对话中告诉助手哪个是对的，或删除这条记忆。"], text: "他怕水。",
+      { flag: ["可能已过时 第三章说他会说话。", "来自章节《渡口》", "改成对的内容，或删除这一段。"], text: "他怕水。",
         origin: "你让助手记住的", links: [`/projects/${PROJECT}?conversation=${CONVERSATION}`,
           `/projects/${PROJECT}?chapter=${CHAPTER}`], time: shortTime("2026-11-17T08:30:00.000Z") },
       { flag: [], text: "他看灯。", origin: "来自章节《渡口》", links: [`/projects/${PROJECT}?chapter=${CHAPTER}`],
         time: shortTime("2026-11-15T08:30:00.000Z") },
     ]);
-    // The section has no control that edits an entry, that starts a pass, or that answers a question.
+    // The section has no control that starts a pass or that answers a question.
     expect([...characters()!.querySelectorAll("input, textarea, select, button")].map((control) =>
       control.getAttribute("data-character-search") === null ? control.textContent : "search"))
-      .toEqual(["search", "林舟", "删除", "删除"]);
+      .toEqual(["search", "林舟", "编辑", "删除", "编辑", "删除"]);
   });
 
 it("keeps the file after the delete of its first part in the Memory Index, and then selects the next name",
   async () => {
-    const [background, author] = [character(5, "林舟"), character(7, "林舟", { origin: "author_request" })];
+    const [background, author] = [character(5, "林舟"), character(7, "林舟", AUTHOR_PART)];
     // The delete of the part of the author starts a new read.
     const server = await openCharacters([background, character(6, "阿青"), author, character(8, "青石")],
       [applied(background.memory_entry_id), applied(author.memory_entry_id)],
@@ -737,7 +740,7 @@ it("keeps the file after the delete of its first part in the Memory Index, and t
   });
 
 it("selects the next name when two deletes in progress remove each part of a character", async () => {
-  const [background, author] = [character(5, "林舟"), character(7, "林舟", { origin: "author_request" })];
+  const [background, author] = [character(5, "林舟"), character(7, "林舟", AUTHOR_PART)];
   const [first, second] = [held(), held()];
   // The delete of the part of the author starts a new read, which can end before the other delete.
   await openCharacters([character(6, "阿青"), background, author, character(8, "青石")],
@@ -794,7 +797,7 @@ it("keeps the delete control inside the file column with a long Chapter title at
     await loaded;
     await page.viewport(920, 700);
     await openCharacters([character(5, "林舟", { source: { kind: "chapter", chapter_id: CHAPTER,
-      title: "Chapter".repeat(40), availability: "available" } }), character(7, "林舟", { origin: "author_request" })]);
+      title: "Chapter".repeat(40), availability: "available" } }), character(7, "林舟", AUTHOR_PART)]);
     await expect.poll(fileEntries).toEqual(["7", "5"]);
     const file = document.querySelector("[data-character-file]")!.getBoundingClientRect();
     const boxes = [...document.querySelectorAll("[data-character-entry] :is([data-memory-delete], .memory-entry-origin)")]
@@ -822,7 +825,7 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
     // have one time.
     const changedAt = "2026-11-17T08:30:00.000Z";
     await openCharacters([...names.map((name, index) => character(10 + index, name, { changed_at: changedAt })),
-      character(90, "人物1", { origin: "author_request", text: "他看灯。\n".repeat(80), changed_at: changedAt })]);
+      character(90, "人物1", { ...AUTHOR_PART, text: "他看灯。\n".repeat(80), changed_at: changedAt })]);
     await expect.poll(fileEntries).toEqual(["90", "10"]);
     const measure = () => {
       const card = document.querySelector("[data-project-settings]")!.getBoundingClientRect();
@@ -843,18 +846,17 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
       list: true, file: true });
     const list = document.querySelector<HTMLElement>("[data-character-names]")!;
     const search = document.querySelector<HTMLElement>("[data-character-search]")!;
-    const edge = (element: HTMLElement) => getComputedStyle(element, "::after").opacity;
     const searchTop = search.getBoundingClientRect().top;
-    const start = { edge: edge(list), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
+    const start = { edge: await softEdgeOf(list), file: await softEdgeOf(document.querySelector(".character-file")!), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
     list.scrollTop = list.scrollHeight;
-    await expect.poll(() => edge(list)).toBe("0");
     const areas = ["[data-character-names]", ".character-file", '[data-settings-panel="characters"]']
       .map((selector) => getComputedStyle(document.querySelector(selector)!).overscrollBehaviorY);
     expect({ start, searchStays: search.getBoundingClientRect().top === searchTop, areas }).toEqual({
-      start: { edge: "1", gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
+      start: { edge: SOFT_EDGE, file: SOFT_EDGE, gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
     document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
     const field = () => document.querySelector("[data-project-instruction]")!.getBoundingClientRect().height;
     await expect.poll(field).toBeGreaterThanOrEqual(120);
+    expect(await softEdgeOf(document.querySelector('[data-settings-panel="instruction"]')!)).toEqual(SOFT_EDGE);
   } finally {
     styles.remove();
     await page.viewport(width, height);
@@ -914,7 +916,7 @@ it("shows 接下来想做什么 with the intent and its Chapter, and 助手还�
     try {
       await loaded;
       await openCharacters([entry(1, {}), character(5, "林舟", { intent: result() }),
-        character(7, "林舟", { origin: "author_request" })]);
+        character(7, "林舟", AUTHOR_PART)]);
       await expect.poll(() => blockLines("[data-character-intent]"))
         .toEqual(["接下来想做什么", INTENT, "写到《渡口》时的想法"]);
       const file = document.querySelector<HTMLElement>("[data-character-file]")!;
@@ -930,7 +932,7 @@ it("shows 接下来想做什么 with the intent and its Chapter, and 助手还�
         "22.1px", "12px"]);
       expect([...characters()!.querySelectorAll("input, textarea, select, button")].map((control) =>
         control.getAttribute("data-character-search") === null ? control.textContent : "search"))
-        .toEqual(["search", "林舟", "删除", "删除"]);
+        .toEqual(["search", "林舟", "编辑", "删除", "编辑", "删除"]);
       // The section 记忆 shows no intent and no question.
       expect([INTENT, ...QUESTIONS].filter((text) => section()!.textContent!.includes(text))).toEqual([]);
     } finally {
@@ -961,7 +963,7 @@ it("shows no question block with no question, no Chapter line with no available 
 
 it("shows no block after the author deleted the part of the background work of a character", async () => {
   const background = character(5, "林舟", { intent: result() });
-  await openCharacters([background, character(7, "林舟", { origin: "author_request" })],
+  await openCharacters([background, character(7, "林舟", AUTHOR_PART)],
     [applied(background.memory_entry_id)]);
   await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
   await deleteAndSendInFile(5);
@@ -971,7 +973,7 @@ it("shows no block after the author deleted the part of the background work of a
 
 it("shows no block after the author deleted the part of the author that the result names", async () => {
   const background = character(5, "林舟", { intent: result() });
-  const author = character(7, "林舟", { origin: "author_request" });
+  const author = character(7, "林舟", AUTHOR_PART);
   // The read after the delete gives no result, because the result named the deleted part.
   const reread = held();
   const server = fakeServer([listed([background, author]), reread.answer], [applied(author.memory_entry_id)]);
@@ -996,7 +998,7 @@ it("shows no block after the author deleted the part of the author that the resu
 it("ends the intent of a character at the click of a delete of the part of the author, and shows it again at a failure",
   async () => {
     const background = character(5, "林舟", { intent: result() });
-    const author = character(7, "林舟", { origin: "author_request" });
+    const author = character(7, "林舟", AUTHOR_PART);
     const failure = held();
     const server = await openCharacters([background, author], [failure.answer]);
     await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
@@ -1013,7 +1015,7 @@ it("reads again after the delete of a part of the author, and shows a result tha
   // The result names no part of the author. The author made a part after the pass, so the result is not current until
   // the author deletes that part (#1791 item 1).
   const background = character(5, "林舟");
-  const author = character(7, "林舟", { origin: "author_request" });
+  const author = character(7, "林舟", AUTHOR_PART);
   const server = fakeServer([listed([background, author]), listed([{ ...background, intent: result() }])],
     [applied(author.memory_entry_id)]);
   await settingsPage(server.fetchImpl);
@@ -1030,7 +1032,7 @@ it("reads again after the delete of a part of the author, and shows a result tha
 it("does not show a read whose reply arrives after the delete of the part of the author applied, and shows the read after it",
   async () => {
     const background = character(5, "林舟", { intent: result() });
-    const author = character(7, "林舟", { origin: "author_request" });
+    const author = character(7, "林舟", AUTHOR_PART);
     // After the delete, a later intent pass gives a new result that names no part of the author.
     const later = { ...background, version: "3", intent: result({ text: "他想先去找阿青。", questions: [] }) };
     const [reread, after, answer] = [held(), held(), held()];
@@ -1402,15 +1404,16 @@ it.each([
   { name: "memory_entry_exists", answer: () => refusal("memory_entry_exists"),
     sentence: "这一类里已经有同名的记忆，请换一个标题。" },
   { name: "memory_index_full", answer: () => refusal("memory_index_full"), sentence: "记忆已经满了，请先删掉几条再保存。" },
-  { name: "memory_entry_character", answer: () => refusal("memory_entry_character"), read: AS_CHARACTER,
-    sentence: "这条记忆现在是人物档案，不能在这里编辑。", save: "disabled", titles: AWAY },
+  { name: "entry_changed to a character", answer: () => updated({ kind: "conflicted", reason: "entry_changed" }),
+    read: AS_CHARACTER, sentence: "这条记忆现在是人物档案，不能在这里编辑。", save: "disabled", titles: AWAY,
+    current: "语气克制。\n不用感叹号。" },
   { name: "entry_deleted", answer: () => updated({ kind: "conflicted", reason: "entry_deleted" }), read: WITHOUT_FIRST,
     sentence: GONE, save: "disabled", titles: AWAY },
   { name: "a 404 of the change", answer: () => refusal("resource_unavailable", 404), read: WITHOUT_FIRST,
     sentence: GONE, save: "disabled", titles: AWAY },
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), read: ENTRIES, sentence: UNKNOWN },
 ])("opens the fields again with the text of the author and one sentence after $name",
-  async ({ answer, read, sentence, save: saveState = "enabled", titles: listedTitles = ALL }) => {
+  async ({ answer, read, sentence, save: saveState = "enabled", titles: listedTitles = ALL, current = null }) => {
     const server = fakeServer([listed(ENTRIES), ...read === undefined ? [] : [listed(read)]], [],
       [answer()]);
     await settingsPage(server.fetchImpl);
@@ -1420,7 +1423,7 @@ it.each([
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(read === undefined ? 1 : 2);
     // The sentence shows at the answer, before the list of the second read and the focus of the fields (issue 2313).
     await expect.poll(() => [fields(), titles(), focused(), changes(server).length])
-      .toEqual([{ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null }, listedTitles,
+      .toEqual([{ title: "语调", text: "克制。", save: saveState, notice: sentence, current }, listedTitles,
         "edit-text", 1]);
   });
 
@@ -1513,7 +1516,7 @@ it("ends the change and keeps 编辑 usable when the send of 保存 throws", asy
   expect([shownEntry().title, changes(server).length, shownCard!.failures.count]).toEqual(["语气", 0, 1]);
 });
 
-it("starts the column at the top for each chosen entry", async () => {
+it("starts the column at the top for each chosen entry, and has the soft edge at the bottom of the column and of the list", async () => {
   const [width, height] = [innerWidth, innerHeight];
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
@@ -1525,6 +1528,8 @@ it("starts the column at the top for each chosen entry", async () => {
     await settingsPage(fakeServer([listed([{ ...ENTRIES[0]!, text: long }, { ...ENTRIES[1]!, text: long }])]).fetchImpl);
     await expect.poll(() => actions(4)).toEqual(["删除"]);
     const file = () => document.querySelector<HTMLElement>("[data-memory-file]")!;
+    expect({ file: await softEdgeOf(file()), list: await softEdgeOf(document.querySelector("[data-memory-list]")!) })
+      .toEqual({ file: SOFT_EDGE, list: SOFT_EDGE });
     file().scrollTop = 200;
     const scrolled = file().scrollTop;
     await choose(2);
@@ -2012,7 +2017,7 @@ it.each([
 // the last held delete of its own section. The close sends what is held.
 it("keeps the held deletes of each section at a change of the section, and 撤销 takes back only its own", async () => {
   const server = await openCharacters([ENTRIES[0]!, character(5, "林舟"), character(7, "林舟",
-    { origin: "author_request" }), character(8, "青石")], [applied(idOf(4)), applied(idOf(7))],
+    AUTHOR_PART), character(8, "青石")], [applied(idOf(4)), applied(idOf(7))],
     [listed([character(5, "林舟"), character(8, "青石")])]);
   const people = characters()!;
   document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();

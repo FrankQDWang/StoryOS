@@ -138,7 +138,7 @@ async fn every_command_gives_contention_as_a_store_fault_and_its_declared_missin
         delete_memory_entry: 0x93b0, update_memory_entry: 0xae60, reject_proposal_operations: 0x93c0,
         withdraw_proposal: 0x9400, pause_agent_run: 0x9430, cancel_agent_run: 0x9440,
         create_agent_run: 0x9450, steer_agent_run: 0x9460, accept_proposal: 0x9470,
-        restore_manuscript_object: 0x5eb0,
+        restore_manuscript_object: 0x5eb0, replace_all_matches: 0x2be0,
     );
     observed.extend([
         declared_errors(&store, &{
@@ -186,6 +186,7 @@ async fn every_command_gives_contention_as_a_store_fault_and_its_declared_missin
         (CommandKind::SteerAgentRun, None),
         (CommandKind::AcceptProposal, Some("session_changed")),
         (CommandKind::RestoreManuscriptObject, None),
+        (CommandKind::ReplaceAllMatches, Some("not_applied")),
         (CommandKind::RejectProposalOperations, Some("not_applied")),
         (CommandKind::AcceptProposal, Some("session_changed")),
         (CommandKind::UndoLatestAuthorAction, Some("not_applied")),

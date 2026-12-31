@@ -22,7 +22,7 @@ mod sequence;
 mod takes_back;
 pub(crate) use compensation::{
     ObservedProseFrontier, ProseCompensation, compensate_revision, decode_revision_compensation,
-    load_revision_evidence,
+    load_revision_evidence, load_revisions_evidence,
 };
 pub(crate) use profile::AuthorEditProfileApplied;
 pub(crate) use replay::read_settled_author_edit;

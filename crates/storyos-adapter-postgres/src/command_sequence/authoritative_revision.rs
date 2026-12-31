@@ -16,12 +16,32 @@ use super::{CommitCounters, SettlementProfile, SingleRecordSet};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::manuscript_block::{blocks_from_stored_payload, display_body_from_stored};
 
+/// The sequence and the identities of the Commit of one Chapter with its new Revision.
+pub(crate) struct ChapterCommitIds {
+    pub(super) authoritative_commit_sequence: u64,
+    pub(crate) authoritative_commit_id: String,
+    pub(crate) revision_id: String,
+    pub(super) payload_id: String,
+}
+
+impl ChapterCommitIds {
+    /// New identities, and the next commit number of `counters`.
+    pub(super) fn new(counters: &mut CommitCounters) -> Self {
+        Self {
+            authoritative_commit_sequence: counters.next_commit(),
+            authoritative_commit_id: Uuid::now_v7().to_string(),
+            revision_id: Uuid::now_v7().to_string(),
+            payload_id: Uuid::now_v7().to_string(),
+        }
+    }
+}
+
 /// The scope sequences and identities that one new Authoritative Revision uses.
 pub(crate) struct RevisionSequences {
     pub(crate) author_action_sequence: u64,
-    pub(super) authoritative_commit_sequence: u64,
     pub(crate) project_activity_position: u64,
-    pub(crate) ids: AuthoritativeAppliedIds,
+    pub(super) project_activity_event_id: String,
+    pub(crate) commit: ChapterCommitIds,
 }
 
 /// The Author Action disposition of one applied outcome (ADR 0076).
@@ -68,9 +88,8 @@ pub(crate) enum RevisionMembers {
     Blocks(Vec<ManuscriptBlock>),
 }
 
-/// The applied writes of one command of the profile. The profile writes every authority record.
-pub(crate) struct RevisionWrite<E> {
-    pub(crate) effect: E,
+/// The new text of one Chapter.
+pub(crate) struct ChapterWrite {
     pub(crate) chapter_id: String,
     /// The current head that the new Revision replaces: its parent, and the guard of the Head and
     /// session base updates.
@@ -78,12 +97,18 @@ pub(crate) struct RevisionWrite<E> {
     /// The canonical bytes of the new Revision payload.
     pub(crate) payload: String,
     pub(crate) members: RevisionMembers,
+    /// The due time of the capture of the Chapter.
+    pub(crate) capture_due_at: SystemTime,
+}
+
+/// The applied writes of one command of the profile. The profile writes every authority record.
+pub(crate) struct RevisionWrite<E> {
+    pub(crate) effect: E,
+    pub(crate) chapter: ChapterWrite,
     pub(crate) disposition: ActionDisposition,
     /// The Editor Session whose base Snapshot moves to the new Revision.
     pub(crate) editor_session_id: String,
     pub(crate) session_base: RevisionBase,
-    /// The due time of the capture of the Chapter.
-    pub(crate) capture_due_at: SystemTime,
     /// The command reads the Editor Session state after a base move (ADR 0106). Author Undo gives
     /// the state for each of its outcomes, so its sequence reads it (`answer_session`).
     pub(crate) reports_session: bool,
@@ -94,14 +119,9 @@ impl RevisionSequences {
     fn new(counters: &mut CommitCounters) -> Self {
         Self {
             author_action_sequence: counters.next_action(),
-            authoritative_commit_sequence: counters.next_commit(),
             project_activity_position: counters.next_activity(),
-            ids: AuthoritativeAppliedIds {
-                revision_id: Uuid::now_v7().to_string(),
-                payload_id: Uuid::now_v7().to_string(),
-                authoritative_commit_id: Uuid::now_v7().to_string(),
-                project_activity_event_id: Uuid::now_v7().to_string(),
-            },
+            project_activity_event_id: Uuid::now_v7().to_string(),
+            commit: ChapterCommitIds::new(counters),
         }
     }
 }
@@ -121,11 +141,11 @@ impl SettlementProfile for AuthoritativeRevision {
     type Input = ();
 
     fn commit_ids(sequences: &RevisionSequences) -> Vec<String> {
-        vec![sequences.ids.authoritative_commit_id.clone()]
+        vec![sequences.commit.authoritative_commit_id.clone()]
     }
 
     fn revision_ids(sequences: &RevisionSequences) -> Vec<String> {
-        vec![sequences.ids.revision_id.clone()]
+        vec![sequences.commit.revision_id.clone()]
     }
 
     async fn persist<E: Send>(

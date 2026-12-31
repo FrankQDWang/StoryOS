@@ -79,6 +79,7 @@ pub(super) async fn search_manuscript_query(
                     before_truncated: item.before.truncated,
                     after_text: item.after.text,
                     after_truncated: item.after.truncated,
+                    open_suggestion: item.open_suggestion,
                 })
                 .collect();
             let page_bytes = serde_json::to_vec(&items)

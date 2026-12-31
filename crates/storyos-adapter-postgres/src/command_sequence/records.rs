@@ -103,24 +103,25 @@ pub(super) async fn insert_applied_activity(
     }
     insert_activity_payload(
         client,
-        envelope,
+        &envelope.project_scope,
+        &envelope.ids.receipt_id,
         "authoritative_applied",
         activity_kind,
-        position,
-        event_id,
+        (position, event_id),
         serde_json::Value::Object(payload),
     )
     .await
 }
 
-/// Inserts one Activity payload of the Receipt with the Receipt result kind that it records.
+/// Inserts one Activity payload of the Receipt with the Receipt result kind that it records, at the
+/// position and with the event identity `(position, event_id)`.
 pub(super) async fn insert_activity_payload(
     client: &Client,
-    envelope: &ProjectCommandEnvelope,
+    scope: &ProjectScope,
+    receipt_id: &str,
     receipt_result_kind: &str,
     event_kind: &str,
-    position: u64,
-    event_id: &str,
+    (position, event_id): (u64, &str),
     payload: serde_json::Value,
 ) -> Result<(), ProjectCommandError> {
     let inserted = client
@@ -132,12 +133,12 @@ pub(super) async fn insert_activity_payload(
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric, $4::text::uuid,
                      $5::text, $6::text::uuid, $7, $8::text::jsonb)",
             &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
                 &position.to_string(),
                 &event_id,
                 &event_kind,
-                &envelope.ids.receipt_id,
+                &receipt_id,
                 &receipt_result_kind,
                 &payload.to_string(),
             ],
