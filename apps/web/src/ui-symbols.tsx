@@ -74,6 +74,11 @@ export const TextLinesSymbol = ({ size = 16 }: { size?: number } = {}) => <svg {
   <path d="M3 3.5h10M3 8h10M3 12.5h6" {...line} />
 </svg>;
 
+/** The moon of the settings section 外观. */
+export const AppearanceSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M13.2 9.7A5.6 5.6 0 0 1 6.3 2.8a5.6 5.6 0 1 0 6.9 6.9z" {...line} />
+</svg>;
+
 /** The panel of the writing assistant, at the right of the window. */
 export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <rect x="2" y="3" width="12" height="10" rx="2" {...line} />

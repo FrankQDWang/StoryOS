@@ -184,26 +184,68 @@ class WayAroundTests(unittest.TestCase):
                           "ui-base.css:3: `--glow` is in no table of docs/design/ui-standards.md and is no layout size"])
 
     def test_a_variable_of_ui_base_css_that_is_in_no_table_of_the_standard_fails(self):
-        base = ":root {\n  --ink: #23221e;\n  --glow: #ff00aa;\n}\n"
-        standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-                   "| Text | `--ink` | `#23221e` | Titles |\n\n## Common parts\n"
-        self.assertEqual(guard.check_base(base, standard), [
+        base = f":root {{\n  {INK}\n  --glow: #ff00aa;\n}}\n"
+        self.assertEqual(guard.check_base(base, STANDARD), [
             'apps/web/src/ui-base.css:3: --glow is in no table of docs/design/ui-standards.md, "Base values": '
             "add its row there, or remove it here"])
 
     def test_a_value_of_ui_base_css_that_differs_from_the_standard_fails(self):
-        standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-                   "| Text | `--ink`, `--muted` | `#23221e`, `#77756e` | Titles |\n\n## Common parts\n"
-        self.assertEqual(guard.check_base(":root { --ink: #000; --muted: #77756e; }\n", standard), [
-            "docs/design/ui-standards.md:5: --ink is `#23221e`, but apps/web/src/ui-base.css:1 has `#000`: "
-            "change the one that is wrong"])
-        self.assertEqual(guard.check_base(":root { --ink: #23221e; }\n", standard), [
+        standard = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
+                   "| Text | `--ink`, `--muted` | `#23221e`, `#77756e` | `#e4e1da`, `#9a968d` | Titles |\n\n" \
+                   "## Common parts\n"
+        muted = "--muted: light-dark(#77756e, #9a968d);"
+        for wrong in ("light-dark(#000, #e4e1da)", "light-dark(#23221e, #fff)"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(guard.check_base(f":root {{ --ink: {wrong}; {muted} }}\n", standard), [
+                    "docs/design/ui-standards.md:5: --ink is `light-dark(#23221e, #e4e1da)`, but "
+                    f"apps/web/src/ui-base.css:1 has `{wrong}`: change the one that is wrong"])
+        self.assertEqual(guard.check_base(f":root {{ {INK} }}\n", standard), [
             "docs/design/ui-standards.md:5: --muted is not in apps/web/src/ui-base.css: add it there, or remove the row"])
 
-    def test_the_groups_come_from_the_tables_of_the_standard(self):
+    def test_a_colour_with_only_one_value_fails(self):
         standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-                   "| Text | `--ink` | `#23221e` | Titles |\n| Radius | `--radius-4` | `4px` | Mark |\n" \
-                   "| | `--round` | `50%` | Mark |\n\n## Common parts\n"
+                   "| Text | `--ink` | `{ink}` | Titles |\n| Shadow | `--shadow-low` | `{shadow}` | Composer |\n\n" \
+                   "## Common parts\n"
+        two = {"ink": "light-dark(#fff, #000)",
+               "shadow": "0 1px 2px light-dark(rgba(0, 0, 0, .1), rgba(0, 0, 0, .2)), inset 0 1px light-dark(#fff, #000)"}
+        for name, value in (("ink", "#23221e"), ("ink", "white"), ("ink", "light-dark(#23221e)"),
+                            ("ink", "light-dark(#23221e, )"), ("ink", "var(--muted)"),
+                            ("ink", "light-dark(var(--muted), #000)"), ("ink", "light-dark(#fff, #000) #000"),
+                            ("ink", "light-dark(#fff, #000), light-dark(#fff, #000)"),
+                            ("shadow", "0 1px 2px rgba(0, 0, 0, .1)"), ("shadow", "0 1px 2px var(--ink)"),
+                            ("shadow", f"{two['shadow']}, 0 0 0 1px #0002"), ("shadow", f"0 1px 2px, {two['shadow']}"),
+                            ("shadow", f"{two['shadow']} light-dark(#fff, #000)")):
+            with self.subTest(value=value):
+                now = {**two, name: value}
+                failures = guard.check_base(f":root {{ --ink: {now['ink']}; --shadow-low: {now['shadow']}; }}\n",
+                                            standard.format(**now))
+                variable = {"ink": "--ink", "shadow": "--shadow-low"}[name]
+                self.assertEqual([failure.split(". ")[0] for failure in failures],
+                                 [f"apps/web/src/ui-base.css:1: `{variable}: {value}` does not have two values for each "
+                                  "colour"])
+                self.assertRegex(failures[0], REMEDY)
+        self.assertEqual(guard.check_base(f":root {{ --ink: {two['ink']}; --shadow-low: {two['shadow']}; }}\n",
+                                          standard.format(**two)), [])
+
+    def test_another_file_that_asks_which_colours_show_fails(self):
+        for name, text in (("area.css", "@media (prefers-color-scheme: dark) { .row { margin: 0; } }\n"),
+                           ("area.css", ".row { color-scheme: dark; }\n"),
+                           ("part.ts", 'const dark = matchMedia("(prefers-color-scheme: dark)").matches;\n'),
+                           ("index.html", '<meta name="color-scheme" content="light dark">\n')):
+            with self.subTest(text=text):
+                self.assertEqual(found({name: text}), [f"{name}:1: `color-scheme` is only for ui-base.css"])
+        self.assertEqual(found({"area.css": 'html[data-colours="dark"] .row { margin: 0; }\n'}),
+                         ["area.css:1: `data-colours` is only for ui-base.css"])
+        self.assertEqual(css("color: light-dark(var(--ink), var(--muted))"),
+                         [raw("color: light-dark(var(--ink), var(--muted))", "colour")])
+        self.assertEqual(found({"ui-base.css": "html { color-scheme: light dark; }\n",
+                                "part.ts": "// The color-scheme of the page.\n"}), [])
+
+    def test_the_groups_come_from_the_tables_of_the_standard(self):
+        standard = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
+                   "| Text | `--ink` | `#23221e` | `#e4e1da` | Titles |\n\n" \
+                   "| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
+                   "| Radius | `--radius-4` | `4px` | Mark |\n| | `--round` | `50%` | Mark |\n\n## Common parts\n"
         self.assertEqual(guard.read_groups(standard), {"--ink": "colour", "--radius-4": "radius", "--round": "radius",
                                                        **{name: "layout size" for name in guard.LAYOUT_PROPERTIES}})
 
@@ -289,8 +331,9 @@ class WayAroundTests(unittest.TestCase):
                          ["ui-base.css:1: `opacity: .5` gives a part opacity"])
 
 
-STANDARD = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
-           "| Text | `--ink` | `#23221e` | Titles |\n\n## Common parts\n"
+STANDARD = "## Base values\n\n| Group | Variable | Light | Dark | Use |\n| --- | --- | --- | --- | --- |\n" \
+           "| Text | `--ink` | `#23221e` | `#e4e1da` | Titles |\n\n## Common parts\n"
+INK = "--ink: light-dark(#23221e, #e4e1da);"
 REMEDY = r"\. (Use|Give|Set|Put|Remove|Add|Write) "
 
 
@@ -307,8 +350,7 @@ class GeneralRuleTests(unittest.TestCase):
                              "-webkit-box-shadow: var(--shadow-low)"), [])
 
     def test_the_root_rule_of_the_base_file_has_only_the_variables_of_the_tables_each_one_time(self):
-        failures = guard.check_base(":root {\n  --ink: #23221e;\n  filter: grayscale(1);\n  --ink: #23221e;\n}\n",
-                                    STANDARD)
+        failures = guard.check_base(f":root {{\n  {INK}\n  filter: grayscale(1);\n  {INK}\n}}\n", STANDARD)
         self.assertEqual([failure.split(". ")[0] for failure in failures], [
             "apps/web/src/ui-base.css:3: `filter: grayscale(1)` is in the :root rule, which has only the variables of "
             "the tables",
@@ -316,7 +358,7 @@ class GeneralRuleTests(unittest.TestCase):
         for failure in failures:
             with self.subTest(failure=failure):
                 self.assertRegex(failure, REMEDY)
-        self.assertEqual(guard.check_base(":root { --ink: #23221e; }\nbody { margin: 0; }\n", STANDARD), [])
+        self.assertEqual(guard.check_base(f":root {{ {INK} }}\nbody {{ margin: 0; }}\n", STANDARD), [])
 
     def test_a_string_in_a_script_is_no_colour_value(self):
         for value in ('"#ff0000"', "'#fff'", '"rgb(1, 2, 3)"', '"rgba(0,0,0,.2)"', '"hsl(0 0% 50%)"', '"1px solid #ccc"',

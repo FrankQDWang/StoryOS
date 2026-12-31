@@ -2,7 +2,9 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { openControlledProject } from "../../src/boot.ts";
+import { chooseColours } from "../../src/colours.ts";
 import { askToEdit, editsProject, leaveEdit, projectEditLock } from "../../src/project-edit-lock.ts";
+import { shownColours } from "../support/shown-colours.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN_START, SEARCH, SWITCH, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SCOPE, answer, cards, click, decide, element, keyOf, open, reroute, suggest, useDecisionPage } from "./decision-page.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
@@ -96,11 +98,16 @@ it("shows the settings of the Project in a read-only tab with no control of an a
   await expect.poll(() => element<HTMLTextAreaElement>("[data-project-instruction]")?.value).toBe("Old rule.");
   // The entry of a list only shows its text, and the search only reads.
   for (const [section, controls] of [["instruction", []], ["body", []], ["memory", ["铜铃"]],
-    ["characters", ["搜索人物", "阿禾"]]] as const) {
+    ["characters", ["搜索人物", "阿禾"]],
+    // The colours are a choice of the browser, and no act in the Project.
+    ["appearance", ["跟随系统", "浅色", "深色"]]] as const) {
     await click(`[data-settings-item="${section}"]`);
     await expect.poll(() => ({ section, enabled: enabled(`[data-settings-panel="${section}"]`) }))
       .toEqual({ section, enabled: controls });
   }
+  onTestFinished(() => { chooseColours("system"); });
+  await click('[data-colours-choice="dark"]');
+  expect(shownColours()).toBe("dark");
   expect(commands(page)).toEqual([]);
 });
 

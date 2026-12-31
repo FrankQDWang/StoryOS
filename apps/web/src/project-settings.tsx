@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEv
   type RefObject } from "react";
 
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { AppearanceSection } from "./appearance-section.tsx";
 import { BodyTextSection } from "./body-text-section.tsx";
 import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
@@ -11,7 +12,8 @@ import { showLandingMarkOn } from "./landing-mark.ts";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
-import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol } from "./ui-symbols.tsx";
+import { AppearanceSymbol, CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol }
+  from "./ui-symbols.tsx";
 import { cardStart, WorkspaceCard } from "./workspace-card.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 
@@ -65,6 +67,7 @@ const SECTIONS: ReadonlyArray<{
   { key: "memory", item: "记忆", Symbol: MemorySymbol, Section: MemorySection },
   { key: "characters", item: "人物", Symbol: CharacterSymbol, Section: CharacterSection },
   { key: "body", item: "正文", Symbol: TextLinesSymbol, Section: BodyTextSection },
+  { key: "appearance", item: "外观", Symbol: AppearanceSymbol, Section: AppearanceSection },
 ];
 
 /** The sections with the open fields of an entry (ADR 0132). */

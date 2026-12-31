@@ -4,10 +4,10 @@
 
 /* The send button of the composer and of the card of selected text (docs/design/ui-standards.md, "Composer"). The
    focus line is inside the button. It is grey while the author cannot send. */
-.send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
+.send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--on-accent); cursor: pointer; }
 .send-button:hover { background: var(--accent-hover); }
 .send-button:disabled { background: var(--fill); color: var(--muted); cursor: default; }
-.send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
+.send-button:focus-visible { outline-color: var(--on-accent); outline-offset: -4px; }
 
 /* The name of a control at hover. It is above a menu. */
 .hover-name { position: fixed; z-index: 80; padding: 3px 8px; border-radius: var(--radius-6); background: var(--ink-soft); color: var(--surface); font-family: var(--font-ui); font-size: var(--text-12); line-height: 18px; white-space: nowrap; pointer-events: none; }

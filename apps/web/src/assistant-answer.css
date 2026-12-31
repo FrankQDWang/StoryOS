@@ -5,7 +5,7 @@
 .assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
 .assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
 .assistant-answer blockquote {
-  padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted);
+  padding-left: 0.8em; border-left: 3px solid var(--line-strong); color: var(--muted);
 }
 /* Inline code, a link, and a table, in the forms of sample 13 (docs/design/ui-standards.md, "Writing assistant"). */
 .assistant-answer code {
@@ -21,7 +21,7 @@
   padding: 0 12px 5px 0; border-bottom: 1px solid var(--line-strong); color: var(--muted); font-size: var(--text-12);
   font-weight: 400; text-align: left; white-space: nowrap;
 }
-.assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line-strong); vertical-align: top; }
 .assistant-answer :is(th, td):last-child { padding-right: 0; }
 .assistant-answer tr:last-child td { border-bottom: 0; }
 /* The fade of the characters of one release of a text that grows. Only the opacity changes: a transform

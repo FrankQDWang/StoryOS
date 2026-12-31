@@ -491,7 +491,7 @@ it("opens the card below the handle, and marks its Block 6 px past its text, wit
     const box = menu()!.getBoundingClientRect();
     const at = handle()!.getBoundingClientRect();
     const open = { left: box.left - at.left, top: Math.round(box.top - at.bottom), cursor: getComputedStyle(handle()!).cursor };
-    const mark = { marked: { background: "rgb(240, 238, 234)", radius: "8px", pointer: "none", wider: [12, 12] }, others: "none",
+    const mark = { marked: { background: baseColour("--fill"), radius: "8px", pointer: "none", wider: [12, 12] }, others: "none",
       moved: false, closed: "none", movedAfter: false };
     expect({ open, marks }).toEqual({
       open: { left: 0, top: 4, cursor: "pointer" },

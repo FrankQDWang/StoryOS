@@ -16,25 +16,29 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 ## Base values
 
-The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 14 colours (text, line, surface, mark, and accent). The four others are states of them: `--fill-strong`, `--selection`, `--accent-hover`, and `--scrim`.
+The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 14 colours (text, line, surface, mark, and accent). The six others are states of them: `--fill-strong`, `--pressed`, `--selection`, `--accent-hover`, `--on-accent`, and `--scrim`.
 
-| Group | Variable | Value | Use |
-| --- | --- | --- | --- |
-| Text | `--ink` | `#23221e` | Titles, manuscript text, selected item |
-| | `--ink-soft` | `#3f3d38` | Answers, menu rows, buttons |
-| | `--muted` | `#77756e` | Explanations, times, states, group headings, Chapter names |
-| | `--faint` | `#aaa7a0` | Placeholder, disabled, completed, empty checkbox |
-| Line | `--line` | `#ece9e5` | Between columns and rows |
-| | `--line-strong` | `#dfdcd7` | Border of the composer, a field, or a card part |
-| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fbfbfa`, `#f7f6f5`, `#f9f8f7` | The three columns |
-| | `--surface` | `#ffffff` | Menu, card, composer |
-| | `--fill` | `#f0eeea` | Hover, selected row, candidate, author message, field and button of a card |
-| | `--fill-strong` | `#e9e6e1` | Hover of a filled button |
-| Mark | `--mark` | `#f1e6c8` | Search match, landing mark |
-| | `--selection` | `#e6ddcf` | Selected text in the manuscript, the pair of a change mark |
-| Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | The send button, the main button of the export card, and 回到底部, and nothing else |
-| | `--accent-pale` | `#e6c1b3` | 回到底部 while the assistant works: its ring, and the dots of a read at rest |
-| Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | Behind a card or a drawer |
+Each colour has a light value and a dark value, and `ui-base.css` gives the two in one `light-dark()`. The property `color-scheme` of the page tells which one shows: the one of the system, or the choice of the author ("Settings card"). No other file asks which one shows, so a surface with the correct variables is correct in the two. There is no third set of colours. The first frame of a page load has the correct colours.
+
+| Group | Variable | Light | Dark | Use |
+| --- | --- | --- | --- | --- |
+| Text | `--ink` | `#23221e` | `#e4e1da` | Titles, manuscript text, selected item |
+| | `--ink-soft` | `#3f3d38` | `#c9c5bc` | Answers, menu rows, buttons |
+| | `--muted` | `#77756e` | `#9a968d` | Explanations, times, states, group headings, Chapter names |
+| | `--faint` | `#aaa7a0` | `#6f6c65` | Placeholder, disabled, completed, empty checkbox |
+| Line | `--line` | `#ece9e5` | `#302e2b` | Between columns and rows |
+| | `--line-strong` | `#dfdcd7` | `#3f3d38` | Border of the composer, a field, or a card part |
+| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fcfbf9`, `#f4f3ef`, `#f4f3ef` | `#1e1d1b`, `#191816`, `#191816` | The three columns |
+| | `--surface` | `#ffffff` | `#282623` | Menu, card, composer |
+| | `--fill` | `#edebe6` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
+| | `--fill-strong` | `#e4e1db` | `#3b3934` | Hover of a filled button |
+| | `--pressed` | `#ffffff` | `#4a4740` | The pressed button of a choice |
+| Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
+| | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
+| Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | `#cf6d49`, `#dd7d59` | The send button, the main button of the export card, and 回到底部, and nothing else |
+| | `--accent-pale` | `#e6c1b3` | `#6b4232` | 回到底部 while the assistant works: its ring, and the dots of a read at rest |
+| | `--on-accent` | `#ffffff` | `#ffffff` | Text and symbols on `--accent` |
+| Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | `rgba(0, 0, 0, .45)` | Behind a card or a drawer |
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -56,9 +60,9 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
 | Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
 | | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
-| Shadow | `--shadow-low` | `0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05)` | Composer, the box of the search, the pressed button of a choice |
-| | `--shadow-menu` | `0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11)` | Menu and small card |
-| | `--shadow-card` | `0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18)` | Card over the workspace, the drawer over the manuscript |
+| Shadow | `--shadow-low` | `0 1px 2px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 3px 10px light-dark(rgba(54, 51, 46, .05), rgba(0, 0, 0, .2))` | Composer, the box of the search, the pressed button of a choice |
+| | `--shadow-menu` | `0 0 0 1px light-dark(rgba(54, 51, 46, .09), rgba(255, 255, 255, .08)), 0 2px 5px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 10px 28px light-dark(rgba(54, 51, 46, .11), rgba(0, 0, 0, .35))` | Menu and small card |
+| | `--shadow-card` | `0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5))` | Card over the workspace, the drawer over the manuscript |
 
 - The two tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
 - An earlier text size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
@@ -98,7 +102,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ### Choice
 
-- A choice of two or more values is a group of buttons on `--fill`, with 2 px free around them and radius 8 (`--radius-8`). A button is 28 px high, with 14 px free at each side and radius 6 (`--radius-6`), and its text has `--ink-soft`. The pressed button has `--surface`, `--ink`, and `--shadow-low`, also at hover (`settings.css`).
+- A choice of two or more values is a group of buttons on `--fill`, with 2 px free around them and radius 8 (`--radius-8`). A button is 28 px high, with 14 px free at each side and radius 6 (`--radius-6`), and its text has `--ink-soft`. The pressed button has `--pressed`, `--ink`, and `--shadow-low`, also at hover (`settings.css`).
 
 ### Scroll
 
@@ -185,7 +189,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - While the panel shows no Conversation, also after 新对话, its first line leads to the newest Conversation of the Project: `上次的对话：` in `--muted`, the label as a text button with an underline in `--ink-soft`, and the relative time in `--faint`, 12 px on a line of 18 px, 15 px below the top and 28 px from each side. The label and the time are those of 历史对话. A long label is cut with an ellipsis, and the time is not. A click opens the Conversation as its row in 历史对话 does, with the same lock. The line goes at a send. The page reads the list for it after the reads of its open, one time for each empty panel, and nothing waits for this read. With no Conversation or a failed read, no line and no message show. The line takes no focus and moves no other part.
 - A message of the author is a bubble at the right: width by its text, at most 85% of the column, radius 12, `--fill`, padding 8 x 14. Its labels are above it: grey 12 px text with a line symbol for a Selection Reference and the spark for a Skill, with no frame. The two symbols have the same size and the same space before the text. A steering input is the same bubble, at its place in the work of its Run: after the steps before its send, and before the steps that read it, with 12 px above it and 18 px below it. A steering input that no step read is at the end of the work. After the end it stays at its place. The reply to a steering input shows no sentence; the sentences of a pause, a cancel, and a refused action stay. An answer has no bubble.
 - Each message of the author scrolls away as the other text does, and no copy of it stays at the top. A steering input that comes in goes to 10 px below the top of the view, or to the end when the text after it is lower than the view.
-- An answer, also the answer text of the Run Preview, shows bold, italic, a heading as a bold line, block quotes, and lists. Inline code shows with no back quotes on `--fill`, radius 4, 12 px text in `--font-ui`, padding 2 x 5. A link keeps the text colour and has a `--muted` underline 3 px below the text. Only an `http` or `https` address is a link, and it opens in a new browser tab with no access to the page. An address in the text is a link only when it starts with `http://` or `https://`. It ends before white space, before `*`, before a `)` that closes no `(` of the address, and before the first Chinese or full-width punctuation mark, for example `。`, `、`, or `）`, but not at `·` or a dash; the text after it is Markdown as before. An address that starts with `www.` is text, and a reference link shows as its source text. A table has no frame and fills the width of the answer: the head is 12 px `--muted` text above a `--line-strong` hairline, and a `--line` hairline separates the rows. A table that is wider than the panel moves sideways inside its own box. A link to another address, an image, HTML, and a code block show as their source text. 复制 gives each row of a table as one line, with a tab between its cells.
+- An answer, also the answer text of the Run Preview, shows bold, italic, a heading as a bold line, block quotes, and lists. Inline code shows with no back quotes on `--fill`, radius 4, 12 px text in `--font-ui`, padding 2 x 5. A link keeps the text colour and has a `--muted` underline 3 px below the text. Only an `http` or `https` address is a link, and it opens in a new browser tab with no access to the page. An address in the text is a link only when it starts with `http://` or `https://`. It ends before white space, before `*`, before a `)` that closes no `(` of the address, and before the first Chinese or full-width punctuation mark, for example `。`, `、`, or `）`, but not at `·` or a dash; the text after it is Markdown as before. An address that starts with `www.` is text, and a reference link shows as its source text. A table has no frame and fills the width of the answer: the head is 12 px `--muted` text, and a `--line-strong` hairline is below the head and between the rows. The bar of a block quote is `--line-strong`. A table that is wider than the panel moves sideways inside its own box. A link to another address, an image, HTML, and a code block show as their source text. 复制 gives each row of a table as one line, with a tab between its cells.
 - A text that grows while the assistant works (the answer text, the change texts, and the Work Note of the Run Preview) shows at a constant rate (`text-pacing.ts`): the page releases its characters at each frame, at the waiting characters in 500 ms, from 10 to 300 characters each second. The characters of a release fade in from opacity 0 in 180 ms, and the text on the page does not move. Each text that shows is a start of the text of the complete answer: no source mark shows, a bold, italic, code, or link text shows after its end mark comes, and a list item or a table row shows when the text reaches it. The change texts are in the work, below their live line 正在写修改建议…, which has the form of the live line of a group with the pen: the line is the last part of the work, after the Work Notes, and closed at first ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)). A click or the keyboard opens and closes it, and each change text is then one paragraph with the text of a Work Note in an open group, with its line breaks and no frame. The texts also grow while the line is closed, so an open shows the text that came. The line goes in the read that gives the step and the Proposal, or the refusal. Then a next change has a new closed line. The answer has `aria-busy` while its text grows or waits, and 复制 copies the complete answer. A text that is there when the page loads, a text that does not continue the shown text, more than 400 waiting characters, and an answer that comes whole at the end of the Run show at once. When the Run ends, the rest shows in 400 ms or less, with no jump. The view follows the text by the follow rule of `view-follow.ts`, with a spring of 220 ms while a text releases, and 72 px of free space from the last part of the conversation to the composer. While the follow is off, the line that the author reads keeps its place when a part above it comes, goes, or changes its height. With reduced motion, the text shows at once and the view goes to the end at once.
 - The answer text of the Run Preview is the text of the response while the response has no function call, and after that only the started `answer` of `finish`. Thus a text that the model writes before a function call shows while it grows, and goes when the call starts. After a steering input, a new answer text of the Run replaces the answer of the earlier request and starts at its first character.
 - The button 回到底部 shows while the end is below the view and the follow of `view-follow.ts` is off: a circle of 28 px, `--surface`, `--shadow-menu` with a coloured ring, in the composer dock 24 px above the composer and in the middle of the panel, over the text of the conversation. When the button goes while it has the focus, the focus goes to the message field. The button comes before the composer in the order of the keyboard.
@@ -263,9 +267,10 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ## Settings card
 
-- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文. At the right is the section.
+- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文, 外观. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - The section 正文 has the row 段落排版 with a choice ("Choice") of 紧凑 and 舒展 (see "Manuscript"). A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
+- The section 外观, with the symbol of a moon, has the row 颜色 with the sentence 用于这个浏览器里的所有作品。 and a choice ("Choice") of 跟随系统, 浅色, and 深色. With 跟随系统, the first choice, the page has the colours of the system and changes with it at once. A press shows at the click, in each open tab of the browser. The choice is a value of the browser, as the column widths are: it changes nothing in the Project, so it works in a tab that does not edit, and the home page has it too. When the browser refuses its storage or the kept value is damaged, the page has the colours of the system, and a choice holds until the reload.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence. When a failure changes what the open card shows, a focus that does not show now goes where an open of the card puts it, and a focus that still shows stays.
 

@@ -7,6 +7,7 @@ import { Menu } from "../../src/menu.tsx";
 import * as symbols from "../../src/ui-symbols.tsx";
 import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { baseColour } from "./base-colour.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
@@ -21,11 +22,6 @@ beforeAll(async () => {
   document.head.append(styles);
   await loaded;
 });
-
-const FAINT = "rgb(170, 167, 160)";
-const FILL = "rgb(240, 238, 234)";
-const MUTED = "rgb(119, 117, 110)";
-const ACCENT = "rgb(198, 98, 63)";
 
 const look = (element: Element) => {
   const style = getComputedStyle(element);
@@ -70,7 +66,7 @@ it("gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, 
   await userEvent.hover(root.querySelector(`button[data-chapter-id="${CHAPTER_B}"]`)!);
   const hovered = [root.querySelector(`li[data-chapter-id="${CHAPTER_B}"]`)!,
     root.querySelector(`button[data-chapter-id="${CHAPTER_B}"]`)!].map((part) => getComputedStyle(part).backgroundColor);
-  expect({ bars, text, hovered }).toEqual({ bars: ["2px", "0px"], text: 60, hovered: [FILL, "rgba(0, 0, 0, 0)"] });
+  expect({ bars, text, hovered }).toEqual({ bars: ["2px", "0px"], text: 60, hovered: [baseColour("--fill"), "rgba(0, 0, 0, 0)"] });
   expect({ chapter: look(chapter), volume: look(volume), settings: look(settings),
     export: getComputedStyle(root.querySelector(".export-entry")!).borderRadius,
     arrow: look(root.querySelector("[data-volume-expand]")!).text, page: lines(root), module })
@@ -143,7 +139,7 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
   panel.style.flex = "";
   panel.style.width = "";
 
-  expect({ shown, narrow, smallest }).toEqual({ shown: { moved: 0, left: 0, above: true, size: "12px", colour: MUTED },
+  expect({ shown, narrow, smallest }).toEqual({ shown: { moved: 0, left: 0, above: true, size: "12px", colour: baseColour("--muted") },
     narrow: { moved: 0, lines: 2, above: true }, smallest: { moved: 0, lines: 2, above: true } });
 });
 
@@ -221,12 +217,12 @@ it("gives a card button, a symbol button, and each disabled control one look wit
   parts.remove();
 
   expect({ exportCard, ...shown }).toEqual({
-    exportCard: { cancel: [34, "8px"], start: ACCENT },
-    save: { height: 30, radius: "8px", ground: FILL, colour: "rgb(35, 34, 30)", opacity: "1" },
+    exportCard: { cancel: [34, "8px"], start: baseColour("--accent") },
+    save: { height: 30, radius: "8px", ground: baseColour("--fill"), colour: baseColour("--ink"), opacity: "1" },
     cancel: "rgba(0, 0, 0, 0)",
-    row: { disabled: true, colour: FAINT, cursor: "default", symbol: FAINT },
-    symbol: { disabled: true, height: 28, radius: "8px", ground: "rgba(0, 0, 0, 0)", colour: FAINT, opacity: "1" },
-    memory: ["12px", "12px"], intent: FILL, state: "12px" });
+    row: { disabled: true, colour: baseColour("--faint"), cursor: "default", symbol: baseColour("--faint") },
+    symbol: { disabled: true, height: 28, radius: "8px", ground: "rgba(0, 0, 0, 0)", colour: baseColour("--faint"), opacity: "1" },
+    memory: ["12px", "12px"], intent: baseColour("--fill"), state: "12px" });
 });
 
 function MenuInCard({ closed }: { closed: (what: string) => void }) {

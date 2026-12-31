@@ -140,7 +140,7 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
 }
 
 const SEND = () => ({ label: "发送", disabled: false, kind: "send-button", size: [28, 28], radius: "8px", fill: baseColour("--accent"),
-  ink: baseColour("--surface"), symbol: { returnArrow: true, square: false } });
+  ink: baseColour("--on-accent"), symbol: { returnArrow: true, square: false } });
 const STOP = () => ({ label: "停止", disabled: false, kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
   ink: baseColour("--ink"), symbol: { returnArrow: false, square: true } });
 const FRAME = { placeholder: "给写作助手发消息…", width: 350, overflow: false, freeStart: true };
@@ -242,7 +242,7 @@ it("shows the line of the keyboard focus of the send button in white inside the 
     const look = getComputedStyle(send);
 
     expect({ visible: send.matches(":focus-visible"), line: [look.outlineStyle, look.outlineColor, look.outlineOffset] })
-      .toEqual({ visible: true, line: ["solid", baseColour("--surface"), "-4px"] });
+      .toEqual({ visible: true, line: ["solid", baseColour("--on-accent"), "-4px"] });
   } finally {
     await composer.close();
   }
