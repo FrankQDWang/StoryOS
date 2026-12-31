@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { useManuscriptSearch } from "../../src/manuscript-search.tsx";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
 import { ONE, ROUTES, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
@@ -463,26 +463,36 @@ const shownB = (workspace: Workspace) => [workspace.shown().title, body(workspac
 const restsB = (workspace: Workspace) => expect.poll(() => [workspace.saveState(), workspace.shown().editable,
   body(workspace) === workspace.server.texts[CHAPTER_B]!.body]).toEqual(["saved", true, true]);
 const UNDOING = "正在撤销…";
-/** What ⌘Z in Chapter B shows at the press, after 全部替换 in Chapter A. The list of the search has one match of Chapter A first. */
-const ELSEWHERE: Record<string, { text?: string; words?: string; list?: number; late?: string; after: string; shows?: string; footer?: string }> = {
+/**
+ * What ⌘Z in Chapter B shows at the press, after 全部替换 in Chapter A. The list of the search has one match of Chapter A first.
+ * With `list`, it has only that number of matches, and Chapter C has two more.
+ */
+const ELSEWHERE: Record<string, { text?: string; words?: string; list?: number; late?: string; after: string; waits?: true }> = {
   "longer words with the old ones in them": { words: "小林舟", after: "小林舟和小林舟" },
-  "no new words": { words: "", after: "和" },
   "the new words from before the act beside a match": { text: "林晚和林舟", after: "林晚和林晚" },
   "no match": { text: "一条河", after: "一条河" },
   "no match, and a list with a part of the matches": { text: "一条河", list: 1, after: "一条河" },
   "each match of the Chapter in a list with a part of them": { list: 3, after: "林晚和林晚" },
-  "a match that the list does not have": { list: 2, after: "林晚和林晚", shows: "林晚和林晚", footer: UNDOING },
-  "a letter before the matches that the list does not have": { late: "在林舟和林舟", after: "在林晚和林晚", shows: "在林晚和林晚", footer: UNDOING },
+  "a match that the list does not have": { list: 2, after: "林晚和林晚", waits: true },
+  "a letter before the matches that the list does not have": { late: "在林舟和林舟", after: "在林晚和林晚", waits: true },
+  "no match and no new words": { text: "一条河", words: "", after: "一条河" },
+  "no match and no new words, and a list with a part of the matches": { text: "一条河", words: "", list: 1, after: "一条河", waits: true },
+  "no new words": { words: "", after: "和", waits: true },
+  "no new words, and a match that the list does not have": { text: "林舟林舟", words: "", list: 2, after: "", waits: true },
+  "no new words, and a letter that the list does not have": { late: "在林舟和林舟", words: "", after: "在和", waits: true },
 };
 it.each(Object.entries(ELSEWHERE))("shows at ⌘Z in another Chapter the text from before the act: %s",
-  async (_name, { text = "林舟和林舟", words = "林晚", list, late, after, shows = text, footer = "" }) => {
+  async (_name, { text = "林舟和林舟", words = "林晚", list, late, after, waits }) => {
+    const [before, shows, footer] = [late ?? text, waits ? after : text, waits ? UNDOING : ""];
     const workspace = await start(ONE, (server) => {
       named("Base", "林舟来了", text)(server);
-      if (list !== undefined) cut(server, list);
+      if (list === undefined) return;
+      server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "林舟见林舟" };
+      cut(server, list);
     });
     const { server } = workspace;
     await writes(workspace, words);
-    if (late !== undefined) server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: late };
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: before };
     await press();
     await rests(workspace);
     await opens(workspace, "Chapter B");
@@ -492,30 +502,36 @@ it.each(Object.entries(ELSEWHERE))("shows at ⌘Z in another Chapter the text fr
     expect(shownB(workspace)).toEqual(["Chapter B", shows, footer]);
     await expect.poll(() => server.isHeld(UNDO)).toBe(true);
     // The open of a text that the page does not know has frames with no editor.
-    const seen = footer === "" ? eachFrame(() => body(workspace)) : () => [text];
+    const seen = eachFrame(() => element("[data-manuscript-editor]") === null ? null : body(workspace));
     server.release(UNDO);
-    await expect.poll(() => [server.texts[CHAPTER_B]!.body, serverText(workspace)]).toEqual([late ?? text, TEXT]);
+    await expect.poll(() => [server.texts[CHAPTER_B]!.body, serverText(workspace)]).toEqual([before, TEXT]);
     await restsB(workspace);
-    expect([shownB(workspace), workspace.shown().alert]).toEqual([["Chapter B", late ?? text, ""], undefined]);
-    expect(seen()).toEqual([text]);
+    expect([shownB(workspace), workspace.shown().alert]).toEqual([["Chapter B", before, ""], undefined]);
+    expect(seen().filter((shown) => shown !== null && shown !== shows && shown !== before)).toEqual([]);
   });
 
-it("keeps a paragraph with an open suggestion at ⌘Z in its Chapter after an act in another one", async () => {
-  const workspace = await start(ONE, named("林舟"));
-  await opens(workspace, "Chapter B");
-  await writes(workspace);
-  await press();
-  await restsB(workspace);
-  await opens(workspace, "Chapter A");
-  await expect.poll(() => [body(workspace), cards().length]).toEqual(["林舟\n林晚来了\nThird", 1]);
-  workspace.server.hold(UNDO);
-  await undo();
-  expect([body(workspace), cards().length, workspace.footer()]).toEqual(["林舟\n林舟来了\nThird", 1, ""]);
-  workspace.server.release(UNDO);
-  await expect.poll(() => workspace.server.texts[CHAPTER_B]!.body).toBe("林舟和林舟");
-  await rests(workspace);
-  expect([body(workspace), serverText(workspace), cards().length]).toEqual(["林舟\n林舟来了\nThird", "林舟\n林舟来了\nThird", 1]);
-});
+// The new words are the start of the old ones, so the kept paragraph has them at the place of its match.
+it.each([["from before the list", true], ["that the list does not have", false]])(
+  "keeps a paragraph with an open suggestion %s at ⌘Z in its Chapter after an act in another one", async (_name, listed) => {
+    const workspace = await start(ONE, (server) => {
+      named("林舟")(server);
+      const { get } = Object.getOwnPropertyDescriptor(server, "search")!;
+      if (!listed) Object.defineProperty(server, "search", { get: () => (get!.call(server) as object[]).map((match) => ({ ...match, open_suggestion: false })) });
+    });
+    await opens(workspace, "Chapter B");
+    await writes(workspace, "林");
+    await press();
+    await restsB(workspace);
+    await opens(workspace, "Chapter A");
+    await expect.poll(() => [body(workspace), cards().length]).toEqual(["林舟\n林来了\nThird", 1]);
+    workspace.server.hold(UNDO);
+    await undo();
+    expect([body(workspace), cards().length, workspace.footer()]).toEqual(["林舟\n林舟来了\nThird", 1, ""]);
+    workspace.server.release(UNDO);
+    await expect.poll(() => workspace.server.texts[CHAPTER_B]!.body).toBe("林舟和林舟");
+    await rests(workspace);
+    expect([body(workspace), serverText(workspace), cards().length]).toEqual(["林舟\n林舟来了\nThird", "林舟\n林舟来了\nThird", 1]);
+  });
 
 it("gives the act again at ⇧⌘Z in another Chapter before the request of its ⌘Z", async () => {
   const workspace = await start(ONE, named());

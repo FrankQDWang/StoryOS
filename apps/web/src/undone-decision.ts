@@ -1,3 +1,4 @@
+import type { ReplaceAllMatchesResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { HeldBlock } from "./accepted-at-click.ts";
 import { type Entry, isDecision, isReplace, isUndo, type UndoEntry, undosOf } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
@@ -54,25 +55,37 @@ export function replacedText(blocks: Blocks, search: string, replacement: string
   return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
 }
 
-/** An applied 全部替换: the matches of the list of the search that it could change, and `count` is the number of the changed ones. */
-export interface AppliedReplacement extends Pick<ReplaceAct, "search" | "replacement" | "matches"> { readonly count: number }
+/** An applied 全部替换: the matches of the list of the search that the Server changed. `count` is the number of all changed ones. */
+export interface AppliedReplacement {
+  readonly search: string;
+  readonly replacement: string;
+  readonly count: number;
+  readonly matches: readonly { readonly chapterId: string; readonly blockId: string; readonly start: number }[];
+}
+/** What `act` did by its answer. The Server keeps a paragraph with a suggestion that the list does not know. */
+export const appliedReplacement = ({ search, replacement, matches }: ReplaceAct,
+  { replaced_count: count, kept_block_ids: kept }: Extract<ReplaceAllMatchesResponse["effect"], { kind: "authoritative_applied" }>): AppliedReplacement => ({
+  search, replacement, count: Number(count), matches: matches.filter((match) => !kept.includes(match.manuscript_block_id))
+    .map((match) => ({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start) })) });
 
 /**
- * The change of 全部替换 in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the page does not know
- * it: the new words do not stand at each place of the list, or the Chapter has them also at another place, and the list does
- * not have each changed match. Then they can be a match that the list does not have.
+ * The change of 全部替换 in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the text does not prove
+ * it: the new words do not stand at each place of the list, or the list does not have each changed match and the new words
+ * stand also at another place. Empty new words stand at each place, so they prove nothing about a match.
  */
 export function replacedAt(blocks: Blocks, { search, replacement, matches, count }: AppliedReplacement, chapterId: string): DecidedChange | undefined {
-  const own = matches.filter((match) => match.chapter_id === chapterId);
+  const own = matches.filter((match) => match.chapterId === chapterId);
+  const hasEach = matches.length === count;
+  if (replacement === "" && (own.length > 0 || !hasEach)) return undefined;
   const [before, after]: [ManuscriptParagraph[], ManuscriptParagraph[]] = [[], []];
   let found = 0;
   for (const block of blocks) {
-    // Each match moves the later ones of its paragraph.
-    const places = own.filter((match) => match.manuscript_block_id === block.manuscript_block_id)
-      .map(({ start }, index) => Number(start) + index * (replacement.length - search.length));
     const { text } = block;
-    if (!places.every((at) => at + replacement.length <= text.length && text.startsWith(replacement, at))) return undefined;
-    for (let at = 0; matches.length !== count && at + replacement.length <= text.length; at += 1) {
+    // Each match moves the later ones of its paragraph.
+    const places = own.filter(({ blockId }) => blockId === block.manuscript_block_id)
+      .map(({ start }, index) => start + index * (replacement.length - search.length));
+    if (!places.every((at) => text.startsWith(replacement, at))) return undefined;
+    for (let at = 0; !hasEach && at < text.length; at += 1) {
       if (text.startsWith(replacement, at) && !places.includes(at)) return undefined;
     }
     if (places.length === 0) continue;

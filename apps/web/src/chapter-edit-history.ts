@@ -13,7 +13,7 @@ import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
 import { type ActEnd, isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
 import type { TreeChange } from "./tree-acts.ts";
-import type { AppliedReplacement, DecidedChange } from "./undone-decision.ts";
+import { type AppliedReplacement, appliedReplacement, type DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -112,7 +112,7 @@ export class ServerActs {
   /** Adds an applied command of the tree. */
   addCommand({ act, place, back }: QueueEntry, { action, replaced }: Extract<ActEnd, { kind: "applied" }>, leaves: ServerAct["leaves"], opens?: string): void {
     if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace",
-      replaced: act.kind === "replace" && replaced?.kind === "authoritative_applied" ? { ...act, count: Number(replaced.replaced_count) } : undefined,
+      replaced: act.kind === "replace" && replaced?.kind === "authoritative_applied" ? appliedReplacement(act, replaced) : undefined,
       deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
