@@ -11,6 +11,7 @@ This report gives the result of the one live run of [#2752](https://github.com/F
 - **Requests:** 18 model requests of 6 Runs (cap 40), 3 Exa exchanges (cap 12), 335,904 reported input tokens and 13,467 output tokens, in 4 min 39 s. The largest request has 47,459 input tokens. No cap and no stop took effect.
 - No Tool schema of the 18 payloads has a property `note`.
 - The run had no page. The browser tests of the ticket have the frames of the page.
+- **Change after the run:** a text beside `finish` is now also a Work Note (see "Texts beside `finish`"). It changes no request, so the mapping stays `v27`, and there is no second run.
 
 | # | Request | End of the Run | Requests | Time | Tokens in / out |
 | --- | --- | --- | --- | --- | --- |
@@ -44,14 +45,16 @@ Of the 18 responses, 12 have a call other than `finish`, and 10 of these have a 
 
 ## Texts beside `finish`
 
-Two of the five responses with `finish` have a text beside it. `finish` is the only call in each of the five. By the rule of the ticket, such a text has no place: the argument `answer` is the answer. While the model writes the text, no call is there, so the page shows it as a started Work Note. It goes when `finish` starts.
+Two of the five responses with `finish` have a text beside it, although the instructions ask for none. `finish` is the only call in each of the five.
 
 | Request | Characters of the text | Characters of `answer` | Text |
 | --- | --- | --- | --- |
-| 2 | 43 | 1027 | 我已读完第 1 至第 4 章，并把其中关于青铜灯和沉船的事实逐条对照。下面是核对结果。 |
+| 2 | 43 | 1,027 | 我已读完第 1 至第 4 章，并把其中关于青铜灯和沉船的事实逐条对照。下面是核对结果。 |
 | 6 | 879 | 529 | A complete answer with bold headings, and then another complete answer in the argument |
 
-In request 6 the author thus sees a long text with its `**` marks, then sees it go, and then sees another answer grow. The response took 23.8 s. From the lengths, the first text took more than half of that time. This is an estimate, because the run had no page.
+In the product of the run, such a text had no place: the page showed it as a started Work Note, and it went when `finish` started. In request 6 the author would see a long text, then see it go, and then see another answer grow. The response took 23.8 s. From the lengths, the first text took more than half of that time. This is an estimate, because the run had no page.
+
+This finding changed the rule. The text now stays at its place as the Work Note, and the answer grows below it. The request that gives the two complete answers does not change, so the author can see the two of them while the Run works.
 
 ## Other facts
 
