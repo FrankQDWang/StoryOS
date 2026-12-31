@@ -11,7 +11,7 @@ import {
   openProjectWithChapters,
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, typeSearch } from "../support/manuscript-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TOKEN_A = "AlphaSearch";
@@ -76,6 +76,25 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   expect(currentMatch?.getAttribute("data-block-id")).toMatch(UUID);
   expect(currentMatch?.getAttribute("data-range-start")).toBe("0");
   expect(currentMatch?.getAttribute("data-range-end")).toBe(String(TOKEN_B.length));
+
+  // 全部替换 changes the text of the two Chapters, and one ⌘Z, here the row 撤销 of the menu, gives it back.
+  const shared = await search(frame, "Search");
+  expect(shared.querySelector("[role=status]")?.textContent).toBe("2 章，2 处");
+  const at = <Item extends Element>(selector: string) => appRoot(frame).querySelector<Item>(selector);
+  const text = () => at(MANUSCRIPT_EDITOR_SELECTOR)?.textContent;
+  at<HTMLButtonElement>("[data-replace-open]")?.click();
+  await expect.poll(() => at("[data-replace-all]")).not.toBeNull();
+  const field = at<HTMLInputElement>('[name="manuscript-replacement"]')!;
+  typeSearch(field, "搜索");
+  await expect.poll(() => at<HTMLButtonElement>("[data-replace-all]")?.disabled).toBe(false);
+  at<HTMLButtonElement>("[data-replace-all]")?.click();
+  await expect.poll(() => [text(), at("[data-replace-foot] span")?.textContent, at("[data-search-outcome]")?.getAttribute("data-search-count")],
+    { timeout: 10_000 }).toEqual(["Beta搜索", "已替换 2 处。", "0"]);
+  expect((await search(frame, "Alpha搜索")).getAttribute("data-search-count")).toBe("1");
+  at<HTMLButtonElement>("[data-manuscript-more]")?.click();
+  await expect.poll(() => at('[data-menu-row="undo"]')).not.toBeNull();
+  at<HTMLButtonElement>('[data-menu-row="undo"]')?.click();
+  await expect.poll(text, { timeout: 10_000 }).toBe(TOKEN_B);
 
   const manuscriptHit = await search(frame, TOKEN_A);
   expect(manuscriptHit.getAttribute("data-search-count")).toBe("1");

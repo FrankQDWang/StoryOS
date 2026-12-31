@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use crate::{CanonicalSnapshot, ChapterId, ProjectReadError, ProjectScope};
@@ -58,6 +59,8 @@ pub struct ManuscriptSearchFacts {
     pub snapshot: CanonicalSnapshot,
     pub current_chapter_id: Option<ChapterId>,
     pub chapters: Vec<ManuscriptSearchChapterFact>,
+    /// The Blocks of the Project that have an open suggestion.
+    pub suggested_block_ids: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -97,6 +100,8 @@ pub struct ManuscriptSearchMatch {
     pub end: u64,
     pub before: ManuscriptSearchSide,
     pub after: ManuscriptSearchSide,
+    /// The Block has an open suggestion, so a replacement of each match does not change it (ADR 0125).
+    pub open_suggestion: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -216,6 +221,9 @@ fn evaluate_search(
                             text: tail[..last].to_owned(),
                             truncated: last < tail.len(),
                         },
+                        open_suggestion: facts
+                            .suggested_block_ids
+                            .contains(&block.manuscript_block_id),
                     });
                     utf16 += query_utf16;
                 }

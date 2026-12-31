@@ -1,17 +1,18 @@
 import {
-  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS, restoreManuscriptObject,
+  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS, replaceAllMatches, restoreManuscriptObject,
   updateChapter, updateVolume,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   CreateChapterPlacement, CreateChapterRequest, CreateChapterResponse, CreateVolumeRequest, CreateVolumeResponse,
-  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, RestoreManuscriptObjectRequest,
+  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, ReplaceAllMatchesRequest,
+  ReplaceAllMatchesResponse, RestoreManuscriptObjectRequest,
   RestoreManuscriptObjectResponse, UpdateChapterRequest,
   UpdateChapterResponse, UpdateVolumeRequest, UpdateVolumeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
 
-/** One command of the tree on one tree revision. */
+/** One command of the tree on one tree revision. A `replace` changes no tree, and its command does not have the revision. */
 export type TreeRequest = { projectId: string; expectedTreeRevision: string } & (
   | { kind: "create-chapter"; chapterId: string; firstBlockId: string; volumeId: string; title: string; placement?: CreateChapterPlacement | undefined }
   | { kind: "create-volume"; volumeId: string; title: string }
@@ -19,9 +20,10 @@ export type TreeRequest = { projectId: string; expectedTreeRevision: string } & 
   | { kind: "update-volume"; volumeId: string; title: string; order: string }
   | { kind: "delete-chapter"; chapterId: string }
   | { kind: "delete-volume"; volumeId: string }
-  | { kind: "restore"; objectId: string });
+  | { kind: "restore"; objectId: string }
+  | { kind: "replace"; editorSessionId: string; search: string; replacement: string });
 export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | UpdateChapterResponse | UpdateVolumeResponse
-  | DeleteChapterResponse | DeleteVolumeResponse | RestoreManuscriptObjectResponse;
+  | DeleteChapterResponse | DeleteVolumeResponse | RestoreManuscriptObjectResponse | ReplaceAllMatchesResponse;
 
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it
@@ -86,6 +88,13 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.restoreManuscriptObject.requestSchema,
           restore_manuscript_object_input: { ...revision, ...envelope } }),
         send: (command) => restoreManuscriptObject({ ...command, manuscriptObjectId: objectId }) });
+    }
+    case "replace": {
+      const { editorSessionId, search, replacement } = request;
+      return send<ReplaceAllMatchesRequest, ReplaceAllMatchesResponse>({
+        request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.replaceAllMatches.requestSchema,
+          replace_all_matches_input: { editor_session_id: editorSessionId, text: search, replacement, ...envelope } }),
+        send: replaceAllMatches });
     }
   }
 }

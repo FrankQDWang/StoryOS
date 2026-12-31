@@ -58,6 +58,7 @@ mod read_tool_result;
 mod rebuild_expired_reference;
 mod record_character_intent;
 mod record_memory_observations;
+mod replace_all_matches;
 mod request_input;
 mod research_destination;
 mod research_source;
@@ -386,6 +387,12 @@ pub use record_memory_observations::{
 pub use reject_proposal_operations::{
     RejectProposalOperations, RejectProposalOperationsConflict, RejectProposalOperationsRefusal,
     RejectProposalOperationsResult, reject_proposal_operations,
+};
+pub use replace_all_matches::{
+    REPLACEMENT_TEXT_MAX_UTF16, ReplaceAllMatches, ReplaceAllMatchesApplied,
+    ReplaceAllMatchesNoEffect, ReplaceAllMatchesOutcome, ReplaceAllMatchesRefusal,
+    ReplaceAllMatchesResult, ReplacedChapter, ReplacementChapter, replace_all_matches,
+    replacement_texts_are_valid,
 };
 pub use request_input::{
     REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,

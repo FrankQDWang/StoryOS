@@ -379,3 +379,34 @@ fn an_undo_of_a_proposal_action_needs_no_match_of_the_head() {
         })
     );
 }
+
+#[test]
+fn a_replacement_goes_back_only_when_each_head_restores_it() {
+    let undo = |each_head_restores, expected_head: Option<&str>| {
+        let mut command = command();
+        command.project_has_current_chapter = expected_head.is_some();
+        // The Chapter of the Editor Session can be one that the replacement did not change.
+        command.expected_head_revision_id = expected_head.map(str::to_owned);
+        command.current_author_undo_frontier = Some(AuthorUndoFrontier {
+            sequence: 1,
+            kind: AuthorUndoFrontierKind::ReversibleReplacement { each_head_restores },
+        });
+        undo_latest_author_action(&command)
+    };
+    let wrong_head =
+        || TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::WrongTargetHead);
+    assert_eq!(
+        [
+            undo(true, Some(OTHER)),
+            undo(false, Some(HEAD)),
+            undo(true, None)
+        ],
+        [
+            TransitionOutcome::Applied(UndoLatestAuthorActionApplied::Compensated {
+                source_sequence: 1
+            }),
+            wrong_head(),
+            wrong_head(),
+        ]
+    );
+}

@@ -11,11 +11,15 @@ use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    AppliedVariant, AuthoritativeRevision, CommitCounters, ReceiptHeads, RevisionSequences,
-    SelectsRecords, SettlementProfile, SingleRecordSet, unavailable,
+    AppliedVariant, AuthoritativeRevision, AuthoritativeRevisions, CommitCounters, ReceiptHeads,
+    RevisionSequences, RevisionsSequences, SelectsRecords, SettlementProfile, SingleRecordSet,
+    unavailable,
 };
 use crate::open_author_action::latest_open_author_action;
 use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
+use crate::replace_all_matches::{
+    ObservedReplacement, compensate_replacement, decode_replacement_compensation,
+};
 use crate::set_current_chapter::decode_current_chapter_compensation;
 use crate::structural_authority_settlement::{
     ObservedStructureFrontier, StructureCompensation, StructureTransitionSequences,
@@ -40,6 +44,7 @@ enum UndoFamily {
     ProposalEdit(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     Rejection(ObservedRejection),
+    Replacement(ObservedReplacement),
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
     Reversal(Box<LoadedAcceptance>),
 }
@@ -47,6 +52,7 @@ enum UndoFamily {
 /// The scope sequences of one Author Undo.
 pub(crate) enum UndoSequences {
     Revision(RevisionSequences),
+    Revisions(RevisionsSequences),
     Structure(StructureTransitionSequences),
     Action(CompensationAction),
 }
@@ -96,7 +102,8 @@ impl UndoPlan {
             | UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
-            | UndoFamily::Rejection(_) => AppliedVariant::Compensation,
+            | UndoFamily::Rejection(_)
+            | UndoFamily::Replacement(_) => AppliedVariant::Compensation,
         }
     }
 
@@ -107,19 +114,20 @@ impl UndoPlan {
             return ReceiptHeads::default();
         };
         let prior = match &self.family {
-            UndoFamily::Prose(frontier) => frontier.current_head_revision_id.clone(),
+            UndoFamily::Prose(frontier) => vec![frontier.current_head_revision_id.clone()],
             UndoFamily::Acceptance(loaded) | UndoFamily::Reversal(loaded) => {
-                loaded.revision.current_head_revision_id.clone()
+                vec![loaded.revision.current_head_revision_id.clone()]
             }
+            UndoFamily::Replacement(replacement) => replacement.current_heads(),
             UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
-            | UndoFamily::Rejection(_) => expected.to_owned(),
+            | UndoFamily::Rejection(_) => vec![expected.to_owned()],
         };
         ReceiptHeads {
             expected: vec![expected.to_owned()],
-            prior: vec![prior.clone()],
-            resulting: vec![prior],
+            prior: prior.clone(),
+            resulting: prior,
         }
     }
 
@@ -142,6 +150,7 @@ impl UndoPlan {
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
+            | UndoFamily::Replacement(_)
             | UndoFamily::Reversal(_) => serde_json::Map::new(),
         }
     }
@@ -156,6 +165,7 @@ impl UndoFamily {
             ObservedFrontier::Proposal(frontier) => Self::ProposalEdit(frontier),
             ObservedFrontier::AuthorWithdrawal(withdrawal) => Self::AuthorWithdrawal(withdrawal),
             ObservedFrontier::Rejection(rejection) => Self::Rejection(rejection),
+            ObservedFrontier::Replacement(replacement) => Self::Replacement(replacement),
             ObservedFrontier::Barrier { .. } => return Err(ProjectCommandError::BindingConflict),
         })
     }
@@ -170,6 +180,9 @@ impl SelectsRecords<UndoCompensation> for UndoPlan {
             }
             UndoFamily::Structure(_) => {
                 UndoSequences::Structure(StructureCompensation::allocate(counters))
+            }
+            UndoFamily::Replacement(evidence) => {
+                UndoSequences::Revisions(RevisionsSequences::new(counters, evidence.chapters.len()))
             }
             UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
@@ -191,6 +204,7 @@ impl SettlementProfile for UndoCompensation {
     fn commit_ids(sequences: &UndoSequences) -> Vec<String> {
         match sequences {
             UndoSequences::Revision(sequences) => AuthoritativeRevision::commit_ids(sequences),
+            UndoSequences::Revisions(sequences) => AuthoritativeRevisions::commit_ids(sequences),
             UndoSequences::Structure(sequences) => StructureCompensation::commit_ids(sequences),
             UndoSequences::Action(_) => Vec::new(),
         }
@@ -199,6 +213,7 @@ impl SettlementProfile for UndoCompensation {
     fn revision_ids(sequences: &UndoSequences) -> Vec<String> {
         match sequences {
             UndoSequences::Revision(sequences) => AuthoritativeRevision::revision_ids(sequences),
+            UndoSequences::Revisions(sequences) => AuthoritativeRevisions::revision_ids(sequences),
             UndoSequences::Structure(_) | UndoSequences::Action(_) => Vec::new(),
         }
     }
@@ -218,6 +233,7 @@ impl SettlementProfile for UndoCompensation {
         let source = plan.source_sequence;
         let author_action_sequence = match &sequences {
             UndoSequences::Revision(sequences) => sequences.author_action_sequence,
+            UndoSequences::Revisions(sequences) => sequences.author_action_sequence,
             UndoSequences::Structure(sequences) => sequences.author_action_sequence,
             UndoSequences::Action(sequences) => sequences.author_action_sequence,
         };
@@ -253,6 +269,9 @@ impl SettlementProfile for UndoCompensation {
                     RejectionCompensation::compensate(client, request, evidence, sequences, source)
                         .await
                 }
+                (UndoFamily::Replacement(evidence), UndoSequences::Revisions(sequences)) => {
+                    compensate_replacement(client, request, evidence, sequences, source).await
+                }
                 (UndoFamily::Reversal(loaded), UndoSequences::Action(sequences)) => {
                     crate::accept_proposal::persist_reversal(
                         client, request, loaded, sequences, source,
@@ -274,7 +293,8 @@ impl SettlementProfile for UndoCompensation {
                 | UndoFamily::Structure(_)
                 | UndoFamily::ProposalEdit(_)
                 | UndoFamily::AuthorWithdrawal(_)
-                | UndoFamily::Rejection(_) => {
+                | UndoFamily::Rejection(_)
+                | UndoFamily::Replacement(_) => {
                     latest_open_author_action(client, &envelope.project_scope).await
                 }
             }
@@ -349,6 +369,11 @@ impl SettlementProfile for UndoCompensation {
             Some(UndoDisposition::Rejection) => (
                 stored.compensated_source_sequence()?,
                 RejectionCompensation::decode(&compensation)?,
+                frontier_as_of_receipt(replay)?,
+            ),
+            Some(UndoDisposition::Replacement) => (
+                stored.compensated_source_sequence()?,
+                decode_replacement_compensation(&compensation)?,
                 frontier_as_of_receipt(replay)?,
             ),
             Some(UndoDisposition::Barrier) => return Err(damaged()),

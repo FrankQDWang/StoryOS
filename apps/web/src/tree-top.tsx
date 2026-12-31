@@ -21,7 +21,7 @@ export function TreeTop({ title, search, plusSlot }: {
   search: ManuscriptSearch;
   plusSlot: (slot: HTMLElement | null) => void;
 }) {
-  return <div className="tree-top" data-searching={search.open ? "" : undefined}>
+  return <><div className="tree-top" data-searching={search.open ? "" : undefined}>
     {search.field}
     <div className="tree-top-parts" hidden={search.open}>
       {title}
@@ -29,7 +29,7 @@ export function TreeTop({ title, search, plusSlot }: {
         aria-keyshortcuts="Meta+Shift+F Control+Shift+F" onClick={search.start}><SearchSymbol /></SymbolButton>
       <span className="tree-top-plus" ref={plusSlot} />
     </div>
-  </div>;
+  </div>{search.replaceRow}</>;
 }
 
 /**

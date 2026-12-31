@@ -132,6 +132,27 @@ fn undo_response(
                         ),
                     )
                 }
+                UndoRecords::Revisions {
+                    commits,
+                    project_activity_position,
+                } => {
+                    for commit in commits {
+                        acknowledgement
+                            .commit_ids
+                            .push(commit.authoritative_commit_id);
+                        acknowledgement.revision_ids.push(commit.revision_id);
+                    }
+                    acknowledgement.resulting_heads = acknowledgement.revision_ids.clone();
+                    // The Editor Session of the answer has the text of its Chapter.
+                    (
+                        contracts::DomainReceiptResult::AuthoritativeApplied,
+                        compensated(
+                            /*commit_id*/ None,
+                            /*revision*/ None,
+                            project_activity_position,
+                        ),
+                    )
+                }
                 UndoRecords::Structure {
                     authoritative_commit_id,
                     snapshot_id: _,

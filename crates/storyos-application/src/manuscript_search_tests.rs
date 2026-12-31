@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::{
     MANUSCRIPT_SEARCH_PAGE_ITEM_LIMIT, MANUSCRIPT_SEARCH_PROJECTION_KIND,
     ManuscriptSearchBlockFact, ManuscriptSearchChapterFact, ManuscriptSearchCompleteness,
@@ -66,6 +68,7 @@ fn facts(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchFacts {
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-a")),
         chapters,
+        suggested_block_ids: HashSet::new(),
     }
 }
 
@@ -116,6 +119,7 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
                     end: 6,
                     before: whole("😀a"),
                     after: whole("b😀cx😀d"),
+                    open_suggestion: false,
                 },
                 ManuscriptSearchMatch {
                     chapter_id: ChapterId::new("chapter-a"),
@@ -124,6 +128,7 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
                     end: 13,
                     before: whole("😀ax😀b😀c"),
                     after: whole("d"),
+                    open_suggestion: false,
                 },
             ],
             page_count: 2,
@@ -272,4 +277,40 @@ async fn two_matches_in_one_block_each_have_their_own_sides() {
             (whole("甲星辰乙"), whole("丙")),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_match_tells_whether_its_block_has_an_open_suggestion() {
+    let scope = owned_scope();
+    let chapters = vec![
+        chapter(
+            "chapter-a",
+            /*volume_order*/ 1,
+            /*chapter_order*/ 1,
+            "block-a",
+            "雨",
+        ),
+        chapter(
+            "chapter-b",
+            /*volume_order*/ 1,
+            /*chapter_order*/ 2,
+            "block-b",
+            "雨",
+        ),
+    ];
+    let reader = FixtureReader {
+        read: ready(ManuscriptSearchFacts {
+            suggested_block_ids: HashSet::from(["block-b".to_owned()]),
+            ..facts(chapters)
+        }),
+    };
+    let SearchManuscript::Ready(page) =
+        search_manuscript(&reader, &scope, &manuscript_request("雨"))
+            .await
+            .unwrap()
+    else {
+        panic!("the search is not ready");
+    };
+    let flags: Vec<bool> = page.items.iter().map(|item| item.open_suggestion).collect();
+    assert_eq!(flags, [false, true]);
 }

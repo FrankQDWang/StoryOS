@@ -66,6 +66,8 @@ pub struct ManuscriptSearchMatch {
     #[schemars(length(max = 20))]
     pub after_text: String,
     pub after_truncated: bool,
+    // The Block has an open suggestion, so a replacement of each match does not change it.
+    pub open_suggestion: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "ReplaceAllMatchesInput": {
+      "additionalProperties": false,
+      "properties": {
+        "client_contract_revision": {
+          "type": "string"
+        },
+        "correlation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "editor_session_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "replacement": {
+          "maxLength": 1024,
+          "type": "string"
+        },
+        "security_policy_revision": {
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "editor_session_id",
+        "text",
+        "replacement",
+        "client_contract_revision",
+        "security_policy_revision",
+        "correlation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.replace-all-matches.request.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command_schema": {
+      "const": "storyos.command.replace-all-matches.request.v1",
+      "type": "string"
+    },
+    "replace_all_matches_input": {
+      "$ref": "#/$defs/ReplaceAllMatchesInput"
+    }
+  },
+  "required": [
+    "command_schema",
+    "replace_all_matches_input"
+  ],
+  "title": "StoryOS Replace All Matches Request",
+  "type": "object"
+}

@@ -82,6 +82,7 @@ it("shows the Project in a tab that does not edit, with no command and no Editor
   await click("[data-search-toggle]");
   await userEvent.keyboard("Beta");
   await expect.poll(() => element("[data-search-match]")).not.toBeNull();
+  expect(element("[data-replace-open]")).toBeNull();
   expect(commands(page)).toEqual([]);
   expect(page.server.requests.filter((name) => name.includes("/editor-sessions"))).toEqual([]);
 });

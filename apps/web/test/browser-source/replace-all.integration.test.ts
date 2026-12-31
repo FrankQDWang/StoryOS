@@ -1,0 +1,252 @@
+import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, REPLACE, SEARCH, SWITCH, UNDO, searchMatch } from "./chapter-arrival-harness.ts";
+import { ONE, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
+import { frames } from "./frames.ts";
+import { BLOCK, CHAPTER } from "./scenario.ts";
+import { body, count, eachFrame, end, opens, redo, rests, serverText, start, undo } from "./undo-decision-page.ts";
+
+// 全部替换 of the search (issue 2653). The paragraph `BLOCK` of Chapter A has the open suggestion of `start`.
+useDecisionPage();
+
+const TEXT = "Base\n林舟来了\nThird";
+const CHANGED = "Base\n林晚来了\nThird";
+/** Chapter A has a match in its second paragraph, and Chapter B two matches. The search reads the texts of the Server. */
+const named = (first = "Base") => (server: Server) => {
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: `${first}\n林舟来了\nThird`, blocks: [[BLOCK, first], [SECOND, "林舟来了"],
+    [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
+  server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "林舟和林舟" };
+  const open = (chapterId: string, blockId: string) => chapterId === CHAPTER && blockId === BLOCK && server.lists[CHAPTER] !== undefined;
+  Object.defineProperty(server, "search", { get: () => {
+    const query = server.searchQueries.at(-1)!;
+    return Object.entries(server.texts).flatMap(([id, { blocks, body: text }]) => (blocks ?? [{ manuscript_block_id: BLOCK, text }])
+      .flatMap((block) => [...block.text.matchAll(new RegExp(query, "g"))].map(({ index }) => searchMatch(id, block.manuscript_block_id,
+        index, index + query.length, { before_text: block.text.slice(0, index), after_text: block.text.slice(index + query.length),
+          open_suggestion: open(id, block.manuscript_block_id) }))));
+  } });
+};
+const rows = () => [...document.querySelectorAll("[data-search-text]")].map((row) => row.textContent);
+const status = () => element("[data-search-outcome] p[role=status]")?.textContent;
+const foot = () => element("[data-replace-foot] span")?.textContent;
+const all = () => element<HTMLButtonElement>("[data-replace-all]");
+const field = () => element<HTMLInputElement>('[name="manuscript-replacement"]')!;
+/** Searches 林舟, opens the field, and writes `text` in it. */
+async function writes(workspace: Workspace, text = "林晚") {
+  await searchManuscriptFor(workspace.root, "林舟");
+  await click("[data-replace-open]");
+  if (text !== "") await userEvent.keyboard(text);
+}
+const press = () => userEvent.click(all()!);
+const applied = async (workspace: Workspace, text = CHANGED) => {
+  await expect.poll(() => [body(workspace), serverText(workspace), count(workspace, REPLACE)]).toEqual([text, text, 1]);
+  await rests(workspace);
+};
+
+it("shows the new words at each match before the act, and has its keys", async () => {
+  const workspace = await start(ONE, named("林舟"));
+  await searchManuscriptFor(workspace.root, "没有");
+  expect([status(), element("[data-replace-open]")]).toEqual(["没有找到“没有”", null]);
+  await searchManuscriptFor(workspace.root, "林舟");
+  expect([status(), rows()]).toEqual(["2 章，4 处", ["林舟", "林舟来了", "林舟和林舟", "林舟和林舟"]]);
+  await click("[data-replace-open]");
+  await expect.poll(() => document.activeElement).toBe(field());
+  expect([field().placeholder, element("[data-replace-open]"), all()!.disabled]).toEqual(["替换为", null, false]);
+  await userEvent.keyboard("林舟");
+  // The new words are the old ones.
+  expect(all()!.disabled).toBe(true);
+  await userEvent.keyboard("远{Enter}");
+  // The paragraph with an open suggestion does not change.
+  expect([all()!.disabled, rows()]).toEqual([false, ["林舟", "林舟林舟远来了", "林舟林舟远和林舟", "林舟和林舟林舟远"]]);
+  expect([...document.querySelectorAll("[data-search-text] del, [data-search-text] mark")].slice(0, 3).map((part) => part.localName))
+    .toEqual(["mark", "del", "mark"]);
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(all());
+  await userEvent.click(field());
+  await userEvent.keyboard("{Escape}");
+  expect([field(), element("[data-replace-open]")?.textContent, document.activeElement?.getAttribute("name")])
+    .toEqual([null, "替换", "manuscript-search-query"]);
+  expect([body(workspace), count(workspace, REPLACE)]).toEqual([serverText(workspace), 0]);
+  // The answer is not for the text in the field.
+  await click("[data-replace-open]");
+  workspace.holdPauses();
+  await userEvent.click(element("[name=manuscript-search-query]")!);
+  await userEvent.keyboard("{End}来");
+  expect(all()!.disabled).toBe(true);
+});
+
+it("shows the act at the press, sends the letters before it first, and keeps the letters after it", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  await end(1);
+  await userEvent.keyboard("林舟");
+  server.hold(REPLACE);
+  // Two presses are one act.
+  const button = all()!;
+  button.click();
+  button.click();
+  await expect.poll(() => [body(workspace), foot(), status(), rows()])
+    .toEqual(["Base\n林晚来了林晚\nThird", "已替换 3 处。", "没有找到“林舟”", []]);
+  await expect.poll(() => server.isHeld(REPLACE)).toBe(true);
+  expect(server.requests.filter((name) => name === AUTHOR_EDITS || name === REPLACE)).toEqual([AUTHOR_EDITS, REPLACE]);
+  // A changed paragraph takes no input, and each other one does.
+  await end(1);
+  await userEvent.keyboard("x");
+  await end(2);
+  await userEvent.keyboard("!");
+  await frames(3);
+  expect(body(workspace)).toBe("Base\n林晚来了林晚\nThird!");
+  const shows = eachFrame(() => body(workspace));
+  server.release(REPLACE);
+  await applied(workspace, "Base\n林晚来了林晚\nThird!");
+  expect(shows()).toEqual(["Base\n林晚来了林晚\nThird!"]);
+  expect([server.texts[CHAPTER_B]!.body, workspace.shown().alert]).toEqual(["林晚和林晚", undefined]);
+});
+
+it("changes the letters of a composition that is open at the press", async () => {
+  const workspace = await start(ONE, named());
+  await writes(workspace);
+  await end(1);
+  workspace.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+  await userEvent.keyboard("林舟");
+  all()!.click();
+  await frames(3);
+  expect([body(workspace), count(workspace, REPLACE)]).toEqual(["Base\n林舟来了林舟\nThird", 0]);
+  workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "林舟" }));
+  await applied(workspace, "Base\n林晚来了林晚\nThird");
+});
+
+it("gives the count of the Server when the list does not have each match", async () => {
+  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; });
+  await writes(workspace);
+  await press();
+  await applied(workspace);
+  await expect.poll(foot).toBe("已替换 3 处。");
+});
+
+it.each([["⌘Z", undo], ["撤销", () => click("[data-replace-undo]")]])("takes the whole act back with one %s", async (_name, takesBack) => {
+  const workspace = await start(ONE, named());
+  await writes(workspace);
+  await press();
+  await applied(workspace);
+  await expect.poll(rows).toEqual([]);
+  workspace.server.hold(UNDO);
+  await takesBack();
+  // The manuscript and the matches show it before the answer.
+  await expect.poll(() => [body(workspace), foot(), status()]).toEqual([TEXT, undefined, "2 章，3 处"]);
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [serverText(workspace), workspace.server.texts[CHAPTER_B]!.body, all()?.disabled]).toEqual([TEXT, "林舟和林舟", false]);
+  await rests(workspace);
+  expect([count(workspace, UNDO), workspace.shown().alert, rows().length]).toEqual([1, undefined, 3]);
+});
+
+it("takes the act back before its answer, and ⇧⌘Z gives it again", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  server.hold(REPLACE);
+  await press();
+  await expect.poll(() => body(workspace)).toBe(CHANGED);
+  await undo();
+  await expect.poll(() => body(workspace)).toBe(TEXT);
+  await redo();
+  await expect.poll(() => [body(workspace), foot()]).toEqual([CHANGED, "已替换 3 处。"]);
+  await undo();
+  await expect.poll(() => body(workspace)).toBe(TEXT);
+  const shows = eachFrame(() => body(workspace));
+  server.release(REPLACE);
+  await expect.poll(() => [count(workspace, UNDO), serverText(workspace)]).toEqual([1, TEXT]);
+  await rests(workspace);
+  expect(shows()).toEqual([TEXT]);
+});
+
+it("takes a later letter back before the act, and the foot ends at the letter", async () => {
+  const workspace = await start(ONE, named());
+  await writes(workspace);
+  await press();
+  await applied(workspace);
+  await expect.poll(foot).toBe("已替换 3 处。");
+  await end(1);
+  await userEvent.keyboard("x");
+  await expect.poll(() => [body(workspace), foot()]).toEqual(["Base\n林晚来了x\nThird", undefined]);
+  await undo();
+  await expect.poll(() => [body(workspace), foot()]).toEqual([CHANGED, undefined]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual([TEXT, TEXT]);
+});
+
+it("keeps a paragraph with an open suggestion, and tells the reason", async () => {
+  const workspace = await start(ONE, named("林舟"));
+  await writes(workspace);
+  await press();
+  await applied(workspace, "林舟\n林晚来了\nThird");
+  await expect.poll(() => [status(), rows(), foot(), all()?.disabled, element("[data-replace-kept]")?.textContent])
+    .toEqual(["1 章，1 处", ["林舟"], "已替换 3 处。", true, "这一段有待处理的建议，没有替换。接受或拒绝之后可以再替换。"]);
+  expect(cards()).toHaveLength(1);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [serverText(workspace), foot()]).toEqual(["First new.\n林晚来了\nThird", undefined]);
+});
+
+it("shows no old word in a Chapter that opens during the act, and takes the act back there", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await workspace.copy(CHAPTER_B);
+  await writes(workspace);
+  server.hold(REPLACE);
+  await press();
+  await expect.poll(() => server.isHeld(REPLACE)).toBe(true);
+  await click('[data-search-close]');
+  const shows = eachFrame(() => [workspace.shown().title, body(workspace)]);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await frames(5);
+  expect(count(workspace, SWITCH)).toBe(0);
+  server.release(REPLACE);
+  await workspace.opened("Chapter B");
+  expect(body(workspace)).toBe("林晚和林晚");
+  expect(shows().filter((frame) => String(frame).includes("林舟"))).toEqual([]);
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace)]).toEqual(["林舟和林舟", TEXT]);
+  await opens(workspace, "Chapter A");
+  expect(body(workspace)).toBe(TEXT);
+});
+
+it("shows the earlier text and one sentence when the act gets no answer, and the next press goes", async () => {
+  const workspace = await start(ONE, named());
+  const { server } = workspace;
+  await writes(workspace);
+  server.refuse.add(REPLACE);
+  await press();
+  await expect.poll(() => workspace.shown().alert).toBe("无法替换。");
+  await expect.poll(() => [body(workspace), foot(), rows().length, all()?.disabled, workspace.shown().editable]).toEqual([TEXT, undefined, 3, false, true]);
+  server.refuse.clear();
+  const tries = count(workspace, REPLACE);
+  await press();
+  await expect.poll(() => [body(workspace), serverText(workspace), count(workspace, REPLACE)]).toEqual([CHANGED, CHANGED, tries + 1]);
+  await expect.poll(() => workspace.shown().alert).toBe(undefined);
+});
+
+it("names the Chapter that would be too long, and keeps the list and the two fields", async () => {
+  const workspace = await start(ONE, named());
+  await writes(workspace);
+  workspace.server.tooLarge = CHAPTER_B;
+  await press();
+  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《Chapter B》会超过长度上限。");
+  await expect.poll(() => [body(workspace), foot(), rows().length, field().value, all()?.disabled]).toEqual([TEXT, undefined, 3, "林晚", false]);
+});
+
+it("ends the foot at a new search text and at the close of the search", async () => {
+  const workspace = await start(ONE, named());
+  await writes(workspace);
+  await press();
+  await applied(workspace);
+  await expect.poll(foot).toBe("已替换 3 处。");
+  await searchManuscriptFor(workspace.root, "林晚");
+  expect([foot(), rows().length, count(workspace, SEARCH) > 1]).toEqual([undefined, 3, true]);
+  await click("[data-search-close]");
+  expect([field(), foot()]).toEqual([null, undefined]);
+  expect(workspace.button(CHAPTER_C).textContent).toBe("Chapter C");
+});

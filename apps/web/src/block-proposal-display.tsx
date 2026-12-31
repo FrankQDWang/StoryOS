@@ -18,8 +18,8 @@ import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
-import { type DecisionEntry, type DecisionQueue, isDecision, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
-import { beforeChange, changeOf, type DecidedChange, heldAs } from "./undone-decision.ts";
+import { type DecisionEntry, type DecisionQueue, isDecision, isReplace, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
+import { changeOf, type DecidedChange, heldAs, textWith } from "./undone-decision.ts";
 import { type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
 import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }
@@ -315,8 +315,10 @@ export function BlockProposalDisplay({
   const shownHeld = [...away.filter(({ act }) => act.kind === "accept"), ...notShown].filter(({ accepted }) => accepted === undefined
     || accepted.shownRevisionId === authoritativeRevisionId && accepted.revisionId !== authoritativeRevisionId);
   const accepted = shownHeld.flatMap(heldByAcceptance);
-  const undoneText = undone.reduce<readonly ManuscriptParagraph[]>((shown, change) => beforeChange(shown, change) ?? shown, editorProps.blocks);
-  const heldBlocks = [...accepted, ...undos.length === 0 ? [] : heldAs(editorProps.blocks, undoneText)
+  // 全部替换 shows its text in the same way until its answer.
+  const undoneText = textWith(editorProps.blocks, entries.filter((entry) => isReplace(entry) || isUndo(entry) && undos.includes(entry)),
+    chapterId, histories?.of(chapterId).decisions);
+  const heldBlocks = [...accepted, ...undoneText === editorProps.blocks ? [] : heldAs(editorProps.blocks, undoneText)
     .filter(({ blockId }) => !accepted.some((item) => item.blockId === blockId))];
   /** The text that the page shows. */
   const shownText = undoneText.flatMap((block) => {

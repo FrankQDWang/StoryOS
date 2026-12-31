@@ -455,9 +455,11 @@ response schema ID. The OpenAPI document has the parameters, the request
 schema, and the status codes. This document owns the meaning: the admission,
 the preconditions, the settlement, and the stable errors.
 
-The only browser author-edit ingress is
+The browser author-edit ingress is
 `POST /api/v1/projects/{project_id}/manuscript/author-edits`
-(`applyAuthorEdit`). Core classifies the entire command. A single visible
+(`applyAuthorEdit`). `replaceAllMatches` is the one other command that changes
+the text of the author directly
+([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)). Core classifies the entire command. A single visible
 replacement may settle as a direct typed author outcome; a selected
 multi-match or cross-location replacement remains the same ingress and is
 classified into a Core Proposal. The Web Client never chooses an

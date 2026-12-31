@@ -250,6 +250,7 @@ mod provider_evidence;
 mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
+mod replace_all_matches;
 mod restore_manuscript_object;
 mod selection_references;
 mod set_current_chapter;

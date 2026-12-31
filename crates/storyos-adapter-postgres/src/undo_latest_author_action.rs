@@ -147,6 +147,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
                 | ObservedFrontier::Proposal(_)
                 | ObservedFrontier::AuthorWithdrawal(_)
                 | ObservedFrontier::Rejection(_)
+                | ObservedFrontier::Replacement(_)
                 | ObservedFrontier::Barrier { .. },
             )
             | None => None,
@@ -286,12 +287,15 @@ fn undo_admission(
         Some(ObservedFrontier::Rejection(frontier)) => {
             (Some(frontier.chapter_id.as_str()), Some(expected))
         }
-        Some(ObservedFrontier::Structure(_) | ObservedFrontier::Barrier { .. }) | None => {
-            match session_chapter.as_deref() {
-                Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),
-                Some(_) | None => (None, None),
-            }
-        }
+        Some(
+            ObservedFrontier::Structure(_)
+            | ObservedFrontier::Replacement(_)
+            | ObservedFrontier::Barrier { .. },
+        )
+        | None => match session_chapter.as_deref() {
+            Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),
+            Some(_) | None => (None, None),
+        },
     };
     Admission::ExplicitEditorCommand(EditorAdmission {
         editor_session_id: editor.editor_session_id.as_ref().to_owned(),

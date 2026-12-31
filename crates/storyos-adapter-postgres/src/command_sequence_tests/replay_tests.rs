@@ -33,6 +33,10 @@ use crate::shared_tests::command_sequence_proposal_decision::{
     REJECT_PROPOSAL_OPERATIONS, WITHDRAW_PROPOSAL, move_head_away, pending_proposal,
     reject_proposal_operations, withdraw_proposal, withdrawable_proposal,
 };
+use crate::shared_tests::command_sequence_replace::{
+    NEW_NAME, OLD_NAME, REPLACE_ALL_MATCHES, named_manuscript, replace_all_matches, replacement,
+    write_first_block,
+};
 use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
 use crate::shared_tests::command_sequence_steer_agent_run::{
     STEER_AGENT_RUN, steer_agent_run, steering,
@@ -538,6 +542,22 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         observed.push((RESTORE_MANUSCRIPT_OBJECT.kind, outcome));
     }
 
+    let (scope, chapters, session) = named_manuscript(&store, &admin, /*base*/ 0x2ef0).await;
+    let of_each_chapter = "山".repeat(1024);
+    for (suffix, texts) in [
+        (0x2ef9, (OLD_NAME, NEW_NAME)),
+        (0x2efa, ("没有", "")),
+        (0x2efb, ("山", of_each_chapter.as_str())),
+    ] {
+        if suffix == 0x2efb {
+            let long = "山".repeat(1024);
+            write_first_block(&store, &admin, &scope, &chapters[1], &long).await;
+        }
+        let call = replacement(&store, &scope, &session, suffix, texts).await;
+        let outcome = replayed_outcome(&store, &admin, &call, replace_all_matches).await;
+        observed.push((REPLACE_ALL_MATCHES.kind, outcome));
+    }
+
     // Receipt, Author Action, Activity, Commit, and Snapshot rows of each outcome.
     let structural_applied = ("authoritative_applied", [1, 1, 1, 1, 1]);
     let chapter_selection_applied = ("authoritative_applied", [1, 1, 1, 0, 1]);
@@ -625,6 +645,13 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::RestoreManuscriptObject, structural_applied),
             (CommandKind::RestoreManuscriptObject, no_effect),
             (CommandKind::RestoreManuscriptObject, refused),
+            // The two changed Chapters have one Commit each.
+            (
+                CommandKind::ReplaceAllMatches,
+                ("authoritative_applied", [1, 1, 1, 2, 1])
+            ),
+            (CommandKind::ReplaceAllMatches, no_effect),
+            (CommandKind::ReplaceAllMatches, refused),
         ]
     );
     // The cases have one block of each command of the common list, in its order.

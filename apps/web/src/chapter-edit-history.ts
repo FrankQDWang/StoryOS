@@ -70,6 +70,8 @@ export interface ServerAct {
   readonly leaves?: string | true | undefined;
   /** The Chapter that the undo then opens. */
   readonly opens?: string | undefined;
+  /** 全部替换 (`UndoEntry.ofReplace`). */
+  readonly ofReplace?: boolean | undefined;
   /** The names of a decision (`decisionNames`). */
   readonly decision?: readonly string[] | undefined;
 }
@@ -85,17 +87,30 @@ export class ServerActs {
   #acts: readonly ServerAct[] = [];
   /** The place of the latest press of such an act. */
   begun = 0;
+  #last = 0;
+  readonly #listeners = new Set<() => void>();
+
   /** The place of the latest act of the author, also an input. */
-  last = 0;
+  get last(): number { return this.#last; }
+  set last(place: number) {
+    this.#last = place;
+    for (const listener of [...this.#listeners]) listener();
+  }
+  /** Tells each new `last`. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  };
 
   add(act: ServerAct): void {
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
-  addCommand({ place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
-    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens });
+  addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace" });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
+  at(place: number): ServerAct | undefined { return this.#acts.find((act) => act.place === place); }
 
   /** The acts of the other Chapters than `chapterId`. */
   elsewhere(chapterId: string): ActPlace[] {

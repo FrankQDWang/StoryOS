@@ -1,0 +1,131 @@
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import type { SearchManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type ActEnd, type AuthorQueue, type Entry, isReplace, undosOf } from "./author-queue.ts";
+import type { ServerActs } from "./chapter-edit-history.ts";
+import { composing } from "./composing.ts";
+import { ReplaceSymbol } from "./ui-symbols.tsx";
+import { FootStatus, UndoFoot } from "./undo-foot.tsx";
+
+type Match = SearchManuscriptResponse["items"][number];
+
+/** What the page gives to 全部替换 of the search. */
+export interface ReplaceAll {
+  queue: Pick<AuthorQueue, "snapshot" | "subscribe">;
+  acts: ServerActs;
+  /** A Chapter opens, so the page does not know the text that the press changes. */
+  waits: boolean;
+  /** `began` runs when the act is in the queue. `ended` gets no end for an act that did not start. */
+  press: (search: string, replacement: string, began: () => void, ended: (end: ActEnd | undefined) => void) => void;
+  /** Does one ⌘Z. */
+  undo: (pressed: Element | null) => void;
+}
+
+/** The last 全部替换 of the open search. */
+interface Made {
+  /** The place of its entry, and of the latest act of the author directly after its press. */
+  readonly place: number;
+  readonly since: number;
+  /** The matches of the press. ⌘Z shows them again. */
+  readonly before: readonly Match[];
+  /** The number of the changed matches: at the press of a complete list, and in the answer. */
+  readonly count: number | undefined;
+  /** The search read the matches again after the answer. */
+  readonly read: boolean;
+}
+
+const NONE: readonly Entry[] = [];
+const noChanges = () => () => {};
+
+/**
+ * 替换 in the search of the manuscript (docs/design/ui-standards.md, "Manuscript tree"). `items` are the matches of the answer to
+ * `query`, `complete` tells that the answer has each match, and `readAgain` reads them again.
+ */
+export function useReplaceAll({ replace, items, complete, query, current, readAgain, searchField }: {
+  replace: ReplaceAll | undefined;
+  items: readonly Match[];
+  complete: boolean;
+  query: string | undefined;
+  /** The matches are the answer to the text in the search field. */
+  current: boolean;
+  readAgain: () => Promise<void>;
+  searchField: RefObject<HTMLInputElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [made, setMade] = useState<Made>();
+  const input = useRef<HTMLInputElement>(null);
+  const entries = useSyncExternalStore(replace?.queue.subscribe ?? noChanges, () => replace?.queue.snapshot().entries ?? NONE);
+  const last = useSyncExternalStore(replace?.acts.subscribe ?? noChanges, () => replace?.acts.last);
+  useLayoutEffect(() => { if (open) input.current?.focus(); }, [open]);
+
+  const state = made === undefined ? "none" : undosOf(entries).some(({ ofReplace }) => ofReplace === true) ? "undoing"
+    : entries.some(isReplace) ? "waits" : replace?.acts.at(made.place) !== undefined ? "applied" : "gone";
+  const again = useRef(readAgain);
+  again.current = readAgain;
+  // The act has its answer, or it went back: the list gets the matches of now.
+  useEffect(() => {
+    if (state !== "applied" && state !== "gone") return;
+    void again.current().then(() => {
+      setMade((now) => now?.place !== made?.place ? now : state === "gone" ? undefined : now && { ...now, read: true });
+    });
+  }, [state]);
+
+  const stays = (match: Match) => match.open_suggestion;
+  const shown = made === undefined || state === "applied" && made.read ? items
+    : state === "undoing" || state === "gone" ? made.before : made.before.filter(stays);
+  const onlyKept = complete && shown.length > 0 && shown.every(stays);
+  // A press waits for an open IME composition, and a second press in that time is the same one.
+  const pressed = useRef(false);
+  const press = () => {
+    if (replace === undefined || query === undefined || pressed.current) return;
+    pressed.current = true;
+    const count = complete ? items.filter((match) => !stays(match)).length : undefined;
+    replace.press(query, text, () => {
+      pressed.current = false;
+      setMade({ place: replace.queue.snapshot().entries.at(-1)!.place, since: replace.acts.last, before: items, count, read: false });
+    }, (end) => {
+      pressed.current = false;
+      const effect = end?.kind === "applied" ? end.replaced : undefined;
+      if (effect?.kind === "authoritative_applied") setMade((now) => now && { ...now, count: Number(effect.replaced_count) });
+    });
+  };
+  const footShows = (state === "waits" || state === "applied") && made?.since === last && made?.count !== undefined;
+  const words = footShows ? `已替换 ${made?.count} 处。` : "";
+  return {
+    shown,
+    /** A new search text ends the last 全部替换 for the search. */
+    ends: () => { setMade(undefined); },
+    closes: () => {
+      setMade(undefined);
+      setOpen(false);
+      setText("");
+    },
+    /** The new words of a match, while the field is open. */
+    replacement: (match: Match) => open && !stays(match) ? text : undefined,
+    row: !open || replace === undefined ? null : <div className="tree-top" data-replace-row="">
+      <span className="tree-search-symbol"><ReplaceSymbol /></span>
+      <input ref={input} name="manuscript-replacement" aria-label="替换为" placeholder="替换为" maxLength={1024} value={text}
+        onChange={(event) => { setText(event.currentTarget.value); }}
+        onKeyDown={(event) => {
+          if (composing(event)) return;
+          if (event.key === "Enter") event.preventDefault();
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          setOpen(false);
+          searchField.current?.focus();
+        }} />
+    </div>,
+    control: replace === undefined || shown.length === 0 ? null
+      : open ? <button type="button" className="undo-button" data-replace-all=""
+        disabled={!current || text === query || onlyKept || replace.waits || state !== "none" && state !== "applied"} onClick={press}>全部替换</button>
+        : <button type="button" className="tree-search-replace" data-replace-open="" onClick={() => { setOpen(true); }}>替换</button>,
+    note: !open || !onlyKept ? null : <p data-replace-kept="">
+      {new Set(shown.map((match) => match.manuscript_block_id)).size === 1 ? "这一段" : "这几段"}有待处理的建议，没有替换。接受或拒绝之后可以再替换。</p>,
+    foot: <>
+      {open || footShows ? <FootStatus marks={{ "data-replace-status": "" }}>{words}</FootStatus> : null}
+      {!footShows ? null : <UndoFoot marks={{ "data-replace-foot": "" }} undoMark="data-replace-undo"
+        onUndo={() => { replace?.undo(document.activeElement); }}>{words}</UndoFoot>}
+    </>,
+  };
+}

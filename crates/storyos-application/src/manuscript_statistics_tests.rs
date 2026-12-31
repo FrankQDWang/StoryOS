@@ -63,6 +63,7 @@ fn ready(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchRead {
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-b")),
         chapters,
+        suggested_block_ids: std::collections::HashSet::new(),
     }))
 }
 

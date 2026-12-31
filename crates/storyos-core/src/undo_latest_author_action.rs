@@ -46,6 +46,12 @@ pub enum AuthorUndoFrontierKind {
     },
     /// A command of the manuscript tree.
     ReversibleStructureTransition,
+    /// A replacement of each match in the manuscript.
+    ReversibleReplacement {
+        /// The lineage of the Head of each changed Chapter goes to the Revision that the replacement
+        /// gave. The Undo takes the complete replacement back, or nothing.
+        each_head_restores: bool,
+    },
     /// An edit of a candidate, a Withdrawal of the author, or a Rejection.
     ReversibleProposalAction,
     Barrier,
@@ -119,7 +125,13 @@ pub fn undo_latest_author_action(
                 source_sequence: frontier.sequence,
             })
         }
-        AuthorUndoFrontierKind::ReversibleProposalAction => {
+        AuthorUndoFrontierKind::ReversibleReplacement {
+            each_head_restores: false,
+        } => TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::WrongTargetHead),
+        AuthorUndoFrontierKind::ReversibleReplacement {
+            each_head_restores: true,
+        }
+        | AuthorUndoFrontierKind::ReversibleProposalAction => {
             if command.expected_head_revision_id.is_none() {
                 return TransitionOutcome::Conflicted(
                     UndoLatestAuthorActionConflict::WrongTargetHead,

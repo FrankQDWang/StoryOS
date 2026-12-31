@@ -1,5 +1,5 @@
 import type { HeldBlock } from "./accepted-at-click.ts";
-import type { UndoEntry } from "./author-queue.ts";
+import { type Entry, isReplace, isUndo, type UndoEntry } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 
@@ -45,6 +45,24 @@ export function beforeChange(blocks: Blocks, { text }: DecidedChange): Manuscrip
   }
   return back;
 }
+
+/** The change of `search` to `replacement` in each of `blocks`, apart from the ones that `keeps` names. */
+export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean): NonNullable<DecidedChange["text"]> {
+  const before = blocks.filter((block) => block.text.includes(search) && !keeps(block.manuscript_block_id));
+  return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
+}
+
+/**
+ * The text that the page shows on the text `blocks` of the Chapter `chapterId`: with each 全部替换 with no answer, and without each
+ * change that ⌘Z takes back, in the order of the presses.
+ */
+export const textWith = (blocks: Blocks, entries: readonly Entry[], chapterId: string,
+  decisions: ReadonlyMap<string, DecidedChange> | undefined): Blocks => entries.reduce<Blocks>((shown, entry) => {
+  const { before, after } = isReplace(entry) && entry.act.target === chapterId ? entry.act.text : {};
+  const change = before !== undefined && after !== undefined ? { cards: [], text: { before: after, after: before } }
+    : isUndo(entry) ? changeOf(entry, decisions) : undefined;
+  return change === undefined ? shown : beforeChange(shown, change) ?? shown;
+}, blocks);
 
 /** How the page shows the text `shown` on the document `blocks`: each Block that is another one there. */
 export function heldAs(blocks: Blocks, shown: Blocks): HeldBlock[] {

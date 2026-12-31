@@ -10,9 +10,12 @@ import {
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./composing.ts";
+import { type ReplaceAll, useReplaceAll } from "./replace-all.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
+
+export type { ReplaceAll };
 
 /** The place of a search match in the manuscript. */
 export interface SearchPlace extends ManuscriptPlace {
@@ -32,6 +35,7 @@ type SearchOutcome =
   | { kind: "projection_not_ready" | "unavailable"; query: string };
 
 type Match = SearchManuscriptResponse["items"][number];
+const NO_MATCHES: readonly Match[] = [];
 
 function problemCode(error: unknown): string | undefined {
   if (!(error instanceof StoryOSProtocolError)) return undefined;
@@ -83,6 +87,8 @@ export interface ManuscriptSearch {
   /** The search symbol of the top row. The focus goes back to it when the search closes. */
   toggle: RefObject<HTMLButtonElement | null>;
   field: ReactNode;
+  /** The row of 替换为, below the one of the field. */
+  replaceRow: ReactNode;
   matches: ReactNode;
 }
 
@@ -95,7 +101,7 @@ export interface ManuscriptSearch {
  * the field, or the pointer over the list) after a save, the search reads them again one time.
  */
 export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch, onChapterPointer,
-  timers }: {
+  replace, timers }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -106,6 +112,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   onSelectMatch?: (place: SearchPlace) => void;
   /** The pointer came onto (`inside`) or left a match of the Chapter. */
   onChapterPointer?: (chapterId: string, inside: boolean) => void;
+  /** Absent in a tab that does not edit. */
+  replace?: ReplaceAll | undefined;
   timers?: PageTimers | undefined;
 }): ManuscriptSearch {
   const later = timers?.setTimeoutImpl ?? ((callback: () => void, timeout: number) => setTimeout(callback, timeout));
@@ -174,6 +182,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     latest.current += 1;
     backToToggle.current = true;
     setOpen(false); setText(""); setOutcome(undefined); setActive(undefined);
+    replacing.closes();
   };
   const start = () => {
     if (open) {
@@ -202,8 +211,22 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     backToToggle.current = false;
   }, [open]);
 
+  /** Reads the matches again, with the same highlight and the same scroll place. After a failed read the earlier list stays. */
+  const readAgain = (): Promise<void> => {
+    if (outcome?.kind !== "ready") return Promise.resolve();
+    const mine = ++latest.current;
+    const { query } = outcome;
+    return read(query).then((page) => {
+      if (mine !== latest.current) return;
+      setOutcome({ kind: "ready", query, page, again: true });
+      setActive((key) => keptMatch(page.items, key));
+    }, () => { if (mine === latest.current) stale.current = true; });
+  };
+  const answered = open && outcome?.kind === "ready" ? outcome : undefined;
+  const replacing = useReplaceAll({ replace, items: answered?.page.items ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
+    query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input });
   // The matches in the order of the list: the group of the open Chapter first, then the order of the answer.
-  const items = outcome?.kind === "ready" ? outcome.page.items : [];
+  const items = replacing.shown;
   const order = [...new Set(items.map((item) => item.chapter_id))]
     .sort((left, right) => Number(right === currentChapterId) - Number(left === currentChapterId));
   const groups = order.map((chapterId) => ({ chapterId, matches: items.filter((item) => item.chapter_id === chapterId) }));
@@ -217,13 +240,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const comesBack = () => {
     if (!stale.current || !showsMatches || outcome.kind !== "ready" || outcome.query !== text.trim()
       || timer.current !== undefined) return;
-    const mine = ++latest.current;
-    const { query } = outcome;
-    void read(query).then((page) => {
-      if (mine !== latest.current) return;
-      setOutcome({ kind: "ready", query, page, again: true });
-      setActive((key) => keptMatch(page.items, key));
-    }, () => { if (mine === latest.current) stale.current = true; });
+    void readAgain();
   };
   // A click and a key open a match only when the matches are the answer to the text in the field.
   const choose = (match: Match | undefined) => {
@@ -233,13 +250,13 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       end: Number(match.end), text: outcome.query });
   };
   // A new answer starts at the top of the list, and a later read of the same text moves nothing.
-  const readAgain = outcome?.kind === "ready" && outcome.again === true;
+  const isAgain = outcome?.kind === "ready" && outcome.again === true;
   useLayoutEffect(() => {
-    if (scroller.current !== null && !readAgain) scroller.current.scrollTop = 0;
+    if (scroller.current !== null && !isAgain) scroller.current.scrollTop = 0;
   }, [outcome]);
   const placed = useRef(outcome);
   useLayoutEffect(() => {
-    const moved = readAgain && placed.current !== outcome;
+    const moved = isAgain && placed.current !== outcome;
     placed.current = outcome;
     if (activeIndex >= 0 && !moved) {
       scroller.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
@@ -255,6 +272,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       value={text} onFocus={comesBack}
       onChange={(event) => {
         setText(event.currentTarget.value);
+        replacing.ends();
         if (!(event.nativeEvent as InputEvent).isComposing) schedule(event.currentTarget.value);
       }}
       // A composition stops the pause, and its end starts it again.
@@ -294,12 +312,13 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
         "data-search-watermark": outcome.page.projection_watermark,
         "data-search-snapshot-id": outcome.page.source_snapshot.snapshot_id, "data-search-count": String(items.length),
       } : {})}>
-      <p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
+      <div className="tree-search-count"><p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
         : outcome.kind === "unavailable" ? "无法搜索稿件。"
         : items.length === 0 ? `没有找到“${outcome.query}”`
         // A bounded answer has a part of the matches, so its count is a lower limit, and it counts no Chapters.
         : outcome.kind === "ready" && outcome.page.completeness === "truncated" ? `至少 ${items.length} 处`
-        : `${groups.length} 章，${items.length} 处`}</p>
+        : `${groups.length} 章，${items.length} 处`}</p>{replacing.control}</div>
+      {replacing.note}
       {rows.length === 0 ? null : <div id={MATCHES_ID} role="listbox" aria-label="搜索结果">
         {groups.map((group) => <div key={group.chapterId} role="group"
           aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>
@@ -310,20 +329,21 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
           </div>
           {group.matches.map((match) => {
             const index = rows.indexOf(match);
-            return <MatchRow key={matchKey(match)} match={match} query={outcome.query} index={index}
+            return <MatchRow key={matchKey(match)} match={match} query={outcome.query} replacement={replacing.replacement(match)} index={index}
               active={index === activeIndex} onChoose={() => choose(match)}
               onPointer={(inside) => { onChapterPointer?.(match.chapter_id, inside); }} />;
           })}
         </div>)}
       </div>}
     </section>
+    {replacing.foot}
   </div>;
 
-  return { open, showsMatches, start, toggle, field, matches };
+  return { open, showsMatches, start, toggle, field, replaceRow: replacing.row, matches };
 }
 
-function MatchRow({ match, query, index, active, onChoose, onPointer }: {
-  match: Match; query: string; index: number; active: boolean; onChoose: () => void; onPointer: (inside: boolean) => void;
+function MatchRow({ match, query, replacement, index, active, onChoose, onPointer }: {
+  match: Match; query: string; replacement: string | undefined; index: number; active: boolean; onChoose: () => void; onPointer: (inside: boolean) => void;
 }) {
   const letters = [...match.before_text];
   const before = { text: letters.slice(-BEFORE_SHOWN).join(""),
@@ -335,7 +355,8 @@ function MatchRow({ match, query, index, active, onChoose, onPointer }: {
     onPointerEnter={() => onPointer(true)} onPointerLeave={() => onPointer(false)}
     onMouseDown={(event) => event.preventDefault()} onClick={onChoose}>
     <span data-search-text="">
-      {before.cut ? "…" : ""}{before.text}<mark>{query}</mark>{match.after_text}
+      {before.cut ? "…" : ""}{before.text}{replacement === undefined ? <mark>{query}</mark>
+        : <><del>{query}</del>{replacement === "" ? null : <mark>{replacement}</mark>}</>}{match.after_text}
       {match.after_truncated ? "…" : ""}
     </span>
   </div>;
