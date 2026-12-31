@@ -173,6 +173,16 @@ export const ConversationSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" {...line} />
 </svg>;
 
+/** Two arrows that point out: 专注模式. */
+export const FocusModeSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M9.6 2.7h3.7v3.7M13.3 2.7 9.4 6.6M6.4 13.3H2.7V9.6M2.7 13.3l3.9-3.9" {...line} />
+</svg>;
+
+/** Two arrows that point in: 退出专注模式. */
+export const LeaveFocusModeSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M9.4 2.9v3.7h3.7M9.4 6.6l3.9-3.9M6.6 13.1V9.4H2.9M6.6 9.4l-3.9 3.9" {...line} />
+</svg>;
+
 /** ⋯: the menu of a row. It has three points and no line. */
 export const MoreSymbol = () => <svg {...symbol} width="16" height="16" fill="currentColor">
   <circle cx="3.5" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.5" cy="8" r="1.1" />

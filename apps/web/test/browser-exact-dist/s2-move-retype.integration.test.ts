@@ -179,7 +179,7 @@ async function chooseFromHandle(root: Element, realm: Window & typeof globalThis
 }
 
 /**
- * A paragraph menu in the Chapter: `step` chooses a row, waits for the save, reads the stored Blocks, presses Undo, and
+ * The card of a paragraph in the Chapter: `step` presses a control, waits for the save, reads the stored Blocks, presses Undo, and
  * reads them again. `local` is true when the editor shows the stored Blocks, so the local path gives the same Blocks as
  * the Server.
  */
@@ -219,7 +219,7 @@ function paragraphMenu(frame: HTMLIFrameElement, projectId: string, chapterId: s
   };
 }
 
-it("does each row of the paragraph menu as one Author Edit, and one Undo takes it back", async () => {
+it("does each control of the card of a paragraph as one Author Edit, and one Undo takes it back", async () => {
   const { frame, projectId, chapterId } = await openChapterEditor(
     "StoryOS exact-dist paragraph menu",
     "Paragraph Menu Novel",
@@ -238,7 +238,7 @@ it("does each row of the paragraph menu as one Author Edit, and one Undo takes i
   await menu.begin();
   const undone = ["0:heading:标题", "1:paragraph:乙", "2:paragraph:丙"];
   expect({
-    retype: await menu.step(1, "retype"),
+    retype: await menu.step(1, "heading"),
     down: await menu.step(1, "down"),
     deleteMiddle: await menu.step(1, "delete"),
     deleteFirst: await menu.step(0, "delete"),

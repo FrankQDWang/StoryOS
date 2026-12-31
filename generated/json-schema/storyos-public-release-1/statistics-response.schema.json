@@ -147,6 +147,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "character_count_at_start_of_day": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "completeness": {
       "$ref": "#/$defs/ManuscriptStatisticsCompleteness"
     },

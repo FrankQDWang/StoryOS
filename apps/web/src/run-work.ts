@@ -10,7 +10,7 @@ export type WorkStep =
   | { kind: "tool_use"; key: string; use: ToolUseInspect }
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
-/** A Work Note of the model before the step of its call (ADR 0144). */
+/** A Work Note of the model before the step of its call (ADR 0172). */
 export type WorkNote = { kind: "note"; key: string; text: string };
 
 /**
@@ -21,7 +21,7 @@ export type WorkNote = { kind: "note"; key: string; text: string };
 export type WorkGroup = { key: string; keys: string[]; steps: WorkStep[]; items: (WorkStep | WorkNote)[] };
 
 /** A part of the work of a Run: a group of steps, a Steering Input at its place, or a Work Note while the Run works. */
-type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
+export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
   | { kind: "note"; note: WorkNote };
 
 /** The state words of a Subrun entry. */
@@ -109,6 +109,12 @@ function works(step: WorkStep): boolean {
 /** The newest step of `group` that works, or `undefined`. */
 export function workingStep(group: WorkGroup): WorkStep | undefined {
   return [...group.steps].reverse().find(works);
+}
+
+/** The newest step of `run` that works, or `undefined`. A step of a kind that this client does not know is no step. */
+export function newestWorkingStep(run: ShownRun): WorkStep | undefined {
+  return timelineParts(run, (name) => name).reverse()
+    .find((part): part is WorkStep => part.kind !== "input" && part.kind !== "note" && works(part));
 }
 
 /** A step of the Run Timeline, a Work Note, or a Steering Input. */

@@ -125,8 +125,8 @@ it("gives each paragraph and each Proposal candidate a first-line indent of two 
         gap: look(editor.querySelector(".block-proposal")!).gap },
     }).toEqual({
       heading: "0px",
-      paragraphs: [{ indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` },
-        { indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` }],
+      paragraphs: [{ indent: `${2 * fontSize}px`, gap: `${.3 * fontSize}px` },
+        { indent: `${2 * fontSize}px`, gap: `${.3 * fontSize}px` }],
       candidate: { indent: `${2 * fontSize}px each-line`, gap: `${lineHeight / 2}px` },
     });
   });
@@ -215,7 +215,7 @@ async function dropWithSelection(editor: HTMLElement, clientY: number, left = 12
 it("puts a drop in the gap after a block at the end of that block, and replaces no selected text", async () => {
   const { editor } = await showEditor(paragraphs("第一段。", "第二段。", "第三段。"));
   const second = editor.querySelectorAll(":scope > p")[1]!.getBoundingClientRect();
-  const shown = await dropWithSelection(editor, second.bottom + 8);
+  const shown = await dropWithSelection(editor, second.bottom + 2);
   await expect.poll(shown).toEqual(["第一段。", "第二段。雨", "第三段。"]);
 });
 

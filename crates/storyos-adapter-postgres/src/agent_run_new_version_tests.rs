@@ -703,12 +703,12 @@ async fn a_block_does_not_join_a_suggestion_that_no_reference_names() {
     );
 }
 
-/// The author edits the Chapter during a call that grows one Proposal and changes a suggestion of
-/// another one. The growth does not apply: the joined Block says that the Chapter changed, and the
+/// The author edits the joined Block during a call that grows one Proposal and changes a suggestion
+/// of another one. The growth does not apply: the joined Block says that it changed, and the
 /// suggestion that nobody changed says that its group was refused. The other suggestion changes.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_growth_that_the_chapter_head_refuses_gives_each_block_its_own_reason() {
+async fn a_growth_that_a_changed_block_refuses_gives_each_block_its_own_reason() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut fixture = Fixture::chapter(&store, &admin, 0x027, TOOL_LOOP).await;
@@ -719,7 +719,7 @@ async fn a_growth_that_the_chapter_head_refuses_gives_each_block_its_own_reason(
     let message = change(&fixture, "propose_block", &[1, 2, 3]);
     let run_id = fixture.admit(&store, 3, &message, references).await;
     let primitive = AuthorEditPrimitive::ReplaceBlockSelection {
-        manuscript_block_id: fixture.block(0).to_owned(),
+        manuscript_block_id: fixture.block(2).to_owned(),
         from: 0,
         to: 0,
         text: "Soon, ".to_owned(),

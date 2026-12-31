@@ -278,7 +278,7 @@ it.each([
   await send("Help.");
   // The message left the input: it waits.
   await expect.poll(() => message().value).toBe("");
-  const waiting = { runs: workspace.server.runRequests.length, send: document.querySelector("button.send-button") };
+  const waiting = { runs: workspace.server.runRequests.length, send: document.querySelector("button.send-button:not(:disabled)") };
   give(saved(answer));
   if (answer === "applied") await expect.poll(() => workspace.server.runRequests.length).toBe(1);
   else await expect.poll(() => message().value).toBe(left);

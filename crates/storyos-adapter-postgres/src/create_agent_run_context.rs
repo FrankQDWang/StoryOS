@@ -7,6 +7,7 @@ use storyos_core::{
 use super::agent_run_database_error;
 use super::earlier_turns::{self, TurnsBefore};
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
+use crate::passage_collection;
 
 pub(crate) struct PassageContextInput<'a> {
     pub project_scope: &'a ProjectScope,
@@ -23,6 +24,8 @@ pub(crate) struct PassageContextInput<'a> {
     pub memory_revision: Option<u64>,
     /// The resolved ToolCalls of a `tool_result_continuation`, in item order.
     pub tool_results: Option<&'a [storyos_core::ToolResultCandidate<'a>]>,
+    /// The Chapters that the results of the Run show, oldest first.
+    pub shown_chapters: &'a [storyos_core::ShownChapter],
     pub run_facts: RunFacts<'a>,
 }
 
@@ -101,11 +104,25 @@ pub(crate) async fn assemble(
         instruction: InstructionBindingInput::Absent,
         destination_identity: destination_identity.to_owned(),
     };
+    // The open Chapter with each of its open Blocks. The named paragraphs are context (ADR 0117).
+    let current = (source.chapter_revision_id.clone()).map(|revision_id| {
+        storyos_core::PassageContextTarget {
+            chapter_id: source.chapter_id.clone(),
+            base_authoritative_revision_id: revision_id,
+            manuscript_block_ids: source.proposal_target_block_ids.clone().unwrap_or_default(),
+        }
+    });
     let record = if let Some(references) = command.selection_references {
         crate::selection_references::assemble(client, scope, working, &source, references).await?
     } else {
-        match &command.passage_targets {
-            Some(targets) => crate::passage_collection::assemble(working, &source, targets),
+        match command.passage_targets {
+            Some(targets) => match (&command.run_facts, current) {
+                (RunFacts::Stored, Some(current)) => {
+                    let targets = passage_collection::follow_heads(working, current, targets);
+                    passage_collection::assemble(working, &source, &targets)
+                }
+                _ => passage_collection::assemble(working, &source, targets),
+            },
             None => match storyos_core::parse_ordinary_passage_request(command.author_message) {
                 None => assemble_current_passage_context(&source),
                 Some(request) => {
@@ -116,18 +133,8 @@ pub(crate) async fn assemble(
                             &references,
                         )
                     });
-                    // The named paragraphs are context: the targets keep each open Block of the
-                    // Current Chapter (ADR 0117).
-                    let targets = targets.map(|named| match &source.chapter_revision_id {
-                        Some(revision_id) => storyos_core::with_current_chapter(
-                            storyos_core::PassageContextTarget {
-                                chapter_id: source.chapter_id.clone(),
-                                base_authoritative_revision_id: revision_id.clone(),
-                                manuscript_block_ids: (source.proposal_target_block_ids.clone())
-                                    .unwrap_or_default(),
-                            },
-                            named,
-                        ),
+                    let targets = targets.map(|named| match current {
+                        Some(current) => storyos_core::with_current_chapter(current, named),
                         None => named,
                     });
                     // A request that does not resolve keeps the Current Chapter as its working
@@ -135,7 +142,7 @@ pub(crate) async fn assemble(
                     // reads the message and decides what to change.
                     let (mut record, resolution) = match targets {
                         Some(targets) => (
-                            crate::passage_collection::assemble(working, &source, &targets),
+                            passage_collection::assemble(working, &source, &targets),
                             storyos_core::OrdinaryPassageResolution::Resolved,
                         ),
                         None => (
@@ -218,6 +225,14 @@ pub(crate) async fn assemble(
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
+    record.operation_requirement.changed_chapters = crate::open_blocks::changed_chapters(
+        client,
+        scope,
+        working,
+        &record,
+        command.shown_chapters,
+    )
+    .await?;
     Ok(record)
 }
 

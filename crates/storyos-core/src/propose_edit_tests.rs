@@ -296,7 +296,6 @@ fn a_replacement_and_an_edit_of_one_run_have_one_screen() {
             registration_revision: crate::HOST_TOOL_REGISTRATION.revision.to_owned(),
             spec_revision: spec.revision.to_owned(),
             intake: spec.intake(arguments).unwrap(),
-            work_note: None,
         })
     };
     let edit = |id| call(id, &crate::PROPOSE_EDIT_TOOL_SPEC, &edit);

@@ -30,7 +30,7 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
   const { changes, memory } = acts;
   const kept = memory.failures.get(target);
   const failure = kept?.above === true && shownAbove || above !== undefined && kept?.above !== true ? undefined : kept;
-  // The open field, with the text that it starts with when the view before this one had it.
+  // The open field, with the text that it starts with when that is not the title.
   const [begun, setBegun] = useState<{ typed?: string } | undefined>(above?.typed === undefined ? undefined : { typed: above.typed });
   const editing = begun !== undefined || failure?.title !== undefined;
   const focus = useTitleField(editing, focusText);
@@ -70,7 +70,8 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
   return { editing, form, failure, submit,
     /** Closes a field of the author, and keeps a title that a failed rename gave back. */
     leaves: () => { setBegun(undefined); },
-    begin: () => { memory.fail(target, undefined); setBegun({}); } };
+    /** `typed` is the text that the field starts with in the place of the title. */
+    begin: (typed?: string) => { memory.fail(target, undefined); setBegun(typed === undefined ? {} : { typed }); } };
 }
 
 /** A paste with a line feed goes in as one line, as in a field of one line, and it is one step of the undo of the field. */

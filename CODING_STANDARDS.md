@@ -56,6 +56,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - A change to Agent Loop behavior, tool execution, authorization, recovery, or other user-visible Agent semantics requires integration tests at the public boundary.
 - Compare the equality of entire objects in preference to fields one by one.
 - Test observable behavior. Do not add tests that copy literals, mappings, obvious control flow, implementation details, or statically defined values.
+- A change of only the look (a size, an alignment, a space, a colour) gets no test.
 - Add a test for a removed feature only when the absence is itself a contract.
 - Use deterministic coordination or controlled scheduling for concurrent work. Use a sleep only when no deterministic wait is available.
 - Use existing test helpers when they make a test shorter and easier to read.

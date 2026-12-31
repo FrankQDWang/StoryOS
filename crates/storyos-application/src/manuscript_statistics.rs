@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use storyos_core::{STATISTICS_COUNTING_PROFILE, count_stored_texts};
 
 use crate::{
@@ -14,6 +16,8 @@ pub const MANUSCRIPT_STATISTICS_LIMIT_PROFILE_REVISION: &str = "storyos.foundati
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptStatisticsRequest {
     pub required_watermark: Option<u64>,
+    /// The start of the day of the author, in milliseconds from 1970-01-01T00:00:00Z.
+    pub start_of_day: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,6 +45,8 @@ pub struct ManuscriptStatisticsPage {
     pub lag: u64,
     pub current_chapter: Option<ChapterStatistics>,
     pub manuscript: ManuscriptTotals,
+    /// The characters of the manuscript at the start of the day, for a request that names one.
+    pub character_count_at_start_of_day: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,7 +67,12 @@ pub async fn get_manuscript_statistics(
     request: &ManuscriptStatisticsRequest,
 ) -> Result<GetManuscriptStatistics, ProjectReadError> {
     match reader
-        .read_search_facts(scope, ManuscriptSearchFactExtent::AllChapterTexts)
+        .read_search_facts(
+            scope,
+            ManuscriptSearchFactExtent::AllChapterTexts {
+                since: request.start_of_day,
+            },
+        )
         .await?
     {
         ManuscriptSearchRead::Missing => Ok(GetManuscriptStatistics::Missing),
@@ -89,6 +100,15 @@ fn evaluate_statistics(
         word_count: 0,
         character_count: 0,
     };
+    // A Chapter with no change has the count of now, and each other one has the count of its earlier text.
+    let changed: HashSet<&str> = (facts.changed_chapters.iter())
+        .map(|chapter| chapter.chapter_id.as_ref())
+        .collect();
+    let mut at_start_of_day = (facts.changed_chapters.iter())
+        .map(|chapter| {
+            count_stored_texts(chapter.texts_before.iter().map(String::as_str)).character_count
+        })
+        .fold(0_u64, u64::saturating_add);
     let mut current_chapter = None;
     for chapter in &facts.chapters {
         let counted = count_stored_texts(chapter.blocks.iter().map(|block| block.text.as_str()));
@@ -97,6 +117,9 @@ fn evaluate_statistics(
         manuscript.character_count = manuscript
             .character_count
             .saturating_add(counted.character_count);
+        if !changed.contains(chapter.chapter_id.as_ref()) {
+            at_start_of_day = at_start_of_day.saturating_add(counted.character_count);
+        }
         if facts.current_chapter_id.as_ref() == Some(&chapter.chapter_id) {
             current_chapter = Some(ChapterStatistics {
                 chapter_id: chapter.chapter_id.clone(),
@@ -115,6 +138,7 @@ fn evaluate_statistics(
         lag: 0,
         current_chapter,
         manuscript,
+        character_count_at_start_of_day: request.start_of_day.map(|_| at_start_of_day),
     })
 }
 

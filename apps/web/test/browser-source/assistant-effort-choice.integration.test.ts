@@ -167,20 +167,19 @@ it("opens the menu above the model button with the model and each effort of the 
   const opened = panel.view();
   const composer = panel.host.querySelector("form.composer")!.getBoundingClientRect();
   const button = panel.button()!.getBoundingClientRect();
-  const actions = panel.host.querySelector(".composer-actions")!.getBoundingClientRect();
+  const send = panel.host.querySelector(".composer .send-button")!.getBoundingClientRect();
   const menu = panel.menu()!.getBoundingClientRect();
   const headings = [...panel.menu()!.querySelectorAll(".menu-heading")].map((heading) => heading.textContent);
   await userEvent.click(panel.menu()!.querySelector<HTMLElement>('[data-effort-option="low"]')!);
 
   expect({ closed, opened, headings, place: { width: menu.width, right: menu.right - composer.right,
-    gap: button.top - menu.bottom, beside: actions.left - button.right }, selected: panel.view() }).toEqual({
+    gap: button.top - menu.bottom, beside: send.left - button.right }, selected: panel.view() }).toEqual({
     closed: { button: "豆包 Seed 2.1 Pro 中", menu: false, skillList: false, lines: [] },
     opened: { button: "豆包 Seed 2.1 Pro 中", menu: true, skillList: false,
       lines: ["豆包 Seed 2.1 Pro ✓", "关闭 最快", "低 较快", "中 默认 ✓", "高 想得更久", "xhigh"] },
     headings: ["模型", "思考强度"],
-    // The model button is at the right end of the bottom row. The field is empty, so the place of the send button
-    // after it is empty.
-    place: { width: 232, right: -8, gap: 6, beside: 0 },
+    // The model button is beside the send button at the right end of the bottom row.
+    place: { width: 232, right: -8, gap: 6, beside: 8 },
     selected: { button: "豆包 Seed 2.1 Pro 低", menu: false, skillList: false, lines: [] },
   });
 });
@@ -341,32 +340,6 @@ const CURRENT: ProjectAssistanceModel = { ...MODEL, reasoning_efforts: ["low", "
 const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
 const statusLine = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.host.querySelector("[role=status]")?.textContent;
 const sendShown = (panel: Awaited<ReturnType<typeof openPanel>>) => authorCanSend(panel.host);
-
-it("keeps the model button in its place from the click on the arrow until the AgentRun ends", async () => {
-  const panel = await openPanel({ model: MODEL }, { holdCreate: true });
-  const actions = panel.host.querySelector(".composer-actions")!;
-  const control = () => panel.host.querySelector(".composer-actions button")?.getAttribute("aria-label") ?? null;
-  await userEvent.type(panel.field(), "Help.");
-  await expect.poll(control).toBe("发送");
-  const changes: (string | null)[] = [];
-  const watcher = new MutationObserver(() => changes.push(actions.getAttribute("data-open")));
-  watcher.observe(actions, { attributes: true, attributeFilter: ["data-open"] });
-  await userEvent.click(panel.host.querySelector("button.send-button")!);
-  await expect.poll(() => panel.creates.length).toBe(1);
-  const sending = control();
-  panel.releaseCreate();
-  await expect.poll(() => panel.watch.open).toBe(1);
-  await act(async () => {
-    panel.watch.last.send({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
-      status: "cancelled" });
-    panel.watch.last.end();
-  });
-  await expect.poll(() => actions.getAttribute("data-open")).toBe("false");
-  watcher.disconnect();
-
-  // The place closes one time, at the end of the work.
-  expect({ sending, changes }).toEqual({ sending: "停止", changes: ["false"] });
-});
 
 it("shows the current model after the Server refuses an effort that it does not list, and the next send sends an effort"
   + " that it lists", async () => {

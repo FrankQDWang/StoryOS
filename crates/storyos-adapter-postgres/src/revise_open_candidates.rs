@@ -13,6 +13,7 @@ use storyos_core::{
 };
 use uuid::Uuid;
 
+use crate::admitted_proposal_target::{check_open, load_current_chapter};
 use crate::agent_run_work::complete_unavailable;
 use crate::command_sequence::one_row;
 use crate::open_candidates::open_candidate_condition;
@@ -20,6 +21,9 @@ use crate::statement_cache::Client;
 
 /// One changed Operation: its change, and the suggestion that the model read.
 pub(crate) type Revision<'a> = (&'a ProseChangeCandidate, &'a OpenCandidate);
+
+/// One joined Block: its change, and the text of the Block that the model read.
+pub(crate) type Joined<'a> = (&'a ProseChangeCandidate, &'a str);
 
 /// The head Revision of a Proposal, as the parent of a new one.
 #[derive(Debug)]
@@ -44,7 +48,7 @@ pub(crate) async fn apply(
     client: &Client,
     claim: &ClaimedAgentRun,
     changes: &[Revision<'_>],
-    joined: &[&ProseChangeCandidate],
+    joined: &[Joined<'_>],
 ) -> Result<(Vec<ProseChangeLocationInspect>, Vec<ReplacedState>), CompleteAgentRunError> {
     let locked = lock(client, claim, changes[0].1).await?;
     let mut facts: Vec<ProposalChange<'_>> = (changes.iter())
@@ -55,10 +59,15 @@ pub(crate) async fn apply(
                 .map(|(_, state)| state.candidate_text.as_str()),
         })
         .collect();
-    let base = (locked.as_ref()).map(|locked| locked.head.base_revision_id.as_str());
-    for change in joined {
-        let checked = crate::grow_block_proposal::check_joined(client, claim, base, change).await?;
-        facts.push(ProposalChange::Joined(checked));
+    if let Some((first, _)) = joined.first() {
+        let block_ids: Vec<&str> = (joined.iter())
+            .map(|(change, _)| change.manuscript_block_id.as_str())
+            .collect();
+        let current = load_current_chapter(client, claim, &first.chapter_id, &block_ids).await?;
+        facts.extend(joined.iter().map(|(change, read_text)| {
+            let block_id = &change.manuscript_block_id;
+            ProposalChange::Joined(check_open(current.as_ref(), block_id, read_text))
+        }));
     }
     let refusals = storyos_core::proposal_change_refusals(&facts);
     let (revised, grown) = refusals.split_at(changes.len());
@@ -74,7 +83,7 @@ pub(crate) async fn apply(
             persist(client, claim, proposal_id, locked, &current).await?;
         let joined: Vec<&ProseChangeCandidate> = (joined.iter().zip(grown))
             .filter(|(_, refusal)| refusal.is_none())
-            .map(|(change, _)| *change)
+            .map(|((change, _), _)| *change)
             .collect();
         let joined_ids =
             crate::grow_block_proposal::join(client, claim, proposal_id, &joined).await?;
@@ -105,7 +114,8 @@ pub(crate) async fn apply(
             (change.manuscript_block_id.as_str(), outcome)
         }));
     }
-    let all = (changes.iter().map(|(change, _)| *change)).chain(joined.iter().copied());
+    let all =
+        (changes.iter().map(|(change, _)| *change)).chain(joined.iter().map(|(change, _)| *change));
     let locations = all
         .zip(&refusals)
         .map(|(change, refusal)| {

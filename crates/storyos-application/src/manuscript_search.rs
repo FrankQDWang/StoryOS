@@ -20,11 +20,13 @@ pub enum ManuscriptSearchSelection {
 ///
 /// `CurrentChapter` loads at most the current Chapter of the scoped Project.
 /// `AllChapters` loads every live Chapter. The two load the open suggestions also.
-/// `AllChapterTexts` loads every live Chapter and no open suggestion.
+/// `AllChapterTexts` loads every live Chapter and no open suggestion. With `since`, an instant in
+/// milliseconds from 1970-01-01T00:00:00Z, it also loads the texts of that instant of each Chapter
+/// that changed after it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ManuscriptSearchFactExtent {
     AllChapters,
-    AllChapterTexts,
+    AllChapterTexts { since: Option<u64> },
     CurrentChapter,
 }
 
@@ -63,6 +65,17 @@ pub struct ManuscriptSearchFacts {
     pub chapters: Vec<ManuscriptSearchChapterFact>,
     /// The Blocks of the Project that have an open suggestion, when the extent loads them.
     pub suggested_block_ids: HashSet<String>,
+    /// The Chapters that changed after the instant of the extent, when it has one.
+    pub changed_chapters: Vec<ChangedChapterFact>,
+}
+
+/// A Chapter that an Authoritative Commit after an instant created, deleted, restored, or gave a new
+/// text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChangedChapterFact {
+    pub chapter_id: ChapterId,
+    /// The Block texts at the instant. A Chapter that was not in the manuscript then has none.
+    pub texts_before: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

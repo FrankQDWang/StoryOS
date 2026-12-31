@@ -23,7 +23,7 @@ import { composing } from "./composing.ts";
 import { readMessageDraft, writeMessageDraft } from "./message-draft.ts";
 import { useNewestState } from "./newest-state.ts";
 import { useSkillPicker } from "./skill-picker.tsx";
-import { shownSkillName } from "./skill-selection.ts";
+import { shownSkillName, skillNamesText } from "./skill-selection.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
@@ -64,11 +64,12 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
 /**
- * The text and the references of a send: of the composer, or of the card of selected text (`card`). A send of the card
- * does not change the draft of the composer, and only the `keys` that it added to the draft are its own. `read` gives
- * the keys of all its references in the draft.
+ * The text and the references of a send: of the composer, or of the card of selected text (`card`). `draft` is the text
+ * that comes back into the field when the message does not go. A send of the card does not change the draft of the
+ * composer, and only the `keys` that it added to the draft are its own. `read` gives the keys of all its references in
+ * the draft.
  */
-type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
+type SendSource = { text: string; draft: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 /** The text of a stored card message goes into the field, so it is a message of the composer from now on. */
 function cardToField(scope: ProjectScope) {
@@ -78,7 +79,7 @@ function cardToField(scope: ProjectScope) {
   saveRunControl(own);
 }
 
-export function AssistantComposer({ context, available, sending, stopping = false, starting = false, current, run, skills, model,
+export function AssistantComposer({ context, available, sending, stopping = false, current, run, skills, model,
   chosen, regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onStopSend, onHold, onRunControl, onControlHeld, onStopRun,
   onStopsGoOn, onStatus, onNoConnection, onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
@@ -92,8 +93,6 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   sending: boolean;
   /** `RequestSnapshot.stopping`: a message waits for the end of the stopped Run, and it is no steering input. */
   stopping?: boolean;
-  /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
-  starting?: boolean;
   current?: ConversationSelection | undefined;
   /** The Run of the current turn of the record. */
   run?: RecordRun | undefined;
@@ -168,9 +167,8 @@ export function AssistantComposer({ context, available, sending, stopping = fals
   const active = known && !settledRun(run) && !stopping;
   // The next message can go: the page has the Run before it, or it starts a new Conversation.
   const hasPlace = known || current === undefined || current.conversationChoice === "new";
-  const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
-  // text. The send button does not show during the wait.
+  // text. The author cannot send during the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The keys of the references that a send took. Their chips do not show, and they stay in the stored draft until the
   // admission, so a reload shows them again.
@@ -211,18 +209,18 @@ export function AssistantComposer({ context, available, sending, stopping = fals
     : free && (context.canSubmit || canWait) && context.chapterId !== undefined && hasPlace
       && waiting === undefined;
   const canSend = canSendWith(draftReferences.length);
-  // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
-  // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
+  // The text that a send of the field gives. With no text of the author, a Skill says what to do, and its name is the
+  // text. A steering input has no Skill, so it needs a text.
+  const ownText = message.trim();
+  const sentText = ownText || (active ? "" : skillNamesText(picker.selected.map((skill) => skill.name), skills));
+  // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the message has
+  // a text and the author can send, else the stop square while an AgentRun works or is paused, else the disabled arrow.
   // A steering input with no answer hides no stop.
   const steering = busy === "guidance" || pending?.kind === "guidance";
   const stops = onStopSend !== undefined || pending?.kind === "guidance"
     || (active && (free || (steering && available && !sending)));
-  const control = hasText && canSend ? "send" : stops ? "stop" : undefined;
-  // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
-  // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
-  const open = control !== undefined || starting || busy !== undefined || pending !== undefined || waiting !== undefined
-    || active || stopping;
-  // The button that goes gives its focus to the message field.
+  const sendable = sentText.length > 0 && canSend && !readOnly;
+  // A button that goes, or that ends to take a press, gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
   }, []);
@@ -403,7 +401,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
     if ("regenerate" in back) return;
     // While a message of a card waits for its resend, the record takes no other message.
     if (context !== undefined) cardToField(context.scope);
-    setMessage((now) => now.length === 0 ? back.draft : `${back.draft}\n${now}`);
+    setMessage((now) => [back.draft, now].filter((text) => text.length > 0).join("\n"));
     setHiddenKeys([]);
     if (back.skills.length > 0) picker.restore(back.skills);
   };
@@ -487,7 +485,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
     for (const skill of [...returned, ...draft?.waiting?.skills ?? [], ...draft?.field.skills ?? []]) picker.add(skill);
     setMessage((now) => [...back, draft?.field.text ?? now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (texts.length > 0) authorEdit();
-    if ([...back, ...texts].some((text) => text.length > 0)) onReveal?.();
+    if (returned.length > 0 || [...back, ...texts].some((text) => text.length > 0)) onReveal?.();
   }, [keptTexts, context?.scope.owner_user_id, context?.scope.project_id]);
   useLayoutEffect(keepDraft, [message, picker.selected, hiddenKeys]);
   // The newest values, also when React did not commit them.
@@ -513,12 +511,13 @@ export function AssistantComposer({ context, available, sending, stopping = fals
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
   // of the card has no Skills. Gives true when the send started.
-  const submit = ({ text, references, read, card }: SendSource = { text: message,
+  const submit = ({ text, draft: draftText, references, read, card }: SendSource = { text: sentText,
+    draft: ownText === "" ? "" : message,
     references: sentReferences(draftReferences), read: draftReferences.map((entry) => entry.key), card: false },
   ): boolean => {
-    if (readOnly || !canSendWith(references.references.length) || text.trim().length === 0 || context === undefined) return false;
+    if (readOnly || !canSendWith(references.references.length) || text.length === 0 || context === undefined) return false;
     if (active) {
-      if (!startControl(freezeRunControl(context, run, { kind: "guidance", text: text.trim(), ...references, card,
+      if (!startControl(freezeRunControl(context, run, { kind: "guidance", text, ...references, card,
         read: [...read] }))) return false;
       if (card) setHiddenKeys(references.keys);
       return true;
@@ -527,11 +526,11 @@ export function AssistantComposer({ context, available, sending, stopping = fals
     if (!goesNow) {
       // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
       // send.
-      return hold(text.trim(), text, references, sent, card, read);
+      return hold(text, draftText, references, sent, card, read);
     }
-    if (!onSend({ message: text.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
+    if (!onSend({ message: text, onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
       onReturned: giveBack })) return false;
-    take(text, references, sent, card);
+    take(draftText, references, sent, card);
     return true;
   };
 
@@ -567,7 +566,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
     if (added === undefined) return false;
     const references = { references: entries.map((entry) => entry.reference),
       labels: draftLabels(entries), keys: added.own };
-    const started = submit({ text, references, read: added.keys, card: true });
+    const started = submit({ text: text.trim(), draft: text, references, read: added.keys, card: true });
     if (started) onReveal?.();
     else clearDraftReferences(context.scope, added.own);
     return started;
@@ -693,7 +692,7 @@ export function AssistantComposer({ context, available, sending, stopping = fals
           if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.altKey
             || composing(event)) return;
           event.preventDefault();
-          if (hasText) submit();
+          submit();
         }}
         value={message} onChange={(event) => {
           const { value } = event.currentTarget;
@@ -709,15 +708,12 @@ export function AssistantComposer({ context, available, sending, stopping = fals
         placeholder="给写作助手发消息…" />
       <div className="composer-controls">
         {choice.button}
-        {/* The place grows and shrinks, so the model button moves. */}
         {/* The arrow and the stop square are two elements, so a press that starts on one never ends on the other. */}
-        <div className="composer-actions" data-open={open}>
-          {control === "send" ? <SymbolButton key="send" ref={keepFocus} className="send-button" type="submit" disabled={readOnly}
-            name="发送"><SendSymbol /></SymbolButton>
-            : control === "stop" ? <SymbolButton key="stop" ref={keepFocus}
-              className="stop-button" name="停止" disabled={readOnly} data-cancel-agent-run="" onClick={stop}>
-              <span className="stop-square" aria-hidden="true" /></SymbolButton> : null}
-        </div>
+        {!sendable && stops ? <SymbolButton key="stop" ref={keepFocus}
+          className="stop-button" name="停止" disabled={readOnly} data-cancel-agent-run="" onClick={stop}>
+          <span className="stop-square" aria-hidden="true" /></SymbolButton>
+          : <SymbolButton key="send" ref={sendable ? keepFocus : null} className="send-button" type="submit" disabled={!sendable}
+            name="发送"><SendSymbol /></SymbolButton>}
       </div>
     </form>
   </div>;

@@ -9,8 +9,8 @@ use crate::{PROPOSAL_WAITS_RESULT, PROPOSE_EDIT_TOOL_SPEC};
 pub enum LocationRefusal {
     /// An open candidate of an earlier Run holds the paragraph.
     ConflictingReservation,
-    /// The head of the Chapter changed after the request read it.
-    ChangedHead,
+    /// The text of the paragraph changed after the Run got it.
+    ChangedBlock,
     /// The paragraph is not in its Chapter now.
     UnavailableTarget,
     /// The pending candidate of the paragraph changed after the request read it.
@@ -28,7 +28,7 @@ impl LocationRefusal {
     pub fn of_reason(reason: &str) -> Self {
         match reason {
             "conflicting_reservation" => Self::ConflictingReservation,
-            "changed_head" => Self::ChangedHead,
+            "changed_head" => Self::ChangedBlock,
             "unavailable_target" => Self::UnavailableTarget,
             "stale_candidate" => Self::StaleCandidate,
             "group_precondition_failed" => Self::GroupPreconditionFailed,
@@ -39,7 +39,7 @@ impl LocationRefusal {
     fn reason(self) -> &'static str {
         match self {
             Self::ConflictingReservation => "the paragraph has an open change",
-            Self::ChangedHead => "the Chapter of the paragraph changed",
+            Self::ChangedBlock => "the paragraph changed",
             Self::UnavailableTarget => "the paragraph is not in its Chapter",
             Self::StaleCandidate => "the open change of the paragraph changed",
             Self::GroupPreconditionFailed => "a paragraph of its group did not open",

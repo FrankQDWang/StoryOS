@@ -247,8 +247,8 @@ impl Fixture {
     }
 
     /// The Author Edit of the Chapter head of the fixture with one unit for each of `primitives`:
-    /// a Block text replacement or a join of two Blocks. `sequence` is the local intent sequence
-    /// of the Editor Session of the fixture, from 2.
+    /// a Block text replacement, a split, or a join of two Blocks. `sequence` is the local intent
+    /// sequence of the Editor Session of the fixture, from 2.
     pub(crate) async fn chapter_edit(
         &self,
         store: &PostgresProjectReader,
@@ -258,10 +258,11 @@ impl Fixture {
         let units = primitives
             .into_iter()
             .map(|primitive| {
-                // The selection of a unit is the range of its replacement, or the end of the left
-                // Block of its join.
+                // The selection of a unit is the range of its replacement, the place of its split,
+                // or the end of the left Block of its join.
                 let (from, to) = match &primitive {
                     AuthorEditPrimitive::ReplaceBlockSelection { from, to, .. } => (*from, *to),
+                    AuthorEditPrimitive::SplitBlock { offset, .. } => (*offset, *offset),
                     AuthorEditPrimitive::JoinBlocks {
                         left_manuscript_block_id,
                         ..

@@ -3,9 +3,10 @@
 .symbol-button:is(:hover, [aria-haspopup][aria-expanded="true"]):not(:disabled) { background: var(--fill); color: var(--ink); }
 
 /* The send button of the composer and of the card of selected text (docs/design/ui-standards.md, "Composer"). The
-   focus line is inside the button, because the place of the composer clips its content while it moves. */
+   focus line is inside the button. It is grey while the author cannot send. */
 .send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--on-accent); cursor: pointer; }
 .send-button:hover { background: var(--accent-hover); }
+.send-button:disabled { background: var(--fill); color: var(--muted); cursor: default; }
 .send-button:focus-visible { outline-color: var(--on-accent); outline-offset: -4px; }
 
 /* The name of a control at hover. It is above a menu. */

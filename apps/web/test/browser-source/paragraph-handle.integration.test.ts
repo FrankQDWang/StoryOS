@@ -3,7 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import type { Editor } from "@tiptap/core";
 
 import type { ArrivalSink } from "../../src/arriving-chapter.tsx";
-import { publishComposerPort, type ComposerPort } from "../../src/composer-port.ts";
+import { publishComposerPort, takeKeptTexts, type ComposerPort } from "../../src/composer-port.ts";
 import type { CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
 import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
@@ -12,11 +12,9 @@ import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
 
-// The handle of a paragraph and its menu (docs/design/ui-standards.md, "Manuscript"). The rows of the case table of
-// #2325 are the tests below. The Author Edits and their Undo with the real Server are in s2-move-retype.
+// The handle of a paragraph and the card of its text (docs/design/ui-standards.md, "Manuscript"). The Author Edits and their Undo with the real Server are in s2-move-retype.
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
-const KEY = MAC ? { retype: "⌘⌥1", up: "⌥⇧↑", down: "⌥⇧↓" } : { retype: "Ctrl+Alt+1", up: "Alt+Shift+↑", down: "Alt+Shift+↓" };
 /** The keys of 上移 and 下移. */
 const MOVE = { up: "{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}", down: "{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}" };
 
@@ -32,6 +30,7 @@ afterAll(async () => { await page.viewport(windowWidth, windowHeight); });
 afterEach(async () => {
   await unmountEditor();
   publishComposerPort(SCOPE, undefined);
+  takeKeptTexts(SCOPE);
   for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
   sessionStorage.clear();
 });
@@ -58,15 +57,12 @@ async function openMenu(editor: HTMLElement, index: number) {
   await expect.poll(() => menu()).not.toBeNull();
 }
 
-/** Each group of the open menu: its heading after `#`, and each row as its label, its key, and `off` when disabled. */
+/** Each group of the open card: the name of each control, `*` when it is pressed, and `off` when it is disabled. */
 function rows() {
-  return [...menu()!.querySelectorAll<HTMLElement>(".menu-group")].map((group) => [
-    ...[...group.querySelectorAll(".menu-heading")].map((heading) => `# ${heading.textContent}`),
-    ...[...group.querySelectorAll<HTMLButtonElement>("[data-menu-row]")].map((row) =>
-      [row.querySelector(".menu-label")!.textContent, row.querySelector("kbd")?.textContent,
-        row.getAttribute("aria-checked") === "true" ? "✓" : undefined,
-        row.disabled ? "off" : undefined].filter((part) => part !== undefined).join(" ")),
-  ]);
+  return [...menu()!.querySelectorAll<HTMLElement>(".menu-group")].map((group) =>
+    [...group.querySelectorAll<HTMLElement>("button, input, [data-selection-count]")].map((control) =>
+      `${control.getAttribute("aria-label") ?? control.textContent}${control.getAttribute("aria-pressed") === "true" ? "*" : ""}`
+        + `${control.matches(":disabled") ? " off" : ""}`));
 }
 
 const slash = MAC ? "{Meta>}/{/Meta}" : "{Control>}/{/Control}";
@@ -123,7 +119,7 @@ it("shows the handle at the left of the first line of the Block under the pointe
     atHeading: BLOCK_IDS[1], onCandidate: null });
 });
 
-it("shows each row of each kind of Block in its group, disabled when its edit has no effect or names a candidate",
+it("shows the controls of each kind of Block, and one is disabled and stays when its edit has no effect or names a candidate",
   async () => {
   const shownRows = async (texts: Parameters<typeof blocks>, candidate: number | undefined, index: number) => {
     const { editor } = await showEditor(blocks(...texts),
@@ -149,29 +145,19 @@ it("shows each row of each kind of Block in its group, disabled when its edit ha
     afterCandidate: await shownRows(three, 1, 2),
     firstWithCandidate: await shownRows(["第一段。", "第二段。"], 0, 0),
   }).toEqual({
-    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`], ["添加到对话"],
-      ["删除段落"]],
-    heading: [["# 小标题 · 3 字", `改成正文 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话"],
-      ["删除段落"]],
-    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话 off"],
-      ["删除段落"]],
-    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话"],
-      ["删除段落"]],
-    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
-      ["添加到对话 off"], ["删除段落 off"]],
-    withCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
-      ["添加到对话"], ["删除段落 off"]],
-    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
-      ["添加到对话"], ["删除段落 off"]],
-    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up}`, `下移 ${KEY.down} off`],
-      ["添加到对话"], ["删除段落 off"]],
-    firstWithCandidate: [["# 正文 · 4 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
-      ["添加到对话"], ["删除段落 off"]],
+    first: [["正文*", "小标题", "首行空两格*", "顶格", "4 字"], ["上移 off", "下移", "删除段落"], ["添加到对话"]],
+    heading: [["正文", "小标题*", "首行空两格 off", "顶格 off", "3 字"], ["上移", "下移", "删除段落"], ["添加到对话"]],
+    empty: [["正文*", "小标题", "首行空两格*", "顶格", "0 字"], ["上移", "下移", "删除段落"]],
+    only: [["正文*", "小标题", "首行空两格*", "顶格", "6 字"], ["上移 off", "下移 off", "删除段落"], ["添加到对话"]],
+    onlyEmpty: [["正文*", "小标题", "首行空两格*", "顶格", "0 字"], ["上移 off", "下移 off", "删除段落 off"]],
+    withCandidate: [["正文* off", "小标题 off", "首行空两格* off", "顶格 off", "2 字"], ["上移 off", "下移", "删除段落 off"], ["添加到对话"]],
+    beforeCandidate: [["正文*", "小标题", "首行空两格*", "顶格", "2 字"], ["上移 off", "下移 off", "删除段落 off"], ["添加到对话"]],
+    afterCandidate: [["正文*", "小标题", "首行空两格*", "顶格", "2 字"], ["上移", "下移 off", "删除段落 off"], ["添加到对话"]],
+    firstWithCandidate: [["正文* off", "小标题 off", "首行空两格* off", "顶格 off", "4 字"], ["上移 off", "下移", "删除段落 off"], ["添加到对话"]],
   });
 });
 
-// #2354: the rows are read when the menu opens, and not when the pointer enters a Block, so each Block has a handle.
-it("shows the handle and opens the menu of a Block whose rows are all disabled, with the disabled look and no edit",
+it("shows the handle and opens the card of a Block whose controls are all disabled, with the disabled look and no edit",
   async () => {
     const { editor } = await showEditor(blocks(""), { proposals: [candidateOf(BLOCK_IDS[0]!, "候选。")] });
     const edits = recordEdits(editor);
@@ -189,8 +175,8 @@ it("shows the handle and opens the menu of a Block whose rows are all disabled, 
     await userEvent.keyboard("{Enter}");
     await frames(2);
     expect({ hovered, shown, look, edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
-      hovered: BLOCK_IDS[0], shown: [["# 正文 · 0 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"],
-        [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话 off"], ["删除段落 off"]],
+      hovered: BLOCK_IDS[0], shown: [["正文* off", "小标题 off", "首行空两格* off", "顶格 off", "0 字"],
+        ["上移 off", "下移 off", "删除段落 off"]],
       look: true, edits: 0, blocks: ["0:p:"] });
   });
 
@@ -210,7 +196,7 @@ it("goes to the start and the end of the Chapter at ⌘↑ and ⌘↓ (Ctrl+Home
   expect({ up, down: caret(), edits: edits.length }).toEqual({ up: ["甲。", 0, true], down: ["丙。", 2, true], edits: 0 });
 });
 
-it("does nothing with ⌥⇧↑ and ⌘⌥1 when the edit names a Block with a candidate, as the rows", async () => {
+it("does nothing with ⌥⇧↑ and ⌘⌥1 when the edit names a Block with a candidate, as the controls", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [candidateOf(BLOCK_IDS[1]!, "候选。")] });
   const edits = recordEdits(editor);
   await caretAt(editor, tiptapOf(editor).state.doc.child(0).nodeSize + 2);
@@ -218,7 +204,7 @@ it("does nothing with ⌥⇧↑ and ⌘⌥1 when the edit names a Block with a c
   await userEvent.keyboard(MAC ? "{Meta>}{Alt>}1{/Alt}{/Meta}" : "{Control>}{Alt>}1{/Alt}{/Control}");
   await frames(2);
   const refused = { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) };
-  // ⌥⇧↓ names the Block after it, so it moves, as its row shows.
+  // ⌥⇧↓ names the Block after it, so it moves, as its control shows.
   await userEvent.keyboard(MOVE.down);
   await frames(2);
   expect({ refused, down: { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) } }).toEqual({
@@ -226,7 +212,7 @@ it("does nothing with ⌥⇧↑ and ⌘⌥1 when the edit names a Block with a c
     down: { edits: ["move_block"], blocks: ["0:p:甲。", "2:p:丙。", "1:p:乙。"] } });
 });
 
-it("does the edit of the key of each row on its Block, and gives the focus back to the editor", async () => {
+it("does the edit of each control on its Block with the focus in the editor, and only a new kind and first line keep the card", async () => {
   const run = async (action: string, index: number, texts: Parameters<typeof blocks>) => {
     const { editor } = await showEditor(blocks(...texts));
     const edits = recordEdits(editor);
@@ -242,7 +228,8 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
   };
   const three: Parameters<typeof blocks> = ["甲。", "乙。", "丙。"];
   expect({
-    retype: await run("retype", 1, three),
+    retype: await run("heading", 1, three),
+    firstLine: await run("flush", 1, three),
     up: await run("up", 1, three),
     down: await run("down", 1, three),
     deleteMiddle: await run("delete", 1, three),
@@ -257,7 +244,8 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
     deleteFirstNoText: await run("delete", 0, [{ heading: "" }, ""]),
     deleteFirstEqualText: await run("delete", 0, [{ heading: "甲。" }, "甲。"]),
   }).toEqual({
-    retype: { edits: ["retype_block"], origins: ["retype_block"], blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
+    retype: { edits: ["retype_block"], origins: ["retype_block"], blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], menu: false, focus: true, caret: 1 },
+    firstLine: { edits: ["set_first_line"], origins: ["set_first_line"], blocks: ["0:p:甲。", "1:p:乙。", "2:p:丙。"], menu: false, focus: true, caret: 1 },
     up: { edits: ["move_block"], origins: ["move_block"], blocks: ["1:p:乙。", "0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
     down: { edits: ["move_block"], origins: ["move_block"], blocks: ["0:p:甲。", "2:p:丙。", "1:p:乙。"], menu: true, focus: true, caret: 1 },
     deleteMiddle: { edits: ["join_blocks+replace_block_selection"], origins: ["join_blocks"], blocks: ["0:p:甲。", "2:p:丙。"], menu: true, focus: true,
@@ -279,7 +267,7 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
   });
 });
 
-it("opens the menu of the Block at the caret with ⌘/, and Esc gives the focus back to the editor", async () => {
+it("opens the card of the Block at the caret with ⌘/ and the focus on its first control, and Esc gives the focus back to the editor", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
   const edits = recordEdits(editor);
   const tiptap = tiptapOf(editor);
@@ -288,13 +276,17 @@ it("opens the menu of the Block at the caret with ⌘/, and Esc gives the focus 
   await frames(2);
   await userEvent.keyboard(MAC ? "{Meta>}/{/Meta}" : "{Control>}/{/Control}");
   await frames(2);
-  const opened = { handle: handle()?.dataset.paragraphHandle, focus: menu()?.contains(document.activeElement) };
+  const opened = { handle: handle()?.dataset.paragraphHandle, focus: document.activeElement?.getAttribute("aria-label") };
   await userEvent.keyboard("{Escape}");
   await frames(2);
   const closed = { menu: menu() === null, focus: document.activeElement === editor };
   await userEvent.keyboard(MAC ? "{Meta>}/{/Meta}" : "{Control>}/{/Control}");
   await frames(2);
+  await userEvent.tab();
   await userEvent.keyboard("{Enter}");
+  await frames(2);
+  const retyped = { edits: edits.map((edit) => edit.kind), kinds: rows()[0], focus: document.activeElement?.getAttribute("aria-label") };
+  await userEvent.keyboard("{Escape}");
   await frames(2);
   // A press on the handle keeps the focus in the editor.
   const kept = handle()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -303,9 +295,10 @@ it("opens the menu of the Block at the caret with ⌘/, and Esc gives the focus 
   await openMenu(editor, 2);
   await userEvent.click(handle()!);
   await frames(2);
-  expect({ opened, closed, edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor), kept, focus,
+  expect({ opened, closed, retyped, blocks: shownBlocks(editor), kept, focus,
     second: { menu: menu() === null, focus: document.activeElement === editor } }).toEqual({
-    opened: { handle: BLOCK_IDS[1], focus: true }, closed: { menu: true, focus: true }, edits: ["retype_block"],
+    opened: { handle: BLOCK_IDS[1], focus: "正文" }, closed: { menu: true, focus: true },
+    retyped: { edits: ["retype_block"], kinds: ["正文", "小标题*", "首行空两格 off", "顶格 off", "2 字"], focus: "小标题" },
     blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], kept: false, focus: true, second: { menu: true, focus: true } });
 });
 
@@ -407,7 +400,7 @@ it("closes the menu and the handle when the editor stops taking input", async ()
   expect({ menu: menu(), handle: handle() }).toEqual({ menu: null, handle: null });
 });
 
-it("shows no handle while the card of selected text shows, and ⌘/ closes the card for the menu", async () => {
+it("shows no handle while the card of selected text shows, and ⌘/ closes it for the card of the paragraph", async () => {
   const { editor } = await showEditor(blocks("江上的雾一直没有散。", "乙。"));
   const text = blockElement(editor, 0).firstChild as Text;
   editor.focus();
@@ -442,7 +435,8 @@ it("adds the whole paragraph to the message with 添加到对话, and opens the 
   publishComposerPort(SCOPE, port);
   const { editor } = await showEditor(blocks("甲。", "江上的雾一直没有散。"));
   await openMenu(editor, 1);
-  await choose("chat");
+  menu()!.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
+  await frames(2);
   expect({ references: draftEntries(SCOPE).map(({ reference }) => reference.kind === "chapter_text"
     ? [BLOCK_IDS.indexOf(reference.start.manuscript_block_id), reference.start.offset, reference.end.offset] : []),
   calls, focus: document.activeElement === editor }).toEqual({ references: [[1, 0, 10]], calls: ["reveal"],
@@ -454,7 +448,8 @@ it("keeps a reference to the text of the second Block after 删除段落 on the 
     regenerable: undefined, regenerate: () => false });
   const { editor } = await showEditor(blocks({ heading: "小标题" }, "江上的雾一直没有散。", "丙。"));
   await openMenu(editor, 1);
-  await choose("chat");
+  menu()!.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
+  await frames(2);
   await openMenu(editor, 0);
   await choose("delete");
   const tiptap = tiptapOf(editor);
@@ -464,7 +459,7 @@ it("keeps a reference to the text of the second Block after 删除段落 on the 
     .toEqual([[0, 0, 10, "江上的雾一直没有散。"]]);
 });
 
-it("opens the menu of the approved sample beside the handle, and marks its Block 6 px past its text, with no move of the text",
+it("opens the card below the handle, and marks its Block 6 px past its text, with no move of the text",
   async () => {
     const { editor } = await showEditor(blocks({ heading: "小标题" }, "乙。", "丙。"));
     // The fill is the layer under the text of a marked Block.
@@ -495,56 +490,75 @@ it("opens the menu of the approved sample beside the handle, and marks its Block
     await openMenu(editor, 1);
     const box = menu()!.getBoundingClientRect();
     const at = handle()!.getBoundingClientRect();
-    const row = menu()!.querySelector<HTMLElement>('[data-paragraph-action="up"]')!;
-    const key = row.querySelector("kbd")!.getBoundingClientRect();
-    const open = { width: box.width, left: box.left - at.left, top: Math.round(box.top - at.bottom),
-      keyEnd: Math.round(row.getBoundingClientRect().right - key.right),
-      symbols: [...menu()!.querySelectorAll("[data-menu-row]")].map((item) => item.querySelector("svg") !== null),
-      cursor: getComputedStyle(handle()!).cursor };
+    const open = { left: box.left - at.left, top: Math.round(box.top - at.bottom), cursor: getComputedStyle(handle()!).cursor };
     const mark = { marked: { background: baseColour("--fill"), radius: "8px", pointer: "none", wider: [12, 12] }, others: "none",
       moved: false, closed: "none", movedAfter: false };
     expect({ open, marks }).toEqual({
-      open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true, true],
-        cursor: "pointer" },
+      open: { left: 0, top: 4, cursor: "pointer" },
       marks: [mark, mark] });
   });
 
-// #2354: the symbols of 正文 and 小标题 have 16 px and the others 15 px, so the box of the symbol of each row has one width.
-it("gives the symbol of each row one width, so that the labels of the menu start on one line", async () => {
-  const { editor } = await showEditor(blocks({ heading: "小标题" }, "乙。"));
-  const lines = [];
-  for (const index of [0, 1]) {
-    await openMenu(editor, index);
-    const items = [...menu()!.querySelectorAll<HTMLElement>("[data-menu-row]")];
-    lines.push({ symbols: [...new Set(items.map((item) => item.querySelector("svg")!.getBoundingClientRect().width))],
-      labels: new Set(items.map((item) => item.querySelector(".menu-label")!.getBoundingClientRect().left)).size });
-    await userEvent.keyboard("{Escape}");
-    await frames(2);
-  }
-  expect(lines).toEqual([{ symbols: [15], labels: 1 }, { symbols: [15], labels: 1 }]);
+/** Publishes a composer that records what it gets from the card. */
+function composer() {
+  const calls: unknown[] = [];
+  publishComposerPort(SCOPE, { canSend: true, addSkill: ({ name }) => { calls.push(name); }, reveal: () => {},
+    skills: [{ description: "核对：说明", reference: { name: "check", package_digest: `sha256:${"0".repeat(64)}` } }],
+    regenerable: undefined, regenerate: () => false,
+    send: (text, entries) => { calls.push([text, entries.map(({ reference }) => reference)]); return true; } });
+  return calls;
+}
+/** The reference to the whole text of the Block `index`, with `length` characters. */
+const whole = (index: number, length: number) => expect.objectContaining({
+  start: { manuscript_block_id: BLOCK_IDS[index], offset: 0 }, end: { manuscript_block_id: BLOCK_IDS[index], offset: length } });
+const field = () => menu()!.querySelector<HTMLInputElement>('input[name="selection-card-message"]')!;
+
+it("sends the text of the field with the whole paragraph, and gives a Skill the whole paragraph", async () => {
+  const calls = composer();
+  const { editor } = await showEditor(blocks("甲。", "江上的雾。"));
+  await openMenu(editor, 1);
+  const shown = rows();
+  await userEvent.click(field());
+  await userEvent.keyboard("改短{Enter}");
+  await frames(2);
+  const sent = { menu: menu(), focus: document.activeElement === editor, draft: draftEntries(SCOPE).length };
+  await openMenu(editor, 1);
+  menu()!.querySelector<HTMLButtonElement>("[data-selection-skill]")!.click();
+  await frames(2);
+  expect({ shown, sent, calls, menu: menu(), draft: draftEntries(SCOPE).map(({ reference }) => reference) }).toEqual({
+    shown: [["正文*", "小标题", "首行空两格*", "顶格", "5 字"], ["上移", "下移 off", "删除段落"], ["添加到对话"], ["核对"],
+      ["让助手怎么改这段"]],
+    sent: { menu: null, focus: true, draft: 0 }, calls: [["改短", [whole(1, 5)]], "check"], menu: null, draft: [whole(1, 5)] });
 });
 
-// #2354: an arrow key with a modifier is the key of a row, as ⌥⇧↑ of 上移, and not a move of the highlight.
-it("moves the highlight only at an arrow key with no modifier, so ⌥⇧↑ in the menu of the first paragraph does nothing",
-  async () => {
-    const { editor } = await showEditor(blocks("甲。", "乙。"));
-    const edits = recordEdits(editor);
-    await caretAt(editor, 1);
-    await userEvent.keyboard(slash);
-    await frames(2);
-    await expect.poll(() => menu()).not.toBeNull();
-    const active = () => menu()!.querySelector<HTMLElement>("[data-menu-row][data-active]")?.dataset.menuRow;
-    const opened = active();
-    // The highlight after each key with a modifier: ⌥⇧↑, then ⌥↓.
-    const withModifier: (string | undefined)[] = [];
-    for (const key of [MOVE.up, "{Alt>}{ArrowDown}{/Alt}"]) {
-      await userEvent.keyboard(key);
-      await frames(2);
-      withModifier.push(active());
-    }
-    await userEvent.keyboard("{ArrowDown}");
-    await frames(2);
-    expect({ opened, withModifier, plain: active(), edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
-      opened: "retype", withModifier: ["retype", "retype"], plain: "first-line", edits: 0,
-      blocks: ["0:p:甲。", "1:p:乙。"] });
-  });
+it("closes at a press outside and at a key in the editor, and then the text of its field goes into the composer", async () => {
+  composer();
+  const { editor } = await showEditor(blocks("甲。", "江上的雾。"));
+  await openMenu(editor, 1);
+  await userEvent.click(field());
+  await userEvent.keyboard("改短");
+  await userEvent.click(blockElement(editor, 0));
+  await frames(2);
+  const pressed = { menu: menu(), kept: takeKeptTexts(SCOPE).texts, draft: draftEntries(SCOPE).map(({ reference }) => reference) };
+  await openMenu(editor, 0);
+  await userEvent.keyboard("{Shift}");
+  const afterShift = menu() !== null;
+  await userEvent.keyboard("x");
+  await frames(2);
+  expect({ pressed, afterShift, typed: menu(), text: shownBlocks(editor)[0]!.includes("x") }).toEqual({
+    pressed: { menu: null, kept: ["改短"], draft: [whole(1, 5)] }, afterShift: true, typed: null, text: true });
+});
+
+it("hides the card while its line is out of view, and keeps its text", async () => {
+  composer();
+  const { editor, panel } = await showEditor(blocks("甲。", "江上的雾。".repeat(300)), { height: "400px" });
+  await openMenu(editor, 0);
+  await userEvent.click(field());
+  await userEvent.keyboard("改短");
+  panel.scrollTop = panel.scrollHeight;
+  await expect.poll(() => menu()?.hidden).toBe(true);
+  const away = { handle: handle(), kept: takeKeptTexts(SCOPE).texts };
+  panel.scrollTop = 0;
+  await expect.poll(() => menu()?.hidden).toBe(false);
+  expect({ away, text: field().value, handle: handle()?.dataset.paragraphHandle })
+    .toEqual({ away: { handle: null, kept: [] }, text: "改短", handle: BLOCK_IDS[0] });
+});

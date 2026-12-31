@@ -4,8 +4,9 @@ import {
   StoryOSProtocolError,
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./author-edit-limit.ts";
+import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
+import { ChapterCount } from "./count-card.tsx";
 import { startStatisticsRead, type ProjectReads } from "./project-reads.ts";
 
 type Reading = { cancel: () => void; refresh?: () => Promise<void>; idle?: ReturnType<typeof setTimeout> };
@@ -29,6 +30,17 @@ function problemCode(error: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The count of the manuscript with the text on the screen: the stored count, with the text of the shown Chapter in place
+ * of its stored text. It is `undefined` with no complete answer, and when the answer has no stored count of that Chapter.
+ */
+function manuscriptCount(outcome: StatisticsOutcome | undefined, shown: ReturnType<typeof useShownChapterCharacterCount>) {
+  if (outcome?.kind !== "ready" || outcome.page.completeness !== "complete") return undefined;
+  const { current_chapter: stored, manuscript } = outcome.page;
+  if (stored === null || shown?.chapterId !== stored.chapter_id) return undefined;
+  return Number(manuscript.character_count) - Number(stored.character_count) + shown.count;
 }
 
 export function ManuscriptStatisticsPanel({
@@ -62,7 +74,7 @@ export function ManuscriptStatisticsPanel({
 }) {
   const [answer, setAnswer] = useState<{ projectId: string; outcome: StatisticsOutcome }>();
   const outcome = answer?.projectId === projectId ? answer.outcome : undefined;
-  const shownCount = useShownChapterCharacterCount();
+  const shown = useShownChapterCharacterCount();
   const last = useRef<{ projectId: string; open: unknown; chapterId: string; treeRevision: string | undefined;
     acceptedRevision: string | undefined; saveState: string; saving: boolean }>(undefined);
   const reading = useRef<Reading>(undefined);
@@ -132,7 +144,8 @@ export function ManuscriptStatisticsPanel({
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, acceptedRevision, treeRevision, openTree, open]);
 
   // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
-  const count = <span>本章 {shownCount ?? "—"} 字</span>;
+  const count = <ChapterCount projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl} chapter={shown?.count}
+    manuscript={manuscriptCount(outcome, shown)} />;
   if (outcome === undefined) return <section data-manuscript-statistics="">{count}</section>;
   if (outcome.kind === "projection_not_ready") {
     return (

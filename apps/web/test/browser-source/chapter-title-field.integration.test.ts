@@ -310,7 +310,7 @@ it("keeps the field of the first Chapter of a Project over its open", async () =
   await click("[data-add-chapter]");
   await click('[data-chapter-placement="append"]');
   await userEvent.keyboard("第一章{Enter}");
-  await expect.poll(() => heading()?.textContent).toBe("第一章");
+  await expect.poll(() => heading()?.textContent).toBe(`第一章${NAME_PLACE}`);
   await clickAt(0);
   await userEvent.keyboard("{End} 江");
   page.release(create);
@@ -380,12 +380,52 @@ it("opens from the keyboard with the caret at the end, and stays the heading of 
     .toEqual([TITLE.length, TITLE, 1, 1]);
 });
 
-it("is a plain heading in a tab that does not edit", async () => {
-  await start();
+it.each([TITLE, "第1章"])("is the plain heading %s in a tab that does not edit", async (title) => {
+  await start(() => {}, title);
   await editInOtherTab(PROJECT);
   await expect.poll(() => element("[data-read-only-line]")).not.toBeNull();
   await userEvent.click(heading(), { position: { x: 100, y: 15 } });
-  expect([control(), field(), heading().textContent]).toEqual([null, null, TITLE]);
+  expect([control(), field(), heading().textContent]).toEqual([null, null, title]);
+});
+
+const NAME_PLACE = " 章节名";
+const caret = () => [field()?.value, field()?.selectionStart, field()?.selectionEnd];
+/** The two ways to the place for a name. */
+const TO_NAME = {
+  "a click on 章节名": () => userEvent.click(element(".editor-panel h2 span")!),
+  "Enter on the title": async () => { control()!.focus(); await userEvent.keyboard("{Enter}"); },
+};
+it.each([["第1章", "a click on 章节名"], ["第十二回", "Enter on the title"]] as const)(
+  "opens the title %s for a name at %s, and saves the number and the name as one act", async (title, way) => {
+    const page = await start(() => {}, title);
+    const named = () => browser.getByRole("button", { name: title, exact: true }).elements().includes(control()!);
+    expect([heading().textContent, named(), row(), document.title.split(" · ")[0]]).toEqual([title + NAME_PLACE, true, title, title]);
+    await TO_NAME[way]();
+    expect([caret(), heading().textContent]).toEqual([[`${title} `, title.length + 1, title.length + 1], `${title} `]);
+    await applyImeComposition({ text: "heming", selectionStart: 6, selectionEnd: 6 });
+    await applyTrustedInput({ operation: "insert_text", text: "鹤鸣观" });
+    await userEvent.keyboard("{Enter}");
+    const after = `${title} 鹤鸣观`;
+    await expect.poll(() => [field(), heading().textContent, row()]).toEqual([null, after, after]);
+    await quiet();
+    expect([page.server.texts[CHAPTER]!.title, commands(page)]).toEqual([after, [patch(CHAPTER)]]);
+    await undo();
+    await expect.poll(() => [heading().textContent, row()]).toEqual([title + NAME_PLACE, title]);
+  });
+
+it("keeps a title that is only a number when no name comes, and has the caret in the number at a click there", async () => {
+  const page = await start(() => {}, "第1章");
+  await TO_NAME["a click on 章节名"]();
+  await userEvent.click(page.editor());
+  expect([field(), heading().textContent]).toEqual([null, `第1章${NAME_PLACE}`]);
+  await TO_NAME["a click on 章节名"]();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => [field(), heading().textContent]).toEqual([null, `第1章${NAME_PLACE}`]);
+  await clickAt(1);
+  expect(caret()).toEqual(["第1章", 1, 1]);
+  await userEvent.keyboard("{Escape}");
+  await frames(3);
+  expect([field(), row(), commands(page)]).toEqual([null, "第1章", []]);
 });
 
 it.each(["refuses", "gives no answer"])("gives the typed title back with the sentence of 重命名 when the Server %s", async (end) => {
@@ -524,7 +564,7 @@ it("gives the focus back to the text of a new Chapter after a rename and a drag 
   const title = element("nav [data-chapter-title]")!;
   await menu(title.dataset.chapterId!, "rename");
   await userEvent.keyboard("第二章{Enter}");
-  await expect.poll(() => [heading().textContent, text()]).toEqual(["第二章", true]);
+  await expect.poll(() => [heading().textContent, text()]).toEqual([`第二章${NAME_PLACE}`, true]);
   await applyTrustedInput({ operation: "pointer_down", selector: "nav [data-chapter-title]" });
   const { left, bottom } = title.getBoundingClientRect();
   await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 20, y: bottom + 30 });

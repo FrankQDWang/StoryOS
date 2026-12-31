@@ -302,41 +302,6 @@ it("paces the change texts of a Run as its answer text", async () => {
     .toEqual([true, "true"]);
 });
 
-it("paces the Work Note of the Run Preview, and continues it when its call comes into the Run Timeline", async () => {
-  const { give } = await sendMessage();
-  const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
-  const note = () => document.querySelector<HTMLElement>("[data-work-note]");
-  const first = await firstShown(() => note()?.textContent ?? "", async () => {
-    give({ run_preview: { work_notes: [said] } });
-    await expect.poll(() => (note()?.textContent?.length ?? 0) > 3, { interval: 1 }).toBe(true);
-  }, said.length);
-  const busy = note()!.getAttribute("aria-busy");
-  give({ run_preview: { work_notes: [said.repeat(2)] } });
-  await expect.poll(() => note()?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(said.length + 3);
-  const preview = note()!;
-  const before = preview.textContent!.length;
-  // The call of the note comes: the note is now the first item of the Run Timeline, in a new element. Each frame
-  // records the length of that element.
-  const lengths: number[] = [];
-  let sampling = true;
-  const sample = () => {
-    if (!sampling) return;
-    if (note() !== preview) lengths.push(note()!.textContent!.length);
-    requestAnimationFrame(sample);
-  };
-  requestAnimationFrame(sample);
-  give({ run_preview: undefined, timeline: [{ kind: "work_note", tool_call_id: CALL, text: said.repeat(2) },
-    { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
-  await expect.poll(() => note()?.getAttribute("aria-busy") ?? null).toBe(null);
-  sampling = false;
-
-  // The note continues from its place, and the rest shows in more than one frame, with no jump.
-  expect({ first: first <= 3, busy, continued: Math.min(...lengths) >= before,
-    paced: lengths.filter((length) => length < 2 * said.length).length > 2, end: note()!.textContent,
-    live: document.querySelector("[data-assistant-run-status]")?.textContent })
-    .toEqual({ first: true, busy: "true", continued: true, paced: true, end: said.repeat(2), live: "正在读第 3 章…" });
-});
-
 const processing = () => document.querySelector("[data-assistant-run-status]")?.textContent === "正在处理…";
 
 it("shows no 正在处理… between two reads of a text that grows", async () => {
@@ -496,8 +461,8 @@ function eachFrame<T>(sample: () => T) {
 }
 const answers = () => [...document.querySelectorAll("[data-assistant-current-run] .assistant-answer")];
 
-// Issue 2524, finding 1 (rows A1 to A3): the Server gives the text answer in one field. While the model writes, the
-// Run Preview has it; when the Decision is stored and the Run is still `claimed`, the Decision has it; then the Run
+// Issue 2524, finding 1 (rows A1 to A3): the Server gives the text answer of the last RunStep in one field. While the
+// model writes, the Run Preview has it; when the Decision is stored and the Run is still `claimed`, the Decision has it; then the Run
 // settles. At each frame one copy of the answer shows, the shown text does not start again, and no part goes at the end.
 it("shows a text answer one time between the stored Decision and the settlement, and goes on from its place",
   async () => {
@@ -847,25 +812,4 @@ it("starts the next answer of the Run at its first character after a text went",
 
   expect({ start: shown[0]!.length < next.length, grows: shown.every((text) => next.startsWith(text)),
     unexpected: workspace.server.unexpected }).toEqual({ start: true, grows: true, unexpected: [] });
-});
-
-// Issue 2524, finding 5 (row A4): the text of a response shows while it grows, and goes when a function call of the
-// same response starts, because only the `answer` of `finish` can be the answer. No later read brings it back.
-it("removes the text of a response when a function call of that response starts", async () => {
-  const { workspace, give } = await sendMessage();
-  give({ run_preview: { answer_text: "我先看第三章。" } });
-  await expect.poll(() => answers()[0]?.textContent).toBe("我先看第三章。");
-  give({ run_preview: { work_notes: ["先读第三章。"] } });
-  await expect.poll(() => answers().length).toBe(0);
-  const sampled = eachFrame(() => answers().length);
-  give({ run_preview: undefined, timeline: [{ kind: "tool_use", tool_call_id: CALL,
-    tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
-  // The live line of the stored call comes only from the Run Timeline of the last read.
-  const live = () => document.querySelector("[data-assistant-current-run] .assistant-steps > button")?.textContent;
-  await expect.poll(live).toBe("正在读第 3 章…");
-  await frames(2);
-  sampled.stop();
-
-  expect({ copies: Math.max(...sampled.samples), unexpected: workspace.server.unexpected })
-    .toEqual({ copies: 0, unexpected: [] });
 });

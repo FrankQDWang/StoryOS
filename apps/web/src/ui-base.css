@@ -54,6 +54,7 @@
   --selection: #dadee1;
   --accent: #3e5c76;
   --accent-hover: #354f66;
+  --accent-pale: #aebbc7;
   --on-accent: #ffffff;
   --caret: #3e5c76;
 }
@@ -77,6 +78,7 @@
   --selection: #e6d1c6;
   --accent: #a84632;
   --accent-hover: #923c2a;
+  --accent-pale: #ddb0a2;
   --on-accent: #faf7f0;
   --caret: #a84632;
 }
@@ -100,6 +102,7 @@
   --selection: #d1d9d3;
   --accent: #4b6b5b;
   --accent-hover: #405c4e;
+  --accent-pale: #b1bfb7;
   --on-accent: #fafbf9;
   --caret: #4b6b5b;
 }
@@ -123,6 +126,7 @@
   --selection: #dadee1;
   --accent: #2f4858;
   --accent-hover: #273d4b;
+  --accent-pale: #a6b1b9;
   --on-accent: #ffffff;
   --caret: #18181b;
   --font-serif: var(--font-ui);
@@ -148,6 +152,7 @@
   --selection: #463b2e;
   --accent: #c59b6d;
   --accent-hover: #cba57c;
+  --accent-pale: #5f4f3e;
   --on-accent: #151412;
   --caret: #c59b6d;
 }
@@ -171,6 +176,7 @@
   --selection: #2f3c4a;
   --accent: #7a9ec2;
   --accent-hover: #87a7c8;
+  --accent-pale: #405165;
   --on-accent: #10141a;
   --caret: #d4a373;
 }
@@ -193,13 +199,14 @@
 @property --selection { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --accent-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-pale { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --on-accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --caret { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --scrim { syntax: "<color>"; inherits: true; initial-value: transparent; }
 html {
   transition-duration: 200ms;
   transition-property: --ink, --ink-soft, --muted, --faint, --line, --line-strong, --canvas, --tree-panel,
-    --assistant-panel, --surface, --fill, --fill-strong, --pressed, --mark, --selection, --accent, --accent-hover,
+    --assistant-panel, --surface, --fill, --fill-strong, --pressed, --mark, --selection, --accent, --accent-hover, --accent-pale,
     --on-accent, --caret, --scrim;
 }
 @media (prefers-reduced-motion: reduce) { html { transition: none; } }
@@ -238,5 +245,5 @@ input:focus-visible {
 }
 
 /* The one disabled look of a control, with its symbols. It is important, so that no rule of a surface changes it. */
-:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button),
-:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button) * { color: var(--faint) !important; cursor: default !important; }
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button, .send-button),
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button, .send-button) * { color: var(--faint) !important; cursor: default !important; }

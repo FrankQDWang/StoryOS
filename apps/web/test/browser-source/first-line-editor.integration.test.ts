@@ -42,6 +42,11 @@ afterEach(async () => {
 const tiptapOf = (editor: HTMLElement) => (editor as HTMLElement & { editor: Editor }).editor;
 const shownBlocks = (editor: HTMLElement) => [...editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1)")];
 const menu = () => document.querySelector<HTMLElement>("[data-paragraph-menu]");
+/** 首行空两格 and 顶格 of a card, each with its state. */
+const firstLines = (shown: HTMLElement) => ["indented", "flush"].map((value) => {
+  const button = shown.querySelector<HTMLButtonElement>(`[data-paragraph-action="${value}"]`)!;
+  return `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}${button.disabled ? ":off" : ""}`;
+});
 const card = () => document.querySelector<HTMLElement>("[data-selection-card]");
 
 /** The given Blocks, with the first line of each one from `firstLines`. */
@@ -322,7 +327,7 @@ it("gives a new paragraph of Enter no first line, and the first paragraph that t
     });
   });
 
-it("has one checked row 首行空两格 in the menu of a paragraph and none in the menu of a small heading", async () => {
+it("shows 首行空两格 and 顶格 on the card of a paragraph, and disabled for a small heading", async () => {
   const { editor } = await showEditor(blocks("甲。", { heading: "乙" }));
   const edits = recordEdits(editor);
   const open = async (index: number) => {
@@ -332,18 +337,19 @@ it("has one checked row 首行空两格 in the menu of a paragraph and none in t
     await frames(2);
     document.querySelector<HTMLButtonElement>("[data-paragraph-handle]")!.click();
     await expect.poll(() => menu()).not.toBeNull();
-    return menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="first-line"]');
   };
-  const row = (await open(0))!;
-  const before = [row.getAttribute("role"), row.getAttribute("aria-checked"), row.textContent];
-  row.click();
+  await open(0);
+  const before = firstLines(menu()!);
+  menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="flush"]')!.click();
   await frames(2);
-  const after = (await open(0))!.getAttribute("aria-checked");
+  const after = firstLines(menu()!);
   await userEvent.keyboard("{Escape}");
   await frames(2);
-  const inHeading = await open(1);
+  await open(1);
+  const inHeading = firstLines(menu()!);
   expect({ before, after, inHeading, edits, shown: indents(editor) }).toEqual({
-    before: ["menuitemcheckbox", "true", "首行空两格"], after: "false", inHeading: null,
+    before: ["首行空两格:true", "顶格:false"], after: ["首行空两格:false", "顶格:true"],
+    inHeading: ["首行空两格:false:off", "顶格:false:off"],
     edits: [{ origin: "set_first_line", primitives: [setFirstLine(0, "flush")],
       blocks: [paragraph(0, "甲。", "flush"), heading(1, "乙")] }], shown: ["p:flush", "h:flush"],
   });
@@ -359,16 +365,13 @@ it("shows 首行空两格 and 顶格 on the card of a selection in one paragraph
     document.getSelection()!.setBaseAndExtent(text, 0, text, 2);
     await frames(2);
     await expect.poll(() => card()?.tagName).toBe("DIV");
-    return [...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")];
+    return firstLines(card()!);
   };
-  const states = (buttons: HTMLButtonElement[]) => buttons.map((button) =>
-    `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}${button.disabled ? ":off" : ""}`);
-  const buttons = await select(0);
-  const inParagraph = states(buttons);
-  buttons[1]!.click();
+  const inParagraph = await select(0);
+  card()!.querySelector<HTMLButtonElement>('[data-paragraph-action="flush"]')!.click();
   await frames(2);
-  const pressed = states([...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")]);
-  const inHeading = states(await select(1));
+  const pressed = firstLines(card()!);
+  const inHeading = await select(1);
   expect({ inParagraph, pressed, inHeading, edits }).toEqual({
     inParagraph: ["首行空两格:true", "顶格:false"], pressed: ["首行空两格:false", "顶格:true"],
     inHeading: ["首行空两格:false:off", "顶格:false:off"], edits: [{ origin: "set_first_line",
@@ -385,8 +388,7 @@ it("marks the new default of the Project on the open card of a selection in a pa
   document.getSelection()!.setBaseAndExtent(text, 0, text, 2);
   await frames(2);
   await expect.poll(() => card()?.tagName).toBe("DIV");
-  const states = () => [...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")]
-    .map((button) => `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}`);
+  const states = () => firstLines(card()!);
   const before = states();
   setParagraphFirstLine(tiptapOf(editor).view, "flush");
   await expect.poll(states).toEqual(["首行空两格:false", "顶格:true"]);
@@ -524,7 +526,7 @@ it("keeps the lines at the right edge and the character count when the first lin
   document.body.append(host);
   const root = createRoot(host);
   const Count = () => {
-    counts.push(useShownChapterCharacterCount());
+    counts.push(useShownChapterCharacterCount()?.count);
     return null;
   };
   await withActEnvironment(async () => { await act(async () => { root.render(createElement(Count)); }); });

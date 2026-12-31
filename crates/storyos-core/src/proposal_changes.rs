@@ -11,7 +11,7 @@ pub enum ProposalChange<'a> {
     /// A new version of a suggestion: the text that the model read, and the text that it has now.
     /// `None`: the suggestion is not open now.
     NewVersion { read: &'a str, now: Option<&'a str> },
-    /// A Joinable Block, with the result of its check at the base of the Proposal.
+    /// A Joinable Block, with the result of its check at the Chapter Head (ADR 0173).
     Joined(OpenBlockProposalResult),
 }
 

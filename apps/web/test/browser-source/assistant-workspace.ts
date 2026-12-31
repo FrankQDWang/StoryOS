@@ -60,3 +60,25 @@ export async function sendMessage({ runIds = [], message = "这一章的节奏�
     },
   };
 }
+
+type SentWorkspace = Awaited<ReturnType<typeof sendMessage>>["workspace"];
+
+/**
+ * Sends the Steering Input `text` in the composer. It waits for the new Run Watch, because the page closes the earlier one
+ * after the answer to a Steering Input.
+ */
+export async function sendSteering({ server }: SentWorkspace, text: string) {
+  const steered = () => server.requests.filter((name) => name.endsWith("/steering-inputs")).length;
+  const before = { steered: steered(), watches: server.watch.watches.length };
+  await send(text);
+  await expect.poll(() => [steered(), server.watch.watches.length, server.watch.open])
+    .toEqual([before.steered + 1, before.watches + 1, 1]);
+}
+
+/** The Steering Input that the fake Server retained last: as it is before a RunStep reads it, and as a RunStep reads it. */
+export function lastInput({ server }: SentWorkspace) {
+  const items = (server.run?.timeline ?? []) as { kind: string; steering_input?: object }[];
+  const unread = items.filter((item) => item.kind === "steering_input").at(-1)!;
+  return { unread, read: { ...unread, steering_input: { ...unread.steering_input,
+    input_snapshot_id: "018f0000-0000-7001-8000-000000010a07", model_attempt_id: "018f0000-0000-7001-8000-000000010a08" } } };
+}

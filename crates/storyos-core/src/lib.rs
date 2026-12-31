@@ -245,7 +245,6 @@ pub use embedding_request::{
     EmbeddingRefusal, EmbeddingRegistration, EmbeddingSettlement, HOST_FAKE_EMBEDDING_REGISTRATION,
     MANUSCRIPT_EMBEDDING_PURPOSE, admit_embedding, embedding_binding_to_make,
 };
-pub(crate) use finish_rule::message_text;
 pub use finish_rule::{
     EARLIER_RUN_CALL_OUTPUT, FinishRuleLimit, FinishRuleOutcome, MAX_RUN_STEPS,
     NO_FUNCTION_CALL_FACTS, NO_FUNCTION_CALL_INPUT, RunStepLimit, RunStepPlace, StepCall,
@@ -337,7 +336,7 @@ pub use model_registration::{
 };
 pub use open_block_proposal::{
     OpenBlockProposal, OpenBlockProposalConflict, OpenBlockProposalRefusal,
-    OpenBlockProposalResult, open_block_proposal,
+    OpenBlockProposalResult, edit_candidate, open_block_proposal,
 };
 pub use passage_cut::{
     PASSAGE_CHARACTER_LIMIT, PASSAGE_CUT_REVISION, Passage, PassageBlock, cut_passages,
@@ -351,10 +350,10 @@ pub use passage_ranking::{
 };
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
-    ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive, MemberOrder,
+    ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive,
     PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectArchiveBuildRefusal, ProjectArchiveRootFacts,
     build_project_archive, canonical_json, classify_export_record, hex_sha256, is_sha256_digest,
-    ordered_json, package_verified_project_archive_zip, require_delivered_families,
+    package_verified_project_archive_zip, require_delivered_families,
 };
 pub use project_export_tables::{
     ArchiveCarry, PROJECT_EXPORT_TABLES, ProjectExportTable, project_export_table_of_path,
@@ -898,10 +897,15 @@ pub use prose_change_locations::{
 mod open_candidate;
 pub use open_candidate::{OpenCandidate, open_suggestion_mark};
 mod request_targets;
-pub use request_targets::{listed_target, with_current_chapter};
+pub use request_targets::{follow_heads, listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
     GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
+};
+mod read_text;
+pub use read_text::{
+    NumberedHead, changed_chapters, changed_chapters_sentence, compared_revisions, latest_reads,
+    read_texts,
 };
 mod proposal_changes;
 pub use proposal_changes::{
@@ -918,8 +922,8 @@ pub use propose_edit::{
 };
 pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;
-pub use run_preview::{DecisionShows, RunPreview};
-pub use work_note::WORK_NOTE;
+pub use run_preview::{AttemptDecision, RunPreview};
+pub use work_note::stored_work_note;
 mod selection_reference;
 pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,

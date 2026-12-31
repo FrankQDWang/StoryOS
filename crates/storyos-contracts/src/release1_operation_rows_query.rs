@@ -110,8 +110,9 @@ pub(super) const GET_CHAPTER_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_STATISTICS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(&GET_STATISTICS)
-        .client(ClientOverride::OptionalQueryParameter("required_watermark")),
+    operation: RegisteredOperation::query(&GET_STATISTICS).client(
+        ClientOverride::OptionalQueryParameters(&["required_watermark", "start_of_day"]),
+    ),
     summary: "Rebuild Chapter and manuscript statistics",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -129,6 +130,7 @@ pub(super) const GET_STATISTICS_ROW: OperationRow = OperationRow {
     ],
     fixture: Fixture::Json(
         r#"{
+      "character_count_at_start_of_day": null,
       "completeness": "complete",
       "correlation_id": "018f0000-0000-7001-8000-000000000072",
       "counting_profile": "storyos.statistics.unicode-16.0.0.v2",

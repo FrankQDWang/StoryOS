@@ -98,13 +98,15 @@ fn openapi_method((row, paths): (&OperationRow, &RowPaths)) -> OpenApiMethod {
         .into_iter()
         .map(|name| parameter(name, "path", Requirement::Required, "format: uuid"))
         .collect::<String>();
-    if let ClientOverride::OptionalQueryParameter(name) = registered.client {
+    if let ClientOverride::OptionalQueryParameters(names) = registered.client {
         let schema = match row.schemas.query_value {
             QueryValue::Uuid => "format: uuid",
             QueryValue::Decimal => "pattern: '^(0|[1-9][0-9]*)$'",
-            QueryValue::None => panic!("{name} needs a query value schema"),
+            QueryValue::None => panic!("{names:?} need a query value schema"),
         };
-        parameters.push_str(&parameter(name, "query", Requirement::Optional, schema));
+        for name in names {
+            parameters.push_str(&parameter(name, "query", Requirement::Optional, schema));
+        }
     }
     let media = match registered.kind {
         OperationKind::Query | OperationKind::Command | OperationKind::CommandKey => {

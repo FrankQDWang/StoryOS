@@ -16,7 +16,10 @@ impl ManuscriptSearchReader for FixtureReader {
         fact_extent: ManuscriptSearchFactExtent,
     ) -> Result<ManuscriptSearchRead, ProjectReadError> {
         // The statistics are read at each save, and they use no open suggestion.
-        assert_eq!(fact_extent, ManuscriptSearchFactExtent::AllChapterTexts);
+        assert!(matches!(
+            fact_extent,
+            ManuscriptSearchFactExtent::AllChapterTexts { .. }
+        ));
         Ok(self.read.clone())
     }
 }
@@ -66,6 +69,7 @@ fn ready(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchRead {
         current_chapter_id: Some(ChapterId::new("chapter-b")),
         chapters,
         suggested_block_ids: std::collections::HashSet::new(),
+        changed_chapters: Vec::new(),
     }))
 }
 
@@ -86,6 +90,7 @@ async fn unmet_required_watermark_is_not_an_empty_success() {
         &scope,
         &ManuscriptStatisticsRequest {
             required_watermark: Some(9),
+            start_of_day: None,
         },
     )
     .await

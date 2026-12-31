@@ -263,6 +263,7 @@ impl ProjectCommand for CreateAgentRunInput {
             skill_requirements: &skill_requirements,
             memory_revision: reads.memory_revision,
             tool_results: None,
+            shown_chapters: &[],
             run_facts: context::RunFacts::Start(&reads.facts),
         };
         // `StartPlan::write` sets the destination, because its identity can be new.

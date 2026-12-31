@@ -110,8 +110,9 @@ pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(&GET_AGENT_RUN)
-        .client(ClientOverride::OptionalQueryParameter("model_attempt_id")),
+    operation: RegisteredOperation::query(&GET_AGENT_RUN).client(
+        ClientOverride::OptionalQueryParameters(&["model_attempt_id"]),
+    ),
     summary: "Inspect one durable AgentRun status",
     headers: Headers::NONE,
     schemas: SchemaSources::get(AGENT_RUN_RESPONSE).query_value(QueryValue::Uuid),

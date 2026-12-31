@@ -1,6 +1,9 @@
 use crate::agent_run_work::complete_unavailable;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{ContextSourceClass, ContextSufficiency, CurrentPassageAssemblyRecord};
+use storyos_core::{
+    ContextSourceClass, ContextSufficiency, CurrentPassageAssemblyRecord, OpenBlockProposal,
+    OpenBlockProposalResult, open_block_proposal,
+};
 
 pub(crate) struct AdmittedTarget {
     pub chapter_id: String,
@@ -16,9 +19,11 @@ struct TargetBinding<'a> {
     block_ids: Option<&'a [String]>,
 }
 
-pub(crate) struct CurrentTarget {
-    pub revision_id: Option<String>,
-    pub reserved: bool,
+/// The Head of a live Chapter: the text of each Block, and the reserved Blocks of a call.
+pub(crate) struct CurrentChapter {
+    pub revision_id: String,
+    texts: std::collections::BTreeMap<String, String>,
+    reserved: Vec<String>,
 }
 
 /// The primary Context Assembly record of the active decision of the Run.
@@ -175,32 +180,42 @@ async fn load_record_targets(
         .unwrap_or_default())
 }
 
-pub(crate) async fn load_current_target(
+/// Reads the Head of the Chapter `chapter_id` with the reservations of `block_ids`. `None` when the
+/// Chapter is gone.
+pub(crate) async fn load_current_chapter(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     chapter_id: &str,
-    block_id: &str,
-) -> Result<CurrentTarget, CompleteAgentRunError> {
+    block_ids: &[&str],
+) -> Result<Option<CurrentChapter>, CompleteAgentRunError> {
     let row = client
         .query_opt(
-            "SELECT member.revision_id::text,
-                    EXISTS (
-                      SELECT 1 FROM storyos.proposal_operations AS reservation
-                       WHERE reservation.owner_user_id = member.owner_user_id
-                         AND reservation.project_id = member.project_id
-                         AND reservation.manuscript_block_id = member.manuscript_block_id
-                         AND reservation.reservation_state = 'unresolved'
-                    )
+            "SELECT head.current_revision_id::text, convert_from(payload.canonical_bytes, 'UTF8'),
+                    ARRAY(SELECT member.manuscript_block_id::text
+                            FROM storyos.manuscript_revision_members AS member
+                           WHERE (member.owner_user_id, member.project_id,
+                                  member.manuscript_object_id, member.revision_id) =
+                                 (head.owner_user_id, head.project_id,
+                                  head.manuscript_object_id, head.current_revision_id)
+                           ORDER BY member.block_order),
+                    ARRAY(SELECT reservation.manuscript_block_id::text
+                            FROM storyos.proposal_operations AS reservation
+                           WHERE reservation.owner_user_id = head.owner_user_id
+                             AND reservation.project_id = head.project_id
+                             AND reservation.manuscript_block_id = ANY($4::text[]::uuid[])
+                             AND reservation.reservation_state = 'unresolved')
                FROM storyos.authoritative_heads AS head
-               JOIN storyos.manuscript_revision_members AS member
-                 ON (member.owner_user_id, member.project_id, member.manuscript_object_id,
-                     member.revision_id) =
+               JOIN storyos.authoritative_revisions AS revision
+                 ON (revision.owner_user_id, revision.project_id, revision.manuscript_object_id,
+                     revision.revision_id) =
                     (head.owner_user_id, head.project_id, head.manuscript_object_id,
                      head.current_revision_id)
+               JOIN storyos.authoritative_payloads AS payload
+                 ON (payload.owner_user_id, payload.project_id, payload.payload_id) =
+                    (revision.owner_user_id, revision.project_id, revision.payload_id)
               WHERE head.owner_user_id = $1::text::uuid
                 AND head.project_id = $2::text::uuid
                 AND head.manuscript_object_id = $3::text::uuid
-                AND member.manuscript_block_id = $4::text::uuid
                 AND NOT EXISTS (
                   SELECT 1 FROM storyos.chapter_removal_decisions AS removal
                    WHERE removal.owner_user_id = head.owner_user_id
@@ -211,19 +226,38 @@ pub(crate) async fn load_current_target(
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &chapter_id,
-                &block_id,
+                &block_ids,
             ],
         )
         .await
         .map_err(complete_unavailable)?;
-    Ok(match row {
-        Some(row) => CurrentTarget {
-            revision_id: Some(row.get(0)),
-            reserved: row.get(1),
-        },
-        None => CurrentTarget {
-            revision_id: None,
-            reserved: false,
-        },
+    Ok(row.map(|row| {
+        let member_ids: Vec<String> = row.get(/*idx*/ 2);
+        let blocks = crate::manuscript_block::blocks_from_stored_payload(row.get(1), &member_ids);
+        CurrentChapter {
+            revision_id: row.get(/*idx*/ 0),
+            texts: (blocks.into_iter())
+                .map(|block| (block.manuscript_block_id, block.text))
+                .collect(),
+            reserved: row.get(/*idx*/ 3),
+        }
+    }))
+}
+
+/// Whether a change of the Block `block_id`, whose text was `read_text` when the model read it, can
+/// open in the Head `current` of its Chapter.
+pub(crate) fn check_open(
+    current: Option<&CurrentChapter>,
+    block_id: &str,
+    read_text: &str,
+) -> OpenBlockProposalResult {
+    open_block_proposal(&OpenBlockProposal {
+        scope_matches: true,
+        read_text,
+        current_text: current
+            .and_then(|chapter| chapter.texts.get(block_id))
+            .map(String::as_str),
+        conflicting_reservation: current
+            .is_some_and(|chapter| chapter.reserved.iter().any(|reserved| reserved == block_id)),
     })
 }

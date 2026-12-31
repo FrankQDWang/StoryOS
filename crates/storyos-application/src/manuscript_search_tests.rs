@@ -69,6 +69,7 @@ fn facts(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchFacts {
         current_chapter_id: Some(ChapterId::new("chapter-a")),
         chapters,
         suggested_block_ids: HashSet::new(),
+        changed_chapters: Vec::new(),
     }
 }
 

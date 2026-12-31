@@ -53,7 +53,7 @@ pub(super) const LIST_PROJECT_CONVERSATIONS_ROW: OperationRow = OperationRow {
 
 pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::query(&GET_PROJECT_CONVERSATION)
-        .client(ClientOverride::OptionalQueryParameter("through_run_id")),
+        .client(ClientOverride::OptionalQueryParameters(&["through_run_id"])),
     summary: "Read the Runs of one path of a Project Conversation",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(

@@ -98,7 +98,7 @@ it.each(Object.keys(STATISTICS_READS))(
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
     }
-    const count = () => loaded.root.querySelector("[data-manuscript-statistics] > span")?.textContent;
+    const count = () => loaded.root.querySelector("[data-chapter-count]")?.textContent;
     const surface = () => loaded.root.querySelector<HTMLElement>("[contenteditable='true']");
     await expect.poll(() => surface() !== null && statisticsReads >= 1).toBe(true);
     // The Chapter text 「Base」 has 4 characters.

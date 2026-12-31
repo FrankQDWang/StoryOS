@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 
 import type { HistoryMove } from "./chapter-edit-history.ts";
 import type { KeptCaret } from "./kept-caret.ts";
-import { LookSwitch } from "./look-switch.tsx";
 import { MAC } from "./manuscript-tiptap-adapter.ts";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -50,11 +49,9 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
     disabled: controls.current?.can(key) !== true,
     onChoose: () => { chosen.current = true; controls.current?.run(key, control.current); } });
   return <>
-    <div className="manuscript-symbols">
-      <LookSwitch />
-      <SymbolButton ref={control} data-manuscript-more="" name="更多" aria-haspopup="menu" aria-expanded={open}
-        onClick={() => { chosen.current = false; setOpen(!open); }}><MoreSymbol /></SymbolButton>
-    </div>
+    <SymbolButton ref={control} className="symbol-button" data-manuscript-more="" name="更多"
+      aria-haspopup="menu" aria-expanded={open}
+      onClick={() => { chosen.current = false; setOpen(!open); }}><MoreSymbol /></SymbolButton>
     {!open ? null : <Menu label="更多" marker="data-manuscript-menu" control={control} onClose={() => setOpen(false)}
       place={() => {
         const box = control.current?.getBoundingClientRect();

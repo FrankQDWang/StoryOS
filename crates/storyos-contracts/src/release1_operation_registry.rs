@@ -56,8 +56,8 @@ pub(super) enum ClientOverride {
     NoDigest,
     /// `createEditorSession`: the request digest covers only these request fields.
     DigestFields(&'static [&'static str]),
-    /// `getAgentRun`, `getStatistics`: one optional query parameter.
-    OptionalQueryParameter(&'static str),
+    /// `getAgentRun`, `getStatistics`: the optional query parameters.
+    OptionalQueryParameters(&'static [&'static str]),
     /// `activityStream`: header and query bindings that no path gives.
     Source {
         client: fn() -> String,

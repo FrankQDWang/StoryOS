@@ -1,5 +1,7 @@
 /** The widths of the tree column and the assistant column (docs/design/ui-standards.md, "Workspace"). */
 
+import type { OpenColumns } from "./workspace-columns.ts";
+
 export type Side = "tree" | "assistant";
 
 /** The widths that the author gave. A missing side has its standard width. */
@@ -15,7 +17,9 @@ export interface Column {
 const TREE_MIN = 200;
 const TREE_MAX = 360;
 const ASSISTANT_MIN = 320;
-const RAIL = 44;
+/** A column that is not open: a rail, or nothing in the focus mode. */
+const closedColumn = ({ focusMode }: OpenColumns): Column => focusMode === true ? { value: 0, min: 0, max: 0 }
+  : { value: 44, min: 44, max: 44 };
 const MANUSCRIPT_MIN = 480;
 const MANUSCRIPT_MIN_COLLAPSED = 560;
 const KEY = "column_widths";
@@ -29,22 +33,24 @@ const standardWidths = (width: number): Record<Side, number> =>
 const assistantMax = (width: number, tree: number) =>
   Math.max(ASSISTANT_MIN, Math.min(Math.floor(width / 2), width - tree - MANUSCRIPT_MIN));
 
-const treeMax = (width: number, right: number, collapsed: boolean) =>
-  Math.max(TREE_MIN, Math.min(TREE_MAX, width - right - (collapsed ? MANUSCRIPT_MIN_COLLAPSED : MANUSCRIPT_MIN)));
+const treeMax = (width: number, assistant: number, open: OpenColumns) =>
+  Math.max(TREE_MIN, Math.min(TREE_MAX, width - assistant - (open.assistant ? MANUSCRIPT_MIN : MANUSCRIPT_MIN_COLLAPSED)));
 
 /**
- * The two columns in a workspace of `width`. The manuscript keeps 480 px, or 560 px beside the collapsed assistant.
+ * The two columns in a workspace of `width`. The manuscript keeps 480 px, or 560 px with the assistant closed.
  * When the window becomes smaller, the assistant gives its width first, then the tree, down to their limits.
  */
-export function columnLayout(kept: KeptWidths, width: number, collapsed: boolean): Record<Side, Column> {
+export function columnLayout(kept: KeptWidths, width: number, open: OpenColumns): Record<Side, Column> {
   const standard = standardWidths(width);
-  const wanted = kept.tree ?? standard.tree;
-  const assistant = clamp(kept.assistant ?? standard.assistant, ASSISTANT_MIN, assistantMax(width, wanted));
-  const right = collapsed ? RAIL : assistant;
-  const tree = clamp(wanted, TREE_MIN, treeMax(width, right, collapsed));
+  const closed = closedColumn(open);
+  const wanted = open.tree ? kept.tree ?? standard.tree : closed.value;
+  const assistant = open.assistant
+    ? clamp(kept.assistant ?? standard.assistant, ASSISTANT_MIN, assistantMax(width, wanted)) : closed.value;
+  const max = treeMax(width, assistant, open);
+  const tree = open.tree ? clamp(wanted, TREE_MIN, max) : closed.value;
   return {
-    tree: { value: tree, min: TREE_MIN, max: treeMax(width, right, collapsed) },
-    assistant: { value: assistant, min: ASSISTANT_MIN, max: assistantMax(width, tree) },
+    tree: open.tree ? { value: tree, min: TREE_MIN, max } : closed,
+    assistant: open.assistant ? { value: assistant, min: ASSISTANT_MIN, max: assistantMax(width, tree) } : closed,
   };
 }
 
@@ -53,9 +59,9 @@ export function columnLayout(kept: KeptWidths, width: number, collapsed: boolean
  * is undefined. A change starts from what the author sees: it changes only its column and the manuscript, so a column
  * that the window made narrower than its kept width keeps its shown width. Undefined when nothing changes.
  */
-export function changedWidths(kept: KeptWidths, width: number, collapsed: boolean, side: Side,
+export function changedWidths(kept: KeptWidths, width: number, open: OpenColumns, side: Side,
   value: number | undefined): KeptWidths | undefined {
-  const layout = columnLayout(kept, width, collapsed);
+  const layout = columnLayout(kept, width, open);
   const standard = standardWidths(width);
   const target = clamp(value ?? standard[side], layout[side].min, layout[side].max);
   if (target === layout[side].value && (value !== undefined || kept[side] === undefined)) return undefined;
@@ -63,8 +69,8 @@ export function changedWidths(kept: KeptWidths, width: number, collapsed: boolea
   if (value === undefined) delete next[side];
   else next[side] = target;
   const other: Side = side === "tree" ? "assistant" : "tree";
-  // The collapsed assistant shows no width, so it keeps its kept width.
-  if (!(collapsed && other === "assistant") && layout[other].value !== (kept[other] ?? standard[other])) {
+  // A closed column shows no width of its own, so that one keeps its kept width.
+  if (open[other] && layout[other].value !== (kept[other] ?? standard[other])) {
     next[other] = layout[other].value;
   }
   return next;

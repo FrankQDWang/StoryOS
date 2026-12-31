@@ -16,18 +16,21 @@ export function LookSwitch() {
     const pressed = ({ target }: PointerEvent) => {
       if (!(target instanceof Node && box.current?.contains(target))) setOpen(false);
     };
-    // A menu or a card over the row and an IME composition have their Esc before this.
+    // A menu or a card over the row and an IME composition have their Esc before this. The capture is before the
+    // editor, which takes each Esc of the manuscript text.
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || composing(event) || modalOpen()) return;
+      if (event.key !== "Escape" || composing(event) || modalOpen()
+        || document.querySelector(".menu:not([hidden])") !== null) return;
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       drop.current?.focus();
     };
     document.addEventListener("pointerdown", pressed, true);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     return () => {
       document.removeEventListener("pointerdown", pressed, true);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
     };
   }, [open]);
   return <div ref={box} className="look-switch">

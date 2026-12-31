@@ -3,7 +3,7 @@ use LocationRefusal::*;
 
 const REFUSALS: [LocationRefusal; 7] = [
     ConflictingReservation,
-    ChangedHead,
+    ChangedBlock,
     UnavailableTarget,
     StaleCandidate,
     GroupPreconditionFailed,
@@ -38,7 +38,7 @@ fn each_stored_reason_has_its_refusal() {
 fn the_result_names_each_refused_change_by_its_place_grouped_by_reason() {
     let places = [
         (1, None),
-        (2, Some(ChangedHead)),
+        (2, Some(ChangedBlock)),
         (3, Some(ConflictingReservation)),
         (4, None),
         (5, Some(ConflictingReservation)),
@@ -50,7 +50,7 @@ fn the_result_names_each_refused_change_by_its_place_grouped_by_reason() {
         "StoryOS opened the Proposal of changes 1, 4, and 6 of this call, and it waits for the \
          decision of the author. StoryOS did not open the other changes, and the author has no \
          suggestion for them: changes 3 and 5 because the paragraph has an open change; change 2 \
-         because the Chapter of the paragraph changed."
+         because the paragraph changed."
     );
 }
 

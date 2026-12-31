@@ -39,6 +39,8 @@ pub struct RequestInputFacts {
     pub context_full_input_only: Vec<bool>,
     /// Whether the request has earlier turns that its prior response does not have.
     pub earlier_turns: bool,
+    /// Whether the text of a Chapter that the Run read changed (`changed_chapters`).
+    pub changed_chapters: bool,
     /// Whether the request is a Tool qualification probe, which sends its own body.
     pub probe: bool,
 }
@@ -59,6 +61,8 @@ pub enum RequestInputItem {
     CallOutput(usize),
     /// The output `RunStepPlace::unexecuted_call_output` of the unexecuted call at this position.
     UnexecutedCallOutput(usize),
+    /// The sentence `changed_chapters_sentence`.
+    ChangedChapters,
 }
 
 /// The ordered input items of one request, and the parts that its current input holds.
@@ -80,7 +84,8 @@ impl RequestInput {
             RequestInputItem::HostSentence(_)
             | RequestInputItem::FunctionCall(_)
             | RequestInputItem::CallOutput(_)
-            | RequestInputItem::UnexecutedCallOutput(_) => None,
+            | RequestInputItem::UnexecutedCallOutput(_)
+            | RequestInputItem::ChangedChapters => None,
         })
     }
 
@@ -91,7 +96,8 @@ impl RequestInput {
             RequestInputItem::CurrentInput { .. }
             | RequestInputItem::FunctionCall(_)
             | RequestInputItem::CallOutput(_)
-            | RequestInputItem::UnexecutedCallOutput(_) => None,
+            | RequestInputItem::UnexecutedCallOutput(_)
+            | RequestInputItem::ChangedChapters => None,
         })
     }
 }
@@ -106,6 +112,7 @@ impl RequestInput {
 ///    then each output of a call of the prior response, then the output of each unexecuted call.
 /// 4. A full input: the current input, then each call, then each output.
 ///
+/// The sentence of the changed Chapters is the last item, and it changes no other item (ADR 0173).
 /// The current input holds each Context item and the earlier turns that the prior response does
 /// not have. A prior response holds the `full_input_only` items, and a probe sends no earlier turns.
 pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
@@ -115,7 +122,7 @@ pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
     let unexecuted = (0..facts.unexecuted_calls).map(RequestInputItem::UnexecutedCallOutput);
     let outputs = || 0..facts.output_origins.len();
     let host_sentence = facts.prior_response.host_sentence().filter(|_| continues);
-    let items = match host_sentence {
+    let mut items: Vec<RequestInputItem> = match host_sentence {
         Some(sentence) => (replaces_earlier.then_some(current).into_iter())
             .chain([RequestInputItem::HostSentence(sentence)])
             .collect(),
@@ -138,6 +145,7 @@ pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
             .chain(outputs().map(RequestInputItem::CallOutput))
             .collect(),
     };
+    items.extend((facts.changed_chapters).then_some(RequestInputItem::ChangedChapters));
     let context_items = (facts.context_full_input_only.iter().enumerate())
         .filter(|(_, full_input_only)| !continues || !**full_input_only)
         .map(|(index, _)| index)

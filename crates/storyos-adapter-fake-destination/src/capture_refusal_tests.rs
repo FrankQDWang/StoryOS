@@ -45,6 +45,7 @@ pub(crate) fn capture(
         run_step: storyos_core::AgentRunKind::MemoryCapture
             .run_step_place(/*decision_position*/ 0),
         unexecuted_call_ids: Vec::new(),
+        changed_chapters: Vec::new(),
     })
 }
 

@@ -190,7 +190,8 @@ impl ModelProviderAdapter for FakeDestination {
                 RequestInputItem::CurrentInput { .. }
                 | RequestInputItem::HostSentence(_)
                 | RequestInputItem::FunctionCall(_)
-                | RequestInputItem::UnexecutedCallOutput(_) => None,
+                | RequestInputItem::UnexecutedCallOutput(_)
+                | RequestInputItem::ChangedChapters => None,
             })
             .map(|output| serde_json::json!({"call_id": output.call_id, "output": output.output}))
             .collect();
@@ -202,11 +203,16 @@ impl ModelProviderAdapter for FakeDestination {
                 RequestInputItem::CurrentInput { .. }
                 | RequestInputItem::HostSentence(_)
                 | RequestInputItem::FunctionCall(_)
-                | RequestInputItem::CallOutput(_) => None,
+                | RequestInputItem::CallOutput(_)
+                | RequestInputItem::ChangedChapters => None,
             })
             .collect();
         if !unexecuted.is_empty() {
             wire["unexecuted_call_ids"] = serde_json::json!(unexecuted);
+        }
+        if input.items.contains(&RequestInputItem::ChangedChapters) {
+            wire["changed_chapters"] =
+                storyos_core::changed_chapters_sentence(&create.changed_chapters).into();
         }
         with_reasoning_effort(&mut wire, create);
         let bytes = storyos_core::canonical_json(&wire);

@@ -266,8 +266,8 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
 }
 
 /**
- * The kinds of edit of one Block: the keys ⌘⌥1, ⌥⇧↑, and ⌥⇧↓, Backspace and Tab at the start of a paragraph, the rows of
- * the paragraph menu, and the first line of the card of selected text (`indented` and `flush`).
+ * The kinds of edit of one Block: the keys ⌘⌥1, ⌥⇧↑, and ⌥⇧↓, Backspace and Tab at the start of a paragraph, and the
+ * controls of the card of a text.
  */
 export type BlockEditKind = "retype" | "up" | "down" | "delete" | FirstLine;
 
@@ -304,7 +304,7 @@ function madeSelection(view: EditorView): InputRange {
 }
 
 /**
- * The edit `kind` of the Block at `position` for the keys and the paragraph menu, or undefined when it has no effect.
+ * The edit `kind` of the Block at `position` for the keys and the card of a text, or undefined when it has no effect.
  * `refused` gives the Blocks with an open candidate that it names.
  */
 export function blockEdit(state: EditorState, kind: BlockEditKind, position: number, selection?: TextSelection)
@@ -381,17 +381,6 @@ function editCurrentBlock(view: EditorView, kind: BlockEditKind, refuse?: (block
   if (edit !== undefined && edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
   else if (edit !== undefined) view.dispatch(edit.transaction);
   return true;
-}
-
-/** The present edit of the first line of the current paragraph: the card of selected text (ADR 0126). */
-export function setCurrentFirstLine(view: EditorView, firstLine: FirstLine,
-  refuse?: (blockIds: string[]) => void): boolean {
-  return editCurrentBlock(view, firstLine, refuse);
-}
-
-/** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
-export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[]) => void): boolean {
-  return editCurrentBlock(view, "retype", refuse);
 }
 
 export function storyosManuscriptExtensions(
@@ -480,7 +469,7 @@ export function storyosManuscriptExtensions(
               TextSelection.create(doc, Selection.atStart(doc).from, Selection.atEnd(doc).to)));
             return true;
           },
-          "Mod-Alt-1": () => retypeCurrentBlock(this.editor.view, onCandidateRefusal),
+          "Mod-Alt-1": () => editCurrentBlock(this.editor.view, "retype", onCandidateRefusal),
           "Mod-b": () => true,
           "Mod-i": () => true,
           "Mod-u": () => true,

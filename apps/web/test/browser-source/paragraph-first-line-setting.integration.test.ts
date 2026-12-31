@@ -301,7 +301,7 @@ it("sends the choice that waits after the replay of an applied change, with no r
 });
 
 // The first attempt gets no answer, and the Server refuses the retry: the command did not apply, but
-// the page does not know that. The read gives 空两格, so the change of 顶格 is not saved, and the choice of 空两格 that
+// the page does not know that. The read gives 紧凑, so the change of 舒展 is not saved, and the choice of 紧凑 that
 // waits has its value: it ends the sentence, and nothing more goes.
 it("reads the Project after no answer and a refused retry, and ends the choice that waits with the value of the read",
   async () => {
@@ -351,7 +351,7 @@ it("keeps the sentence when the read after an unknown result fails, and reads at
 // answer, the page does not know the result: it reads the Project, which gives the earlier choice, with the sentence of
 // an unknown result. The next press sends the same command with the same key, and its answer ends the sentence.
 it.each([
-  { fault: "a refusal", faults: ["invalid", "invalid"] as Fault[], sentence: "段落首行未保存。请重试。", sent: 2, reads: 0 },
+  { fault: "a refusal", faults: ["invalid", "invalid"] as Fault[], sentence: "段落排版未保存。请重试。", sent: 2, reads: 0 },
   { fault: "a 503", faults: ["refused", "refused"] as Fault[], sentence: "无法确认是否已保存，请再试一次。", sent: 2, reads: 1 },
   { fault: "no answer", faults: ["unreachable", "unreachable"] as Fault[], sentence: "无法确认是否已保存，请再试一次。",
     sent: 2, reads: 1 },
@@ -504,7 +504,7 @@ it("sends a message to the writing assistant while a change of the default first
 // another value or fails shows it again (#2395, decision A).
 it.each([
   { name: "a refusal", faults: ["invalid", "invalid"] as Fault[], refuseRead: false, card: true,
-    shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" } },
+    shown: { manuscript: "indented", pressed: ["indented"], failure: "段落排版未保存。请重试。" } },
   { name: "a 503 and a read of the earlier value", faults: ["refused", "refused"] as Fault[], refuseRead: false,
     card: true, shown: { manuscript: "indented", pressed: ["indented"], failure: "无法确认是否已保存，请再试一次。" } },
   { name: "a 503 and a read that fails", faults: ["refused", "refused"] as Fault[], refuseRead: true, card: true,

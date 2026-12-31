@@ -42,11 +42,13 @@ import { mergeReferences } from "./selection-reference.ts";
 import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
-import { shownSkillName } from "./skill-selection.ts";
+import { shownSkillName, writtenText } from "./skill-selection.ts";
 import { readFirstAssistance, type ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
+import { ToEndButton } from "./to-end-button.tsx";
+import { toEndWork } from "./to-end-work.ts";
+import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
@@ -114,7 +116,10 @@ function ReferenceLabels({ labels, skills, catalog }: {
   </ul>;
 }
 
-/** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
+/**
+ * One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). A message
+ * whose text is only the names of its Skills has its labels and no bubble.
+ */
 function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   text: string;
   /** A steering input in the work of its Run, with the spaces of a part of the work. */
@@ -123,9 +128,10 @@ function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
+  const written = writtenText(text, skills, catalog);
   return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
-    <p className="assistant-author-message">{text}</p>
+    {written === "" ? null : <p className="assistant-author-message">{written}</p>}
   </div>;
 }
 
@@ -188,6 +194,8 @@ export function WritingAssistantPanel({
   // The Run answers that the panel applied, for the drawer of the current exchange.
   const [answers] = useState(runAnswers);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
+  const shownSkills = useRef(skills);
+  shownSkills.current = skills;
   // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110).
   const [model, setModel] = useState<ProjectAssistanceModel>();
   const [keptEffort, setKeptEffort] = useState(() => context === undefined ? undefined : readKeptEffort(context.scope));
@@ -215,7 +223,8 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
-    onMessageBack: (message, skills) => keepCardText(context.scope, message, { edit: false, skills }),
+    onMessageBack: ({ message, skillNames }, selected) => keepCardText(context.scope,
+      writtenText(message, skillNames, shownSkills.current), { edit: false, skills: selected }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       if (follower.current === undefined) followNewest.current = true;
@@ -225,7 +234,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
-  const { reference, shownSend, run, textGrew, answer, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
+  const { reference, shownSend, run, textGrew, answer, answerWhole, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
     regenerable, branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -254,6 +263,8 @@ export function WritingAssistantPanel({
     if (view === null) return;
     // The button shows while the follow is off and the end is below.
     const placeEnd = () => {
+      // A collapsed panel has no layout, and its author does not see the end.
+      if (view.getClientRects().length === 0) return;
       // With the follow on, the plan stays at the end of the view while the spring moves the text.
       view.toggleAttribute("data-follows-end", followNewest.current);
       const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
@@ -517,16 +528,26 @@ export function WritingAssistantPanel({
   const held = shownSend !== undefined && !sending;
   // The panel waits for the Run of the current turn: the live line shows.
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || unresolved);
+  // Before the Run read of an open answers, the row of the Conversation tells if its newest Run works.
+  const works = waiting && (currentRun !== undefined || shownOpening === undefined
+    || (newestRow !== undefined && !settledRun(newestRow)));
   // The send has no answer of the Server for the time after which the status line tells of a save.
   const noAnswer = useLasts(sending && stoppable, LONG_SAVE_MS);
   // The same for a message that waits for the end of a Run after 停止.
   const stopsLong = useLasts(stopping, LONG_SAVE_MS);
-  const noConnection = noAnswer || (held && stopsLong);
+  const savesSlowly = held && context?.textSavesSlowly === true;
+  const noConnection = noAnswer || (held && !savesSlowly && stopsLong);
   // While a message waits for that end, only the line of the message shows.
   const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
   // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
+  // The Run that works in the panel. After its end it stays here until the author is at the end or another Run shows, so
+  // that 回到底部 tells of its result. A Run that the author stopped does not stay.
+  const [unseenRun, setUnseenRun] = useState<string>();
+  const stillUnseen = works ? current?.runId
+    : endBelow && current?.runId === unseenRun && currentRun?.status !== "cancelled" ? unseenRun : undefined;
+  if (stillUnseen !== unseenRun) setUnseenRun(stillUnseen);
   const busy = sending || opening !== undefined;
   // True from a send of the panel until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -673,11 +694,9 @@ export function WritingAssistantPanel({
               {/* The live line is at the end of the work. It does not show above a text that grows. */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
               {currentRun !== undefined || !waiting || stopLine ? null
-                : shownOpening !== undefined && (newestRow === undefined || settledRun(newestRow))
-                  ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                  : held && context?.textSavesSlowly === true ? <SendWaitsLine />
+                : !works ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+                  : savesSlowly ? <SendWaitsLine />
                   : noConnection ? <SendWaitsLine connection />
                   // The time of the row is the start of its Run. A send has no Run yet.
                   : <ProcessingLine startedAt={shownOpening === undefined ? undefined : newestRow?.created_at} />}
@@ -690,12 +709,12 @@ export function WritingAssistantPanel({
                     history={false} closed={closedCards}
                     tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
-                : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
-                    when the Run settles (issue 2524). */}
+                : <>{/* The answer of a stored Decision is complete. It goes on from the place of its Run Preview (issue
+                    2524), and a text that was the Work Note until then shows at once, also in the Run Preview (ADR 0172). */}
                   {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
                   {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
                     : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
-                      pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
+                      pace={answerPace(currentRun.run_id, answer, true)} />
                   // The results give the sentence of each Proposal of a read that has them.
                   : resultText(currentRun) === undefined
                     || (currentRun.decision.kind === "prose_change" && currentRun.results !== undefined) ? null
@@ -704,7 +723,7 @@ export function WritingAssistantPanel({
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
-                      pace={answerPace(currentRun.run_id, answer, false)} />}
+                      pace={answerPace(currentRun.run_id, answer, answerWhole)} />}
                   <SkillUseList run={currentRun} catalog={skills} />
                   {/* The result list has the call lines of a turn with a shown result (issue 2539). */}
                   {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}
@@ -745,12 +764,13 @@ export function WritingAssistantPanel({
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy} stopping={stopping}
-          starting={sending || started} onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
+          onStopSend={stoppable ? requests?.stop : undefined} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
-          toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
-            follower.current?.start();
-            follower.current?.toEnd(true);
-          }}><MoveDownSymbol /></SymbolButton> : null}
+          toEnd={endBelow ? <ToEndButton ref={toEndButton} work={toEndWork({ works, run: currentRun, stopping, textGrows,
+            offline: noConnection || steeringWaits, unseen: unseenRun !== undefined })} onClick={() => {
+              follower.current?.start();
+              follower.current?.toEnd(true);
+            }} /> : null}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;

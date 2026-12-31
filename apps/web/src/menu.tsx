@@ -44,11 +44,6 @@ export interface MenuRow {
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
-  /**
-   * True for a row with `checked` that is alone in its choice: a checkbox item for a screen reader, with the look of a
-   * row of a choice. The highlight at the open does not go to it.
-   */
-  alone?: boolean;
   /** The data attributes that tests and journeys read. */
   data?: Record<`data-${string}`, string>;
   /** A row that the author cannot choose now: grey, and the keys and the pointer go past it. */
@@ -145,11 +140,10 @@ function cardPlace(row: HTMLElement, width: number): MenuPlace {
  * - A menu `atPointer`: the same, but a resize of the window closes it.
  * - A menu of a text field (`field`): the field owns the highlighted row and keeps the focus. At a scroll and a resize,
  *   the menu moves with its field, and a hide of the field closes it.
- * - The paragraph menu: its control is the handle, which moves with its paragraph, so the menu moves with it.
  * A row with a `card` opens it at the pointer, a click, Enter, and Right. The card is a menu whose control is the row
  * (`inCard`): Left and Esc close only the card, and a choice in it closes the menu.
- * After a choice or Esc, the focus goes back to `control`, or to `focusBack` (the editor, for the handle that takes no
- * focus), but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the menu
+ * After a choice or Esc, the focus goes back to `control`, or to `focusBack` (the editor, for the ⋯ of the manuscript),
+ * but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the menu
  * until its page load.
  */
 export function Menu({ label, groups: given, deletes, place, atPointer = false, control, onClose, marker, field,
@@ -184,7 +178,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   // on the first row. So it follows the rows that come after the open.
   const [own, setOwn] = useState<string>();
   const active = field?.active ?? (own !== undefined && keys.includes(own) ? own
-    : enabled.filter((row) => row.checked === true && row.alone !== true).at(-1)?.key ?? keys[0]);
+    : enabled.filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
   // The row that the pointer highlighted. The menu does not scroll for it.
   const pointed = useRef<string>(undefined);
 
@@ -312,8 +306,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           className: "menu-row", "data-menu-row": row.key, ...row.data,
           "data-active": row.key === active ? "" : undefined,
           id: field === undefined ? undefined : menuRowId(field.id, row.key),
-          role: field !== undefined ? "option" : row.checked === undefined ? "menuitem"
-            : row.alone === true ? "menuitemcheckbox" : "menuitemradio",
+          role: field !== undefined ? "option" : row.checked === undefined ? "menuitem" : "menuitemradio",
           "aria-checked": field === undefined ? row.checked : undefined,
           "aria-selected": field === undefined ? undefined : row.key === active,
           tabIndex: field === undefined && row.key === active ? 0 : -1,

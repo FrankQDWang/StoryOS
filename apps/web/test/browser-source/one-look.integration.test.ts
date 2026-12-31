@@ -57,16 +57,15 @@ it("gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, 
   await act(async () => { shown.unmount(); });
   all.remove();
 
-  // The open Chapter has one bar of 2 px, and the text of each Chapter starts 60 px from the edge of the tree.
+  // The text of each Chapter starts 60 px from the edge of the tree.
   const open = root.querySelector<HTMLElement>("button[data-chapter-id][aria-current='true']")!;
-  const bars = [open.parentElement!, open].map((part) => getComputedStyle(part).borderLeftWidth);
   const text = open.getBoundingClientRect().left + parseFloat(getComputedStyle(open).paddingLeft)
-    + parseFloat(getComputedStyle(open).borderLeftWidth) - root.querySelector(".tree-panel")!.getBoundingClientRect().left;
+    - root.querySelector(".tree-panel")!.getBoundingClientRect().left;
   // The fill of a hovered Chapter is on its whole row, with the ⋯.
   await userEvent.hover(root.querySelector(`button[data-chapter-id="${CHAPTER_B}"]`)!);
   const hovered = [root.querySelector(`li[data-chapter-id="${CHAPTER_B}"]`)!,
     root.querySelector(`button[data-chapter-id="${CHAPTER_B}"]`)!].map((part) => getComputedStyle(part).backgroundColor);
-  expect({ bars, text, hovered }).toEqual({ bars: ["2px", "0px"], text: 60, hovered: [baseColour("--fill"), "rgba(0, 0, 0, 0)"] });
+  expect({ text, hovered }).toEqual({ text: 60, hovered: [baseColour("--fill"), "rgba(0, 0, 0, 0)"] });
   expect({ chapter: look(chapter), volume: look(volume), settings: look(settings),
     export: getComputedStyle(root.querySelector(".export-entry")!).borderRadius,
     arrow: look(root.querySelector("[data-volume-expand]")!).text, page: lines(root), module })
