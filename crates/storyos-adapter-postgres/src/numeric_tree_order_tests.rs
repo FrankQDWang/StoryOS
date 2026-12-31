@@ -132,7 +132,8 @@ async fn storage_titles(
     (row.get(/*idx*/ 0), row.get(/*idx*/ 1))
 }
 
-async fn readable_export_headings(
+/// The titles of the file: each Chapter has an empty body.
+async fn readable_export_titles(
     store: &PostgresProjectReader,
     admin: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -159,9 +160,9 @@ async fn readable_export_headings(
         panic!("the readable export pins a complete source");
     };
     crate::shared_tests::export_work::remove_export_work_rows(admin).await;
-    render_readable_manuscript_from_pinned_source(&source)
+    render_readable_manuscript_from_pinned_source(&source, storyos_core::READABLE_EXPORT_PROFILE)
         .lines()
-        .filter(|line| line.starts_with('#'))
+        .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect()
 }
@@ -175,17 +176,15 @@ async fn tree_and_readable_export_list_ten_or_more_siblings_in_numeric_rank_orde
 
     let volume_titles = numbered("Volume", VOLUME_COUNT);
     let chapter_titles = numbered("Chapter", CHAPTER_COUNT);
-    let mut expected_headings = vec![format!("# {}", volume_titles[0])];
-    expected_headings.extend(chapter_titles.iter().map(|title| format!("## {title}")));
-    expected_headings.extend(volume_titles[1..].iter().map(|title| format!("# {title}")));
+    let exported_titles = [&volume_titles[..1], &chapter_titles, &volume_titles[1..]].concat();
     assert_eq!(
         (
             tree_titles(&read_tree(&store, &scope).await, &first_volume_id),
-            readable_export_headings(&store, &admin, &scope).await,
+            readable_export_titles(&store, &admin, &scope).await,
         ),
         (
             (ranked(&volume_titles), ranked(&chapter_titles)),
-            expected_headings
+            exported_titles
         )
     );
 }

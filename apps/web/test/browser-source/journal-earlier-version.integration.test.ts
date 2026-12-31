@@ -32,7 +32,7 @@ import {
 const VOLUME = "018f0000-0000-7001-8000-000000000816";
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
-const EXPORT_TEXT = "# Volume A\n\n## Chapter A\n\nBase\n";
+const EXPORT_TEXT = "Volume A\n\nChapter A\n\nBase\n";
 const EXPORT_SHA256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(EXPORT_TEXT)))]
   .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 const problem = (code: string, message: string, status: number) =>

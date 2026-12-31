@@ -78,7 +78,7 @@ pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<Readabl
 
 /// Join live tree titles with canonical Block facts. A live Chapter without a
 /// loadable payload is an explicit gap, never invented prose. The body of a Chapter has the
-/// first line of each paragraph, with `default` for a paragraph with no value (profile v2).
+/// first line of each paragraph, with `default` for a paragraph with no value (from the profile v2 on).
 pub fn readable_volumes_from_canonical_facts(
     tree: &CanonicalManuscriptTree,
     chapters: &[ManuscriptSearchChapterFact],

@@ -1,0 +1,44 @@
+{
+  "profile": "storyos.readable-export.utf8-lf.v3",
+  "cases": [
+    {
+      "name": "empty",
+      "default": "indented",
+      "volumes": [],
+      "expected": "\n"
+    },
+    {
+      "name": "titles_and_first_lines",
+      "default": "indented",
+      "volumes": [
+        { "title": "第一卷", "chapters": [
+          { "title": "第1章 鹤鸣观", "blocks": [
+            {"block_kind": "paragraph", "text": "一。"},
+            {"block_kind": "paragraph", "text": "二。", "first_line": "flush"},
+            {"block_kind": "paragraph", "text": ""},
+            {"block_kind": "heading", "text": "小标题"},
+            {"block_kind": "paragraph", "text": "三。"}
+          ] },
+          { "title": "楔子", "blocks": null }
+        ] },
+        { "title": "第二卷", "chapters": [
+          { "title": "# 雨夜来客", "blocks": [
+            {"block_kind": "paragraph", "text": "# 四。", "first_line": "flush"}
+          ] }
+        ] }
+      ],
+      "expected": "第一卷\n\n第1章 鹤鸣观\n\n　　一。\n二。\n\n小标题\n　　三。\n\n楔子\n\n[unavailable]\n\n第二卷\n\n# 雨夜来客\n\n# 四。\n"
+    },
+    {
+      "name": "empty_volume_and_empty_chapter",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [] },
+        { "title": "Volume B", "chapters": [
+          { "title": "Chapter A", "blocks": [ {"block_kind": "paragraph", "text": ""} ] }
+        ] }
+      ],
+      "expected": "Volume A\n\nVolume B\n\nChapter A\n\n\n"
+    }
+  ]
+}

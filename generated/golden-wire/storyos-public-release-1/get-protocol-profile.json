@@ -14,7 +14,7 @@
     "contract_graph_digest": "sha256:cc96c89d1c4bd8c7a44af0d0bb634b116a6119f4fd077d3b061ae3332d1bd189",
     "contract_graph_revision": "release1-wire-catalog-2026-09-27-expiry-rebuild",
     "envelope_profile": "storyos.public.envelope.v1",
-    "fixture_corpus_digest": "sha256:a953c73d9114b5780caca627afda74804d13ca3ed2f6f2044fad2a2fc4b2d617",
+    "fixture_corpus_digest": "sha256:189144158f9e0370b00d36a98ae3520e39c8274abc8a62070c1c2f037df8b0dd",
     "generated_client_revision": "storyos.typescript-client.release-1.v36",
     "json_schema_catalog_digest": "sha256:96e56f80c5756d05f1dc39b4ea40d85c7d5c660be8199769144193dbc5e5f96f",
     "limit_profile_revision": "storyos.foundation.absolute.v1",
