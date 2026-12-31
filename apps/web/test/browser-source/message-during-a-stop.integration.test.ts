@@ -379,7 +379,8 @@ it.each(["before", "after"])("sends the message in a Conversation of `历史对�
   await expect.poll(commands).toEqual(["cancel", "message"]);
   if (order === "after") server.release(CANCEL);
   await expect.poll(() => server.earlierRuns.get(RUN)!.status).toBe("cancelled");
-  expect({ control: shown().control, places: places(), unexpected: server.unexpected }).toEqual({ control: "停止",
+  await expect.poll(() => shown().control).toBe("停止");
+  expect({ places: places(), unexpected: server.unexpected }).toEqual({
     places: [{ kind: "existing", conversation_id: OTHER, after_run_id: OTHER_RUN }], unexpected: [] });
 });
 

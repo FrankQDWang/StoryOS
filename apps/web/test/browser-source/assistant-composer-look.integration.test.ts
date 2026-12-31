@@ -286,7 +286,7 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
     const look = { height: "24px", border: `1px solid ${baseColour("--line")}`, radius: "6px",
       fill: baseColour("--fill"), text: baseColour("--ink-soft"), size: "12px" };
 
-    // A chip with no text does not let the author send.
+    // A Skill with no text is enough for a send.
     expect({ reference: await label("[data-selection-reference-label]"), skill: await label("[data-skill-chip]"),
       overflow: (await composer.view()).overflow, canSend: authorCanSend(composer.host),
       unexpected: composer.unexpected }).toEqual({
@@ -294,7 +294,7 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
       reference: { look, text: "第 1 章 渡口（第 1 段）", beforeName: false, remove: ["移除引用", true] },
       skill: { look, text: "dialogue-style-guide", beforeName: true, remove: ["移除技能", true] },
       overflow: false,
-      canSend: false,
+      canSend: true,
       unexpected: [],
     });
   } finally {

@@ -42,7 +42,7 @@ import { mergeReferences } from "./selection-reference.ts";
 import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
-import { shownSkillName } from "./skill-selection.ts";
+import { shownSkillName, writtenText } from "./skill-selection.ts";
 import { readFirstAssistance, type ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -116,7 +116,10 @@ function ReferenceLabels({ labels, skills, catalog }: {
   </ul>;
 }
 
-/** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
+/**
+ * One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). A message
+ * whose text is only the names of its Skills has its labels and no bubble.
+ */
 function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   text: string;
   /** A steering input in the work of its Run, with the spaces of a part of the work. */
@@ -125,9 +128,10 @@ function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
+  const written = writtenText(text, skills, catalog);
   return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
-    <p className="assistant-author-message">{text}</p>
+    {written === "" ? null : <p className="assistant-author-message">{written}</p>}
   </div>;
 }
 
@@ -190,6 +194,8 @@ export function WritingAssistantPanel({
   // The Run answers that the panel applied, for the drawer of the current exchange.
   const [answers] = useState(runAnswers);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
+  const shownSkills = useRef(skills);
+  shownSkills.current = skills;
   // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110).
   const [model, setModel] = useState<ProjectAssistanceModel>();
   const [keptEffort, setKeptEffort] = useState(() => context === undefined ? undefined : readKeptEffort(context.scope));
@@ -217,7 +223,8 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
-    onMessageBack: (message, skills) => keepCardText(context.scope, message, { edit: false, skills }),
+    onMessageBack: ({ message, skillNames }, selected) => keepCardText(context.scope,
+      writtenText(message, skillNames, shownSkills.current), { edit: false, skills: selected }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       if (follower.current === undefined) followNewest.current = true;

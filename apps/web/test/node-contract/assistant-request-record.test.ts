@@ -227,7 +227,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       hooks.clearDraft?.();
     },
     onRefused: async (error, cause) => { await hooks.onRefused?.(error, cause); },
-    onMessageBack: (message, skills) => {
+    onMessageBack: ({ message }, skills) => {
       messagesBack.push(message);
       skillsBack.push(...skills.map((skill) => skill.name));
     },
