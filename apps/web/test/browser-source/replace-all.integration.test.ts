@@ -515,6 +515,8 @@ it.each([["from before the list", true], ["that the list does not have", false]]
   "keeps a paragraph with an open suggestion %s at ⌘Z in its Chapter after an act in another one", async (_name, listed) => {
     const workspace = await start(ONE, (server) => {
       named("林舟")(server);
+      // A Block has one identity in the Project, and the answer names the kept Block by it.
+      server.texts[CHAPTER_B]!.blocks = [{ manuscript_block_id: "018f0000-0000-7001-8000-0000000009b1", text: "林舟和林舟" }];
       const { get } = Object.getOwnPropertyDescriptor(server, "search")!;
       if (!listed) Object.defineProperty(server, "search", { get: () => (get!.call(server) as object[]).map((match) => ({ ...match, open_suggestion: false })) });
     });
@@ -584,8 +586,10 @@ it("shows the new words again in another Chapter when the Server refuses the ⌘
   await rests(workspace);
   await opens(workspace, "Chapter B");
   server.refuse.add(UNDO);
+  server.hold(UNDO);
   await undo();
   expect(body(workspace)).toBe("林舟和林舟");
+  server.release(UNDO);
   await expect.poll(() => workspace.shown().alert).not.toBe(undefined);
   await expect.poll(() => [body(workspace), server.texts[CHAPTER_B]!.body, workspace.shown().editable]).toEqual(["林晚和林晚", "林晚和林晚", true]);
 });
