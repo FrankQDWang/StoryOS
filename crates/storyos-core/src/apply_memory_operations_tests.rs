@@ -900,9 +900,9 @@ fn edited(number: u64) -> PassMemoryEntry {
     entry
 }
 
-/// ADR 0132: an update of a part with a text of the author replaces only the text after it, also
-/// when the model repeats the text of the author, and it keeps the name. A text with no room after
-/// the text of the author is refused.
+/// ADR 0171: an update of a part with a text of the author replaces only the text after it, also
+/// when the model repeats the text of the author, and it keeps the name. An empty text is no
+/// addition. A text with no room after the text of the author is refused.
 #[test]
 fn a_pass_writes_only_after_the_text_of_the_author() {
     let text = |value: Value| {
@@ -941,14 +941,62 @@ fn a_pass_writes_only_after_the_text_of_the_author() {
             kept("他怕水。\n\n他买了船。"),
             kept("他怕水。\n\n他买了船。"),
             kept("他怕水。\n\n他去过对岸。"),
-            refused("memory_entry_invalid"),
+            kept("他怕水。"),
             measured(kept(&"字".repeat(4000))),
             refused("memory_entry_too_long"),
         ]
     );
 }
 
-/// ADR 0132: with a text of the author of 4,000 characters, a pass adds nothing, and the text of
+/// ADR 0171: the model repeats the text of the author only when a line break or the end follows it.
+/// A new fact that starts with the same characters stays complete.
+#[test]
+fn a_new_fact_that_starts_as_the_text_of_the_author_stays_complete() {
+    let mut entry = edited(1);
+    entry.entry.text = "他怕火".to_owned();
+    entry.entry.author_text = Some("他怕火".to_owned());
+    let (entries, observations) = ([entry], [observation("chapter")]);
+    let written = |text: &str| {
+        let mut operation = update(1, "林舟");
+        operation["text"] = json!(text);
+        let facts = pass(&entries, &observations, &[]);
+        let settled = settle_operations_call(&operations(json!([operation])), &facts);
+        settled.decisions[0]
+            .as_ref()
+            .map(|admitted| admitted.version.text.clone())
+            .unwrap()
+    };
+    assert_eq!(
+        ["他怕火车晚点。", "他怕火\n他买了船。", "他怕火", ""].map(written),
+        [
+            "他怕火\n\n他怕火车晚点。",
+            "他怕火\n\n他买了船。",
+            "他怕火",
+            "他怕火",
+        ]
+    );
+}
+
+/// ADR 0171: a delete with a title is refused also when the author gave the entry its name.
+#[test]
+fn a_delete_with_a_title_of_a_named_entry_is_refused() {
+    let mut named = character(1, MemoryEntryOrigin::Chapter, "阿渡");
+    named.author_named = true;
+    let entries = [named];
+    let observations = [observation("chapter")];
+    let mut operation = delete(1);
+    operation["title"] = json!("阿渡");
+
+    assert_eq!(
+        decided(
+            &operations(json!([operation])),
+            &pass(&entries, &observations, &[])
+        ),
+        ["memory_entry_invalid"]
+    );
+}
+
+/// ADR 0171: with a text of the author of 4,000 characters, a pass adds nothing, and the text of
 /// the author stays.
 #[test]
 fn a_full_text_of_the_author_takes_no_addition() {
@@ -965,7 +1013,7 @@ fn a_full_text_of_the_author_takes_no_addition() {
     );
 }
 
-/// ADR 0132: a pass does not delete or merge a part with a text of the author, and it can flag it.
+/// ADR 0171: a pass does not delete or merge a part with a text of the author, and it can flag it.
 /// A merge that removes a part with a name of the author is refused, and a merge into that part
 /// keeps the name.
 #[test]

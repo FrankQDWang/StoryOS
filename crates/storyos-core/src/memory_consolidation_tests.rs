@@ -373,7 +373,7 @@ fn the_line_of_an_observation_that_returned_has_the_label_of_its_refusal() {
     );
 }
 
-/// ADR 0132: the line of a part that the author edited gives the text of the author apart from the
+/// ADR 0171: the line of a part that the author edited gives the text of the author apart from the
 /// text that the pass can change.
 #[test]
 fn the_line_of_an_edited_entry_has_the_text_of_the_author_apart() {

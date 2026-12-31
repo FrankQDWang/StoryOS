@@ -248,8 +248,8 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - 人物 has at the left a search and the list of the names, and at the right the file of the selected name. The part of the author comes first, and the part of the background work comes after it. The blocks 接下来想做什么 and 助手还不清楚的事 have no control.
 - Each part has 编辑 and 删除 with the rules of 记忆, and it changes in its place. The part that shows first has the fields 名字 (34 px) and 档案 (200 px). A later part has only the field 档案. The fields of one part leave the other part as it is, with its 删除, and its 编辑 is disabled.
-- A new name is the name of the two parts in one act. The list has the new name at the click, the character stays selected, and a search that does not match the new name becomes empty.
-- After a change of the text, the part shows 你改过的, 刚刚, and no note of a flag. A change of only the name keeps the origin line and the time. New facts of later Chapters show below the text of the author, in the same part.
+- A new name is the name of the two parts in one act. At 保存, a name of another character in the list shows 已经有同名的人物，请换一个名字。 below the fields, and nothing goes to the Server. The list has the new name at the click, the character stays selected, and a search that does not match the new name becomes empty.
+- After a change of the text, the part shows 你改过的 and 刚刚. A change of only the name keeps the origin line and the time. Each of the two changes removes the note of a flag of its part. New facts of later Chapters show below the text of the author, in the same part.
 - The note of a flag ends with 改成对的内容，或删除这一段。. The question card is 这个人物有未保存的修改, and with text not saved in 项目指令 too, 项目指令和这个人物有未保存的修改.
 
 ## Other pages

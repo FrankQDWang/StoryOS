@@ -7,18 +7,20 @@ use std::collections::HashMap;
 
 use storyos_application::ProjectScope;
 use storyos_core::{
-    AgentRunKind, CurrentMemoryEntry, LastMemoryVersion, MemoryDeleteMark, MemoryEntryOrigin,
+    AgentRunKind, CurrentMemoryEntry, LastMemoryVersion, MemoryAuthorText, MemoryEntryOrigin,
     MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryFlagSource, MemoryIndexEntry,
     MemoryReadFlag, MemorySourceReference, MemoryVersionWrite,
 };
 
-fn invalid(message: &'static str) -> Box<dyn std::error::Error + Send + Sync> {
+use crate::memory_entry_facts::ENTRY_FACTS;
+
+pub(crate) fn invalid(message: &'static str) -> Box<dyn std::error::Error + Send + Sync> {
     Box::new(std::io::Error::other(message))
 }
 
 /// The part of a character file of an entry with the type `entry_type` and the stored origin
 /// `origin` (`storyos_core::memory_author_part`).
-fn author_part(
+pub(crate) fn author_part(
     entry_type: MemoryEntryType,
     origin: &str,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
@@ -124,54 +126,6 @@ pub(crate) async fn memory_head(
         )
         .await?;
     row.map_or(Ok(0), |row| numeric(row.get(0)))
-}
-
-/// The marks of the entries that the author deleted, newest first (ADR 0094). A mark is
-/// the last version of an entry with the state `deleted`. Its cause is a delete by the author. A
-/// capture and the consolidation pass of S7-D4b read the marks. The read takes no lock. A delete
-/// writes the origin `author_request`, so the origin of the deleted entry is the origin of the
-/// version before the mark (ADR 0101).
-pub(crate) async fn read_delete_marks(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-) -> Result<Vec<MemoryDeleteMark>, Box<dyn std::error::Error + Send + Sync>> {
-    let causes = storyos_core::MEMORY_DELETE_MARK_CAUSES;
-    let rows = client
-        .query(
-            "SELECT entry_type, title, description,
-                    COALESCE((SELECT prior.origin FROM storyos.memory_entry_versions AS prior
-                               WHERE (prior.owner_user_id, prior.project_id,
-                                      prior.memory_entry_id) =
-                                     (latest.owner_user_id, latest.project_id,
-                                      latest.memory_entry_id)
-                                 AND prior.memory_revision < latest.memory_revision
-                               ORDER BY prior.memory_revision DESC
-                               LIMIT 1), origin)
-               FROM (SELECT DISTINCT ON (memory_entry_id) *
-                       FROM storyos.memory_entry_versions
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                      ORDER BY memory_entry_id, memory_revision DESC) AS latest
-              WHERE state = 'deleted' AND cause->>'kind' = ANY($3::text[])
-              ORDER BY memory_revision DESC",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &causes.as_slice(),
-            ],
-        )
-        .await?;
-    rows.iter()
-        .map(|row| {
-            let entry_type = MemoryEntryType::parse(row.get(0))
-                .ok_or_else(|| invalid("A Memory Entry type is invalid"))?;
-            Ok(MemoryDeleteMark {
-                entry_type,
-                title: row.get(1),
-                description: row.get(2),
-                author_part: author_part(entry_type, row.get(3))?,
-            })
-        })
-        .collect()
 }
 
 /// The Memory of the Project now: the Memory revision, the next entry number, and the last
@@ -294,34 +248,6 @@ pub(crate) async fn last_entry_version(
 /// the texts is the order of the times.
 pub(crate) const TIME_FORM: &str = r#"YYYY-MM-DD"T"HH24:MI:SS.MS"Z""#;
 
-/// The facts of the entry of the row `latest` that more than one version gives. `changed_at`: the
-/// time of the last version that changed the text (ADR 0094, ADR 0101). `author_text`: the text
-/// that the author wrote with `updateMemoryEntry`, until a later `write_memory` changes it, and
-/// `author_named`: that command gave the entry its name (ADR 0132). The flag is the last conflict
-/// flag that no later version of the author ended.
-pub(crate) const ENTRY_FACTS: &str = "CROSS JOIN LATERAL (
-    SELECT (array_agg(entry.recorded_at ORDER BY entry.version DESC) FILTER (
-              WHERE entry.kind NOT IN ('conflict_flag', 'intent_pass', 'author_rename',
-                                       'author_rename_part')))[1] AS changed_at,
-           (array_agg(CASE WHEN entry.kind = 'author_edit' THEN entry.text END
-                      ORDER BY entry.version DESC) FILTER (
-              WHERE entry.kind IN ('author_edit', 'author_request')))[1] AS author_text,
-           COALESCE(bool_or(entry.kind IN ('author_edit', 'author_rename', 'author_rename_part')),
-                    false) AS author_named,
-           (array_agg(entry.flag_reason ORDER BY entry.version DESC) FILTER (
-              WHERE entry.sets_flag))[1] AS flag_reason,
-           (array_agg(entry.flag_source ORDER BY entry.version DESC) FILTER (
-              WHERE entry.sets_flag))[1] AS flag_source,
-           (array_agg(entry.recorded_at ORDER BY entry.version DESC) FILTER (
-              WHERE entry.sets_flag))[1] AS flagged_at
-      FROM (SELECT version.*, COALESCE(version.cause ->> 'kind', '') AS kind,
-                   COALESCE(version.cause ->> 'kind' IN ('conflict_flag', 'author_edit',
-                            'author_request', 'author_rename'), false) AS sets_flag
-              FROM storyos.memory_entry_versions AS version
-             WHERE (version.owner_user_id, version.project_id, version.memory_entry_id) =
-                   (latest.owner_user_id, latest.project_id, latest.memory_entry_id)
-               AND version.version <= latest.version) AS entry) AS facts";
-
 /// The current version of the entry with the number `number` of the Project now for a Run of the
 /// kind `reader`, or `None` when no current entry has the number. A flag version gives its reason
 /// and its source now, and the entry has its current intent now when the reader gets the intents.
@@ -337,7 +263,8 @@ pub(crate) async fn read_current_entry(
                 "SELECT memory_entry_id::text, version::text, entry_type, title, description,
                         origin, to_char(facts.changed_at AT TIME ZONE 'UTC', $4), text,
                         facts.flag_reason, facts.flag_source::text,
-                        entry_type = 'character' AND facts.author_text IS NOT NULL
+                        CASE entry_type WHEN 'character' THEN facts.author_text END,
+                        to_char(facts.author_text_at AT TIME ZONE 'UTC', $4)
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -382,7 +309,10 @@ pub(crate) async fn read_current_entry(
             origin: row.get(5),
             changed_at: row.get(6),
             text: row.get(7),
-            author_edited: row.get(10),
+            author_text: (row.get::<_, Option<String>>(10)).map(|text| MemoryAuthorText {
+                text,
+                written_at: row.get(11),
+            }),
             flag,
             intent,
         })

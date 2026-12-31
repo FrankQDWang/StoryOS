@@ -13,9 +13,8 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::agent_run_tool_authority::damaged;
-use crate::memory_entries::{
-    ENTRY_FACTS, SourceReferences, TIME_FORM, VersionSource, write_memory_version,
-};
+use crate::memory_entries::{SourceReferences, TIME_FORM, VersionSource, write_memory_version};
+use crate::memory_entry_facts::ENTRY_FACTS;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -195,15 +194,20 @@ pub(crate) async fn write_admitted(
             unique.push(source);
         }
     }
-    // A flag version has the cause `conflict_flag` (ADR 0094).
+    // A flag version has the cause `conflict_flag` (ADR 0094), and it can come after an update of the
+    // same pass, so `stored` can have earlier sources than its entry.
     let mut version_cause = cause.clone();
-    if admitted.version.flag.is_some() {
-        version_cause["kind"] = json!("conflict_flag");
-    }
+    let source_references = match admitted.version.flag {
+        Some(_) => {
+            version_cause["kind"] = json!("conflict_flag");
+            SourceReferences::KeepPrior
+        }
+        None => SourceReferences::Set(Value::from(unique)),
+    };
     let source = VersionSource {
         origin: Some(admitted.origin.as_str()),
         cause: version_cause,
-        source_references: SourceReferences::Set(Value::from(unique)),
+        source_references,
     };
     let new_entry_id = Uuid::now_v7().to_string();
     let version = (written, &admitted.version, new_entry_id.as_str());

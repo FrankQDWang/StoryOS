@@ -61,7 +61,7 @@ type Chosen = {
 };
 
 /**
- * The section "人物" of the settings card (ADR 0101, ADR 0132): a search, the list of the names, and the file of the
+ * The section "人物" of the settings card (ADR 0101, ADR 0171): a search, the list of the names, and the file of the
  * selected character. Each part has 编辑 and 删除, with the same rules as in 记忆. The fields of one part leave the other
  * part as it is. The name has a field only in the part that shows first, and a new name is the name of each part.
  */

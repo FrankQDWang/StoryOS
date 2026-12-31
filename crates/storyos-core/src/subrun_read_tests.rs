@@ -121,7 +121,7 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-23T08:00:00.000Z".to_owned(),
         text: "- 十年前落水\n- 从此不上船".to_owned(),
-        author_edited: false,
+        author_text: None,
         flag: None,
         intent: None,
     }

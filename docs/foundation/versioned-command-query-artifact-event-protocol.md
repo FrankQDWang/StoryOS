@@ -2057,7 +2057,7 @@ same title and text give `no_effect` with `unchanged`, a stale version gives
 `entry_deleted`. The rules of `write_memory` refuse the command before Admission
 with no Receipt. A changed character entry keeps its class and its origin, and
 `author_part` of `listMemoryEntries` tells the class. A new name of a character
-also writes a version of its other part, with the same Receipt.
+also writes a version of its other part, with the same Receipt (ADR 0171).
 
 In a Run of a Project Conversation, the Agent gets the Memory Index and reads
 Memory Entries only through Host Tools (ADR 0094). `search_memory` and

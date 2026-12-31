@@ -173,7 +173,7 @@ pub struct CurrentMemoryEntry {
     /// The entry is a character entry with the origin `author_request`: the part of the author of
     /// a character file (ADR 0101).
     pub author_part: bool,
-    /// The text that the author wrote with `updateMemoryEntry` (ADR 0132). The text of a part of
+    /// The text that the author wrote with `updateMemoryEntry` (ADR 0171). The text of a part of
     /// the background work starts with it.
     pub author_text: Option<String>,
 }
@@ -184,7 +184,7 @@ pub struct CurrentMemoryEntry {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MemoryWriter {
     Author,
-    /// The edit of the author on the memory page (ADR 0132). It keeps the class of a character
+    /// The edit of the author on the memory page (ADR 0171). It keeps the class of a character
     /// entry, and a new name is not the name of another character.
     AuthorEdit,
     Background,
@@ -414,7 +414,7 @@ pub fn decide_memory_write(
             MemoryWriter::Background => named.is_some_and(|entry| entry.author_text.is_some()),
         };
     // The two parts of a character have one name, so an edit compares only a new name, and it
-    // compares that name with each part of each other character (ADR 0132).
+    // compares that name with each part of each other character (ADR 0171).
     let edit = writer == MemoryWriter::AuthorEdit && character;
     let new_name = named.is_none_or(|entry| entry.title != version.title);
     let others = entries
@@ -432,13 +432,21 @@ pub fn decide_memory_write(
     {
         return Err(MemoryWriteRefusal::Exists(other.number));
     }
-    // A version of the author has no flag, and each other line keeps its flag. Above the limit, the
-    // Index of a Run is an excerpt. The check counts no intent.
+    // A version of the author has no flag, and each other line keeps its flag. A new name of an edit
+    // is also the name of the other part. Above the limit, the Index of a Run is an excerpt. The check
+    // counts no intent.
+    let renames = |entry: &CurrentMemoryEntry| {
+        edit && entry.entry_type == MemoryEntryType::Character
+            && named.is_some_and(|named| named.title == entry.title)
+    };
     let index: Vec<MemoryIndexEntry> = others
         .map(|entry| MemoryIndexEntry {
             number: entry.number,
             entry_type: entry.entry_type,
-            title: entry.title.clone(),
+            title: match renames(entry) {
+                true => version.title.clone(),
+                false => entry.title.clone(),
+            },
             description: entry.description.clone(),
             flagged: entry.flagged,
             author_part: entry.author_part,

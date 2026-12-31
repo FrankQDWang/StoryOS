@@ -10,7 +10,7 @@ pub enum MemoryVersionKind<'a> {
     Change,
     /// A flag version (ADR 0094). It changes no text.
     Flag,
-    /// An edit of the author on the memory page (ADR 0132). The result stays until the next pass.
+    /// An edit of the author on the memory page (ADR 0171). The result stays until the next pass.
     AuthorEdit,
     /// A version with an intent. `author` is the entry of the author and the version of it that
     /// the result names, when the pass read one.
@@ -63,7 +63,7 @@ fn current_character<'v, 'a>(
 /// part of the author with the same title, or no version when the Project has no such part.
 ///
 /// The result is current when (1) the part of the background work is a current character entry,
-/// (2) its newest version that is not a flag version and not an edit of the author (ADR 0132) is a
+/// (2) its newest version that is not a flag version and not an edit of the author (ADR 0171) is a
 /// version with an intent, and (3) the part
 /// of the author that the result names is current at the version of its last change that the
 /// result names, or the result names no part and the Project has no current part of the author. A

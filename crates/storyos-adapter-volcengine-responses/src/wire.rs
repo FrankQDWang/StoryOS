@@ -250,12 +250,18 @@ reply. After the answer, call write_memory: a change when the entry is wrong, a 
 author wants it, or a change with the same text when the author says that the entry is correct.";
 
 /// The paragraph of the current mapping between the paragraphs of the intent and of the conflict
-/// (ADR 0132): a character entry whose text the author edited is right.
+/// (ADR 0171): the words of the author about a character are right, and the later ones before the
+/// earlier ones.
 pub(crate) const AUTHOR_EDITED_INSTRUCTION: &str = "\
 A line of a character with \"author_edited\": true in the section Memory index has a text that the \
-author wrote or corrected. When that entry and the other entry of the character do not agree, follow \
-the entry with \"author_edited\": true. When it also has \"conflict_flag\": true, tell the author the \
-conflict, and say that the author can correct the entry in the project settings.";
+author wrote or corrected, and background work can add facts from the manuscript after it. The result \
+of a read gives the text of the author as author_text, with its time as author_text_at, and the added \
+facts as added_text. The words of the author about a character are each author_text and the entry with \
+\"author_part\": true. When they do not agree with another text about that character, follow the words \
+of the author. When two texts of the author do not agree, follow the later one: compare \
+author_text_at, or changed_at of an entry that has no author_text. When the entry also has \
+\"conflict_flag\": true, tell the author the conflict, and say that the author can correct the entry \
+in the project settings.";
 
 /// The paragraph of the current mapping that directly follows the paragraph of the Memory Index
 /// and its read and search sentences (ADR 0101): the intent of a character.

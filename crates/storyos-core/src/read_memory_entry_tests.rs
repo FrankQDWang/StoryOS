@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::{
-    MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
     READ_MEMORY_ENTRY_TOOL_SPEC,
 };
 use crate::shared_tests::exposure_facts;
@@ -137,7 +137,7 @@ fn a_read_gives_the_lines_and_the_exact_text_and_a_missing_entry_is_refused() {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "- 十年前落水\n\t- 从此不上船\n".to_owned(),
-        author_edited: false,
+        author_text: None,
         flag: None,
         intent: None,
     };
@@ -174,7 +174,7 @@ fn a_read_of_an_entry_with_an_intent_gives_the_line_intent() {
         origin: "conversation".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "林舟是船夫。".to_owned(),
-        author_edited: false,
+        author_text: None,
         flag,
         intent: Some("我明天一早去渡口。".to_owned()),
     };
@@ -209,7 +209,7 @@ fn an_intent_with_line_breaks_gives_one_line() {
         origin: "conversation".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "林舟是船夫。".to_owned(),
-        author_edited: false,
+        author_text: None,
         flag: None,
         intent: Some("我明天去渡口。 \n\n  看那条船。\r\n还在不在".to_owned()),
     };
@@ -242,7 +242,7 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "桥在渡口上游。".to_owned(),
-        author_edited: false,
+        author_text: None,
         flag: Some(MemoryReadFlag {
             reason: "第三章说桥在下游。".to_owned(),
             source,
@@ -272,26 +272,38 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
     );
 }
 
-/// ADR 0132: a read of a character entry whose text the author edited has the line `author_edited`
-/// after its origin.
+/// ADR 0171: a read of a character entry whose text the author edited gives the text of the author
+/// and the text that the background work added as two named blocks, with the time of the text of
+/// the author. A text with no addition has only the first block.
 #[test]
-fn a_read_of_an_edited_character_entry_says_so() {
-    let read = MemoryEntryRead {
+fn a_read_of_an_edited_character_entry_names_the_text_of_the_author() {
+    let read = |text: &str| MemoryEntryRead {
         memory_entry_id: "entry-1".to_owned(),
-        version: 2,
+        version: 3,
         entry_type: MemoryEntryType::Character,
         title: "林舟".to_owned(),
         description: "他怕水。".to_owned(),
         origin: "chapter".to_owned(),
-        changed_at: "2026-12-31T08:00:00.000Z".to_owned(),
-        text: "他怕水。".to_owned(),
-        author_edited: true,
+        changed_at: "2026-12-31T09:00:00.000Z".to_owned(),
+        text: text.to_owned(),
+        author_text: Some(MemoryAuthorText {
+            text: "他怕水。".to_owned(),
+            written_at: "2026-12-31T08:00:00.000Z".to_owned(),
+        }),
         flag: None,
         intent: None,
     };
+    let head = "type: character\ntitle: 林舟\ndescription: 他怕水。\norigin: chapter\n\
+                author_edited: true\nauthor_text_at: 2026-12-31T08:00:00.000Z\n\
+                changed_at: 2026-12-31T09:00:00.000Z\n\nauthor_text:\n他怕水。";
     assert_eq!(
-        read.result().text,
-        "type: character\ntitle: 林舟\ndescription: 他怕水。\norigin: chapter\n\
-         author_edited: true\nchanged_at: 2026-12-31T08:00:00.000Z\n\n他怕水。"
+        [
+            read("他怕水。\n\n他去过对岸。").result().text,
+            read("他怕水。").result().text,
+        ],
+        [
+            format!("{head}\n\nadded_text:\n他去过对岸。"),
+            head.to_owned()
+        ]
     );
 }

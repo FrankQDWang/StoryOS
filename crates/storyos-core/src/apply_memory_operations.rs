@@ -221,7 +221,7 @@ pub struct PassMemoryEntry {
 
 impl PassMemoryEntry {
     /// Whether the entry has a text of the author, so a conflict with it is a flag: an entry of
-    /// the author, or a part of the background work that the author edited (ADR 0132).
+    /// the author, or a part of the background work that the author edited (ADR 0171).
     pub fn has_author_text(&self) -> bool {
         self.origin == MemoryEntryOrigin::AuthorRequest || self.entry.author_text.is_some()
     }

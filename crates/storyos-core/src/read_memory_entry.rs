@@ -78,13 +78,21 @@ pub struct MemoryEntryRead {
     /// The time of the write of the version, in UTC, in the form of RFC 3339.
     pub changed_at: String,
     pub text: String,
-    /// The author edited the text of the character entry on the memory page (ADR 0132).
-    pub author_edited: bool,
+    /// The text of the author at the start of `text`, when the author edited the text of the
+    /// character entry on the page (ADR 0171).
+    pub author_text: Option<MemoryAuthorText>,
     /// The conflict flag of the version, when it is a flag version (ADR 0094).
     pub flag: Option<MemoryReadFlag>,
     /// The text of the current intent of the character, when the entry is the part of the
     /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
+}
+
+/// The text that the author wrote for a character entry, and the time of that text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemoryAuthorText {
+    pub text: String,
+    pub written_at: String,
 }
 
 /// `text` with each sequence of line breaks and the white space around it as one space.
@@ -152,7 +160,10 @@ impl MemoryEntryRead {
     /// description are one line, so each line has one value. An entry with an intent has the
     /// line `intent` after `changed_at`, with the intent on one line: each sequence of line breaks
     /// with the white space around it is one space. An entry with a conflict flag has the lines
-    /// `conflict_flag` with the reason and `conflict_source` after them.
+    /// `conflict_flag` with the reason and `conflict_source` after them. A character entry whose text
+    /// the author edited has the lines `author_edited` and `author_text_at` after `origin`, and its
+    /// text is two blocks with a name: the text of the author, and the text that the background work
+    /// added after it (ADR 0171).
     pub fn result(&self) -> ToolResultText {
         let intent = (self.intent.as_ref()).map_or(String::new(), |intent| {
             format!("\nintent: {}", one_line(intent))
@@ -164,9 +175,18 @@ impl MemoryEntryRead {
                 flag.source.line()
             )
         });
-        let edited = match self.author_edited {
-            true => "\nauthor_edited: true",
-            false => "",
+        let (edited, text) = match &self.author_text {
+            None => (String::new(), self.text.clone()),
+            Some(author) => (
+                format!(
+                    "\nauthor_edited: true\nauthor_text_at: {}",
+                    author.written_at
+                ),
+                match crate::memory_operation_decision::added_text(&author.text, &self.text) {
+                    "" => format!("author_text:\n{}", author.text),
+                    added => format!("author_text:\n{}\n\nadded_text:\n{added}", author.text),
+                },
+            ),
         };
         crate::host_tool_result(&format!(
             "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{intent}{flag}\n\n{}",
@@ -175,7 +195,7 @@ impl MemoryEntryRead {
             self.description,
             self.origin,
             self.changed_at,
-            self.text
+            text
         ))
     }
 }

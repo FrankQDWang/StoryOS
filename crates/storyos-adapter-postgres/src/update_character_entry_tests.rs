@@ -1,6 +1,7 @@
-//! The edit of a character entry by the Update Memory Entry command (ADR 0132): the text of the
+//! The edit of a character entry by the Update Memory Entry command (ADR 0171): the text of the
 //! author and the additions of the background work, the name of the two parts of a character file,
-//! and the flag of an edited part. The leads of these tests are `9e7` to `9ed`.
+//! and the flag of an edited part. The leads of these tests are `9e7` to `9ed`,
+//! `2bc` to `2c0`, and `2c8`.
 
 use serde_json::{Value, json};
 use storyos_application::{MemoryEntryListOrigin, ProjectScope};
@@ -14,7 +15,7 @@ use crate::shared_tests::delete_memory_entry::delete;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_capture::project;
 use crate::shared_tests::memory_consolidation::update as addition;
-use crate::shared_tests::memory_consolidation::{capture, create, run_pass, settled};
+use crate::shared_tests::memory_consolidation::{capture, create, run_pass, scripted, settled};
 use crate::shared_tests::memory_consolidation_conflict::{conflict, entry_id};
 use crate::shared_tests::memory_consolidation_merge::{flag_lines, pass_on, seed};
 use crate::statement_cache::Client;
@@ -147,7 +148,7 @@ async fn background_work_writes_only_after_the_text_of_the_author() {
     );
 }
 
-/// ADR 0132: a text of the author of 4,000 characters has no room for an addition, so a pass adds
+/// ADR 0171: a text of the author of 4,000 characters has no room for an addition, so a pass adds
 /// nothing and the text stays complete.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -281,6 +282,91 @@ async fn a_new_name_goes_to_each_part_with_one_receipt() {
             ["updateMemoryEntry", 2],
             ["updateMemoryEntry", 1],
             ["updateMemoryEntry", 2]
+        ])
+    );
+}
+
+/// The titles of the delete marks of the Project, which a capture and a pass get.
+async fn marks(admin: &Client, scope: &ProjectScope) -> Vec<String> {
+    let marks = crate::memory_delete_marks::read_delete_marks(admin, scope).await;
+    marks.unwrap().into_iter().map(|mark| mark.title).collect()
+}
+
+/// ADR 0171: the author deletes 杭小满 and later gives 小满 that name. The mark of the delete then
+/// does not apply, so a pass can update the part. The mark of a part of the background work stays
+/// when only the part of the author has its name.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_mark_does_not_apply_to_the_name_of_a_current_part() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _chapter_id, source) = project(&store, &admin, "2c8").await;
+    let rows = [
+        (1, "character", "chapter", "杭小满"),
+        (2, "character", "chapter", "小满"),
+        (3, "character", "chapter", "沈渡"),
+        (4, "character", "author_request", "沈渡"),
+    ];
+    seed(&admin, &scope, &rows).await;
+    for (suffix, number) in [(0x2bc1, 1), (0x2bc2, 3)] {
+        let id = entry_id(&admin, &scope, number).await;
+        delete(&store, &scope, suffix, &id, 1).await.unwrap();
+    }
+    let before = marks(&admin, &scope).await;
+    let id = entry_id(&admin, &scope, 2).await;
+    let renamed = update(&store, &scope, 0x2bc3, (&id, 1), ("杭小满", "文。")).await;
+    let after = marks(&admin, &scope).await;
+    let addition = [addition(2, "他买了船。")];
+    let pass = pass_on((&store, &admin), &scope, &source, &addition).await;
+
+    assert!(renamed.is_ok());
+    assert_eq!(
+        (
+            before,
+            after,
+            settled(&admin, &pass.run_id).await[3].clone()
+        ),
+        (
+            vec!["沈渡".to_owned(), "杭小满".to_owned()],
+            vec!["沈渡".to_owned()],
+            json!([["applied", null, 2]]),
+        )
+    );
+}
+
+/// ADR 0171: a pass adds a fact to an edited part, and a conflict of the same input gives the part a
+/// flag. The flag version keeps the sources of the version before it, with the source of the fact.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_flag_after_an_addition_keeps_the_source_of_the_addition() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _chapter_id, source) = project(&store, &admin, "2be").await;
+    seed(&admin, &scope, &[(1, "character", "chapter", "林舟")]).await;
+    let id = entry_id(&admin, &scope, 1).await;
+    let edited = update(&store, &scope, 0x2c01, (&id, 1), ("林舟", "他怕水。")).await;
+    let items = json!([
+        scripted("脚本", &[addition(1, "他买了船。")]),
+        conflict(1, "第三章说他会游泳。"),
+    ]);
+    capture(&store, &admin, &scope, &source, items).await;
+    run_pass(&store, &admin, &scope).await;
+
+    assert!(edited.is_ok());
+    assert_eq!(
+        json_of(
+            &admin,
+            "SELECT jsonb_agg(jsonb_build_array(cause ->> 'kind',
+                      jsonb_array_length(source_references)) ORDER BY version)::text
+               FROM storyos.memory_entry_versions WHERE project_id = $1::text::uuid",
+            &[&scope.project_id.as_ref()],
+        )
+        .await,
+        json!([
+            ["seed", 1],
+            ["author_edit", 1],
+            ["consolidation", 2],
+            ["conflict_flag", 2]
         ])
     );
 }

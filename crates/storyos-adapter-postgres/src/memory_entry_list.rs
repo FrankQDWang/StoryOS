@@ -19,7 +19,8 @@ use storyos_core::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
-use crate::memory_entries::{ENTRY_FACTS, TIME_FORM};
+use crate::memory_entries::TIME_FORM;
+use crate::memory_entry_facts::ENTRY_FACTS;
 
 /// The rows of the current entries, the Conversations of the Project, the title of each live
 /// Chapter, and the current intent results by entry, or `None` when the Project is not visible.

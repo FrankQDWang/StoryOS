@@ -62,12 +62,14 @@ async fn results_of(admin: &Client, run_id: &str, function: &str) -> Vec<Value> 
         .collect()
 }
 
-/// The complete text of the result of a read, with the time of the line `changed_at` replaced.
+/// The complete text of the result of a read, with the times of the lines `changed_at` and
+/// `author_text_at` replaced.
 fn timeless(result: &Value) -> String {
     (result.as_str().unwrap().split('\n'))
-        .map(|line| match line.starts_with("changed_at: ") {
-            true => "changed_at: <time>",
-            false => line,
+        .map(|line| match line.split_once(": ") {
+            Some(("changed_at", _)) => "changed_at: <time>",
+            Some(("author_text_at", _)) => "author_text_at: <time>",
+            _ => line,
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -361,7 +363,7 @@ async fn no_run_gets_the_question_and_only_a_run_of_the_author_gets_the_intent()
     );
 }
 
-/// ADR 0132: an edit of a part of the character on the memory page, and a new name, keep the
+/// ADR 0171: an edit of a part of the character on the memory page, and a new name, keep the
 /// intent until the next pass, which reads the new text and the new name. The Index and a read of a
 /// new Run say that the author edited the part.
 #[tokio::test]
@@ -408,5 +410,9 @@ async fn an_edit_on_the_page_keeps_the_intent_until_a_new_pass() {
             .unwrap()
             .contains("\"author_edited\":true")
     );
-    assert!(timeless(&result[0]).contains("origin: conversation\nauthor_edited: true\n"));
+    let shown = timeless(&result[0]);
+    assert!(shown.contains(
+        "origin: conversation\nauthor_edited: true\nauthor_text_at: <time>\nchanged_at: <time>\n"
+    ));
+    assert!(shown.ends_with("\n\nauthor_text:\n他怕水。"));
 }

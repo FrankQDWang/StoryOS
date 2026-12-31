@@ -29,8 +29,8 @@ pub struct UpdateMemoryEntry {
 pub struct MemoryEntryEdit {
     pub version: MemoryVersionWrite,
     pub text_changed: bool,
-    /// The identities of the other parts of the character file that get the new name.
-    pub renamed: Vec<String>,
+    /// The version of the other part of the character file with the new name.
+    pub renamed: Option<MemoryVersionWrite>,
 }
 
 pub type UpdateMemoryEntryResult = TransitionOutcome<
@@ -121,15 +121,25 @@ pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResu
         }
         Ok(version) => TransitionOutcome::Applied(MemoryEntryEdit {
             renamed: (command.entries.iter())
-                .filter(|other| {
+                .find(|other| {
                     entry.entry_type == MemoryEntryType::Character
                         && other.entry_type == entry.entry_type
                         && other.number != entry.number
                         && other.title == entry.title
                         && version.title != entry.title
                 })
-                .map(|other| other.memory_entry_id.clone())
-                .collect(),
+                .map(|other| MemoryVersionWrite {
+                    action: MemoryWriteAction::Change,
+                    memory_entry_id: Some(other.memory_entry_id.clone()),
+                    number: other.number,
+                    version: other.version + 1,
+                    state: MemoryEntryState::Current,
+                    entry_type: other.entry_type,
+                    title: version.title.clone(),
+                    description: other.description.clone(),
+                    text: other.text.clone(),
+                    flag: None,
+                }),
             version,
             text_changed,
         }),

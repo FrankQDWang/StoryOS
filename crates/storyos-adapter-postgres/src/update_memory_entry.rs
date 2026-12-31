@@ -7,8 +7,8 @@
 use crate::statement_cache::Client;
 use serde_json::json;
 use storyos_application::{
-    MemoryEntryChanged, ProjectCommandEnvelope, ProjectScope, RefusableCommandError,
-    UpdateMemoryEntryError, UpdateMemoryEntryInput, UpdateMemoryEntrySettlement,
+    MemoryEntryChanged, ProjectCommandEnvelope, RefusableCommandError, UpdateMemoryEntryError,
+    UpdateMemoryEntryInput, UpdateMemoryEntrySettlement,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -98,7 +98,7 @@ impl ProjectCommand for UpdateMemoryEntryInput {
             text: self.text.clone(),
         }) {
             TransitionOutcome::Applied(edit) => {
-                let renamed = u64::try_from(edit.renamed.len()).unwrap_or(u64::MAX);
+                let renamed = u64::from(edit.renamed.is_some());
                 let changed = MemoryEntryChanged {
                     memory_entry_id: self.memory_entry_id.clone(),
                     version: edit.version.version,
@@ -132,31 +132,38 @@ impl ProjectCommand for UpdateMemoryEntryInput {
             effect: applied,
         };
         let character = edit.version.entry_type == MemoryEntryType::Character;
-        let mut written = CommandWrite::with_rows(write, move |input: &Self, client, envelope| {
+        let mut written = CommandWrite::with_rows(write, move |_, client, envelope| {
             Box::pin(async move {
                 // Each cause names the Domain Receipt. A new name alone does not make the text a
                 // text of the author.
-                let receipt_id = &envelope.ids.receipt_id;
                 let kind = match character && !edit.text_changed {
                     true => "author_rename",
                     false => "author_edit",
                 };
-                let source = VersionSource {
+                let source = |kind: &str| VersionSource {
                     origin: (!character).then_some("author_request"),
-                    cause: json!({ "kind": kind, "receipt_id": receipt_id }),
+                    cause: json!({ "kind": kind, "receipt_id": envelope.ids.receipt_id }),
                     source_references: SourceReferences::KeepPrior,
                 };
                 let scope = &envelope.project_scope;
-                let version = (revision, &edit.version, input.memory_entry_id.as_str());
-                let title = &edit.version.title;
-                write_memory_version(client, scope, version, &source)
-                    .await
-                    .map_err(unavailable)?;
-                for part in &edit.renamed {
-                    rename_part(client, scope, (part, title), receipt_id)
-                        .await
-                        .map_err(unavailable)?;
-                }
+                // The two writes go in one group, in the order of their revisions.
+                let (written, renamed) = tokio::join!(
+                    biased;
+                    async {
+                        let version = (revision, &edit.version, "");
+                        write_memory_version(client, scope, version, &source(kind)).await
+                    },
+                    async {
+                        let Some(part) = &edit.renamed else {
+                            return Ok(());
+                        };
+                        let version = (revision + 1, part, "");
+                        write_memory_version(client, scope, version, &source("author_rename_part"))
+                            .await
+                    },
+                );
+                written.map_err(unavailable)?;
+                renamed.map_err(unavailable)?;
                 Ok(())
             })
         });
@@ -181,46 +188,6 @@ impl ProjectCommand for UpdateMemoryEntryInput {
             memory_revision: replay.activity_u64("memory_revision")?,
         })
     }
-}
-
-/// Writes the next version of the character entry `part` with the name `title` and each other value
-/// of its last version, and moves the Memory revision of the Project.
-async fn rename_part(
-    client: &Client,
-    scope: &ProjectScope,
-    (part, title): (&str, &str),
-    receipt_id: &str,
-) -> Result<(), tokio_postgres::Error> {
-    let cause = json!({ "kind": "author_rename_part", "receipt_id": receipt_id });
-    client
-        .execute(
-            "WITH head AS (
-                 UPDATE storyos.project_memory_heads SET memory_revision = memory_revision + 1
-                  WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
-                 RETURNING memory_revision)
-             INSERT INTO storyos.memory_entry_versions
-                 (owner_user_id, project_id, memory_entry_id, entry_number, version,
-                  memory_revision, state, entry_type, origin, title, description, text, cause,
-                  source_references)
-             SELECT latest.owner_user_id, latest.project_id, latest.memory_entry_id,
-                    latest.entry_number, latest.version + 1, head.memory_revision, latest.state,
-                    latest.entry_type, latest.origin, $4, latest.description, latest.text,
-                    $5::text::jsonb, latest.source_references
-               FROM head, storyos.memory_entry_versions AS latest
-              WHERE (latest.owner_user_id, latest.project_id, latest.memory_entry_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-              ORDER BY latest.version DESC
-              LIMIT 1",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &part,
-                &title,
-                &cause.to_string(),
-            ],
-        )
-        .await?;
-    Ok(())
 }
 
 #[cfg(test)]

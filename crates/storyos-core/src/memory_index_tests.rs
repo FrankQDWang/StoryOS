@@ -227,7 +227,7 @@ fn the_record_keeps_the_pin_and_adds_an_item_only_for_a_pin_with_entries() {
 }
 
 /// The line of a character entry whose text the author edited has the field `author_edited`
-/// (ADR 0132).
+/// (ADR 0171).
 #[test]
 fn the_line_of_an_edited_character_entry_has_one_more_field() {
     let edited = MemoryIndexEntry {

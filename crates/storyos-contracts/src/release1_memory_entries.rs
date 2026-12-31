@@ -112,7 +112,7 @@ pub enum MemoryEntryTypeInspect {
 }
 
 /// What made the current version of an entry. `author_edit`: the entry has a text that the author
-/// wrote with `updateMemoryEntry` (ADR 0132).
+/// wrote with `updateMemoryEntry` (ADR 0171).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryEntryOriginInspect {

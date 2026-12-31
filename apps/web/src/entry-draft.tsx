@@ -124,18 +124,24 @@ export function useEntryDraft({
   const save = () => {
     if (editing === undefined || !canSave) return;
     const change = editing;
-    const title = change.title.trim();
-    const text = change.text.trim();
+    // A value that the author did not change goes as it is, so that a new name does not make the text a new one.
+    const settled = (now: string, base: string) => now.trim() === base.trim() ? base : now.trim();
+    const title = settled(change.title, change.base.title);
+    const text = settled(change.text, change.base.text);
     if (change.kept !== true && title === change.base.title && text === change.base.text) {
       cancel();
+      return;
+    }
+    if (memory.nameInUse(change.memoryEntryId, title)) {
+      setDraft({ ...change, sentence: sentences.refusals.memory_entry_exists });
       return;
     }
     setDraft({ ...change, saving: true });
     setFocusEdit({ memoryEntryId: change.memoryEntryId });
     onShow(change.memoryEntryId, title);
     const unknown = { outcome: { kind: "unknown" as const }, kept: false, readAfter: 0 };
-    void memory.saveEntry(section, change.memoryEntryId, { title, text, version: change.base.version },
-      new Date().toISOString()).catch(() => unknown).then(({ outcome, kept, readAfter }) => {
+    void memory.saveEntry(section, change.memoryEntryId, { title, text, version: change.base.version,
+      earlier: change.base.title }, new Date().toISOString()).catch(() => unknown).then(({ outcome, kept, readAfter }) => {
       if (outcome.kind === "applied" || outcome.kind === "unchanged") {
         setDraft(undefined);
         return;

@@ -25,7 +25,7 @@ pub struct MemoryIndexEntry {
     pub flagged: bool,
     /// The entry is the part of the author of a character file (ADR 0101).
     pub author_part: bool,
-    /// The author edited the text of the character entry on the memory page (ADR 0132).
+    /// The author edited the text of the character entry on the memory page (ADR 0171).
     pub author_edited: bool,
     /// The text of the current intent of the character, when the entry is the part of the
     /// background work and the reader is a Run of the author (ADR 0101).
@@ -43,7 +43,7 @@ pub fn memory_entry_order(entry_type: MemoryEntryType, number: u64) -> (MemoryEn
 /// each entry is the line `{"description", "id", "title"}`, in the order of the numbers. The line
 /// of an entry with a conflict flag also has the field `"conflict_flag": true`, and the line of
 /// the part of the author of a character file has the field `"author_part": true`. The line of
-/// a character entry whose text the author edited has `"author_edited": true` (ADR 0132). The line of
+/// a character entry whose text the author edited has `"author_edited": true` (ADR 0171). The line of
 /// an entry with an intent has the field `"intent"` with its text. When the
 /// entries are above a Host limit, the text lists the entries in order up to the limit and ends
 /// with the line `{"not_listed": count}`. Then the mode is `deterministic_excerpt`.

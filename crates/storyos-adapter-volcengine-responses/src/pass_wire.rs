@@ -80,9 +80,9 @@ flag_conflict is the only operation for it, when an observation is against it.
 
 An entry with \"author_text\" has a text that the author wrote about the character. The Host keeps \
 author_text and the title, and \"text\" has what the pass added after it. An update of the entry \
-replaces only \"text\": put the new facts there, and do not repeat author_text. When an observation is \
-against author_text, do not write that fact, and use flag_conflict when the entry gets no update. The \
-pass cannot delete or merge the entry. author_text and \"text\" together have at most {character} characters.
+replaces only \"text\": put the new facts there, and do not repeat author_text. An empty \"text\" means \
+that the entry has no addition. When an observation is against author_text, do not write that fact, \
+and use flag_conflict when the entry gets no update. The pass cannot delete or merge the entry. author_text and \"text\" together have at most {character} characters.
 
 The section Memory observations has the new facts of the captures, one JSON line for each \
 observation, with its number. Keep an uncertainty as an uncertainty, and do not write a guess as a \

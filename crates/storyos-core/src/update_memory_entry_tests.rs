@@ -176,12 +176,12 @@ fn character_entries() -> Vec<CurrentMemoryEntry> {
 }
 
 /// The outcome of an edit of the character entry `number`: the title, the text, whether the text
-/// changed, and the entries that get the new name.
+/// changed, and the number, the version, and the name of the other part when it gets the new name.
 fn edit_character(
     number: u64,
     title: &str,
     text: &str,
-) -> Result<(String, String, bool, Vec<String>), String> {
+) -> Result<(String, String, bool, Option<String>), String> {
     let entries = character_entries();
     let named = entries.iter().find(|entry| entry.number == number).unwrap();
     let command = UpdateMemoryEntry {
@@ -205,7 +205,7 @@ fn edit_character(
             edit.version.title,
             edit.version.text,
             edit.text_changed,
-            edit.renamed,
+            (edit.renamed).map(|part| format!("{} {} {}", part.number, part.version, part.title)),
         )),
         TransitionOutcome::NoEffect(_) => Err("unchanged".to_owned()),
         TransitionOutcome::Conflicted(_) => Err("conflicted".to_owned()),
@@ -213,15 +213,19 @@ fn edit_character(
     }
 }
 
-/// ADR 0132: the author edits each part of a character file. An edit of a text changes no other
+/// ADR 0171: the author edits each part of a character file. An edit of a text changes no other
 /// part. A new name goes to the other part of the file, and it is not the name of another
 /// character in the part of the author or of the background work.
 #[test]
 fn an_edit_of_a_character_changes_its_part_and_a_new_name_goes_to_each_part() {
     let long = "字".repeat(4001);
-    let applied = |title: &str, text: &str, text_changed: bool, renamed: &[&str]| {
-        let renamed = renamed.iter().map(|id| (*id).to_owned()).collect();
-        Ok((title.to_owned(), text.to_owned(), text_changed, renamed))
+    let applied = |title: &str, text: &str, text_changed: bool, renamed: Option<&str>| {
+        Ok((
+            title.to_owned(),
+            text.to_owned(),
+            text_changed,
+            renamed.map(str::to_owned),
+        ))
     };
     let refused = |label: &str| Err(label.to_owned());
 
@@ -241,12 +245,12 @@ fn an_edit_of_a_character_changes_its_part_and_a_new_name_goes_to_each_part() {
             edit_character(1, "林舟", &long),
         ],
         [
-            applied("林舟", "新的正文。", true, &[]),
-            applied("林舟", "新的正文。", true, &[]),
-            applied("老周", &long[..3 * 4000], true, &[]),
-            applied("林渡", "旧的正文。", false, &["entry-2"]),
-            applied("林渡", "新的正文。", true, &["entry-2"]),
-            applied("周伯", "旧的正文。", false, &[]),
+            applied("林舟", "新的正文。", true, None),
+            applied("林舟", "新的正文。", true, None),
+            applied("老周", &long[..3 * 4000], true, None),
+            applied("林渡", "旧的正文。", false, Some("2 3 林渡")),
+            applied("林渡", "新的正文。", true, Some("2 3 林渡")),
+            applied("周伯", "旧的正文。", false, None),
             refused("memory_entry_exists"),
             refused("memory_entry_exists"),
             refused("unchanged"),
@@ -255,4 +259,37 @@ fn an_edit_of_a_character_changes_its_part_and_a_new_name_goes_to_each_part() {
             refused("memory_entry_too_long"),
         ]
     );
+}
+
+/// ADR 0171: the room of the Memory Index counts the new name in the line of each part of the
+/// character file. The Index has room for the longer name in one line and not in two.
+#[test]
+fn a_new_name_needs_room_in_the_line_of_each_part() {
+    let renamed = |other: &str| {
+        let mut entries = character_entries();
+        entries[1].title = other.to_owned();
+        entries.extend((5..=197).map(|number| CurrentMemoryEntry {
+            description: "字".repeat(if number == 5 { 90 } else { 100 }),
+            ..entry(number)
+        }));
+        let command = UpdateMemoryEntry {
+            last: Some(LastMemoryVersion {
+                memory_entry_id: "entry-1".to_owned(),
+                number: 1,
+                version: 2,
+                state: MemoryEntryState::Current,
+                entry_type: MemoryEntryType::Character,
+                title: "林舟".to_owned(),
+                description: "旧的一句话。".to_owned(),
+            }),
+            entries,
+            next_entry_number: 198,
+            expected_version: 2,
+            title: "林".repeat(30),
+            text: "旧的正文。".to_owned(),
+        };
+        matches!(update_memory_entry(&command), TransitionOutcome::Applied(_))
+    };
+    // Entry 2 is the other part of the character, or it is another character.
+    assert_eq!([renamed("林川"), renamed("林舟")], [true, false]);
 }

@@ -127,7 +127,7 @@ pub fn assemble_memory_consolidation_context(
             "origin": pass_entry.origin.as_str(),
             "changed_at": changed_at,
         });
-        // The pass changes only the text after the text of the author (ADR 0132).
+        // The pass changes only the text after the text of the author (ADR 0171).
         if let Some(author_text) = &entry.author_text
             && pass_entry.origin != MemoryEntryOrigin::AuthorRequest
         {

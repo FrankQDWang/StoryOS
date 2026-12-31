@@ -128,7 +128,7 @@
       "type": "object"
     },
     "MemoryEntryOriginInspect": {
-      "description": "What made the current version of an entry. `author_edit`: the entry has a text that the author\nwrote with `updateMemoryEntry` (ADR 0132).",
+      "description": "What made the current version of an entry. `author_edit`: the entry has a text that the author\nwrote with `updateMemoryEntry` (ADR 0171).",
       "enum": [
         "author_request",
         "author_edit",

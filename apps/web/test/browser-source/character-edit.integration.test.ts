@@ -8,7 +8,7 @@ import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-a
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 
-// 编辑 of a part of a character in the section 人物 of the settings card (ADR 0132, #2642).
+// 编辑 of a part of a character in the section 人物 of the settings card (ADR 0171, #2642).
 const PROJECT = "018f0000-0000-7001-8000-0000000d4001";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const MEMORY = `/api/v1/projects/${PROJECT}/memory-entries`;
@@ -40,7 +40,7 @@ function held() {
   return { answer, give };
 }
 const listed = (entries: MemoryEntryInspect[]) => jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
-  correlation_id: "018f0000-0000-7001-8000-0000000d4012", project_scope: SCOPE, memory_revision: "4", entries });
+  correlation_id: "018f0000-0000-7001-8000-0000000d4012", project_scope: SCOPE, entries });
 const answered = (command: "updateMemoryEntry" | "deleteMemoryEntry") => (effect: Record<string, unknown>
   & { kind: string }) => memoryCommandAnswer(command, effect, { scope: SCOPE, title: "渡口" });
 const [updated, deleted] = [answered("updateMemoryEntry"), answered("deleteMemoryEntry")];
@@ -48,46 +48,43 @@ const applied = (number: number, version: string) => ({ kind: "authoritative_app
   version, memory_revision: "9", project_activity_position: "7" });
 const refusal = (code: string) => jsonResponse({ schema_id: "storyos.problem.v1", code, message: "Refused." }, 422);
 
-type Queues = { reads: (Answer | Promise<Answer>)[]; updates?: (Answer | Promise<Answer>)[];
-  deletes?: (Answer | Promise<Answer>)[] };
+type Queue = (Answer | Promise<Answer>)[];
+/** The answers of the test: of each read of the list, and of each change and each delete of an entry by its number. */
+type Queues = { reads: Queue; updates?: Record<number, Queue>; deletes?: Record<number, Queue> };
 let unexpected: string[] = [];
 const roots: Root[] = [];
 
 /** Opens the card at 人物. `sent` gets each change and delete: the entry, its version, its title, and its text. */
-async function openCard({ reads, updates = [], deletes = [] }: Queues) {
+async function openCard({ reads, updates = {}, deletes = {} }: Queues) {
   const sent: unknown[][] = [];
   const count = { reads: 0 };
-  const next = async (queue: (Answer | Promise<Answer>)[], request: string, key = "") => {
-    const answer = queue.length === 0 ? undefined : await queue.shift();
+  // The exact requests of the test: the method and the path with the Project and the entry.
+  const commands = new Map<string, { number: number; queue: Queue }>([["PUT", updates] as const, ["DELETE", deletes] as const].flatMap(([method, queues]) =>
+    Object.entries(queues).map(([number, queue]) =>
+      [`${method} ${MEMORY}/${idOf(Number(number))}`, { number: Number(number), queue }] as const)));
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (request === `GET ${INSTRUCTION}`) {
+      return jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-0000000d4011", project_scope: SCOPE, instruction: null });
+    }
+    const command = commands.get(request);
+    const queue = request === `GET ${MEMORY}` ? reads : command?.queue ?? [];
+    if (request === `GET ${MEMORY}`) count.reads += 1;
+    if (command !== undefined) {
+      const body = JSON.parse(init?.body as string) as Record<string, Record<string, string>>;
+      const change = body["update_memory_entry_input"];
+      sent.push(change === undefined
+        ? ["delete", command.number, body["delete_memory_entry_input"]!["expected_version"]]
+        : ["change", command.number, change["expected_version"], change["title"], change["text"]]);
+    }
+    const answer = await queue.shift();
     if (answer === undefined) {
       unexpected.push(request);
       throw new Error(`unexpected request ${request}`);
     }
     if (answer instanceof Error) throw answer;
-    return typeof answer === "function" ? answer(key) : answer;
-  };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = init?.method ?? "GET";
-    const request = `${method} ${path}`;
-    if (request === `GET ${INSTRUCTION}`) {
-      return jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-0000000d4011", project_scope: SCOPE, instruction: null });
-    }
-    if (request === `GET ${MEMORY}`) {
-      count.reads += 1;
-      return next(reads, request);
-    }
-    const key = new Headers(init?.headers).get("idempotency-key") ?? "";
-    const number = Number(path.slice(-1));
-    const body = JSON.parse(init?.body as string) as Record<string, Record<string, string>>;
-    if (method === "PUT") {
-      const change = body["update_memory_entry_input"]!;
-      sent.push(["change", number, change["expected_version"], change["title"], change["text"]]);
-      return next(updates, request, key);
-    }
-    sent.push(["delete", number, body["delete_memory_entry_input"]!["expected_version"]]);
-    return next(deletes, request, key);
+    return typeof answer === "function" ? answer(new Headers(init?.headers).get("idempotency-key") ?? "") : answer;
   };
   const card = renderSettingsCard({ scope: SCOPE, fetchImpl });
   roots.push(card.root);
@@ -164,7 +161,7 @@ const origins = () => file().map((row) => String(row[1]).replace(/[\d ]+.*$/u, "
 it("changes the later part in its place, and leaves the first part and the intent as they are", async () => {
   const answer = held();
   const card = await openCard({ reads: [listed([{ ...LIN[0]!, flag: FLAG }, ...LIN.slice(1)])],
-    updates: [answer.answer] });
+    updates: { 5: [answer.answer] } });
   await expect.poll(() => file().map((row) => [row[0], row[2], row[3], row[4]])).toEqual([
     ["7", "他怕水。", "编辑 删除", null], ["5", "他看灯。", "编辑 删除", FLAG_SENTENCE]]);
   press(5, "edit");
@@ -195,9 +192,9 @@ it("keeps the part of the author first after an edit of each part", async () => 
 });
 
 it("gives a new name to each part at the click, keeps it selected, and empties a search that hides it", async () => {
-  const [answer, read] = [held(), held()];
-  const named = LIN.slice(0, 2).map((entry) => ({ ...entry, title: "沈渡", version: "2" }));
-  const card = await openCard({ reads: [listed(LIN), read.answer], updates: [answer.answer, updated(applied(5, "3"))] });
+  const answer = held();
+  const card = await openCard({ reads: [listed(LIN)],
+    updates: { 7: [answer.answer], 5: [updated(applied(5, "3"))] } });
   type("[data-character-search]", "舟");
   await expect.poll(names).toEqual(["林舟"]);
   const before = origins();
@@ -212,43 +209,147 @@ it("gives a new name to each part at the click, keeps it selected, and empties a
   const waiting = [chosenName(), one<HTMLInputElement>("[data-character-search]")!.value,
     one("[data-character-file] h3")?.textContent, file().map((row) => row[2]), origins(), intentShown()];
   answer.give(updated(applied(7, "2")));
-  // 编辑 waits for the read, which gives the new version of the other part.
-  await expect.poll(() => card.count.reads).toBe(2);
-  expect(file().map((row) => row[3])).toEqual(["", "删除"]);
-  read.give(listed([part(8, "青石"), ...named]));
+  // The answer gives the other part its new version with no read.
   await expect.poll(() => file().map((row) => row[3])).toEqual(["编辑 删除", "编辑 删除"]);
-  expect([names(), chosenName()]).toEqual([["青石", "沈渡"], "沈渡"]);
+  expect([names(), chosenName()]).toEqual([["沈渡", "青石"], "沈渡"]);
   await change(5, "他不看灯。");
   save();
   await expect.poll(() => card.sent.length).toBe(2);
   await expect.poll(() => file().map((row) => row[3])).toEqual(["编辑 删除", "编辑 删除"]);
-  expect({ waiting, sent: card.sent }).toEqual({
-    waiting: ["沈渡", "", "沈渡", ["他怕水。", "他看灯。"], before, true],
+  expect({ waiting, reads: card.count.reads, sent: card.sent }).toEqual({
+    waiting: ["沈渡", "", "沈渡", ["他怕水。", "他看灯。"], before, true], reads: 1,
     sent: [["change", 7, "1", "沈渡", "他怕水。"], ["change", 5, "2", "沈渡", "他不看灯。"]] });
 });
 
-it("sends a held delete of the other part at the version that the new name gives it", async () => {
+const UNKNOWN = "无法确认是否已保存，请再试一次。";
+const gone = (number: number, version: string) => deleted({ kind: "authoritative_applied",
+  memory_entry_id: idOf(number), version, memory_revision: "9", project_activity_position: "7" });
+
+it("sends a delete that goes during a new name at the version after the edits of the author", async () => {
   const answer = held();
-  const named = LIN.slice(0, 2).map((entry) => ({ ...entry, title: "沈渡", version: "2" }));
-  const card = await openCard({ reads: [listed(LIN), listed([...named, LIN[2]!])], updates: [answer.answer],
-    deletes: [deleted({ kind: "authoritative_applied", memory_entry_id: idOf(5), version: "3", memory_revision: "9",
-      project_activity_position: "7" })] });
+  const card = await openCard({ reads: [listed(LIN)],
+    updates: { 5: [updated(applied(5, "2"))], 7: [answer.answer] }, deletes: { 5: [gone(5, "4")] } });
+  await change(5, "他不看灯。");
+  save();
+  await expect.poll(() => file().map((row) => row[3])).toEqual(["编辑 删除", "编辑 删除"]);
   press(5, "delete");
   await expect.poll(() => file().map((row) => row[0])).toEqual(["7"]);
   await change(7, "他怕水。", "沈渡");
   save();
-  await expect.poll(() => card.sent.length).toBe(1);
+  await expect.poll(() => card.sent.length).toBe(2);
   await expect.poll(leavePrompt).toBe(false);
-  // The close sends the delete, which waits for the name.
+  // The close sends the delete, which waits for the answer of the new name.
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   answer.give(updated(applied(7, "2")));
-  await expect.poll(() => card.sent).toEqual([["change", 7, "1", "沈渡", "他怕水。"], ["delete", 5, "2"]]);
+  await expect.poll(() => card.sent).toEqual([["change", 5, "1", "林舟", "他不看灯。"],
+    ["change", 7, "1", "沈渡", "他怕水。"], ["delete", 5, "3"]]);
   await expect.poll(() => document.querySelector("[data-character-section]")).toBeNull();
   expect([card.events, card.failures.count]).toEqual([["close card"], 0]);
 });
 
-const UNKNOWN = "无法确认是否已保存，请再试一次。";
+it("sends a held delete at the version of its press after a read with a new flag of the part", async () => {
+  const card = await openCard({ updates: { 8: [updated({ kind: "conflicted", reason: "entry_changed" })] },
+    reads: [listed(LIN), listed([{ ...LIN[0]!, version: "2", flag: FLAG }, ...LIN.slice(1)]), listed(LIN)],
+    deletes: { 5: [deleted({ kind: "conflicted", reason: "entry_changed" })] } });
+  press(5, "delete");
+  await expect.poll(() => file().map((row) => row[0])).toEqual(["7"]);
+  click('[data-character-name="青石"]');
+  await expect.poll(chosenName).toBe("青石");
+  await change(8, "他会撑船。");
+  save();
+  await expect.poll(() => fields()?.current).toBe("青石内容8。");
+  one("[data-memory-edit-cancel]")!.click();
+  await expect.poll(leavePrompt).toBe(false);
+  click("[data-return-to-writing]");
+  await expect.poll(() => card.sent.at(-1)).toEqual(["delete", 5, "1"]);
+  await expect.poll(() => card.count.reads).toBe(3);
+});
+
+it("gives a part one new version when a read has the new name before the answer of the change", async () => {
+  const named = LIN.slice(0, 2).map((entry) => ({ ...entry, title: "沈渡", version: "2" }));
+  const card = await openCard({ reads: [listed(LIN), listed([...named, LIN[2]!])],
+    updates: { 7: [new TypeError("Failed to fetch"), updated(applied(7, "2"))], 5: [updated(applied(5, "3"))] } });
+  await change(7, "他怕水。", "沈渡");
+  save();
+  await expect.poll(() => fields()?.notice).toBe(UNKNOWN);
+  await expect.poll(names).toEqual(["沈渡", "青石"]);
+  save();
+  await expect.poll(() => file().map((row) => row[3])).toEqual(["编辑 删除", "编辑 删除"]);
+  await change(5, "他不看灯。");
+  save();
+  await expect.poll(() => card.sent.at(-1)).toEqual(["change", 5, "2", "沈渡", "他不看灯。"]);
+  await expect.poll(fields).toBeNull();
+});
+
+it.each([
+  { name: "applied", answer: () => updated(applied(7, "2")), version: "2" },
+  { name: "refused", answer: () => refusal("memory_entry_exists"), version: "1" },
+])("sends a delete that the author presses during a new name at the version after the answer: $name",
+  async ({ answer, version }) => {
+    const reply = held();
+    const card = await openCard({ reads: [listed(LIN)], updates: { 7: [reply.answer] },
+      deletes: { 5: [gone(5, "3")] } });
+    await change(7, "他怕水。", "沈渡");
+    save();
+    await expect.poll(names).toEqual(["沈渡", "青石"]);
+    press(5, "delete");
+    await expect.poll(() => file().map((row) => row[0])).toEqual(["7"]);
+    reply.give(answer());
+    if (version === "1") {
+      await expect.poll(fields).not.toBeNull();
+      one("[data-memory-edit-cancel]")!.click();
+    }
+    await expect.poll(() => file()[0]![3]).toBe("编辑 删除");
+    await expect.poll(leavePrompt).toBe(false);
+    click("[data-return-to-writing]");
+    await expect.poll(() => card.sent.at(-1)).toEqual(["delete", 5, version]);
+  });
+
+it("shows the sentence of a name in use at the press, and sends nothing", async () => {
+  const card = await openCard({ reads: [listed(LIN)] });
+  await change(7, "他怕水。", " 青石 ");
+  save();
+  await expect.poll(() => fields()?.notice).toBe("已经有同名的人物，请换一个名字。");
+  expect([names(), chosenName(), fields()?.values, fields()?.save, card.sent]).toEqual([["林舟", "青石"], "林舟",
+    [" 青石 ", "他怕水。"], true, []]);
+});
+
+it("sends the held delete of a character before a change that takes its name", async () => {
+  const answer = held();
+  const card = await openCard({ reads: [listed(LIN)], updates: { 7: [updated(applied(7, "2"))] },
+    deletes: { 8: [answer.answer] } });
+  click('[data-character-name="青石"]');
+  await expect.poll(chosenName).toBe("青石");
+  press(8, "delete");
+  await expect.poll(names).toEqual(["林舟"]);
+  click('[data-character-name="林舟"]');
+  await expect.poll(chosenName).toBe("林舟");
+  await change(7, "他怕水。", "青石");
+  save();
+  await expect.poll(names).toEqual(["青石"]);
+  await expect.poll(() => card.sent).toEqual([["delete", 8, "1"]]);
+  await frames(2);
+  expect([card.sent.length, one("[data-memory-foot]")]).toEqual([1, null]);
+  answer.give(gone(8, "2"));
+  await expect.poll(() => card.sent.at(-1)).toEqual(["change", 7, "1", "青石", "他怕水。"]);
+  await expect.poll(() => file().map((row) => [row[2], row[3]])).toEqual([["他怕水。", "编辑 删除"],
+    ["他看灯。", "编辑 删除"]]);
+});
+
+it("sends a text that the author did not change as it is", async () => {
+  const text = "\n他怕水。\n\n他去过对岸。\n";
+  const card = await openCard({ reads: [listed([LIN[0]!, { ...LIN[1]!, text }, LIN[2]!])],
+    updates: { 7: [updated(applied(7, "2"))] } });
+  press(7, "edit");
+  await expect.poll(fields).not.toBeNull();
+  type("[data-memory-edit-title]", "沈渡");
+  await expect.poll(() => fields()?.values[0]).toBe("沈渡");
+  save();
+  await expect.poll(() => card.sent).toEqual([["change", 7, "1", "沈渡", text]]);
+  await expect.poll(fields).toBeNull();
+});
+
 const GONE = "这份档案已经删除，你的修改没有保存。";
 it.each([
   { name: "memory_entry_invalid", answer: () => refusal("memory_entry_invalid"),
@@ -268,7 +369,8 @@ it.each([
 ])("opens the fields again with the text and the name of the author after $name",
   async ({ answer, read, notice, canSave = true, current = null }) => {
     const reply = held();
-    await openCard({ reads: [listed(LIN), ...read === undefined ? [] : [listed(read)]], updates: [reply.answer] });
+    await openCard({ reads: [listed(LIN), ...read === undefined ? [] : [listed(read)]],
+      updates: { 7: [reply.answer] } });
     await change(7, "他怕火。", "沈渡");
     save();
     await expect.poll(names).toEqual(["沈渡", "青石"]);
@@ -284,7 +386,7 @@ it.each([
 it("keeps a new name of the other part in the fields of a later part after entry_changed", async () => {
   const named = LIN.slice(0, 2).map((entry) => ({ ...entry, title: "沈渡", version: "2" }));
   const card = await openCard({ reads: [listed(LIN), listed([...named, LIN[2]!])],
-    updates: [updated({ kind: "conflicted", reason: "entry_changed" }), updated(applied(5, "3"))] });
+    updates: { 5: [updated({ kind: "conflicted", reason: "entry_changed" }), updated(applied(5, "3"))] } });
   await change(5, "他不看灯。");
   save();
   await expect.poll(() => fields()?.current).toBe("沈渡他看灯。");
@@ -351,7 +453,7 @@ it("asks with 这个人物有未保存的修改 before another character, anothe
 
 it("shows the card again at 人物 with the fields after a close while a 保存 that fails waits", async () => {
   const answer = held();
-  const card = await openCard({ reads: [listed(LIN), listed(LIN)], updates: [answer.answer] });
+  const card = await openCard({ reads: [listed(LIN), listed(LIN)], updates: { 5: [answer.answer] } });
   await change(5, "他不看灯。");
   save();
   await expect.poll(leavePrompt).toBe(false);
@@ -367,7 +469,7 @@ it("shows the card again at 人物 with the fields after a close while a 保存 
 it("keeps one change at a time in 记忆 and 人物", async () => {
   const answer = held();
   const note: MemoryEntryInspect = { ...part(1, "语气"), entry_type: "other" };
-  await openCard({ reads: [listed([note, ...LIN])], updates: [answer.answer] });
+  await openCard({ reads: [listed([note, ...LIN])], updates: { 7: [answer.answer] } });
   await change(7, "他怕火。");
   save();
   await expect.poll(fields).toBeNull();

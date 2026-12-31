@@ -166,7 +166,7 @@ fn a_result_is_current_again_when_the_parts_are_again_the_parts_that_the_pass_re
     );
 }
 
-/// ADR 0132: an edit of the author on the memory page ends no result, in each part and also after
+/// ADR 0171: an edit of the author on the memory page ends no result, in each part and also after
 /// a result that names the edit. A later change of the part ends it.
 #[test]
 fn an_edit_of_the_author_on_the_page_keeps_the_result() {
