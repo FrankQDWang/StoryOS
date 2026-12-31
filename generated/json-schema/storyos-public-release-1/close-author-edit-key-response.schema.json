@@ -405,6 +405,8 @@
         "undoLatestAuthorAction",
         "exportHumanReadableManuscript",
         "exportProjectArchive",
+        "refuseReplacement",
+        "chooseReplacementPlace",
         "updateProjectAssistance",
         "updateProjectInstruction",
         "deleteMemoryEntry",

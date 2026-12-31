@@ -148,6 +148,7 @@ fn capture_text(request: &CreateRequest, kind: CaptureInputKind) -> String {
                 | ContextSourceClass::MemorySearchResult
                 | ContextSourceClass::MemoryEntries
                 | ContextSourceClass::EarlierAnswer
+                | ContextSourceClass::ReplacementSuggestion
                 | ContextSourceClass::MemoryObservations
                 | ContextSourceClass::CharacterFile
                 | ContextSourceClass::SubrunBrief => return None,

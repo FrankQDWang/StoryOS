@@ -48,6 +48,7 @@ fn each_current_mapping_declares_the_tool_only_when_the_search_by_meaning_is_pos
                     "write_memory",
                     "update_plan",
                     "start_subrun",
+                    "propose_replacement",
                     "finish"
                 ],
                 vec![
@@ -59,6 +60,7 @@ fn each_current_mapping_declares_the_tool_only_when_the_search_by_meaning_is_pos
                     "write_memory",
                     "update_plan",
                     "start_subrun",
+                    "propose_replacement",
                     "finish"
                 ],
                 "hybrid_search_manuscript",

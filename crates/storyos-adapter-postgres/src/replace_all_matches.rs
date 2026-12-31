@@ -1,12 +1,12 @@
-//! `replaceAllMatches`: one new text in the place of each exact match in the live manuscript (issue
-//! 2653).
+//! `replaceAllMatches`: the new text in the place of each match in the live manuscript that a search of
+//! the author (issue 2653) or a suggestion of the assistant (ADR 0170) changes.
 
 use std::collections::HashSet;
 
 use storyos_application::{
     EditorSessionId, ManuscriptSearchChapterFact, MatchesReplaced, NothingReplaced,
     ProjectCommandEnvelope, ProjectCommandError, ReplaceAllMatchesInput,
-    ReplaceAllMatchesSettlement,
+    ReplaceAllMatchesSettlement, ReplacementSource,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -26,6 +26,7 @@ use crate::command_sequence::{
 };
 use crate::manuscript_search::{LiveChapterReadExtent, read_live_chapter_blocks};
 use crate::open_candidates::suggested_blocks;
+use crate::replacement_card::{StoredSuggestion, read_suggestion};
 use crate::statement_cache::Client;
 use crate::undo_compensation::ForwardCommand;
 
@@ -37,6 +38,9 @@ pub(crate) use compensation::{
 /// The key of `MatchesReplaced::kept_block_ids` in the payload of the Domain Receipt.
 const KEPT_BLOCK_IDS: &str = "kept_block_ids";
 const REPLACED_COUNT: &str = "replaced_count";
+/// The keys of a replacement of a suggestion: `replacement_card` reads them.
+const TOOL_CALL_ID: &str = "tool_call_id";
+const PAIR_COUNTS: &str = "pair_counts";
 /// The key of `NothingReplaced::too_large_chapter_id`.
 const CHAPTER_ID: &str = "chapter_id";
 
@@ -51,8 +55,14 @@ impl PostgresProjectReader {
     }
 }
 
+fn replaced_count(applied: &ReplaceAllMatchesApplied) -> u64 {
+    applied.pair_counts.iter().sum()
+}
+
 /// The live manuscript at the time of the command.
 pub(crate) struct ManuscriptReads {
+    /// The suggestion of the assistant. A search of the author has none.
+    stored: Option<StoredSuggestion>,
     chapters: Vec<ManuscriptSearchChapterFact>,
     suggested_block_ids: HashSet<String>,
     due_times: ChapterDueTimes,
@@ -94,13 +104,26 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         envelope: &ProjectCommandEnvelope,
     ) -> Result<ManuscriptReads, ProjectCommandError> {
         let scope = &envelope.project_scope;
-        let (chapters, suggested_block_ids, due_times) = tokio::join!(
+        let suggestion = async {
+            match &self.source {
+                ReplacementSource::Search(_) => Ok(None),
+                ReplacementSource::Suggestion { tool_call_id } => {
+                    let stored = read_suggestion(client, scope, tool_call_id).await;
+                    (stored.map_err(unavailable)?)
+                        .ok_or(ProjectCommandError::MissingProject)
+                        .map(Some)
+                }
+            }
+        };
+        let (stored, chapters, suggested_block_ids, due_times) = tokio::join!(
             biased;
+            suggestion,
             read_live_chapter_blocks(client, scope, LiveChapterReadExtent::AllChapters),
             suggested_blocks(client, scope),
             ChapterDueTimes::read(client, scope),
         );
         Ok(ManuscriptReads {
+            stored: stored?,
             chapters: chapters.map_err(unavailable)?,
             suggested_block_ids: suggested_block_ids.map_err(unavailable)?,
             due_times: due_times.map_err(unavailable)?,
@@ -114,9 +137,16 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         _project: &LockedProject,
         reads: ManuscriptReads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
+        let stored = match (&self.source, reads.stored) {
+            (ReplacementSource::Search(pair), _) => StoredSuggestion::of_search(pair.clone()),
+            (ReplacementSource::Suggestion { .. }, stored) => {
+                stored.ok_or(ProjectCommandError::MissingProject)?
+            }
+        };
         let result = replace_all_matches(ReplaceAllMatches {
-            text: self.text.clone(),
-            replacement: self.replacement.clone(),
+            suggestion: &stored.suggestion,
+            decided: stored.decided(),
+            choices: &stored.decisions.choices,
             chapters: reads.chapters.into_iter().map(live_chapter).collect(),
             suggested_block_ids: reads.suggested_block_ids,
         });
@@ -173,13 +203,17 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         plan: &ReplacementPlan,
         _counters: &CommitCounters,
     ) -> AppliedReceipt {
+        let mut payload = serde_json::json!({
+            REPLACED_COUNT: replaced_count(applied).to_string(),
+            KEPT_BLOCK_IDS: plan.kept_block_ids,
+        });
+        if let ReplacementSource::Suggestion { tool_call_id } = &self.source {
+            payload[TOOL_CALL_ID] = tool_call_id.clone().into();
+            payload[PAIR_COUNTS] = applied.pair_counts.clone().into();
+        }
         AppliedReceipt {
             variant: Self::SPEC.applied[0],
-            payload: serde_json::json!({
-                REPLACED_COUNT: applied.replaced_count.to_string(),
-                KEPT_BLOCK_IDS: plan.kept_block_ids,
-            })
-            .to_string(),
+            payload: payload.to_string(),
             refs: ReceiptRefs::default(),
         }
     }
@@ -192,6 +226,7 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         plan: ReplacementPlan,
         applied: ReplaceAllMatchesApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
+        let replaced_count = replaced_count(&applied);
         let chapters = (applied.chapters.into_iter())
             .map(|chapter| ChapterWrite {
                 capture_due_at: plan.due_times.of(&chapter.chapter_id),
@@ -207,7 +242,7 @@ impl ProjectCommand for ReplaceAllMatchesInput {
             .collect();
         Ok(CommandWrite::new(RevisionsWrite {
             effect: MatchesReplaced {
-                replaced_count: applied.replaced_count,
+                replaced_count,
                 kept_block_ids: plan.kept_block_ids,
             },
             chapters,

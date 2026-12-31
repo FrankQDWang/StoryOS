@@ -469,7 +469,7 @@ An author may directly change Authoritative State without a Proposal only when t
 - limited to one exact target under direct manipulation;
 - reversible through authoritative revision history.
 
-Typing, deleting, manually pasting, and moving a directly manipulated block qualify. Replace All Matches also qualifies, as the one change of many places ([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)). Each other bulk, cross-location, or not-fully-previsible transformation remains Proposal-gated even when implemented by StoryOS Core and initiated by an author click. An Agent-, Tool-, MCP-, or extension-issued insertion command is likewise Proposal-gated. The causal command path and scope, not the textual origin alone, define the boundary.
+Typing, deleting, manually pasting, and moving a directly manipulated block qualify. Replace All Matches also qualifies, as the one change of many places ([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)), also for a Replacement Suggestion of the assistant ([ADR 0170](../adr/0170-keep-the-replacement-suggestion-of-the-assistant-as-its-stored-call.md)). Each other bulk, cross-location, or not-fully-previsible transformation remains Proposal-gated even when implemented by StoryOS Core and initiated by an author click. An Agent-, Tool-, MCP-, or extension-issued insertion command is likewise Proposal-gated. The causal command path and scope, not the textual origin alone, define the boundary.
 
 All editor input enters Core through one `ApplyAuthorEdit` command. Its
 conservative commit unit is one completed semantic intent; bounded idle

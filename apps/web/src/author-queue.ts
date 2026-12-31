@@ -8,7 +8,7 @@ import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
 import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, type Place, type ReplaceAct, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, changesTree, isCreate, kindOf, type Place, type ReplaceAct, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 
@@ -102,10 +102,10 @@ export const isUndo = (entry: Entry): entry is UndoEntry => "closes" in entry;
 export const isWork = (entry: Entry): boolean => isCommand(entry) || isDecision(entry);
 /** The presses of ⌘Z and ⇧⌘Z that wait or run. */
 export const undosOf = (entries: readonly Entry[]): readonly UndoEntry[] => entries.filter(isUndo);
-/** The acts with no answer that ⌘Z can take back and that none of `undos` is for. */
+/** The acts with no answer that ⌘Z can take back and that none of `undos` is for. A choice of one place is no such act. */
 export const openWorks = (entries: readonly Entry[], undos = undosOf(entries)): readonly (QueueEntry | DecisionEntry)[] =>
   entries.filter((entry) => isCommand(entry) || isDecision(entry))
-    .filter((entry) => isCommand(entry) || entry.phase === "waits" || entry.phase === "released").filter(({ key }) => !undos.some(({ of }) => of === key));
+    .filter((entry) => isCommand(entry) ? entry.act.kind !== "choose-place" : entry.phase === "waits" || entry.phase === "released").filter(({ key }) => !undos.some(({ of }) => of === key));
 
 /** Resolves when `rests` holds for the entries of `queue`. */
 export const queueRests = (queue: Pick<AuthorQueue, "snapshot" | "subscribe">, rests: (entries: readonly Entry[]) => boolean): Promise<void> =>
@@ -127,7 +127,7 @@ export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical"
  * Chapter after a delete, when its answer gave it, and `replaced` is the effect of 全部替换. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
  * answer. `tooLarge` is the Chapter that refused 全部替换, and `unsavedIn` is another Chapter
- * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence, or a choice before a replacement failed. `deleted`: a create
  * failed, and the author deleted its item already.
  */
 export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState; replaced?: ReplaceAllMatchesResponse["effect"] } | { kind: "dropped" | "deleted" }
@@ -135,6 +135,8 @@ export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpe
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
 const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
+  // The Server replaces with the choices that it has, so without one of them it would change a place that stays.
+  : earlier.kind === "choose-place" ? act.kind === "replace" && act.source.kind === "suggestion" && act.source.tool_call_id === earlier.target
   : act.kind === "rename" && earlier.kind === "rename" && act.target === earlier.target;
 
 /** `shown` with the command of `entry`, or with the command that it takes back not made. */
@@ -304,7 +306,7 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
     const ends = (entry: QueueEntry, each: ActEnd) => {
       results.set(entry, each);
       if (each.kind === "applied") return;
-      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) ? { kind: each.kind, treeRead: each.treeRead }
+      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) && entry.act.kind !== "choose-place" ? { kind: each.kind, treeRead: each.treeRead }
         : { kind: "dropped" });
     };
     ends(head, result);
@@ -389,7 +391,7 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
     }
     if (failure === undefined) {
       const effect = answer!.effect.kind === "authoritative_applied" && "tree_revision" in answer!.effect ? answer!.effect : undefined;
-      const action = effect === undefined ? null : answer!.receipt.author_action_sequence;
+      const action = effect === undefined && changesTree(act) ? null : answer!.receipt.author_action_sequence;
       // The tree can have the act already, from the read or from later acts when the answer is a stored one.
       return end(head, { kind: "applied", action, ...act.kind === "delete" ? { open: answer!.project.open } : {} }, effect === undefined ? kind.apply(now, act)
         : BigInt(effect.tree_revision) > BigInt(now.tree_revision)
@@ -474,7 +476,7 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
       // A command that ⌘Z took back is not under this act.
       const needed = lost !== undefined ? [] : entries.filter((entry) => isCommand(entry) && needs(act, entry.act)
         && !undosOf(entries).some(({ of }) => of === entry.key)).map((entry) => entry.key);
-      if (act.kind !== "replace") state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
+      if (changesTree(act)) state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
       enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press(), back: kind.undone(shown, act) });
       return true;
     },

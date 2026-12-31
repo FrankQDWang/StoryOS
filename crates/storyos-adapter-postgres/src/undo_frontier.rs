@@ -9,6 +9,7 @@ use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensa
 use crate::command_sequence::unavailable;
 use crate::open_author_action::OpenAuthorAction;
 use crate::put_back::put_back_revision;
+use crate::refuse_replacement::{ObservedRefusal, RefusalCompensation};
 use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
 use crate::replace_all_matches::{ObservedReplacement, load_replacement};
 use crate::statement_cache::Client;
@@ -24,6 +25,7 @@ pub(crate) enum ObservedFrontier {
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     Rejection(ObservedRejection),
     Replacement(ObservedReplacement),
+    ReplacementRefusal(ObservedRefusal),
     Barrier { sequence: u64 },
 }
 
@@ -64,6 +66,11 @@ pub(crate) async fn load_observed_frontier(
         UndoDisposition::Replacement => load_replacement(client, command, sequence)
             .await?
             .map(ObservedFrontier::Replacement),
+        UndoDisposition::ReplacementRefusal => {
+            RefusalCompensation::load(client, command, (), sequence)
+                .await?
+                .map(ObservedFrontier::ReplacementRefusal)
+        }
         // The walk of the open actions passes over each switch of the Chapter.
         UndoDisposition::CurrentChapter | UndoDisposition::Barrier => None,
     };
@@ -80,6 +87,7 @@ impl ObservedFrontier {
             Self::AuthorWithdrawal(frontier) => frontier.sequence,
             Self::Rejection(frontier) => frontier.sequence,
             Self::Replacement(frontier) => frontier.sequence,
+            Self::ReplacementRefusal(frontier) => frontier.sequence,
             Self::Barrier { sequence } => *sequence,
         }
     }
@@ -95,6 +103,7 @@ impl ObservedFrontier {
             }
             Self::Rejection(frontier) => RejectionCompensation::frontier_kind(frontier),
             Self::Replacement(frontier) => frontier.frontier_kind(),
+            Self::ReplacementRefusal(frontier) => RefusalCompensation::frontier_kind(frontier),
             Self::Barrier { .. } => AuthorUndoFrontierKind::Barrier,
         }
     }
@@ -109,6 +118,7 @@ impl ObservedFrontier {
             | Self::AuthorWithdrawal(_)
             | Self::Rejection(_)
             | Self::Replacement(_)
+            | Self::ReplacementRefusal(_)
             | Self::Barrier { .. } => None,
         }
     }

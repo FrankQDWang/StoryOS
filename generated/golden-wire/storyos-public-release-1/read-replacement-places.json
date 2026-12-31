@@ -1,0 +1,43 @@
+{
+  "chapters": [
+    {
+      "blocks": [
+        {
+          "held": false,
+          "manuscript_block_id": "018f0000-0000-7001-8000-000000000b05",
+          "places": [
+            {
+              "chosen": false,
+              "end": 2,
+              "pair": 0,
+              "reason": {
+                "kind": "paragraph_new"
+              },
+              "sentence_end": 5,
+              "sentence_start": 0,
+              "side": "unsure",
+              "start": 0
+            }
+          ],
+          "text": "小舟来了。",
+          "text_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "chapter_id": "018f0000-0000-7001-8000-000000000301"
+    }
+  ],
+  "correlation_id": "018f0000-0000-7001-8000-000000000d10",
+  "pairs": [
+    {
+      "replacement": "小晚",
+      "text": "小舟"
+    }
+  ],
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "018f0000-0000-7001-8000-000000000201"
+  },
+  "replaced_counts": [],
+  "schema_id": "storyos.query.replacement-places.response.v1",
+  "state": "waiting"
+}

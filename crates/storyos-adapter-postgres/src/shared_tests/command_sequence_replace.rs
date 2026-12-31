@@ -2,7 +2,7 @@
 
 use storyos_application::{
     ChapterId, EditorSessionId, OpenChapter, ProjectCommandError, ProjectScope,
-    ReplaceAllMatchesInput, ReplaceAllMatchesSettlement,
+    ReplaceAllMatchesInput, ReplaceAllMatchesSettlement, ReplacementSource,
 };
 use storyos_contracts::CommandKind;
 
@@ -75,8 +75,10 @@ pub(crate) async fn replacement(
 ) -> CommandCall<ReplaceAllMatchesInput> {
     let input = ReplaceAllMatchesInput {
         editor_session_id: EditorSessionId::new(session),
-        text: text.to_owned(),
-        replacement: replacement.to_owned(),
+        source: ReplacementSource::Search(storyos_core::ReplacementPair {
+            text: text.to_owned(),
+            replacement: replacement.to_owned(),
+        }),
     };
     issued(store, scope, suffix, &REPLACE_ALL_MATCHES, input).await
 }

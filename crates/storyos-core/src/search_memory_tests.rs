@@ -76,11 +76,21 @@ fn a_run_with_memory_use_declares_search_memory_with_a_strict_schema() {
                         "search_memory",
                         "update_plan",
                         "start_subrun",
+                        "propose_replacement",
                         "finish"
                     ]
                 ]
                 .concat(),
-                [&before[..], &["update_plan", "start_subrun", "finish"]].concat(),
+                [
+                    &before[..],
+                    &[
+                        "update_plan",
+                        "start_subrun",
+                        "propose_replacement",
+                        "finish"
+                    ]
+                ]
+                .concat(),
                 "search_memory",
                 "Finds the entries of the Memory of this Project that hold an exact word or \
                  phrase in the title, the description, or the text. The result lists each entry \

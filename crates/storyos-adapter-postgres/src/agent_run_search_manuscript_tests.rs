@@ -1,10 +1,11 @@
 //! The Host Tool `search_manuscript` (ADR 0095): the settled search of the heads of the
 //! live Chapters, a search with no match, more than one search in one response, the request after
-//! it, the match limit and the bound, a change between two searches, a full input after an
+//! it, a search that goes on after a Block, a change between two searches, a full input after an
 //! expired reference, and the Project Scope.
 
 use serde_json::{Value, json};
 use storyos_application::{ConversationSelection, EditorSessionId};
+use storyos_core::SearchStartNotFound;
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
@@ -200,44 +201,63 @@ async fn a_later_search_finds_the_new_head_and_the_earlier_result_stays() {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_search_above_the_match_limit_gives_its_whole_blocks_that_fit_the_item() {
+async fn a_search_that_does_not_fit_goes_on_after_its_last_block() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The Chapter fits as the Working text. The search has 1 match in the first Block and 600 in
-    // the second, so it stops at 500, and its result with both Blocks does not fit in the item.
+    // The Chapter fits as the Working text, and a result with both Blocks does not fit in the
+    // item. The search has 601 matches, above the limit of the author search.
     let first = format!("Lin waited. {}", "Rain fell on the quay. ".repeat(699));
     let second = format!("{}{}", "Lin ".repeat(600), "Wind rose. ".repeat(1_212));
     let blocks = [first.as_str(), second.as_str()];
     let (scope, chapter_a, _, _) = project(&store, &admin, "196", 0x1a30, &blocks).await;
-    let message = "SCRIPT:search_manuscript Lin";
+    let revision = read_head(&admin, &chapter_a).await;
+    let block_id = &revision.block_ids[0];
+    let message = format!(
+        "SCRIPT:search_manuscript Lin\nSCRIPT:search_manuscript Lin|{block_id}\n\
+         SCRIPT:search_manuscript Lin|{chapter_a}"
+    );
     let new = ConversationSelection::New;
-    let run_id = admitted(&store, &scope, &chapter_a, "197", message, new).await;
+    let run_id = admitted(&store, &scope, &chapter_a, "197", &message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
-    let revision = read_head(&admin, &chapter_a).await;
-    let text = format!(
-        "{}\n{}\n{}\n{first}\n[This result does not have the other 1 Blocks with a match. Search \
-         for a more exact term to find them.]",
-        header("Lin", (500, false), (2, 1)),
-        chapter_line(1, "Chapter A", &chapter_a, &revision),
-        block_line(&revision, 1, "1 match")
+    let part = |complete: bool, matches: &str, number: usize, tail: &str| {
+        format!(
+            "{}\n{}\n{}\n{}{tail}",
+            header("Lin", (601, complete), (2, 1)),
+            chapter_line(1, "Chapter A", &chapter_a, &revision),
+            block_line(&revision, number, matches),
+            blocks[number - 1]
+        )
+    };
+    let start = format!(
+        "\n[This result does not have the other 1 Blocks with a match. To go on, search the same \
+         text with after_block_id \"{block_id}\".]"
+    );
+    let start = part(false, "1 match", 1, &start);
+    let refusal = SearchStartNotFound.result().text;
+    assert_eq!(
+        calls(&admin, &run_id).await,
+        json!([
+            "completed",
+            [
+                settled(&start),
+                settled(&part(true, "600 matches", 2, "")),
+                [
+                    "search_manuscript",
+                    "refused",
+                    SearchStartNotFound.label(),
+                    refusal,
+                    true
+                ],
+                finish(),
+            ]
+        ])
     );
     let output = sent(&admin, &run_id).await[1][2][0][1].clone();
-    let ids = call_ids(&admin, &run_id, None).await;
-    assert_eq!(
-        (
-            calls(&admin, &run_id).await[1][0].clone(),
-            output.clone(),
-            storyos_core::count_stored_text(output.as_str().unwrap()).character_count
-                <= storyos_core::CONTEXT_ITEM_TOKEN_LIMIT,
-            outputs_record(&admin, &run_id, 1).await[1].clone(),
-        ),
-        (
-            settled(&text),
-            boundary("call_search_manuscript_0", "ok", &text),
-            true,
-            json!([["manuscript_search_result", ids[0], "exact_required"]]),
-        )
+    assert_eq!(output, boundary("call_search_manuscript_0", "ok", &start));
+    assert!(
+        storyos_core::count_stored_text(output.as_str().unwrap()).character_count
+            <= storyos_core::CONTEXT_ITEM_TOKEN_LIMIT
     );
 }
 

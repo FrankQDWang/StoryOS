@@ -397,8 +397,8 @@ async fn a_failing_new_file_keeps_the_earlier_state(
     assert_eq!(probe, None);
 }
 
-/// The shape of an Admission keeps each clause but the clauses of the Command Challenge, 0027 adds one
-/// command kind with the columns of a delete, and 0028 adds one alternative. No table, no index, no
+/// The shape of an Admission keeps each clause but the clauses of the Command Challenge, 0027 and 0029
+/// add command kinds with the columns of a delete, and 0028 adds one alternative. No table, no index, no
 /// function, and no column of an Admission names a Command Challenge.
 async fn the_command_challenge_is_gone(admin: &Client, shape: &str) {
     let expected = ["IS NOT NULL", "IS NULL"]
@@ -412,7 +412,9 @@ async fn the_command_challenge_is_gone(admin: &Client, shape: &str) {
     let deletes = "'deleteVolume'::text";
     let expected = expected.replace(
         deletes,
-        &format!("{deletes}, 'restoreManuscriptObject'::text"),
+        &format!(
+            "{deletes}, 'refuseReplacement'::text, 'chooseReplacementPlace'::text, 'restoreManuscriptObject'::text"
+        ),
     );
     let shape = admission_shape(admin).await;
     let (earlier, replacement) = shape

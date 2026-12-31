@@ -1,6 +1,7 @@
 //! The Host Tool `propose_edit` (ADR 0091): its arguments, the prose change
 //! validation of one call (ADR 0071), and the screen of the calls of one
-//! batch against the earlier calls of the Run.
+//! batch against the earlier calls of the Run. `propose_replacement` has the same screen, so one Run
+//! makes one of the two changes (ADR 0170).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,9 +12,15 @@ use crate::{
     ToolCallBatch, ToolIntake, prose_change_refusal,
 };
 
-/// The validation can refuse this many `propose_edit` calls of one Run. The Host refuses each
-/// later call.
+/// The Host can refuse this many `propose_edit` and `propose_replacement` calls of one Run before it
+/// refuses each later call.
 pub const MAX_REFUSED_PROPOSE_EDIT_CALLS: usize = 3;
+
+/// The ToolSpecs of the two Tools that propose a change of the manuscript.
+pub const CHANGE_SPEC_REVISIONS: [&str; 2] = [
+    crate::PROPOSE_EDIT_TOOL_SPEC.revision,
+    crate::PROPOSE_REPLACEMENT_TOOL_SPEC.revision,
+];
 
 /// The result of a call that opened a Proposal. It holds no manuscript text.
 pub const PROPOSAL_WAITS_RESULT: &str = "StoryOS opened the Proposal of this change, and the Proposal waits for the decision of the \
@@ -150,9 +157,9 @@ pub fn propose_edit_parameters() -> Value {
 pub enum ProposeEditRefusal {
     Validation(ProseChangeRefusal),
     NulCharacter,
-    /// An earlier `propose_edit` call of the same response.
+    /// An earlier call of one of the two Tools in the same response.
     SecondInResponse,
-    /// The Run already opened a Proposal.
+    /// The Run already opened a Proposal or proposed a replacement.
     AfterProposal,
     /// The validation refused `MAX_REFUSED_PROPOSE_EDIT_CALLS` calls of the Run.
     Limit,
@@ -199,11 +206,11 @@ impl ProposeEditRefusal {
             Self::NulCharacter => ("nul_character", "one of its texts has the character U+0000"),
             Self::SecondInResponse => (
                 "second_in_response",
-                "one response can make only one propose_edit call",
+                "one response can make only one call of propose_edit or propose_replacement",
             ),
             Self::AfterProposal => (
                 "after_proposal",
-                "this Run already opened a Proposal that waits for the decision of the author",
+                "this Run already proposed a change that waits for the decision of the author",
             ),
             Self::Limit => ("refusal_limit", ""),
             Self::NotOpened => ("not_opened", "a block changed or another Proposal holds it"),
@@ -227,7 +234,7 @@ impl ProposeEditRefusal {
         match self {
             Self::Limit => format!(
                 "The Host refused this call because this Run already has \
-                 {MAX_REFUSED_PROPOSE_EDIT_CALLS} refused propose_edit calls, so call finish and \
+                 {MAX_REFUSED_PROPOSE_EDIT_CALLS} refused calls of propose_edit or propose_replacement, so call finish and \
                  tell the author in the final answer that you could not make the change."
             ),
             Self::Validation(ProseChangeRefusal::UndeclaredBlock) => format!(
@@ -254,16 +261,16 @@ impl ProposeEditRefusal {
     }
 }
 
-/// The earlier `propose_edit` calls of the Run.
+/// The earlier `propose_edit` and `propose_replacement` calls of the Run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProposeEditHistory {
     pub refused: usize,
-    /// A call of the Run opened a Proposal.
+    /// The Host accepted a call of the Run.
     pub proposal_open: bool,
 }
 
 /// Refuses each `propose_edit` call of the batch that the limits or the prose change validation
-/// against `targets` refuse. Each refused call adds to the refusals of the Run in response order,
+/// against `targets` refuse, and each `propose_replacement` call that the limits refuse. Each refused call adds to the refusals of the Run in response order,
 /// and above the limit each call gets the refusal of the limit. A refused call keeps the
 /// arguments text of its item in `items`. The other members stay as they are.
 pub fn screen_proposed_edits(
@@ -282,8 +289,8 @@ pub fn screen_proposed_edits(
         .map(|call| {
             let (refusal, tool, arguments_text) = match call {
                 RequestedToolCall::Refused(mut call)
-                    if call.tool.as_ref().is_some_and(|tool| {
-                        tool.spec_revision == crate::PROPOSE_EDIT_TOOL_SPEC.revision
+                    if (call.tool.as_ref()).is_some_and(|tool| {
+                        CHANGE_SPEC_REVISIONS.contains(&&*tool.spec_revision)
                     }) =>
                 {
                     earlier = true;
@@ -295,7 +302,11 @@ pub fn screen_proposed_edits(
                     return RequestedToolCall::Refused(call);
                 }
                 RequestedToolCall::Validated(validated) => {
-                    let ToolIntake::ProposeEdit(edit) = &validated.intake else {
+                    let edit = if let ToolIntake::ProposeEdit(edit) = &validated.intake {
+                        Some(edit)
+                    } else if matches!(validated.intake, ToolIntake::ProposeReplacement(_)) {
+                        None
+                    } else {
                         return RequestedToolCall::Validated(validated);
                     };
                     let refusal = if refused >= MAX_REFUSED_PROPOSE_EDIT_CALLS {
@@ -305,7 +316,8 @@ pub fn screen_proposed_edits(
                     } else if earlier {
                         Some(ProposeEditRefusal::SecondInResponse)
                     } else {
-                        edit.validate(targets).err()
+                        // The manuscript at the time of the call decides a replacement.
+                        edit.and_then(|edit| edit.validate(targets).err())
                     };
                     earlier = true;
                     let Some(refusal) = refusal else {

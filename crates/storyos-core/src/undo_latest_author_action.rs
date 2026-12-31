@@ -44,7 +44,8 @@ pub enum AuthorUndoFrontierKind {
         /// with its Block ID and its place.
         prior_members_mismatch: bool,
     },
-    /// A command of the manuscript tree.
+    /// A command of the manuscript tree, or the refusal of a replacement suggestion. Its Undo needs
+    /// no Editor Session.
     ReversibleStructureTransition,
     /// A replacement of each match in the manuscript.
     ReversibleReplacement {

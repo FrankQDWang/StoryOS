@@ -64,6 +64,7 @@ fn each_current_mapping_declares_read_chapter_with_a_strict_schema() {
                 "write_memory",
                 "update_plan",
                 "start_subrun",
+                "propose_replacement",
                 "finish"
             ]
         );

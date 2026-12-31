@@ -1,4 +1,4 @@
-import type { CreateChapterPlacement, GetManuscriptTreeResponse, SearchManuscriptResponse }
+import type { CreateChapterPlacement, GetManuscriptTreeResponse, ReplaceAllMatchesRequest }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { TreeRequest } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
@@ -22,13 +22,28 @@ export type AuthorAct =
   | { kind: "create-chapter"; target: string; firstBlockId: string; volumeId: string;
     placement?: CreateChapterPlacement | undefined; title: string }
   | { kind: "create-volume"; target: string; title: string }
-  /** Each `search` of the manuscript becomes `replacement`. `text` is its change of the Chapter `target`, which the page shows.
-   * `matches` are the ones of the list of the search that it can change. */
-  | { kind: "replace"; target: string; search: string; replacement: string; text: NonNullable<DecidedChange["text"]>;
-    matches: readonly SearchManuscriptResponse["items"][number][] };
+  /**
+   * 全部替换 of a search, or 替换 of a card of the assistant. `text` is its change of the Chapter `target`, which the page shows.
+   * `matches` are the ones of the list of the page that it can change, each with its place in `pairs`.
+   */
+  | { kind: "replace"; target: string; source: ReplacementSource; text: NonNullable<DecidedChange["text"]>;
+    pairs: readonly ReplacementPair[]; matches: readonly ListedMatch[] }
+  /** 不换 on the card of the ToolCall `target`. */
+  | { kind: "refuse-replacement"; target: string }
+  /** The choice of the author for one place of a paragraph in the drawer of the card `target`. No ⌘Z takes it back. */
+  | { kind: "choose-place"; target: string; chapterId: string; blockId: string; digest: string; place: number; change: boolean };
+
+/** Where the old and the new words come from: the search of the author, or a card of the assistant. */
+export type ReplacementSource = ReplaceAllMatchesRequest["replace_all_matches_input"]["source"];
+export interface ReplacementPair { readonly text: string; readonly replacement: string }
+export interface ListedMatch { readonly chapterId: string; readonly blockId: string; readonly start: number; readonly pair: number }
 
 export type ReplaceAct = Extract<AuthorAct, { kind: "replace" }>;
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
+/** True for a command on the manuscript tree. The others decide the replacement of words. */
+export const changesTree = (act: AuthorAct): boolean => act.kind !== "replace" && act.kind !== "refuse-replacement" && act.kind !== "choose-place";
+/** True for an act that ⌘Z takes back and that changes no text and no tree. */
+export const changesNoText = (act: AuthorAct): boolean => act.kind === "refuse-replacement";
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
 /**
  * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create or of a
@@ -302,8 +317,22 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     apply: (tree) => tree,
     done: () => false,
     fits: () => true,
-    request: (tree, { search, replacement }, editorSessionId) => ({ ...base(tree), kind: "replace", editorSessionId, search, replacement }),
+    request: (tree, { source }, editorSessionId) => ({ ...base(tree), kind: "replace", editorSessionId, source }),
     undone: () => (tree) => tree,
+  },
+  "refuse-replacement": {
+    apply: (tree) => tree,
+    done: () => false,
+    fits: () => true,
+    request: (tree, { target }) => ({ ...base(tree), kind: "refuse-replacement", toolCallId: target }),
+    undone: () => (tree) => tree,
+  },
+  "choose-place": {
+    apply: (tree) => tree,
+    done: () => false,
+    fits: () => true,
+    request: (tree, { target, kind, ...place }) => ({ ...base(tree), ...place, kind, toolCallId: target }),
+    undone: () => undefined,
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];

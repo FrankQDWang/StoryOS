@@ -50,6 +50,8 @@ command_kinds! {
     AcceptProposal => "acceptProposal",
     RejectProposalOperations => "rejectProposalOperations",
     WithdrawProposal => "withdrawProposal",
+    RefuseReplacement => "refuseReplacement",
+    ChooseReplacementPlace => "chooseReplacementPlace",
     UndoLatestAuthorAction => "undoLatestAuthorAction",
     CreateAgentRun => "createAgentRun",
     SteerAgentRun => "steerAgentRun",

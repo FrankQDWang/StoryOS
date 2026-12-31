@@ -4,20 +4,22 @@ use std::convert::Infallible;
 
 use storyos_core::{ReplaceAllMatchesNoEffect, ReplaceAllMatchesRefusal};
 
-use crate::{EditorSessionId, Project, ProjectCommandSettlement, RevisionsApplied};
+use crate::{
+    EditorSessionId, Project, ProjectCommandSettlement, ReplacementSource, RevisionsApplied,
+};
 
-/// One replacement of each exact match of `text` in the live manuscript.
+/// One replacement in the live manuscript, of the text that the author searches or of a suggestion of the
+/// assistant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReplaceAllMatchesInput {
     pub editor_session_id: EditorSessionId,
-    pub text: String,
-    pub replacement: String,
+    pub source: ReplacementSource,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MatchesReplaced {
     pub replaced_count: u64,
-    /// The Blocks that keep their text, because each one has a match and an open suggestion.
+    /// The Blocks that keep their text, because each one has a match that changes and an open suggestion.
     pub kept_block_ids: Vec<String>,
 }
 

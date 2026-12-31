@@ -108,6 +108,9 @@ pub enum ContextSourceClass {
     /// The brief of the `start_subrun` call that started the Subrun (ADR 0103). The
     /// assistant wrote it, so it is Data-only Context.
     SubrunBrief,
+    /// The last replacement suggestion of the Conversation with the decisions of the author (ADR
+    /// 0170). The assistant made it, so it is Data-only Context.
+    ReplacementSuggestion,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

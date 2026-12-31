@@ -206,6 +206,8 @@
         "undoLatestAuthorAction",
         "exportHumanReadableManuscript",
         "exportProjectArchive",
+        "refuseReplacement",
+        "chooseReplacementPlace",
         "updateProjectAssistance",
         "updateProjectInstruction",
         "deleteMemoryEntry",
@@ -507,7 +509,10 @@
           "properties": {
             "chapter_id": {
               "format": "uuid",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "kind": {
               "const": "refused",
@@ -519,8 +524,7 @@
           },
           "required": [
             "kind",
-            "reason",
-            "chapter_id"
+            "reason"
           ],
           "type": "object"
         }
@@ -534,7 +538,8 @@
     },
     "ReplaceAllMatchesRefusalReason": {
       "enum": [
-        "chapter_too_large"
+        "chapter_too_large",
+        "suggestion_closed"
       ],
       "type": "string"
     }

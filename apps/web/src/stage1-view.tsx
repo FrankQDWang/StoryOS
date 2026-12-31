@@ -77,14 +77,17 @@ import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { CREATE_UNCONFIRMED_SENTENCE, ManuscriptTree } from "./manuscript-tree.tsx";
-import { type AuthorAct, leavesOf, nextAfterDelete, type TreeItem } from "./tree-acts.ts";
+import { type AuthorAct, changesTree, leavesOf, nextAfterDelete, type ReplaceAct, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { useTreeItemMemory } from "./tree-item-acts.ts";
 import { ChapterTitle, type ChapterTitles, type OpenTitleField, titleComposed, TitleFailure } from "./chapter-title.tsx";
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
 import type { ReplaceAll } from "./replace-all.tsx";
-import { changeOf, replacedText, textWith } from "./undone-decision.ts";
+import { changeOf, type DecidedChange, replacedText, textWith } from "./undone-decision.ts";
+import { Replacements } from "./replacement-card.tsx";
+import { placeRows, replacedPlaces } from "./replacement-view.ts";
+import { useReplacements } from "./use-replacements.tsx";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
@@ -184,8 +187,12 @@ interface ProjectEditorHandle {
   switchEnds: () => Promise<unknown>;
   /** The steps around the command of a delete: the editor rests before it, and after it the Project opens again only when the editor needs that. */
   deleteSteps: (act: Extract<AuthorAct, { kind: "delete" }>, go: () => Promise<ActEnd>) => Promise<void>;
-  /** 全部替换 at its press. */
-  replaceAll: ReplaceAll["press"];
+  /**
+   * 全部替换, or 替换 of a card, at its press. `change` gives its change in the shown text of the open Chapter, apart from the
+   * paragraphs that `keeps` names. `began` runs when the act is in the queue. `ended` gets no end for an act that did not start.
+   */
+  replaceAll: (words: Pick<ReplaceAct, "source" | "pairs" | "matches">, change: (shown: readonly ManuscriptParagraph[], keeps: (blockId: string) => boolean) => NonNullable<DecidedChange["text"]>,
+    began: () => void, ended: (end: ActEnd | undefined) => void) => void;
   /** Shows the text that an answer of 全部替换 gave. */
   replaced: (answer: ReplaceAllMatchesResponse) => Promise<void>;
   /** 全部替换 did not apply. */
@@ -356,7 +363,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     let acts = 0;
     return props.authorQueue.subscribe(() => {
       const { entries: now } = props.authorQueue.snapshot();
-      const open = now.filter(changesText).length;
+      const open = now.filter((entry) => !isCommand(entry) || isReplace(entry)).length;
       if (open < acts) setActEnds((count) => count + 1);
       acts = open;
       const changes = now.some((entry) => isReplace(entry) || isUndo(entry) && entry.ofReplace === true);
@@ -412,6 +419,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const changes = useTreeChanges(props.authorQueue, { steps, replaced: async (_act, answer) => { await editor.current?.replaced(answer); },
     shown: shownWork, read: () => { void readTree(); },
     begins: (act) => {
+      // A choice of one place is no act that ⌘Z takes back.
+      if (act.kind === "choose-place") return;
       actBegins({});
       // The sentence of an earlier restore ends at the press of the next one.
       if (act.kind !== "restore") return;
@@ -449,20 +458,49 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   };
   /** A match or a change in the open Chapter needs no read. */
   const rowPointer = (chapterId: string, inside: boolean) => { chapterPointer(chapterId, inside && chapterId !== seenChapterId); };
-  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
-    chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
-      [chapter.chapter_id, chapter.title]))),
+  const chapterTitles = new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
+    [chapter.chapter_id, chapter.title])));
+  const saved = { tree: tree?.tree_revision,
+    ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) };
+  // The open Chapter can also be one that the author deleted a moment before.
+  const textUnknown = arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined;
+  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles,
+    onDrawer: () => { replacements.host.closes(); },
     isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
-    currentChapterId: seenChapterId, saved: { tree: tree?.tree_revision,
-      ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) }, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
+    currentChapterId: seenChapterId, saved, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
       queue: props.authorQueue, acts: histories.acts,
-      // The open Chapter can also be one that the author deleted a moment before.
-      waits: arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined,
-      press: (...act) => { editor.current?.replaceAll(...act); },
+      waits: textUnknown,
+      press: (text, replacement, matches, ...ends) => {
+        editor.current?.replaceAll({ source: { kind: "search", text, replacement }, pairs: [{ text, replacement }], matches: matches.map((match) =>
+          ({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start), pair: 0 })) }, (shown, keeps) => replacedText(shown, text, replacement, keeps), ...ends);
+      },
       undo: (pressed) => { shownControls.current?.run("undo", pressed); },
     },
     timers: props.searchTimers });
+  const notChosen = (end: ActEnd) => { if (end.kind !== "applied") editor.current?.showRecovery("无法保存这次选择。"); };
+  const replacements = useReplacements({ projectId, baseUrl, fetchImpl, queue: props.authorQueue, acts: histories.acts,
+    saved: JSON.stringify(saved), chapterTitles, currentChapterId: seenChapterId,
+    waits: state.editor.kind !== "editor-ready" || textUnknown,
+    onShowPlace: (place) => { editor.current?.showPlace(place); }, onOpen: search.closeDrawer,
+    press: {
+      replace: (toolCallId, places, began) => {
+        editor.current?.replaceAll({ source: { kind: "suggestion", tool_call_id: toolCallId }, pairs: places.pairs, matches: placeRows(places)
+          .flatMap(({ chapterId, block, place: { side, start, pair } }) => side === "change" ? [{ chapterId, blockId: block.manuscript_block_id, start, pair }] : []) }, (shown, keeps) => replacedPlaces(places, shown, keeps), began, (end) => {
+          if (end?.kind === "dropped") editor.current?.showRecovery("无法保存这次选择，没有替换。");
+        });
+      },
+      refuse: (toolCallId, began) => { if (changes.add({ kind: "refuse-replacement", target: toolCallId }, notChosen)) began(); },
+      choose: (toolCallId, { chapterId, block, at }, change, ended) => {
+        const added = changes.add({ kind: "choose-place", target: toolCallId, chapterId, blockId: block.manuscript_block_id,
+          digest: block.text_digest, place: at, change }, (end) => {
+          notChosen(end);
+          ended(end.kind === "applied");
+        });
+        if (!added) ended(false);
+      },
+      undo: (pressed) => { shownControls.current?.run("undo", pressed); },
+    } });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
   const opens = useRef({ count: 0, of: new WeakMap<object, number>() });
@@ -488,8 +526,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
   }, [shownTree, state.project.project_scope]);
 
-  const selectChapter: ProjectEditorHandle["selectChapter"] = (...selection) => {
+  const closeDrawers = () => {
     search.closeDrawer();
+    replacements.host.closes();
+  };
+  const selectChapter: ProjectEditorHandle["selectChapter"] = (...selection) => {
+    closeDrawers();
     return editor.current?.selectChapter(...selection) ?? Promise.resolve(false);
   };
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
@@ -533,14 +575,14 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     opensChapters,
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
-    <WritingWorkspace
+    <Replacements value={replacements.host}><WritingWorkspace
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => {
-        search.closeDrawer();
+        closeDrawers();
         editor.current?.showPlace(destination);
       }}
-      drawer={search.drawer}
+      drawer={search.drawer ?? replacements.drawer}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       onRequestRecord={setRequestRecord}
       assistant={{
@@ -620,12 +662,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           onUndoTree={readTree}
           onStatus={setStatus} />
       </>}
-    />
+    /></Replacements>
   );
 }
 
-/** True for a decision, an Author Undo, and 全部替换. A send to the assistant and an export wait for them. */
-const changesText = (entry: Entry) => !isCommand(entry) || isReplace(entry);
+/** True for a decision, an Author Undo, and each act on a replacement. A send to the assistant and an export wait for them. */
+const changesText = (entry: Entry) => !isCommand(entry) || !changesTree(entry.act);
 /** Resolves when no such act waits or runs. */
 const actsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
   const check = () => {
@@ -1567,7 +1609,7 @@ function ProjectEditorView({
     }
   };
 
-  const replaceAll: ProjectEditorHandle["replaceAll"] = async (search, replacement, matches, began, ended) => {
+  const replaceAll: ProjectEditorHandle["replaceAll"] = async (words, change, began, ended) => {
     // An open IME composition ends first, so its letters are in the text of the press.
     await writing?.whenComposed();
     if (writing === undefined || editorState.kind !== "editor-ready" || opensAgain() || arrivals.now() !== undefined
@@ -1584,8 +1626,7 @@ function ProjectEditorView({
     const { projection } = writing.snapshot();
     const shown = textWith(editorParagraphs(projection.blocks), projection.authoritative_revision_id, before, currentChapterId, own);
     flushSync(() => {
-      if (treeChanges.add({ kind: "replace", target: currentChapterId, search, replacement, matches,
-        text: replacedText(shown, search, replacement, (id) => suggested.has(id)) }, ended)) began();
+      if (treeChanges.add({ kind: "replace", target: currentChapterId, ...words, text: change(shown, (id) => suggested.has(id)) }, ended)) began();
       else ended(undefined);
     });
   };

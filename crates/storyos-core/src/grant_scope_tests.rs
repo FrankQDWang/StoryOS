@@ -269,6 +269,7 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
         "project_writing_assistance_v6",
         "project_writing_assistance_v7",
         "project_writing_assistance_v8",
+        "project_writing_assistance_v9",
         "research_tool_v1",
     ];
     let admitted = |request: &CurrentPassageAssemblyRecord| {
@@ -296,7 +297,9 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
 
     assert_eq!(
         STAGE_7_CLASSES.map(|class| admitted(&with_item(request.clone(), class))),
-        [[false, false, false, false, true, true, true, true, false]; 10]
+        [[
+            false, false, false, false, true, true, true, true, true, false
+        ]; 10]
     );
     assert_eq!(
         [
@@ -304,7 +307,9 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
             crate::assemble_context::ContextPurpose::MemoryConsolidation,
         ]
         .map(|purpose| admitted(&with_purpose(purpose))),
-        [[false, false, false, false, true, true, true, true, false]; 2]
+        [[
+            false, false, false, false, true, true, true, true, true, false
+        ]; 2]
     );
     // The sixth scope names the Stage 11 class and Purpose first (ADR 0101).
     assert_eq!(
@@ -317,24 +322,37 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
                 crate::assemble_context::ContextPurpose::IntentPass
             )),
         ],
-        [[false, false, false, false, false, true, true, true, false]; 2]
+        [[
+            false, false, false, false, false, true, true, true, true, false
+        ]; 2]
     );
     assert_eq!(
         [admitted(&fourth_scope), admitted(&summary)],
         [
-            [false, false, false, true, true, true, true, true, false],
-            [false, true, true, true, true, true, true, true, false]
+            [
+                false, false, false, true, true, true, true, true, true, false
+            ],
+            [false, true, true, true, true, true, true, true, true, false]
         ]
     );
-    // The seventh scope names the final answer of an earlier turn first (ADR 0102).
+    // The seventh scope names the final answer of an earlier turn first (ADR 0102), and the ninth one the
+    // replacement suggestion (ADR 0170).
     assert_eq!(
-        admitted(&with_item(
-            request.clone(),
-            ContextSourceClass::EarlierAnswer
-        )),
-        [false, false, false, false, false, false, true, true, false]
+        [
+            ContextSourceClass::EarlierAnswer,
+            ContextSourceClass::ReplacementSuggestion,
+        ]
+        .map(|class| admitted(&with_item(request.clone(), class))),
+        [
+            [
+                false, false, false, false, false, false, true, true, true, false
+            ],
+            [
+                false, false, false, false, false, false, false, false, true, false
+            ],
+        ]
     );
-    // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103).
+    // The eighth scope names the brief and the Purpose of a Subrun first (ADR 0103).
     assert_eq!(
         [
             admitted(&with_item(request.clone(), ContextSourceClass::SubrunBrief)),
@@ -342,16 +360,18 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
                 crate::assemble_context::ContextPurpose::Subrun
             )),
         ],
-        [[false, false, false, false, false, false, false, true, false]; 2]
+        [[
+            false, false, false, false, false, false, false, true, true, false
+        ]; 2]
     );
     assert_eq!(
         (
             GrantScope::CURRENT,
-            GrantScope::parse("project_writing_assistance_v8").map(GrantScope::as_str),
+            GrantScope::parse("project_writing_assistance_v9").map(GrantScope::as_str),
         ),
         (
-            GrantScope::ProjectWritingAssistanceV8,
-            Some("project_writing_assistance_v8"),
+            GrantScope::ProjectWritingAssistanceV9,
+            Some("project_writing_assistance_v9"),
         )
     );
 }

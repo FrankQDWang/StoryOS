@@ -75,6 +75,7 @@ impl ToolEffectRequest {
             ToolIntake::WebFetch { urls } => urls.clone(),
             ToolIntake::Finish { .. }
             | ToolIntake::ProposeEdit(_)
+            | ToolIntake::ProposeReplacement(_)
             | ToolIntake::SubmitResearch { .. }
             | ToolIntake::ReadToolResult { .. }
             | ToolIntake::LoadSkill { .. }
@@ -142,6 +143,7 @@ impl GrantScope {
             | Self::ProjectWritingAssistanceV6
             | Self::ProjectWritingAssistanceV7
             | Self::ProjectWritingAssistanceV8
+            | Self::ProjectWritingAssistanceV9
             | Self::ManuscriptEmbeddingV1 => false,
         }
     }

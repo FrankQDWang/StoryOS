@@ -253,15 +253,15 @@ export type RestoreManuscriptObjectEffect = { "kind": "authoritative_applied", m
 
 export type RestoreManuscriptObjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: RestoreManuscriptObjectEffect, };
 
-export type ReplaceAllMatchesInput = { editor_session_id: string, text: string, replacement: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type ReplaceAllMatchesInput = { editor_session_id: string, source: ReplacementPlacesSource, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type ReplaceAllMatchesRequest = { command_schema: string, replace_all_matches_input: ReplaceAllMatchesInput, };
 
 export type ReplaceAllMatchesNoEffectReason = "no_match_replaced";
 
-export type ReplaceAllMatchesRefusalReason = "chapter_too_large";
+export type ReplaceAllMatchesRefusalReason = "chapter_too_large" | "suggestion_closed";
 
-export type ReplaceAllMatchesEffect = { "kind": "authoritative_applied", replaced_count: string, kept_block_ids: Array<string>, author_action_sequence: string, project_activity_position: string, } | { "kind": "no_effect", reason: ReplaceAllMatchesNoEffectReason, kept_block_ids: Array<string>, } | { "kind": "refused", reason: ReplaceAllMatchesRefusalReason, chapter_id: string, };
+export type ReplaceAllMatchesEffect = { "kind": "authoritative_applied", replaced_count: string, kept_block_ids: Array<string>, author_action_sequence: string, project_activity_position: string, } | { "kind": "no_effect", reason: ReplaceAllMatchesNoEffectReason, kept_block_ids: Array<string>, } | { "kind": "refused", reason: ReplaceAllMatchesRefusalReason, chapter_id?: string, };
 
 export type ReplaceAllMatchesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: ReplaceAllMatchesEffect, editor_session_state?: EditorSessionState | null, };
 
@@ -289,7 +289,7 @@ export type AuthorEditProposalTarget = { proposal_id: string, operation_id: stri
 
 export type ApplyAuthorEditRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, editor_session_id: string, chapter_id: string, expected_authoritative_revision_id: string, expected_proposal_head_revision_ids: Array<string>, proposal_target?: AuthorEditProposalTarget | null, target_refs: Array<string>, observed_ownership_partition: string, editor_contract_revision: string, undo_group_id: string, compensated_source_sequence?: string | null, completed_intent_record_id: string, local_intent_sequence: string, author_edit_units: Array<AuthorEditUnit>, };
 
-export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "restoreManuscriptObject" | "replaceAllMatches" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
+export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "restoreManuscriptObject" | "replaceAllMatches" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "refuseReplacement" | "chooseReplacementPlace" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
 
 export type DomainReceiptProducerCause = "author_command_admission";
 
@@ -369,6 +369,28 @@ export type WithdrawProposalEffect = { "kind": "resolved", author_action_sequenc
 
 export type WithdrawProposalResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: WithdrawalReceipt, project: ControlledProject, effect: WithdrawProposalEffect, };
 
+export type RefuseReplacementInput = { client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type RefuseReplacementRequest = { command_schema: string, refuse_replacement_input: RefuseReplacementInput, };
+
+export type ReplacementDecisionRefusalReason = "suggestion_closed";
+
+export type RefuseReplacementEffect = { "kind": "authoritative_applied", author_action_sequence: string, } | { "kind": "refused", reason: ReplacementDecisionRefusalReason, };
+
+export type RefuseReplacementResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: RefuseReplacementEffect, };
+
+export type ChooseReplacementPlaceInput = { chapter_id: string, manuscript_block_id: string, text_digest: string, place: number, change: boolean, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type ChooseReplacementPlaceRequest = { command_schema: string, choose_replacement_place_input: ChooseReplacementPlaceInput, };
+
+export type ChooseReplacementPlaceNoEffectReason = "side_unchanged";
+
+export type ChooseReplacementPlaceConflictReason = "text_changed";
+
+export type ChooseReplacementPlaceEffect = { "kind": "authoritative_applied", project_activity_position: string, } | { "kind": "no_effect", reason: ChooseReplacementPlaceNoEffectReason, } | { "kind": "conflicted", reason: ChooseReplacementPlaceConflictReason, } | { "kind": "refused", reason: ReplacementDecisionRefusalReason, };
+
+export type ChooseReplacementPlaceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: ChooseReplacementPlaceEffect, };
+
 export type UndoLatestAuthorActionInput = { expected_author_undo_frontier_sequence: string, expected_authoritative_revision_id?: string, editor_session_id?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UndoLatestAuthorActionRequest = { command_schema: string, undo_latest_author_action_input: UndoLatestAuthorActionInput, };
@@ -417,7 +439,7 @@ export type AgentRunStatus = "queued" | "claimed" | "waiting" | "paused" | "comp
 
 export type ContextPurpose = "current_passage_assistance";
 
-export type ContextSourceClass = "host_control" | "author_instruction" | "working_target" | "instruction_binding" | "conversation_summary" | "tool_result" | "skill_catalog" | "skill_instruction" | "skill_resource" | "chapter_list" | "manuscript_read_result" | "manuscript_search_result" | "memory_index" | "memory_read_result" | "memory_search_result" | "memory_capture_input" | "memory_delete_marks" | "memory_entries" | "memory_observations" | "character_file" | "earlier_answer" | "subrun_brief";
+export type ContextSourceClass = "host_control" | "author_instruction" | "working_target" | "instruction_binding" | "conversation_summary" | "tool_result" | "skill_catalog" | "skill_instruction" | "skill_resource" | "chapter_list" | "manuscript_read_result" | "manuscript_search_result" | "memory_index" | "memory_read_result" | "memory_search_result" | "memory_capture_input" | "memory_delete_marks" | "memory_entries" | "memory_observations" | "character_file" | "earlier_answer" | "subrun_brief" | "replacement_suggestion";
 
 export type ProjectionMode = "exact_required" | "derived_summary" | "deterministic_excerpt" | "tool_result_stub";
 
@@ -469,7 +491,7 @@ export type ToolCallInspect = { "kind": "search", query: string, outcome: ToolCa
 
 export type OptionalDecisionInspect = { "kind": "absent" } | { "kind": "execution_refused", capability: string, } | { "kind": "advisory", decision_id: string, selected: boolean, text: string, continuation: OptionalContinuationInspect, } | { "kind": "prose_change", decision_id: string, selected: boolean, text: string, producer_input: string, locations?: Array<ProseChangeLocationInspect>, continuation: OptionalContinuationInspect, authoritative: boolean, opened_proposal: OptionalOpenedProposalInspect, } | { "kind": "tool_request", decision_id: string, calls: Array<ToolCallInspect>, } | { "kind": "research_synthesis", decision_id: string, selected: boolean, research_artifact_id: string, continuation: OptionalContinuationInspect, };
 
-export type AgentRunResultInspect = { "kind": "proposal", decision_id: string, proposal_id: string, locations: Array<ProseChangeLocationInspect>, } | { "kind": "research_artifact", decision_id: string, research_artifact_id: string, } | { "kind": "memory_write", decision_id: string, action: MemoryWriteActionInspect, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, current: boolean, } | { "kind": "memory_use", decision_id: string, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, sentence?: string, sentence_number?: number, current: boolean, } | { "kind": "answer", decision_id: string, text: string, };
+export type AgentRunResultInspect = { "kind": "proposal", decision_id: string, proposal_id: string, locations: Array<ProseChangeLocationInspect>, } | { "kind": "research_artifact", decision_id: string, research_artifact_id: string, } | { "kind": "memory_write", decision_id: string, action: MemoryWriteActionInspect, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, current: boolean, } | { "kind": "memory_use", decision_id: string, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, sentence?: string, sentence_number?: number, current: boolean, } | { "kind": "answer", decision_id: string, text: string, } | { "kind": "replacement", decision_id: string, tool_call_id: string, summary: string, pairs: Array<ReplacementPairInspect>, counts: Array<string>, state: ReplacementStateInspect, };
 
 export type MemoryWriteActionInspect = "create" | "change" | "delete";
 
@@ -725,6 +747,26 @@ export type ManuscriptSearchCompleteness = "complete" | "truncated";
 
 export type SearchManuscriptResponse = { schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, source_snapshot: SnapshotDescriptor, projection_kind: string, projection_generation: string, projection_watermark: string, required_watermark: string | null, completeness: ManuscriptSearchCompleteness, lag: string, items: Array<ManuscriptSearchMatch>, next_cursor: string | null, page_count: string, page_bytes: string, redaction_profile: string, limit_profile_revision: string, };
 
+export type ReplacementPairInspect = { text: string, replacement: string, };
+
+export type ReplacementStateInspect = "waiting" | "refused" | "replaced" | "partly_replaced";
+
+export type ReplacementPlacesSource = { "kind": "suggestion", tool_call_id: string, } | { "kind": "search", text: string, replacement: string, };
+
+export type ReadReplacementPlacesRequest = { schema_id: string, source: ReplacementPlacesSource, };
+
+export type ReplacementPlaceSide = "change" | "keep" | "unsure";
+
+export type ReplacementPlaceReason = { "kind": "assistant", text: string, } | { "kind": "paragraph_changed" } | { "kind": "paragraph_new" };
+
+export type ReplacementPlaceInspect = { pair: number, start: number, end: number, sentence_start: number, sentence_end: number, side: ReplacementPlaceSide, reason?: ReplacementPlaceReason, chosen: boolean, };
+
+export type ReplacementBlockInspect = { manuscript_block_id: string, text: string, text_digest: string, held: boolean, places: Array<ReplacementPlaceInspect>, };
+
+export type ReplacementChapterInspect = { chapter_id: string, blocks: Array<ReplacementBlockInspect>, };
+
+export type ReadReplacementPlacesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, state: ReplacementStateInspect, replaced_counts: Array<string>, pairs: Array<ReplacementPairInspect>, chapters: Array<ReplacementChapterInspect>, };
+
 export type GetExportOperationResponse = { "status": "in_progress", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, archive_profile: string, archive_path_profile: string, source_snapshot: SnapshotDescriptor, } | { "status": "ready", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, archive_profile: string, archive_path_profile: string, immutable_root: string, source_snapshot: SnapshotDescriptor, } | { "status": "failed", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, archive_profile: string, archive_path_profile: string, source_snapshot: SnapshotDescriptor, } | { "status": "outcome_unknown", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, archive_profile: string, archive_path_profile: string, source_snapshot: SnapshotDescriptor, };
 
 export type GetHumanReadableManuscriptExportResponse = { "status": "in_progress", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, export_profile: string, source_snapshot: SnapshotDescriptor, } | { "status": "ready", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, export_profile: string, content_sha256: string, manuscript_utf8: string, source_snapshot: SnapshotDescriptor, } | { "status": "failed", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, export_profile: string, source_snapshot: SnapshotDescriptor, } | { "status": "outcome_unknown", schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, export_id: string, export_profile: string, source_snapshot: SnapshotDescriptor, };
@@ -759,6 +801,8 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly acceptProposal: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances"; readonly requestSchema: "storyos.command.accept-proposal.request.v1" };
   readonly rejectProposalOperations: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections"; readonly requestSchema: "storyos.command.reject-proposal-operations.request.v1" };
   readonly withdrawProposal: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals"; readonly requestSchema: "storyos.command.withdraw-proposal.request.v1" };
+  readonly refuseReplacement: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/refusals"; readonly requestSchema: "storyos.command.refuse-replacement.request.v1" };
+  readonly chooseReplacementPlace: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/place-choices"; readonly requestSchema: "storyos.command.choose-replacement-place.request.v1" };
   readonly undoLatestAuthorAction: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/author-actions/undo"; readonly requestSchema: "storyos.command.undo-latest-author-action.request.v1" };
   readonly createAgentRun: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-runs"; readonly requestSchema: "storyos.command.create-agent-run.request.v2" };
   readonly getAgentRun: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}"; readonly requestSchema: "storyos.query.agent-run.request.v2" };
@@ -783,6 +827,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly getSnapshot: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}"; readonly requestSchema: "storyos.query.snapshot.request.v1" };
   readonly activityStream: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/activity"; readonly requestSchema: "storyos.stream.activity-stream.request.v1" };
   readonly searchManuscript: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/queries/manuscript-search"; readonly requestSchema: "storyos.query.manuscript-search.request.v1" };
+  readonly readReplacementPlaces: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/queries/replacement-places"; readonly requestSchema: "storyos.query.replacement-places.request.v1" };
   readonly getExportOperation: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/exports/{export_id}"; readonly requestSchema: "storyos.query.export-operation.request.v1" };
   readonly getHumanReadableManuscriptExport: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/exports/{export_id}"; readonly requestSchema: "storyos.query.human-readable-manuscript-export.request.v1" };
 };
@@ -844,6 +889,10 @@ export declare function digestRejectProposalOperations(request: RejectProposalOp
 export declare function rejectProposalOperations(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: RejectProposalOperationsRequest; idempotencyKey: string }): Promise<RejectProposalOperationsResponse>;
 export declare function digestWithdrawProposal(request: WithdrawProposalRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function withdrawProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: WithdrawProposalRequest; idempotencyKey: string }): Promise<WithdrawProposalResponse>;
+export declare function digestRefuseReplacement(request: RefuseReplacementRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function refuseReplacement(options: StoryOSQueryOptions & { projectId: string; toolCallId: string; request: RefuseReplacementRequest; idempotencyKey: string }): Promise<RefuseReplacementResponse>;
+export declare function digestChooseReplacementPlace(request: ChooseReplacementPlaceRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function chooseReplacementPlace(options: StoryOSQueryOptions & { projectId: string; toolCallId: string; request: ChooseReplacementPlaceRequest; idempotencyKey: string }): Promise<ChooseReplacementPlaceResponse>;
 export declare function digestUndoLatestAuthorAction(request: UndoLatestAuthorActionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function undoLatestAuthorAction(options: StoryOSQueryOptions & { projectId: string; request: UndoLatestAuthorActionRequest; idempotencyKey: string }): Promise<UndoLatestAuthorActionResponse>;
 export declare function digestCreateAgentRun(request: CreateAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
@@ -875,5 +924,6 @@ export declare function closeAgentRunKey(options: StoryOSQueryOptions & { projec
 export declare function getSnapshot(options: StoryOSQueryOptions & { projectId: string; snapshotId: string }): Promise<GetSnapshotResponse>;
 export declare function activityStream(options: StoryOSQueryOptions & { projectId: string; snapshotId: string; protocolRelease: string; lastEventId?: string }): Promise<string>;
 export declare function searchManuscript(options: StoryOSQueryOptions & { projectId: string; request: SearchManuscriptRequest }): Promise<SearchManuscriptResponse>;
+export declare function readReplacementPlaces(options: StoryOSQueryOptions & { projectId: string; request: ReadReplacementPlacesRequest }): Promise<ReadReplacementPlacesResponse>;
 export declare function getExportOperation(options: StoryOSQueryOptions & { projectId: string; exportId: string }): Promise<GetExportOperationResponse>;
 export declare function getHumanReadableManuscriptExport(options: StoryOSQueryOptions & { projectId: string; exportId: string }): Promise<GetHumanReadableManuscriptExportResponse>;

@@ -4,8 +4,9 @@ use std::collections::HashSet;
 
 use crate::transition_outcome::reason_codes;
 use crate::{
-    CHAPTER_STORED_MAX_BYTES, ManuscriptBlock, StoredChapter, TransitionOutcome, exact_matches,
-    stored_chapter,
+    CHAPTER_STORED_MAX_BYTES, DecidedSuggestion, ManuscriptBlock, PairMatch, PlaceSide,
+    RecordedChoice, ReplacementPair, ReplacementRule, ReplacementSuggestion, StoredChapter,
+    TransitionOutcome, stored_chapter, with_places_replaced,
 };
 
 /// The largest length of the search text and of the new text, in UTF-16 code units. The search field
@@ -20,10 +21,12 @@ pub struct ReplacementChapter {
     pub blocks: Vec<ManuscriptBlock>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReplaceAllMatches {
-    pub text: String,
-    pub replacement: String,
+/// The replacement of the text that the author searches, or of a suggestion of the assistant.
+#[derive(Debug)]
+pub struct ReplaceAllMatches<'a> {
+    pub suggestion: &'a ReplacementSuggestion,
+    pub decided: DecidedSuggestion<'a>,
+    pub choices: &'a [RecordedChoice],
     /// The live Chapters in manuscript order.
     pub chapters: Vec<ReplacementChapter>,
     /// The Blocks that have an open suggestion. A replacement does not change them (ADR 0125).
@@ -40,7 +43,8 @@ pub struct ReplacedChapter {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReplaceAllMatchesApplied {
-    pub replaced_count: u64,
+    /// The changed matches of each pair.
+    pub pair_counts: Vec<u64>,
     /// Each Chapter that has a new text, in manuscript order.
     pub chapters: Vec<ReplacedChapter>,
 }
@@ -68,6 +72,8 @@ pub enum ReplaceAllMatchesNoEffect {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReplaceAllMatchesRefusal {
+    /// The author decided the suggestion of the assistant, or its turn has a newer version.
+    SuggestionClosed,
     ChapterTooLarge,
 }
 
@@ -76,6 +82,7 @@ reason_codes!(ReplaceAllMatchesNoEffect {
 });
 
 reason_codes!(ReplaceAllMatchesRefusal {
+    SuggestionClosed => "suggestion_closed",
     ChapterTooLarge => "chapter_too_large",
 });
 
@@ -89,42 +96,58 @@ pub fn replacement_texts_are_valid(text: &str, replacement: &str) -> bool {
         })
 }
 
-/// Puts the new text in the place of each match, also when the new text has the search text. Each
-/// Block keeps its identity, its kind, and its first line. One Chapter that the store does not hold
-/// refuses the complete command.
-pub fn replace_all_matches(command: ReplaceAllMatches) -> ReplaceAllMatchesResult {
-    let ReplaceAllMatches {
-        text,
-        replacement,
-        chapters: live,
-        suggested_block_ids,
-    } = command;
+/// Puts the new text in the place of each match that changes, in one pass over each Block, also when the
+/// new text has the old one. Each Block keeps its identity, its kind, and its first line. One Chapter
+/// that the store does not hold refuses the complete command.
+pub fn replace_all_matches(command: ReplaceAllMatches<'_>) -> ReplaceAllMatchesResult {
+    if !command.decided.can_replace() {
+        return ReplaceAllMatchesResult {
+            outcome: TransitionOutcome::Refused(ReplaceAllMatchesRefusal::SuggestionClosed),
+            kept_block_ids: Vec::new(),
+            too_large_chapter_id: None,
+        };
+    }
+    let choices = (command.choices.iter()).map(|recorded| &recorded.choice);
+    let rule = ReplacementRule::new(command.suggestion, choices);
     let mut kept_block_ids = Vec::new();
-    let mut replaced_count = 0;
+    let mut pair_counts = vec![0; rule.pairs.len()];
     let mut chapters = Vec::new();
     let mut too_large_chapter_id = None;
-    for mut chapter in live {
-        let count_before = replaced_count;
-        let length = planned_length(&chapter.blocks, &text, &replacement, &suggested_block_ids);
+    for mut chapter in command.chapters {
+        let mut changes = Vec::new();
+        for (index, block) in chapter.blocks.iter().enumerate() {
+            let id = &block.manuscript_block_id;
+            if !command.decided.state.is_open(id) {
+                continue;
+            }
+            let places: Vec<PairMatch> = (rule.places(id, &block.text).into_iter())
+                .filter(|found| found.side == PlaceSide::Change)
+                .map(|found| found.place)
+                .filter(|place| rule.pairs[place.pair].text != rule.pairs[place.pair].replacement)
+                .collect();
+            if places.is_empty() {
+                continue;
+            }
+            if command.suggested_block_ids.contains(id) {
+                kept_block_ids.push(id.clone());
+            } else {
+                changes.push((index, places));
+            }
+        }
+        if changes.is_empty() {
+            continue;
+        }
         // The stored form is not shorter than its texts.
-        if length > CHAPTER_STORED_MAX_BYTES {
+        if planned_length(&chapter.blocks, &rule.pairs, &changes) > CHAPTER_STORED_MAX_BYTES {
             too_large_chapter_id.get_or_insert(chapter.chapter_id);
             continue;
         }
-        for block in &mut chapter.blocks {
-            if suggested_block_ids.contains(&block.manuscript_block_id) {
-                if exact_matches(&block.text, &text).next().is_some() {
-                    kept_block_ids.push(block.manuscript_block_id.clone());
-                }
-            } else if text != replacement {
-                let (new_text, matches) =
-                    with_each_match_replaced(&block.text, &text, &replacement);
-                block.text = new_text;
-                replaced_count += matches;
+        for (index, places) in &changes {
+            for place in places {
+                pair_counts[place.pair] += 1;
             }
-        }
-        if replaced_count == count_before {
-            continue;
+            let text = &mut chapter.blocks[*index].text;
+            *text = with_places_replaced(text, &rule.pairs, places);
         }
         match stored_chapter(chapter.blocks) {
             Some(text) => chapters.push(ReplacedChapter {
@@ -141,7 +164,7 @@ pub fn replace_all_matches(command: ReplaceAllMatches) -> ReplaceAllMatchesResul
         TransitionOutcome::NoEffect(ReplaceAllMatchesNoEffect::NoMatchReplaced)
     } else {
         TransitionOutcome::Applied(ReplaceAllMatchesApplied {
-            replaced_count,
+            pair_counts,
             chapters,
         })
     };
@@ -152,38 +175,18 @@ pub fn replace_all_matches(command: ReplaceAllMatches) -> ReplaceAllMatchesResul
     }
 }
 
-/// The bytes of the texts of `blocks` after the replacement, with no new text made.
+/// The bytes of the texts of `blocks` after `changes`, the places of each Block that changes, with no new
+/// text made.
 fn planned_length(
     blocks: &[ManuscriptBlock],
-    text: &str,
-    replacement: &str,
-    kept: &HashSet<String>,
+    pairs: &[ReplacementPair],
+    changes: &[(usize, Vec<PairMatch>)],
 ) -> usize {
-    (blocks.iter())
-        .map(|block| {
-            let count = if kept.contains(&block.manuscript_block_id) {
-                0
-            } else {
-                exact_matches(&block.text, text).count()
-            };
-            block.text.len() - count * text.len() + count * replacement.len()
-        })
-        .sum()
-}
-
-/// `block` with `replacement` in the place of each match of `text`, and the count of the matches.
-fn with_each_match_replaced(block: &str, text: &str, replacement: &str) -> (String, u64) {
-    let mut new_text = String::with_capacity(block.len());
-    let mut count = 0;
-    let mut end = 0;
-    for start in exact_matches(block, text) {
-        new_text.push_str(&block[end..start]);
-        new_text.push_str(replacement);
-        end = start + text.len();
-        count += 1;
-    }
-    new_text.push_str(&block[end..]);
-    (new_text, count)
+    let places = || (changes.iter().flat_map(|(_, places)| places)).map(|place| &pairs[place.pair]);
+    let before: usize = blocks.iter().map(|block| block.text.len()).sum();
+    let added: usize = places().map(|pair| pair.replacement.len()).sum();
+    let removed: usize = places().map(|pair| pair.text.len()).sum();
+    before + added - removed
 }
 
 #[cfg(test)]

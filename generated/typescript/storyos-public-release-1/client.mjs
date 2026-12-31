@@ -30,6 +30,8 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   acceptProposal: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", requestSchema: "storyos.command.accept-proposal.request.v1" }),
   rejectProposalOperations: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections", requestSchema: "storyos.command.reject-proposal-operations.request.v1" }),
   withdrawProposal: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals", requestSchema: "storyos.command.withdraw-proposal.request.v1" }),
+  refuseReplacement: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/refusals", requestSchema: "storyos.command.refuse-replacement.request.v1" }),
+  chooseReplacementPlace: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/replacement-suggestions/{tool_call_id}/place-choices", requestSchema: "storyos.command.choose-replacement-place.request.v1" }),
   undoLatestAuthorAction: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/author-actions/undo", requestSchema: "storyos.command.undo-latest-author-action.request.v1" }),
   createAgentRun: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/agent-runs", requestSchema: "storyos.command.create-agent-run.request.v2" }),
   getAgentRun: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}", requestSchema: "storyos.query.agent-run.request.v2" }),
@@ -54,6 +56,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   getSnapshot: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}", requestSchema: "storyos.query.snapshot.request.v1" }),
   activityStream: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/activity", requestSchema: "storyos.stream.activity-stream.request.v1" }),
   searchManuscript: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/queries/manuscript-search", requestSchema: "storyos.query.manuscript-search.request.v1" }),
+  readReplacementPlaces: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/queries/replacement-places", requestSchema: "storyos.query.replacement-places.request.v1" }),
   getExportOperation: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/exports/{export_id}", requestSchema: "storyos.query.export-operation.request.v1" }),
   getHumanReadableManuscriptExport: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/manuscript/exports/{export_id}", requestSchema: "storyos.query.human-readable-manuscript-export.request.v1" }),
 });
@@ -525,6 +528,40 @@ export async function withdrawProposal({ projectId, proposalId, request, idempot
   return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/withdrawals`, body: request, commandHeaders });
 }
 
+export async function digestRefuseReplacement(request, cryptoImpl = globalThis.crypto) {
+  if (!request || typeof request !== "object") throw new TypeError("digestRefuseReplacement requires request");
+  const canonical = canonicalJson(request);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return { algorithm: "sha256", profile: "storyos.command.refuseReplacement.jcs.v1", value_hex_lowercase: [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export async function refuseReplacement({ projectId, toolCallId, request, idempotencyKey, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("refuseReplacement requires projectId");
+  if (typeof toolCallId !== "string" || toolCallId.length === 0) throw new TypeError("refuseReplacement requires toolCallId");
+  if (!request || typeof request !== "object") throw new TypeError("refuseReplacement requires request");
+  if (typeof idempotencyKey !== "string") throw new TypeError("refuseReplacement requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/replacement-suggestions/${encodeURIComponent(toolCallId)}/refusals`, body: request, commandHeaders });
+}
+
+export async function digestChooseReplacementPlace(request, cryptoImpl = globalThis.crypto) {
+  if (!request || typeof request !== "object") throw new TypeError("digestChooseReplacementPlace requires request");
+  const canonical = canonicalJson(request);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return { algorithm: "sha256", profile: "storyos.command.chooseReplacementPlace.jcs.v1", value_hex_lowercase: [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export async function chooseReplacementPlace({ projectId, toolCallId, request, idempotencyKey, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("chooseReplacementPlace requires projectId");
+  if (typeof toolCallId !== "string" || toolCallId.length === 0) throw new TypeError("chooseReplacementPlace requires toolCallId");
+  if (!request || typeof request !== "object") throw new TypeError("chooseReplacementPlace requires request");
+  if (typeof idempotencyKey !== "string") throw new TypeError("chooseReplacementPlace requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/replacement-suggestions/${encodeURIComponent(toolCallId)}/place-choices`, body: request, commandHeaders });
+}
+
 export async function digestUndoLatestAuthorAction(request, cryptoImpl = globalThis.crypto) {
   if (!request || typeof request !== "object") throw new TypeError("digestUndoLatestAuthorAction requires request");
   const canonical = canonicalJson(request);
@@ -744,6 +781,12 @@ export async function searchManuscript({ projectId, request, ...options } = {}) 
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("searchManuscript requires projectId");
   if (!request || typeof request !== "object") throw new TypeError("searchManuscript requires request");
   return queryPostJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/queries/manuscript-search`, body: request });
+}
+
+export async function readReplacementPlaces({ projectId, request, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("readReplacementPlaces requires projectId");
+  if (!request || typeof request !== "object") throw new TypeError("readReplacementPlaces requires request");
+  return queryPostJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/queries/replacement-places`, body: request });
 }
 
 export async function getExportOperation({ projectId, exportId, ...options } = {}) {

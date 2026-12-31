@@ -1274,6 +1274,7 @@ undo-allocation matrix is:
 | compensate ordinary author Proposal edit | `DomainReceipt` | 0 | exactly 1 Compensation | exact new Proposal Revision |
 | compensate withdrawal | `DomainReceipt` | 0 | exactly 1 Compensation | exact resolution/lifecycle event |
 | compensate rejection | `DomainReceipt` | 0 | exactly 1 Compensation | exact new Proposal Revision, or none when the Operations cannot open again |
+| compensate the refusal of a Replacement Suggestion | `DomainReceipt` | 0 | exactly 1 Compensation | none; the suggestion waits again |
 | `UndoAcceptance.Compensated` | `UndoAcceptanceReceipt` | exactly 1 | exactly 1 Compensation | safe Proposal reopening Revision when available |
 | `UndoAcceptance.ReversalRequired` or another handler's `ReversalRequired` | owning typed Receipt | 0 | exactly 1 Forward | exactly 1 Reversal Proposal; source remains uncompensated |
 | `Unavailable` | owning typed Receipt or no child when the root is a Barrier | 0 | 0 | none |

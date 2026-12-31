@@ -4,6 +4,7 @@ use ts_rs::TS;
 
 use crate::release1::{ControlledProject, EditorSessionState, HttpMethod, QueryOperation};
 use crate::release1_author_edit::DomainReceipt;
+use crate::release1_replacement_suggestion::ReplacementPlacesSource;
 
 pub const REPLACE_ALL_MATCHES_REQUEST_SCHEMA_ID: &str =
     "storyos.command.replace-all-matches.request.v1";
@@ -42,10 +43,7 @@ pub const REPLACE_ALL_MATCHES_METHOD: &str = REPLACE_ALL_MATCHES.method.as_str()
 #[serde(deny_unknown_fields)]
 pub struct ReplaceAllMatchesInput {
     pub editor_session_id: String,
-    // The exact text of a match, as `query_text` of the manuscript search.
-    pub text: String,
-    // The text that takes the place of each match. It can be empty.
-    pub replacement: String,
+    pub source: ReplacementPlacesSource,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
@@ -68,6 +66,7 @@ pub enum ReplaceAllMatchesNoEffectReason {
 #[serde(rename_all = "snake_case")]
 pub enum ReplaceAllMatchesRefusalReason {
     ChapterTooLarge,
+    SuggestionClosed,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -87,7 +86,9 @@ pub enum ReplaceAllMatchesEffect {
     Refused {
         reason: ReplaceAllMatchesRefusalReason,
         // The first Chapter that is too large with its new text.
-        chapter_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        chapter_id: Option<String>,
     },
 }
 

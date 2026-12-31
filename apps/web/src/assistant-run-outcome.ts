@@ -101,12 +101,12 @@ export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | un
 
 /**
  * The results that the result list of the current turn shows: each result of a settled Run (`runResults`), and while
- * the Run works, its Proposals, which the Run read gives in `results` from the read in which their call settles (issue
+ * the Run works, its Proposals and its replacement, which the Run read gives in `results` from the read in which their call settles (issue
  * 2530). `undefined` when the list shows nothing.
  */
 export function listedResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
   if (settledRun(run)) return runResults(run);
-  const proposals = (run.results ?? []).filter((result) => result.kind === "proposal");
+  const proposals = (run.results ?? []).filter((result) => result.kind === "proposal" || result.kind === "replacement");
   return proposals.length > 0 ? proposals : undefined;
 }
 

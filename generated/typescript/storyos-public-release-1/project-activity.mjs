@@ -58,6 +58,9 @@ export const IMPLEMENTED_PROJECT_ACTIVITY_EVENTS = Object.freeze({
   "project_updated": [
     "storyos.event.project-updated.v1"
   ],
+  "replacement_place_chosen": [
+    "storyos.event.replacement-place-chosen.v1"
+  ],
   "volume_created": [
     "storyos.event.volume-created.v1",
     "storyos.event.volume-created.v2"

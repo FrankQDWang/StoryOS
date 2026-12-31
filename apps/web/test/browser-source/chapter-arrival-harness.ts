@@ -18,7 +18,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
-import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock, ProjectConversationEntry, ReplaceAllMatchesRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -54,6 +54,7 @@ export const ACTIVITY = `GET ${P}/activity`;
 export const SEARCH = `POST ${P}/queries/manuscript-search`;
 export const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 export const UNDO = `POST ${P}/author-actions/undo`;
+type Replacement = ReplaceAllMatchesRequest["replace_all_matches_input"];
 export const REPLACE = `POST ${P}/manuscript/replacements`;
 export const RUN_START = `POST ${P}/agent-runs`;
 export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
@@ -128,7 +129,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
- * With `undoEdits`, 全部替换 changes each Chapter, apart from the Blocks of `candidateBlocks`.
+ * With `undoEdits`, 全部替换 changes each Chapter, apart from the Blocks of `candidateBlocks`. `replacedBlock` gives the new text
+ * of one Block with the count of its places, and `replacedAll` gets the Blocks that stay and gives the undo of its own state.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. The tree read gives the removed Chapters and Volumes, and a
  * restore puts one back before the first Chapter that was after it. `deletedAt` has the time of each delete. A close of the key of a save with no answer
  * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0159). While `hidesOutcomes` is true, no
@@ -216,6 +218,9 @@ export function arrivalServer() {
       before: string; after: string; head: string; revise: () => { revision: string; back: () => void } }>),
     /** The Blocks of Chapter A with an open candidate. */
     candidateBlocks: async (): Promise<string[]> => [],
+    replacedBlock: ({ source }: Replacement, _chapterId: string, { text }: { manuscript_block_id: string; text: string }): readonly [string, number] =>
+      source.kind === "search" ? [text.replaceAll(source.text, () => source.replacement), text.split(source.text).length - 1] : [text, 0],
+    replacedAll: (_request: Replacement, _kept: readonly string[]): (() => void) => () => {},
     /** The state of the Editor Session, as the answer of an applied command has it. */
     sessionState: () => stateFor(undefined),
     stateOf: (id: string) => stateFor(id),
@@ -955,8 +960,8 @@ export function arrivalServer() {
     const replaceKey = requestHeaders(init).get("idempotency-key") ?? "";
     if (name === REPLACE && replaceReplies.has(replaceKey)) return jsonResponse(replaceReplies.get(replaceKey));
     if (name === REPLACE && server.undoEdits) {
-      const { text: search, replacement, editor_session_id: own } = (JSON.parse(String(init?.body)) as {
-        replace_all_matches_input: { text: string; replacement: string; editor_session_id: string } }).replace_all_matches_input;
+      const request = (JSON.parse(String(init?.body)) as { replace_all_matches_input: Replacement }).replace_all_matches_input;
+      const { editor_session_id: own } = request;
       const held = await server.candidateBlocks();
       if (server.tooLarge !== undefined) {
         return jsonResponse({ ...replaceFixture, project: { ...replaceFixture.project, open: open() },
@@ -969,13 +974,13 @@ export function arrivalServer() {
       for (const [id, text] of before) {
         const { blocks } = revisionOf(text);
         const after = blocks.map((block) => {
-          const matches = block.text.split(search).length - 1;
+          const [text, matches] = server.replacedBlock(request, id, block);
           if (matches > 0 && id === CHAPTER && held.includes(block.manuscript_block_id)) {
             kept_block_ids.push(block.manuscript_block_id);
             return block;
           }
           count += matches;
-          return { ...block, text: block.text.replaceAll(search, () => replacement) };
+          return { ...block, text };
         });
         if (paragraphsEqual(blocks, after)) continue;
         texts[id] = { ...text, revision: uuidV7(crypto), body: after.map((block) => block.text).join("\n"),
@@ -988,6 +993,7 @@ export function arrivalServer() {
           receipt: { ...receipt, result: "no_effect", author_action_sequence: null, authoritative_commit_ids: [], authoritative_revision_ids: [] } });
       }
       const changed = before.filter(([id, text]) => text.revision !== texts[id]!.revision);
+      const back = server.replacedAll(request, kept_block_ids);
       /** The records of the changed Chapters, in their order, from the Revisions `prior`. */
       const heads = (prior: readonly string[]) => {
         const revisions = changed.map(([id]) => texts[id]!.revision);
@@ -995,6 +1001,7 @@ export function arrivalServer() {
           authoritative_commit_ids: revisions.map(() => uuidV7(crypto)) };
       };
       const author_action_sequence = server.act("replace", () => {
+        back();
         const prior = changed.map(([id]) => texts[id]!.revision);
         for (const [id, text] of changed) texts[id] = { ...text, revision: uuidV7(crypto) };
         server.moveSnapshot();

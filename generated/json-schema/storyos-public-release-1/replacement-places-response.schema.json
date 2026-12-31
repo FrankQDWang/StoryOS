@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "ProjectScope": {
+      "additionalProperties": false,
+      "properties": {
+        "owner_user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner_user_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "ReplacementBlockInspect": {
+      "additionalProperties": false,
+      "description": "One Block with a place. `held` is true when the Block has an open suggestion, so a replacement does\nnot change it. The index of a place in `places` names it in a choice.",
+      "properties": {
+        "held": {
+          "type": "boolean"
+        },
+        "manuscript_block_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/ReplacementPlaceInspect"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        },
+        "text_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manuscript_block_id",
+        "text",
+        "text_digest",
+        "held",
+        "places"
+      ],
+      "type": "object"
+    },
+    "ReplacementChapterInspect": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/ReplacementBlockInspect"
+          },
+          "type": "array"
+        },
+        "chapter_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chapter_id",
+        "blocks"
+      ],
+      "type": "object"
+    },
+    "ReplacementPairInspect": {
+      "additionalProperties": false,
+      "properties": {
+        "replacement": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "replacement"
+      ],
+      "type": "object"
+    },
+    "ReplacementPlaceInspect": {
+      "additionalProperties": false,
+      "description": "One place. Each position counts UTF-16 code units of the text of the Block, and `pair` is the index\nin `pairs`.",
+      "properties": {
+        "chosen": {
+          "type": "boolean"
+        },
+        "end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pair": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplacementPlaceReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence_end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sentence_start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "side": {
+          "$ref": "#/$defs/ReplacementPlaceSide"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pair",
+        "start",
+        "end",
+        "sentence_start",
+        "sentence_end",
+        "side",
+        "chosen"
+      ],
+      "type": "object"
+    },
+    "ReplacementPlaceReason": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "assistant",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "paragraph_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "paragraph_new",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReplacementPlaceSide": {
+      "enum": [
+        "change",
+        "keep",
+        "unsure"
+      ],
+      "type": "string"
+    },
+    "ReplacementStateInspect": {
+      "description": "What the author did with the suggestion. `partly_replaced`: a paragraph with an open suggestion\nstayed.",
+      "enum": [
+        "waiting",
+        "refused",
+        "replaced",
+        "partly_replaced"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "storyos.query.replacement-places.response.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`replaced_counts` has the changed matches of each pair, and nothing before the author replaced.",
+  "properties": {
+    "chapters": {
+      "items": {
+        "$ref": "#/$defs/ReplacementChapterInspect"
+      },
+      "type": "array"
+    },
+    "correlation_id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "pairs": {
+      "items": {
+        "$ref": "#/$defs/ReplacementPairInspect"
+      },
+      "type": "array"
+    },
+    "project_scope": {
+      "$ref": "#/$defs/ProjectScope"
+    },
+    "replaced_counts": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema_id": {
+      "const": "storyos.query.replacement-places.response.v1",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/ReplacementStateInspect"
+    }
+  },
+  "required": [
+    "schema_id",
+    "correlation_id",
+    "project_scope",
+    "state",
+    "replaced_counts",
+    "pairs",
+    "chapters"
+  ],
+  "title": "StoryOS Replacement Places Response",
+  "type": "object"
+}

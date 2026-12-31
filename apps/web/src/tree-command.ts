@@ -1,18 +1,21 @@
 import {
-  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS, replaceAllMatches, restoreManuscriptObject,
+  chooseReplacementPlace, createChapter, createVolume, deleteChapter, deleteVolume, refuseReplacement, RELEASE_1_OPERATIONS, replaceAllMatches,
+  restoreManuscriptObject,
   updateChapter, updateVolume,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  CreateChapterPlacement, CreateChapterRequest, CreateChapterResponse, CreateVolumeRequest, CreateVolumeResponse,
-  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, ReplaceAllMatchesRequest,
+  ChooseReplacementPlaceRequest, ChooseReplacementPlaceResponse, CreateChapterPlacement, CreateChapterRequest, CreateChapterResponse, CreateVolumeRequest, CreateVolumeResponse,
+  DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse,
+  RefuseReplacementRequest, RefuseReplacementResponse, ReplaceAllMatchesRequest,
   ReplaceAllMatchesResponse, RestoreManuscriptObjectRequest,
   RestoreManuscriptObjectResponse, UpdateChapterRequest,
   UpdateChapterResponse, UpdateVolumeRequest, UpdateVolumeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
+import type { ReplacementSource } from "./tree-acts.ts";
 
-/** One command of the tree on one tree revision. A `replace` changes no tree, and its command does not have the revision. */
+/** One command of the tree on one tree revision. The last three kinds change no tree, and their command does not have the revision. */
 export type TreeRequest = { projectId: string; expectedTreeRevision: string } & (
   | { kind: "create-chapter"; chapterId: string; firstBlockId: string; volumeId: string; title: string; placement?: CreateChapterPlacement | undefined }
   | { kind: "create-volume"; volumeId: string; title: string }
@@ -21,9 +24,12 @@ export type TreeRequest = { projectId: string; expectedTreeRevision: string } & 
   | { kind: "delete-chapter"; chapterId: string }
   | { kind: "delete-volume"; volumeId: string }
   | { kind: "restore"; objectId: string }
-  | { kind: "replace"; editorSessionId: string; search: string; replacement: string });
+  | { kind: "replace"; editorSessionId: string; source: ReplacementSource }
+  | { kind: "refuse-replacement"; toolCallId: string }
+  | { kind: "choose-place"; toolCallId: string; chapterId: string; blockId: string; digest: string; place: number; change: boolean });
 export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | UpdateChapterResponse | UpdateVolumeResponse
-  | DeleteChapterResponse | DeleteVolumeResponse | RestoreManuscriptObjectResponse | ReplaceAllMatchesResponse;
+  | DeleteChapterResponse | DeleteVolumeResponse | RestoreManuscriptObjectResponse | ReplaceAllMatchesResponse
+  | RefuseReplacementResponse | ChooseReplacementPlaceResponse;
 
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it
@@ -90,11 +96,24 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
         send: (command) => restoreManuscriptObject({ ...command, manuscriptObjectId: objectId }) });
     }
     case "replace": {
-      const { editorSessionId, search, replacement } = request;
+      const { editorSessionId, source } = request;
       return send<ReplaceAllMatchesRequest, ReplaceAllMatchesResponse>({
         request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.replaceAllMatches.requestSchema,
-          replace_all_matches_input: { editor_session_id: editorSessionId, text: search, replacement, ...envelope } }),
+          replace_all_matches_input: { editor_session_id: editorSessionId, source, ...envelope } }),
         send: replaceAllMatches });
+    }
+    case "refuse-replacement": {
+      const { toolCallId } = request;
+      return send<RefuseReplacementRequest, RefuseReplacementResponse>({
+        request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.refuseReplacement.requestSchema, refuse_replacement_input: envelope }),
+        send: (command) => refuseReplacement({ ...command, toolCallId }) });
+    }
+    case "choose-place": {
+      const { toolCallId, chapterId, blockId, digest, place, change } = request;
+      return send<ChooseReplacementPlaceRequest, ChooseReplacementPlaceResponse>({
+        request: (envelope) => ({ command_schema: RELEASE_1_OPERATIONS.chooseReplacementPlace.requestSchema,
+          choose_replacement_place_input: { chapter_id: chapterId, manuscript_block_id: blockId, text_digest: digest, place, change, ...envelope } }),
+        send: (command) => chooseReplacementPlace({ ...command, toolCallId }) });
     }
   }
 }

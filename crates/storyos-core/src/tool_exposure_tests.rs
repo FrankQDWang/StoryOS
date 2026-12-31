@@ -162,7 +162,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
         });
         exposure
     };
-    // The current mapping and the fake tool loop mapping declare `…0e0109`. Each declares
+    // The current mapping and the fake tool loop mapping declare `…0e0110`. Each declares
     // `load_skill` and `read_skill_resource` only for a Run whose pinned catalog has a Skill (ADR
     // 0089), `read_memory_entry` and `search_memory` only for a Run whose captured settings have
     // use (ADR 0094), and `hybrid_search_manuscript` only when the search by meaning is possible
@@ -193,6 +193,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             "search_memory",
             "update_plan",
             "start_subrun",
+            "propose_replacement",
             "finish"
         ]
     );
@@ -201,13 +202,13 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             HOST_TOOL_REGISTRATION.revision,
             HOST_TOOL_REGISTRATION.tools.len(),
         ),
-        ("018f0000-0000-7001-8000-0000000e0109", 18)
+        ("018f0000-0000-7001-8000-0000000e0110", 19)
     );
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
         (
             crate::shared_tests::without_work_note(declared.tools[4].declaration().parameters),
-            declared.tools[13].declaration().parameters["required"].clone(),
+            declared.tools[14].declaration().parameters["required"].clone(),
         ),
         (
             json!({
@@ -237,10 +238,12 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
 fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
     let note = json!({
         "type": ["string", "null"],
-        "description": "Write this argument first. At the first call of your work and at the first \
-                        call of each new part of the work: one short sentence for the author, in \
-                        the language of the author, that says what this part of the work does. At \
-                        each other call: null."
+        "description": "Write this argument first. At the first call of your work: one short \
+                        sentence for the author, in the language of the author, that says what \
+                        you will do. After that, only when you have news: one or two short \
+                        sentences that say what you found, decided, or changed, and then what you \
+                        do next. At each other call, and at each call after the first of one \
+                        response: null."
     });
     let declarations: Vec<serde_json::Value> = research_exposure()
         .declarations()
@@ -481,6 +484,7 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
         "web_search",
         "web_fetch",
         "propose_edit",
+        "propose_replacement",
         "submit_research",
         "finish",
         "read_tool_result",

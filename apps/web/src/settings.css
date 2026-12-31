@@ -113,5 +113,5 @@
 .settings-choice { display: flex; flex: none; padding: 2px; border-radius: var(--radius-8); background: var(--fill); }
 .settings-choice button { height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-6); background: transparent; color: var(--ink-soft); font-size: var(--text-13); cursor: pointer; }
 /* The pressed button stays white at hover: this rule is stronger than the hover of the buttons of a card (card.css). */
-.settings-section .settings-choice button[aria-pressed="true"],
-.settings-section .settings-choice button[aria-pressed="true"]:hover { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-low); }
+:is(.settings-section, .replacement-place) .settings-choice button[aria-pressed="true"],
+:is(.settings-section, .replacement-place) .settings-choice button[aria-pressed="true"]:hover { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-low); }

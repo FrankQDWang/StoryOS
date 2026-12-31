@@ -30,6 +30,9 @@ pub enum GrantScope {
     /// The seventh scope, the source class `subrun_brief`, and the Purpose `subrun`: the request
     /// of a Subrun of a Run of the author (ADR 0103).
     ProjectWritingAssistanceV8,
+    /// The eighth scope and the source class `replacement_suggestion`: the last replacement that the
+    /// assistant suggested in the Conversation, with the decision of the author (ADR 0170).
+    ProjectWritingAssistanceV9,
     /// The research destination that `createAgentRun` binds (ADR 0090): the Purpose `research`,
     /// the source classes `agent_query` and `agent_url_selection`, no length bound, no Ambient
     /// Context. It covers no model request.
@@ -42,7 +45,7 @@ pub enum GrantScope {
 
 impl GrantScope {
     /// The scope that each new grant records.
-    pub const CURRENT: Self = Self::ProjectWritingAssistanceV8;
+    pub const CURRENT: Self = Self::ProjectWritingAssistanceV9;
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -54,6 +57,7 @@ impl GrantScope {
             Self::ProjectWritingAssistanceV6 => "project_writing_assistance_v6",
             Self::ProjectWritingAssistanceV7 => "project_writing_assistance_v7",
             Self::ProjectWritingAssistanceV8 => "project_writing_assistance_v8",
+            Self::ProjectWritingAssistanceV9 => "project_writing_assistance_v9",
             Self::ResearchToolV1 => "research_tool_v1",
             Self::ManuscriptEmbeddingV1 => "manuscript_embedding_v1",
         }
@@ -69,6 +73,7 @@ impl GrantScope {
             "project_writing_assistance_v6" => Some(Self::ProjectWritingAssistanceV6),
             "project_writing_assistance_v7" => Some(Self::ProjectWritingAssistanceV7),
             "project_writing_assistance_v8" => Some(Self::ProjectWritingAssistanceV8),
+            "project_writing_assistance_v9" => Some(Self::ProjectWritingAssistanceV9),
             "research_tool_v1" => Some(Self::ResearchToolV1),
             "manuscript_embedding_v1" => Some(Self::ManuscriptEmbeddingV1),
             _ => None,
@@ -88,6 +93,7 @@ impl GrantScope {
             Self::ProjectWritingAssistanceV6 => Some(6),
             Self::ProjectWritingAssistanceV7 => Some(7),
             Self::ProjectWritingAssistanceV8 => Some(8),
+            Self::ProjectWritingAssistanceV9 => Some(9),
             Self::ResearchToolV1 | Self::ManuscriptEmbeddingV1 => None,
         }
     }
@@ -138,6 +144,7 @@ impl GrantScope {
             ContextSourceClass::CharacterFile => 6,
             ContextSourceClass::EarlierAnswer => 7,
             ContextSourceClass::SubrunBrief => 8,
+            ContextSourceClass::ReplacementSuggestion => 9,
         };
         self.writing_revision()
             .is_some_and(|revision| revision >= first)

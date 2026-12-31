@@ -15,8 +15,8 @@ import { readAgainAfterFailure } from "./read-again.ts";
 import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, closedAfter, type FreePlaces, runUndo, type UndoEnd } from "./undo-run.ts";
-import { leavesOf } from "./tree-acts.ts";
-import { beforeChange, changeOf, type DecidedChange, replacedAt, textWith } from "./undone-decision.ts";
+import { changesNoText, leavesOf } from "./tree-acts.ts";
+import { beforeChange, changeOf, type DecidedChange, NO_CHANGE, replacedAt, textWith } from "./undone-decision.ts";
 import { undoneCard, unrejectedCard } from "./waiting-cards.ts";
 import { getEditorSession } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -174,8 +174,9 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     }
     return entry !== undefined && entry.place === place ? { entry } : act && { act };
   };
-  /** The change of the decision or of the 全部替换 `act`, when the page can show the text from before it. */
-  const known = ({ action, replaced }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
+  /** The change of the decision or of the replacement `act`, when the page can show the text from before it. */
+  const known = ({ action, noText, replaced }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
+    if (noText === true) return NO_CHANGE;
     const { entries } = latest.current.queue.snapshot();
     const text = entries.reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
       if (isReplace(undo)) return shown && [...textWith(shown, "", [undo], chapterId, undefined)];
@@ -257,7 +258,8 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
         const decided = isDecision(entry) ? entry.act : undefined;
         if (decided !== undefined) history.edits.undoes(decisionNames(decided));
         const change = decided === undefined
-          ? isReplace(entry) && entry.act.target === chapterId ? { cards: [], text: entry.act.text } : undefined
+          ? isReplace(entry) && entry.act.target === chapterId ? { cards: [], text: entry.act.text }
+            : isCommand(entry) && changesNoText(entry.act) ? NO_CHANGE : undefined
           : { cards: decided.cards.map(decided.kind === "accept" ? undoneCard : unrejectedCard),
             ...decided.kind === "withdraw" ? { hidden: true as const } : {} };
         const deleted = isCommand(entry) && entry.act.kind === "delete" && [chapterId, left].includes(entry.act.target) ? entry.act.target : undefined;

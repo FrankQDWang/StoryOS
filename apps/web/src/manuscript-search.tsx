@@ -102,7 +102,7 @@ export interface ManuscriptSearch {
  * drawer, or the open of the drawer) after a save, the search reads them again one time.
  */
 export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, isDeleted = () => false, currentChapterId, saved, onSelectMatch, onChapterPointer,
-  replace, timers }: {
+  replace, onDrawer, timers }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -117,6 +117,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   onChapterPointer?: (chapterId: string, inside: boolean) => void;
   /** Absent in a tab that does not edit. */
   replace?: ReplaceAll | undefined;
+  /** The drawer opens. */
+  onDrawer?: () => void;
   timers?: PageTimers | undefined;
 }): ManuscriptSearch {
   const later = timers?.setTimeoutImpl ?? ((callback: () => void, timeout: number) => setTimeout(callback, timeout));
@@ -294,6 +296,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   }, [drawerOpen]);
   const openDrawer = () => {
     if (drawerOpen) list.current?.focus({ preventScroll: true });
+    onDrawer?.();
     setDrawerOpen(true);
     comesBack();
   };

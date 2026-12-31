@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "ReplacementPlacesSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "suggestion",
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "search",
+              "type": "string"
+            },
+            "replacement": {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "replacement"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "storyos.query.replacement-places.request.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "schema_id": {
+      "const": "storyos.query.replacement-places.request.v1",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/ReplacementPlacesSource"
+    }
+  },
+  "required": [
+    "schema_id",
+    "source"
+  ],
+  "title": "StoryOS Replacement Places Request",
+  "type": "object"
+}

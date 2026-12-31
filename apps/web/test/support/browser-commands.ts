@@ -35,6 +35,7 @@ import { verifyProductionResearchJourney } from "./production-research-journey-c
 import { verifyProductionSkillJourney } from "./production-skill-journey-command.ts";
 import { verifyProductionEffortJourney } from "./production-effort-journey-command.ts";
 import { verifyProductionPlanJourney } from "./production-plan-journey-command.ts";
+import { verifyProductionReplacementJourney } from "./production-replacement-journey-command.ts";
 import { verifyProductionRunPreviewJourney } from "./production-run-preview-journey-command.ts";
 import { verifyProductionSubrunJourney } from "./production-subrun-journey-command.ts";
 import { verifyProductionStage9Journey } from "./production-stage9-journey-command.ts";
@@ -244,6 +245,8 @@ export const storyOSBrowserCommands = {
         await verifyProductionSkillJourney(context.context);
       } else if (request.scenario === "plan_journey") {
         await verifyProductionPlanJourney(context.context);
+      } else if (request.scenario === "replacement_journey") {
+        await verifyProductionReplacementJourney(context.context);
       } else if (request.scenario === "subrun_journey") {
         await verifyProductionSubrunJourney(context.context);
       } else if (request.scenario === "run_preview_journey") {

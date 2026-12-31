@@ -55,6 +55,7 @@ pub use diagnostics::{
 mod chapter_query;
 mod create_agent_run;
 mod create_project;
+mod decide_replacement;
 mod delete_memory_entry;
 mod editor_session;
 mod export_work;
@@ -83,6 +84,7 @@ mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
 mod replace_all_matches;
+mod replacement_places;
 mod run_timeline;
 mod set_current_chapter;
 mod snapshot;
@@ -126,6 +128,10 @@ pub use create_agent_run::{
 pub use create_project::{
     CreateProjectBinding, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
     FirstChapterTitles,
+};
+pub use decide_replacement::{
+    ChooseReplacementPlaceInput, ChooseReplacementPlaceSettlement, RefuseReplacementInput,
+    RefuseReplacementSettlement,
 };
 pub use delete_memory_entry::{
     DeleteMemoryEntryError, DeleteMemoryEntryInput, DeleteMemoryEntrySettlement, MemoryEntryDeleted,
@@ -243,6 +249,10 @@ pub use reject_proposal_operations::{
 };
 pub use replace_all_matches::{
     MatchesReplaced, NothingReplaced, ReplaceAllMatchesInput, ReplaceAllMatchesSettlement,
+};
+pub use replacement_places::{
+    PlacesManuscript, ReplacementPlacesPage, ReplacementSource, ShownBlock, ShownPlace,
+    ShownPlacesChapter, ShownReason, replacement_places_page,
 };
 pub use run_timeline::{
     CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,

@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    MANUSCRIPT_SEARCH_MATCH_LIMIT, SEARCH_MANUSCRIPT_TOOL_SPEC, admit_manuscript_search,
-    exact_matches,
+    MANUSCRIPT_SEARCH_MATCH_LIMIT, SEARCH_MANUSCRIPT_TOOL_SPEC, SearchStartNotFound,
+    admit_manuscript_search, exact_matches,
 };
 use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
@@ -19,7 +19,7 @@ fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
         revision_id: format!("revision-{title}"),
         blocks: (blocks.iter().enumerate())
             .map(|(index, text)| ReadableBlock {
-                block_id: format!("b{}", index + 1),
+                block_id: format!("{title}-{}", index + 1),
                 text: (*text).to_owned(),
             })
             .collect(),
@@ -27,7 +27,16 @@ fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
 }
 
 fn search(chapters: &[ReadableChapter], query: &str) -> String {
-    admit_manuscript_search(chapters, query, "call-1").text
+    admit_manuscript_search(chapters, query, None, "call-1")
+        .unwrap()
+        .text
+}
+
+/// The text of the search that goes on after the Block `block_id`.
+fn search_after(chapters: &[ReadableChapter], query: &str, block_id: &str) -> String {
+    admit_manuscript_search(chapters, query, Some(block_id), "call-1")
+        .unwrap()
+        .text
 }
 
 /// The token count of the `tool_result` item of the result `text` of the call `call-1`.
@@ -36,7 +45,7 @@ fn item_tokens(text: &str) -> u64 {
 }
 
 /// The current mapping and the fake tool loop mapping declare
-/// `search_manuscript` in each Run, before `finish`, with a strict schema of one query.
+/// `search_manuscript` in each Run, before `finish`, with a strict schema of the query and the Block to go on after.
 #[test]
 fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
     for revision in [
@@ -64,6 +73,7 @@ fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
                     "write_memory",
                     "update_plan",
                     "start_subrun",
+                    "propose_replacement",
                     "finish"
                 ],
                 "Finds each place where an exact word or phrase occurs in the manuscript, for \
@@ -76,9 +86,16 @@ fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
                             "type": "string",
                             "description": "The exact text to find, with the same letter case. \
                                             It is not a question."
+                        },
+                        "after_block_id": {
+                            "type": ["string", "null"],
+                            "description": "Null starts at the first Block of the manuscript. \
+                                            When a result is not complete, give the block_id that \
+                                            its last line names, and the search goes on after \
+                                            that Block."
                         }
                     },
-                    "required": ["query"],
+                    "required": ["query", "after_block_id"],
                     "additionalProperties": false
                 })
             )
@@ -87,16 +104,19 @@ fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
 }
 
 /// The intake is the query rule of `web_search`: 1 to 512 characters, not only white space, and
-/// no control character.
+/// no control character. A stored call from before `after_block_id` has only the query, and it
+/// keeps its stored form.
 #[test]
 fn the_intake_takes_one_query_with_the_query_rule_of_web_search() {
     let intake = |arguments| SEARCH_MANUSCRIPT_TOOL_SPEC.intake(&arguments);
     let longest = "雾".repeat(512);
-    let query = |text: &str| {
+    let after = |text: &str, block_id: Option<&str>| {
         Ok(ToolIntake::SearchManuscript {
             query: text.to_owned(),
+            after_block_id: block_id.map(str::to_owned),
         })
     };
+    let query = |text: &str| after(text, None);
     assert_eq!(
         [
             intake(json!({"query": "Lin Wei"})),
@@ -107,6 +127,10 @@ fn the_intake_takes_one_query_with_the_query_rule_of_web_search() {
             intake(json!({"query": "Lin\tWei"})),
             intake(json!({"query": 2})),
             intake(json!({"query": "Lin", "chapter": 1})),
+            intake(json!({"query": "Lin", "after_block_id": null})),
+            intake(json!({"query": "Lin", "after_block_id": "b2"})),
+            intake(json!({"query": "Lin", "after_block_id": 2})),
+            intake(json!({"query": "Lin", "after_block_id": "b\u{0}"})),
         ],
         [
             query("Lin Wei"),
@@ -117,6 +141,21 @@ fn the_intake_takes_one_query_with_the_query_rule_of_web_search() {
             Err(IntakeRefusal::Query),
             Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::Malformed),
+            query("Lin"),
+            after("Lin", Some("b2")),
+            Err(IntakeRefusal::Malformed),
+            Err(IntakeRefusal::UnstorableText),
+        ]
+    );
+    let stored = |arguments: serde_json::Value| intake(arguments).unwrap().arguments();
+    assert_eq!(
+        [
+            stored(json!({"query": "Lin"})),
+            stored(json!({"query": "Lin", "after_block_id": "b2"})),
+        ],
+        [
+            json!({"query": "Lin"}),
+            json!({"query": "Lin", "after_block_id": "b2"}),
         ]
     );
 }
@@ -152,10 +191,10 @@ fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
         search(&chapters, "Lin"),
         "{\"blocks\":3,\"blocks_returned\":3,\"complete\":true,\"matches\":4,\"query\":\"Lin\"}\n\
          {\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"revision_id\":\"revision-Harbor\",\"title\":\"Harbor\"}\n\
-         [block 1: 2 matches] [block_id: b1]\nLin <ran>. Lin & \"Mei\".\n\
-         [block 3: 1 match] [block_id: b3]\nLin\n\
+         [block 1: 2 matches] [block_id: Harbor-1]\nLin <ran>. Lin & \"Mei\".\n\
+         [block 3: 1 match] [block_id: Harbor-3]\nLin\n\
          {\"chapter\":3,\"chapter_id\":\"chapter-Fog\",\"revision_id\":\"revision-Fog\",\"title\":\"Fog\"}\n\
-         [block 3: 1 match] [block_id: b3]\nThen Lin."
+         [block 3: 1 match] [block_id: Fog-3]\nThen Lin."
     );
 }
 
@@ -176,31 +215,113 @@ fn a_search_with_no_match_says_that_it_is_not_a_failure() {
     );
 }
 
-/// The search stops at the 500th match, the match limit of the author search, and `complete` is
-/// then false (#1610 round 1).
+/// The Tool has no match limit: `matches` and `blocks` count the whole manuscript, also above the
+/// limit of the author search.
 #[test]
-fn the_search_stops_at_the_match_limit_of_the_author_search() {
-    let header = |text: &str| text.lines().next().unwrap().to_owned();
-    let full = "x".repeat(MANUSCRIPT_SEARCH_MATCH_LIMIT - 1);
-    let below = [chapter("Harbor", &[&full])];
-    let at_limit = [chapter("Harbor", &[&full, "x"])];
-    let above = [
-        chapter("Harbor", &[&full, "xx", "x"]),
+fn the_search_counts_each_match_above_the_limit_of_the_author_search() {
+    let full = "x".repeat(MANUSCRIPT_SEARCH_MATCH_LIMIT);
+    let chapters = [
+        chapter("Harbor", &[&full, "xx", "y"]),
         chapter("Fog", &["x"]),
     ];
     assert_eq!(
+        search(&chapters, "x").lines().next(),
+        Some(
+            "{\"blocks\":3,\"blocks_returned\":3,\"complete\":true,\"matches\":503,\"query\":\"x\"}"
+        )
+    );
+}
+
+/// The Block that the last line of an incomplete result names.
+fn next_start(text: &str) -> Option<&str> {
+    let (_, line) = text.rsplit_once("after_block_id \"")?;
+    line.strip_suffix("\".]")
+}
+
+/// Each result goes on after the last Block of the result before it, so the results together have
+/// each Block with a match one time, in manuscript order. Each header has the counts of the whole
+/// manuscript, and only the last one is complete.
+#[test]
+fn the_searches_after_an_incomplete_result_give_each_other_block_one_time() {
+    // Two Blocks do not fit in one item.
+    let long = format!(
+        "Lin{}",
+        "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT / 8).unwrap())
+    );
+    let chapters = [
+        chapter("Harbor", &[&long, "No one.", &long]),
+        chapter("Quay", &["No one."]),
+        chapter("Fog", &[&long, "Lin and Lin."]),
+    ];
+    let mut results = vec![search(&chapters, "Lin")];
+    while let Some(block_id) = next_start(results.last().unwrap()) {
+        assert!(results.len() < 4);
+        results.push(search_after(&chapters, "Lin", block_id));
+    }
+    let blocks = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|line| line.split_once("[block_id: "))
+            .map(|(_, id)| id.trim_end_matches(']').to_owned())
+            .collect()
+    };
+    let read: Vec<_> = (results.iter())
+        .map(|text| (text.lines().next().unwrap(), blocks(text)))
+        .collect();
+    let header = |returned: usize, complete: bool| {
+        format!(
+            "{{\"blocks\":4,\"blocks_returned\":{returned},\"complete\":{complete},\"matches\":5,\
+             \"query\":\"Lin\"}}"
+        )
+    };
+    let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        read,
         [
-            header(&search(&below, "x")),
-            header(&search(&at_limit, "x")),
-            header(&search(&above, "x"))
-        ],
-        [
-            "{\"blocks\":1,\"blocks_returned\":1,\"complete\":true,\"matches\":499,\"query\":\"x\"}",
-            "{\"blocks\":2,\"blocks_returned\":2,\"complete\":false,\"matches\":500,\"query\":\"x\"}",
-            "{\"blocks\":2,\"blocks_returned\":2,\"complete\":false,\"matches\":500,\"query\":\"x\"}",
+            (header(1, false).as_str(), ids(&["Harbor-1"])),
+            (header(1, false).as_str(), ids(&["Harbor-3"])),
+            (header(2, true).as_str(), ids(&["Fog-1", "Fog-2"])),
         ]
     );
-    assert!(search(&above, "x").ends_with("\n[block 2: 1 match] [block_id: b2]\nxx"));
+    assert!(
+        results[1].contains("\"title\":\"Harbor\"") && results[2].contains("\"title\":\"Fog\"")
+    );
+}
+
+/// The start can be a Block with no match. After the last match there is no other Block, and a Block
+/// that is not in the manuscript gives a refusal with the way out.
+#[test]
+fn the_start_of_a_search_is_a_block_of_the_manuscript() {
+    let chapters = [
+        chapter("Harbor", &["Lin ran.", "No one."]),
+        chapter("Fog", &["Then Lin.", "Fog."]),
+    ];
+    assert_eq!(
+        [
+            search_after(&chapters, "Lin", "Harbor-2"),
+            search_after(&chapters, "Lin", "Fog-1"),
+        ],
+        [
+            "{\"blocks\":2,\"blocks_returned\":1,\"complete\":true,\"matches\":2,\"query\":\"Lin\"}\n\
+             {\"chapter\":2,\"chapter_id\":\"chapter-Fog\",\"revision_id\":\"revision-Fog\",\"title\":\"Fog\"}\n\
+             [block 1: 1 match] [block_id: Fog-1]\nThen Lin.",
+            "{\"blocks\":2,\"blocks_returned\":0,\"complete\":true,\"matches\":2,\"query\":\"Lin\"}\n\
+             No Block after this Block has this exact text, and this is not a failure.",
+        ]
+    );
+    assert_eq!(
+        (
+            admit_manuscript_search(&chapters, "Lin", Some("Quay-1"), "call-1"),
+            SearchStartNotFound.label(),
+            SearchStartNotFound.result().text.as_str(),
+        ),
+        (
+            Err(SearchStartNotFound),
+            "block_not_found",
+            "The Host refused this call because no Block of the manuscript has this \
+             after_block_id now: search again with after_block_id null, so no result is available, \
+             and this is not an empty result.",
+        )
+    );
 }
 
 /// ADR 0052: the item of a result, with its boundary and its escape, is at
@@ -211,16 +332,17 @@ fn the_search_stops_at_the_match_limit_of_the_author_search() {
 fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let header = |returned: usize| {
         format!(
-            "{{\"blocks\":2,\"blocks_returned\":{returned},\"complete\":true,\"matches\":2,\
+            "{{\"blocks\":2,\"blocks_returned\":{returned},\"complete\":{},\"matches\":2,\
              \"query\":\"Lin\"}}\n{{\"chapter\":1,\"chapter_id\":\"chapter-Long\",\"revision_id\":\
-             \"revision-Long\",\"title\":\"Long\"}}"
+             \"revision-Long\",\"title\":\"Long\"}}",
+            returned == 2
         )
     };
     // Each `<` costs four counted tokens after the escape.
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let result = |first: &str, second: &str| search(&[chapter("Long", &[first, second])], "Lin");
     let two = item_tokens(&format!(
-        "{}\n[block 1: 1 match] [block_id: b1]\nLin\n[block 2: 1 match] [block_id: b2]\nLin",
+        "{}\n[block 1: 1 match] [block_id: Long-1]\nLin\n[block 2: 1 match] [block_id: Long-2]\nLin",
         header(2)
     ));
     let first = format!("Lin{}", filler(16_000));
@@ -229,10 +351,10 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let exact = result(&first, &at_limit);
     let above = format!("{at_limit}<<<<");
     let cut = result(&first, &above);
-    let more = "\n[This result does not have the other 1 Blocks with a match. Search for a more \
-                exact term to find them.]";
+    let more = "\n[This result does not have the other 1 Blocks with a match. To go on, search \
+                the same text with after_block_id \"Long-1\".]";
     let one = item_tokens(&format!(
-        "{}\n[block 1: 1 match] [block_id: b1]\nLin",
+        "{}\n[block 1: 1 match] [block_id: Long-1]\nLin",
         header(1)
     ));
     let fills = format!("Lin{}", filler(CONTEXT_ITEM_TOKEN_LIMIT - one));
@@ -244,19 +366,19 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
         (
             exact
                 == format!(
-                    "{}\n[block 1: 1 match] [block_id: b1]\n{first}\n[block 2: 1 match] [block_id: b2]\n{at_limit}",
+                    "{}\n[block 1: 1 match] [block_id: Long-1]\n{first}\n[block 2: 1 match] [block_id: Long-2]\n{at_limit}",
                     header(2)
                 ),
             item_tokens(&exact) <= CONTEXT_ITEM_TOKEN_LIMIT,
             item_tokens(&exact) + 4 > CONTEXT_ITEM_TOKEN_LIMIT,
             cut == format!(
-                "{}\n[block 1: 1 match] [block_id: b1]\n{first}{more}",
+                "{}\n[block 1: 1 match] [block_id: Long-1]\n{first}{more}",
                 header(1)
             ),
             item_tokens(&cut) <= CONTEXT_ITEM_TOKEN_LIMIT,
             alone
                 == format!(
-                    "{}\n[block 1: 1 match] [block_id: b1]\n{fills}{more}",
+                    "{}\n[block 1: 1 match] [block_id: Long-1]\n{fills}{more}",
                     header(1)
                 ),
             projected.kept_result_tokens.is_some(),
@@ -300,6 +422,11 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
         chapter("Quay", &["No one."]),
         chapter("Fog", &["Then Lin."]),
     ];
+    let shown_by = |chapters: &[ReadableChapter], query, after| {
+        admit_manuscript_search(chapters, query, after, "call-1")
+            .unwrap()
+            .shown_chapters
+    };
     // Each `<` costs four counted tokens after the escape, so the first Block fills the item.
     let fills = format!(
         "Lin{}",
@@ -309,13 +436,15 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
 
     assert_eq!(
         (
-            admit_manuscript_search(&chapters, "Lin", "call-1").shown_chapters,
-            admit_manuscript_search(&cut, "Lin", "call-1").shown_chapters,
-            admit_manuscript_search(&chapters, "Wei", "call-1").shown_chapters,
+            shown_by(&chapters, "Lin", None),
+            shown_by(&cut, "Lin", None),
+            shown_by(&cut, "Lin", Some("Harbor-1")),
+            shown_by(&chapters, "Wei", None),
         ),
         (
             vec![shown("Harbor"), shown("Fog")],
             vec![shown("Harbor")],
+            vec![shown("Fog")],
             vec![]
         )
     );

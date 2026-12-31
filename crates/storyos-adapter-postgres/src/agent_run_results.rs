@@ -1,5 +1,6 @@
 //! The results of a Run in the order in which the model made them (ADR 0091): the
-//! Proposal of each `propose_edit` call that settled, the Research Artifact of the
+//! Proposal of each `propose_edit` call and the replacement of each `propose_replacement` call that
+//! settled, the Research Artifact of the
 //! `submit_research` call that settled, the Memory Entry change of each `write_memory` call that
 //! settled, then the final answer text of a completed Run. No result replaces another.
 
@@ -31,8 +32,16 @@ pub(crate) async fn call_results(
     // One response accepts one call of each Host Tool, so each row is one result.
     let (rows, memory_writes) = tokio::join!(biased;
         client.query(
-            "SELECT call.decision_position::bigint, call.call_position, call.decision_id::text,
-                    artifact.research_artifact_id::text, (attempt.payload -> 'proposed_edit')::text
+            concat!("SELECT call.decision_position::bigint, call.call_position, call.decision_id::text,
+                    artifact.research_artifact_id::text, (attempt.payload -> 'proposed_edit')::text,
+                    (attempt.payload -> 'proposed_replacement')::text,
+                    CASE WHEN call.function_name = 'propose_replacement' THEN ",
+                crate::replacement_card::replacement_decisions!(
+                    "call.owner_user_id",
+                    "call.project_id",
+                    "call.tool_call_id::text"
+                ),
+                "::text END
                FROM storyos.tool_calls AS call
                JOIN storyos.model_attempts AS attempt
                  ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
@@ -44,7 +53,9 @@ pub(crate) async fn call_results(
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
                 AND call.run_id = $3::text::uuid AND call.state = 'settled'
                 AND ((call.function_name = 'propose_edit' AND attempt.payload ? 'proposed_edit')
-                     OR artifact.research_artifact_id IS NOT NULL)",
+                     OR (call.function_name = 'propose_replacement'
+                         AND attempt.payload ? 'proposed_replacement')
+                     OR artifact.research_artifact_id IS NOT NULL)"),
             &params,
         ),
         memory_writes(client, scope, run_id),
@@ -65,6 +76,13 @@ pub(crate) async fn call_results(
                 research_artifact_id,
             };
             results.push((position, artifact));
+            continue;
+        }
+        if let Some(decisions) = row.get::<_, Option<&str>>(/*idx*/ 6) {
+            let replacement =
+                crate::replacement_card::result(decision_id, row.get(/*idx*/ 5), decisions)
+                    .map_err(agent_run_parse_error)?;
+            results.push((position, replacement));
             continue;
         }
         let record: serde_json::Value =
@@ -105,6 +123,7 @@ pub(crate) async fn hydrate(
             locations,
         )),
         AgentRunResultInspect::ResearchArtifact { .. }
+        | AgentRunResultInspect::Replacement { .. }
         | AgentRunResultInspect::MemoryWrite { .. }
         | AgentRunResultInspect::MemoryUse { .. }
         | AgentRunResultInspect::Answer { .. } => None,

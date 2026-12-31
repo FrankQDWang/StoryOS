@@ -42,7 +42,7 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
   const [before, revisions] = [await manuscript(), (await chapters()).map((revision) => revision.revision_id)];
   const replacement = (text: string, to: string): CommandInput<"replaceAllMatches"> => ({ request: {
     command_schema: "storyos.command.replace-all-matches.request.v1",
-    replace_all_matches_input: { editor_session_id: editorSessionId, text, replacement: to, ...story.binding() } } });
+    replace_all_matches_input: { editor_session_id: editorSessionId, source: { kind: "search", text, replacement: to }, ...story.binding() } } });
 
   const { response, body, command } = await story.send("replaceAllMatches", replacement("林舟", "林舟远"));
   const { effect, receipt, editor_session_state: state, ...rest } = response;

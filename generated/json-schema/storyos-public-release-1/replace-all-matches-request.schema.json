@@ -14,28 +14,67 @@
           "format": "uuid",
           "type": "string"
         },
-        "replacement": {
-          "maxLength": 1024,
-          "type": "string"
-        },
         "security_policy_revision": {
           "type": "string"
         },
-        "text": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
+        "source": {
+          "$ref": "#/$defs/ReplacementPlacesSource"
         }
       },
       "required": [
         "editor_session_id",
-        "text",
-        "replacement",
+        "source",
         "client_contract_revision",
         "security_policy_revision",
         "correlation_id"
       ],
       "type": "object"
+    },
+    "ReplacementPlacesSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "suggestion",
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "search",
+              "type": "string"
+            },
+            "replacement": {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "replacement"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "storyos.command.replace-all-matches.request.v1",

@@ -318,7 +318,7 @@ fn an_exposure_declares_strict_functions_and_an_empty_exposure_declares_no_tool(
             )),
         )
     );
-    assert_eq!(declared.len(), 11);
+    assert_eq!(declared.len(), 12);
 }
 
 #[test]

@@ -32,8 +32,9 @@ async fn every_in_progress_exact_retry_conflicts_and_writes_no_row() {
         withdraw_proposal: 0x7470, pause_agent_run: 0xb220, cancel_agent_run: 0xd520,
         create_agent_run: 0xb330, steer_agent_run: 0xc720, accept_proposal: 0xa820,
         restore_manuscript_object: 0x5ed0, replace_all_matches: 0x2c00,
+        refuse_replacement: 0x5670, choose_replacement_place: 0x57a0,
     );
-    assert_eq!(observed, vec![(true, [0; 5]); 21]);
+    assert_eq!(observed, vec![(true, [0; 5]); 23]);
 }
 
 #[tokio::test]

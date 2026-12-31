@@ -15,6 +15,10 @@ use uuid::Uuid;
 
 use crate::PostgresProjectReader;
 
+use crate::shared_tests::agent_run_propose_replacement::{
+    BOAT, CHOOSE_REPLACEMENT_PLACE, REFUSE_REPLACEMENT, choose_replacement_place,
+    refuse_replacement, stored_suggestion,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal, acceptance_rows,
@@ -557,8 +561,41 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         let outcome = replayed_outcome(&store, &admin, &call, replace_all_matches).await;
         observed.push((REPLACE_ALL_MATCHES.kind, outcome));
     }
+    // The refusal closes the suggestion for the last choice.
+    let mut choices = Vec::new();
+    let suggested = stored_suggestion(&store, &admin, /*base*/ 0x57d0).await;
+    let scope = &suggested.scope;
+    let suffix = |index: u16| block_suffix(0x57d0, index);
+    for (index, input) in [
+        (9, suggested.choice(BOAT, /*place*/ 0, /*change*/ false)),
+        (10, suggested.choice(BOAT, /*place*/ 0, /*change*/ false)),
+        (11, suggested.choice("later", /*place*/ 0, /*change*/ true)),
+    ] {
+        let call = issued(
+            &store,
+            scope,
+            suffix(index),
+            &CHOOSE_REPLACEMENT_PLACE,
+            input,
+        )
+        .await;
+        let outcome = replayed_outcome(&store, &admin, &call, choose_replacement_place).await;
+        choices.push((CHOOSE_REPLACEMENT_PLACE.kind, outcome));
+    }
+    for index in [12, 13] {
+        let input = suggested.refusal();
+        let call = issued(&store, scope, suffix(index), &REFUSE_REPLACEMENT, input).await;
+        let outcome = replayed_outcome(&store, &admin, &call, refuse_replacement).await;
+        observed.push((REFUSE_REPLACEMENT.kind, outcome));
+    }
+    let closed = suggested.choice(BOAT, /*place*/ 0, /*change*/ true);
+    let call = issued(&store, scope, suffix(14), &CHOOSE_REPLACEMENT_PLACE, closed).await;
+    let outcome = replayed_outcome(&store, &admin, &call, choose_replacement_place).await;
+    choices.push((CHOOSE_REPLACEMENT_PLACE.kind, outcome));
+    observed.extend(choices);
 
     // Receipt, Author Action, Activity, Commit, and Snapshot rows of each outcome.
+    let action_applied = ("authoritative_applied", [1, 1, 0, 0, 0]);
     let structural_applied = ("authoritative_applied", [1, 1, 1, 1, 1]);
     let chapter_selection_applied = ("authoritative_applied", [1, 1, 1, 0, 1]);
     let activity_applied = ("authoritative_applied", [1, 0, 1, 0, 0]);
@@ -652,6 +689,12 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             ),
             (CommandKind::ReplaceAllMatches, no_effect),
             (CommandKind::ReplaceAllMatches, refused),
+            (CommandKind::RefuseReplacement, action_applied),
+            (CommandKind::RefuseReplacement, refused),
+            (CommandKind::ChooseReplacementPlace, activity_applied),
+            (CommandKind::ChooseReplacementPlace, no_effect),
+            (CommandKind::ChooseReplacementPlace, conflicted),
+            (CommandKind::ChooseReplacementPlace, refused),
         ]
     );
     // The cases have one block of each command of the common list, in its order.

@@ -137,6 +137,14 @@ project_command_request!(
     nested update_memory_entry_input
 );
 project_command_request!(
+    contracts::RefuseReplacementRequest,
+    nested refuse_replacement_input
+);
+project_command_request!(
+    contracts::ChooseReplacementPlaceRequest,
+    nested choose_replacement_place_input
+);
+project_command_request!(
     contracts::RejectProposalOperationsRequest,
     nested reject_proposal_operations_input
 );

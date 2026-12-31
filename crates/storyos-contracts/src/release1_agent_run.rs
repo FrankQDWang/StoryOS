@@ -5,6 +5,7 @@ use ts_rs::TS;
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
 use crate::release1_memory_entries::MemoryEntryTypeInspect;
 use crate::release1_readable_export::ExportAcknowledgement;
+use crate::release1_replacement_suggestion::{ReplacementPairInspect, ReplacementStateInspect};
 pub use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
 };
@@ -330,6 +331,7 @@ pub enum ContextSourceClass {
     CharacterFile,
     EarlierAnswer,
     SubrunBrief,
+    ReplacementSuggestion,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -647,6 +649,17 @@ pub enum AgentRunResultInspect {
     },
     /// The final answer text of a completed Run. A final answer with no text is no result.
     Answer { decision_id: String, text: String },
+    /// The replacement in the whole manuscript that one `propose_replacement` call suggests, with
+    /// what the author did (ADR 0170). `counts` has the places of each pair: those to change at the
+    /// call, or those that the author changed. `readReplacementPlaces` gives the present places.
+    Replacement {
+        decision_id: String,
+        tool_call_id: String,
+        summary: String,
+        pairs: Vec<ReplacementPairInspect>,
+        counts: Vec<String>,
+        state: ReplacementStateInspect,
+    },
 }
 
 /// The action of one `write_memory` call.
@@ -937,8 +950,8 @@ pub struct RunPreviewInspect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change_texts: Option<Vec<String>>,
-    // The started Work Note of each function call that is not stored, in the order of the calls
-    // (ADR 0144, issue 2524).
+    // The started Work Note of the first function call, when that call is not stored (ADR 0144, issue
+    // 2524).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub work_notes: Option<Vec<String>>,

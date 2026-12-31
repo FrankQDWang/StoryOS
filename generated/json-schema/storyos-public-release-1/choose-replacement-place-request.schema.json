@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "ChooseReplacementPlaceInput": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "boolean"
+        },
+        "chapter_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_contract_revision": {
+          "type": "string"
+        },
+        "correlation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "manuscript_block_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "place": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "security_policy_revision": {
+          "type": "string"
+        },
+        "text_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chapter_id",
+        "manuscript_block_id",
+        "text_digest",
+        "place",
+        "change",
+        "client_contract_revision",
+        "security_policy_revision",
+        "correlation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.choose-replacement-place.request.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "choose_replacement_place_input": {
+      "$ref": "#/$defs/ChooseReplacementPlaceInput"
+    },
+    "command_schema": {
+      "const": "storyos.command.choose-replacement-place.request.v1",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command_schema",
+    "choose_replacement_place_input"
+  ],
+  "title": "StoryOS Choose Replacement Place Request",
+  "type": "object"
+}

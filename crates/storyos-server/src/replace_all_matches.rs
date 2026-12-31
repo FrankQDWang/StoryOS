@@ -1,13 +1,14 @@
 use storyos_application::{
     EditorSessionId, NothingReplaced, ProjectCommandError, ReplaceAllMatchesInput,
 };
-use storyos_core::{TransitionOutcome, replacement_texts_are_valid};
+use storyos_core::{ReplaceAllMatchesRefusal, TransitionOutcome};
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, ReceiptAuthority, SettledReceipt, TargetValidation, admit,
     controlled_project,
 };
 use super::contract_reason::contract_reason;
+use super::replacement_suggestion::replacement_source;
 use super::*;
 
 const REPLACE_ALL_MATCHES: ProjectCommandRoute = ProjectCommandRoute {
@@ -35,13 +36,9 @@ pub(super) async fn replace_all_matches(
         |body: &contracts::ReplaceAllMatchesRequest| {
             let input = &body.replace_all_matches_input;
             valid_uuid(&input.editor_session_id)?;
-            if !replacement_texts_are_valid(&input.text, &input.replacement) {
-                return Err(invalid_request());
-            }
             Ok(ReplaceAllMatchesInput {
                 editor_session_id: EditorSessionId::new(input.editor_session_id.clone()),
-                text: input.text.clone(),
-                replacement: input.replacement.clone(),
+                source: replacement_source(input.source.clone())?,
             })
         },
     )
@@ -84,8 +81,13 @@ pub(super) async fn replace_all_matches(
         TransitionOutcome::Conflicted(reason) => match reason {},
         TransitionOutcome::Refused(reason) => contracts::ReplaceAllMatchesEffect::Refused {
             reason: contract_reason(&reason)?,
-            chapter_id: too_large_chapter(settlement.zero_authority_effect)
-                .map_err(|error| REPLACE_ALL_MATCHES.problem(error))?,
+            chapter_id: match reason {
+                ReplaceAllMatchesRefusal::SuggestionClosed => None,
+                ReplaceAllMatchesRefusal::ChapterTooLarge => Some(
+                    too_large_chapter(settlement.zero_authority_effect)
+                        .map_err(|error| REPLACE_ALL_MATCHES.problem(error))?,
+                ),
+            },
         },
     };
     let ack = admitted.acknowledgement(

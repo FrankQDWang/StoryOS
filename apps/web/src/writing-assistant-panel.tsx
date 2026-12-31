@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -30,6 +30,7 @@ import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location
 import { ConversationHistoryMenu, LastConversationLine } from "./project-conversation-list.tsx";
 import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
+import { closedReplacements, Replacements } from "./replacement-card.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
@@ -326,6 +327,9 @@ export function WritingAssistantPanel({
     const view = conversationView.current;
     if (!collapsed && view !== null && !reveal(view) && followNewest.current) follower.current?.toEnd(false);
   }, [collapsed]);
+  // The drawer of a replacement comes out of the panel.
+  const closesDrawer = useContext(Replacements)?.closes;
+  useEffect(() => { if (collapsed) closesDrawer?.(); }, [collapsed, closesDrawer]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
     const owned = response.project_scope.owner_user_id === scope.owner_user_id
@@ -550,6 +554,10 @@ export function WritingAssistantPanel({
     : [...shownHistory, ...current === undefined ? [] : [current]]
       .findIndex((turn) => turnVersions(turn, switching)?.all.includes(switching) === true);
   const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
+  const closedCards = closedReplacements([...shownHistory, ...current === undefined ? [] : [current]].map((turn) => {
+    const versions = turnVersions(turn, undefined);
+    return { results: turn.run && listedResults(turn.run), newest: versions === undefined || versions.shown === versions.all.length - 1 };
+  }));
   const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
     actions: VersionSwitch | undefined) => <>
     <AuthorMessage text={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills} />
@@ -625,7 +633,7 @@ export function WritingAssistantPanel({
               {exchange.run === undefined ? null
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} asEnded />}
               {exchange.run !== undefined && listedResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history
+                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history closed={closedCards}
                   tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -679,7 +687,7 @@ export function WritingAssistantPanel({
                 {listedResults(currentRun) === undefined ? null
                   : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
                     catalog={skills}
-                    history={false}
+                    history={false} closed={closedCards}
                     tree={context?.tree} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows

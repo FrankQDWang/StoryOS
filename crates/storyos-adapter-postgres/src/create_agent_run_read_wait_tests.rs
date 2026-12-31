@@ -163,6 +163,7 @@ async fn read_kinds(
     let results = (record.results.unwrap().iter())
         .map(|result| match result {
             AgentRunResultInspect::Proposal { .. } => "proposal",
+            AgentRunResultInspect::Replacement { .. } => "replacement",
             AgentRunResultInspect::ResearchArtifact { .. } => "research_artifact",
             AgentRunResultInspect::MemoryWrite { .. } => "memory_write",
             AgentRunResultInspect::MemoryUse { .. } => "memory_use",

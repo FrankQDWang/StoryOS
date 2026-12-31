@@ -41,6 +41,7 @@ pub(crate) struct StartFacts {
     pub(crate) offered: std::sync::Arc<storyos_core::SkillSet>,
     pub(crate) memory: Vec<storyos_core::MemoryIndexEntry>,
     pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
+    pub(crate) earlier_replacement: Option<storyos_core::EarlierReplacement>,
 }
 
 pub(crate) async fn persist_current_passage_assembly(
@@ -206,6 +207,14 @@ pub(crate) async fn assemble(
         }
     };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
+    let earlier_replacement = match &command.run_facts {
+        RunFacts::Start(facts) => facts.earlier_replacement.clone(),
+        RunFacts::Stored => {
+            let before = TurnsBefore::Run(command.run_id);
+            crate::replacement_card::read_earlier(client, scope, before).await?
+        }
+    };
+    storyos_core::assemble_earlier_replacement(&mut record, earlier_replacement.as_ref());
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }

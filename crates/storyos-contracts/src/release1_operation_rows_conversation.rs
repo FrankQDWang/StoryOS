@@ -254,6 +254,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         &[
             "/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id",
             "/$defs/AgentRunResultInspect/oneOf/3/properties/memory_entry_id",
+            "/$defs/AgentRunResultInspect/oneOf/5/properties/tool_call_id",
             "/$defs/ToolUseInspect/oneOf/3/properties/memory_entry_id",
         ],
     ),

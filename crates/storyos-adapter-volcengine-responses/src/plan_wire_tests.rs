@@ -36,8 +36,8 @@ async fn only_a_request_of_a_run_of_the_author_declares_update_plan_with_its_par
 
     assert_eq!(
         (
-            &names[names.len() - 3..],
-            &declared["tools"][names.len() - 3],
+            &names[names.len() - 4..],
+            &declared["tools"][names.len() - 4],
             plan_facts(&declared).1,
             plan_facts(&body(closing(decision.clone())).await).1,
         ),
@@ -45,6 +45,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_update_plan_with_its_par
             &[
                 "update_plan".to_owned(),
                 "start_subrun".to_owned(),
+                "propose_replacement".to_owned(),
                 "finish".to_owned()
             ][..],
             &json!({
@@ -135,8 +136,8 @@ async fn only_a_request_of_a_run_of_the_author_declares_start_subrun_with_its_pa
 
     assert_eq!(
         (
-            &names[names.len() - 2],
-            &declared["tools"][names.len() - 2],
+            &names[names.len() - 3],
+            &declared["tools"][names.len() - 3],
             paragraph,
             instructions
                 .matches(&format!("{UPDATE_PLAN_INSTRUCTION}\n\n{paragraph}"))

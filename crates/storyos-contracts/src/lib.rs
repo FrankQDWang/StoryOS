@@ -38,6 +38,7 @@ mod release1_readable_export;
 mod release1_readable_export_query;
 mod release1_reject_proposal_operations;
 mod release1_replace_all_matches;
+mod release1_replacement_suggestion;
 mod release1_research_artifact;
 mod release1_research_source;
 mod release1_restore_manuscript_object;
@@ -292,6 +293,21 @@ pub use release1_replace_all_matches::{
     REPLACE_ALL_MATCHES_REQUEST_SCHEMA_ID, REPLACE_ALL_MATCHES_RESPONSE_SCHEMA_ID,
     ReplaceAllMatchesEffect, ReplaceAllMatchesNoEffectReason, ReplaceAllMatchesRefusalReason,
     ReplaceAllMatchesRequest, ReplaceAllMatchesResponse,
+};
+pub use release1_replacement_suggestion::{
+    CHOOSE_REPLACEMENT_PLACE_DIGEST_PROFILE, CHOOSE_REPLACEMENT_PLACE_METHOD,
+    CHOOSE_REPLACEMENT_PLACE_PATH, CHOOSE_REPLACEMENT_PLACE_REQUEST_SCHEMA_ID,
+    CHOOSE_REPLACEMENT_PLACE_RESPONSE_SCHEMA_ID, ChooseReplacementPlaceConflictReason,
+    ChooseReplacementPlaceEffect, ChooseReplacementPlaceNoEffectReason,
+    ChooseReplacementPlaceRequest, ChooseReplacementPlaceResponse, READ_REPLACEMENT_PLACES_METHOD,
+    READ_REPLACEMENT_PLACES_PATH, READ_REPLACEMENT_PLACES_REQUEST_SCHEMA_ID,
+    READ_REPLACEMENT_PLACES_RESPONSE_SCHEMA_ID, REFUSE_REPLACEMENT_DIGEST_PROFILE,
+    REFUSE_REPLACEMENT_METHOD, REFUSE_REPLACEMENT_PATH, REFUSE_REPLACEMENT_REQUEST_SCHEMA_ID,
+    REFUSE_REPLACEMENT_RESPONSE_SCHEMA_ID, ReadReplacementPlacesRequest,
+    ReadReplacementPlacesResponse, RefuseReplacementEffect, RefuseReplacementRequest,
+    RefuseReplacementResponse, ReplacementBlockInspect, ReplacementChapterInspect,
+    ReplacementDecisionRefusalReason, ReplacementPairInspect, ReplacementPlaceInspect,
+    ReplacementPlaceReason, ReplacementPlaceSide, ReplacementPlacesSource, ReplacementStateInspect,
 };
 pub use release1_research_artifact::{
     GET_RESEARCH_ARTIFACT_METHOD, GET_RESEARCH_ARTIFACT_PATH,

@@ -121,6 +121,7 @@ impl AgentTraceTool {
             ToolOperation::Finish
             | ToolOperation::LoadSkill
             | ToolOperation::ProposeEdit
+            | ToolOperation::ProposeReplacement
             | ToolOperation::SubmitResearch
             | ToolOperation::WriteMemory
             | ToolOperation::UpdatePlan
@@ -178,6 +179,7 @@ impl AgentTraceTool {
         match self.operation? {
             ToolOperation::ProposeEdit if self.revised => Some("proposal_revision"),
             ToolOperation::ProposeEdit => self.proposal.then_some("proposal"),
+            ToolOperation::ProposeReplacement => Some("replacement_suggestion"),
             ToolOperation::SubmitResearch => self.artifact.then_some("research_artifact"),
             ToolOperation::WriteMemory => Some("memory_write"),
             ToolOperation::UpdatePlan => Some("plan_update"),

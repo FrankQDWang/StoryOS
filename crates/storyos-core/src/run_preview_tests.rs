@@ -190,11 +190,11 @@ fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
     );
 }
 
-/// ADR 0144 and issue 2524 (finding 10): the started `note` of each function call is a Work Note,
-/// in the order of the calls, also before the other arguments and beside an answer text. A note of
-/// white space or null gives no Work Note.
+/// ADR 0144 and issue 2524 (finding 10): the started `note` of the first function call is a Work Note,
+/// also before the other arguments and beside an answer text. A later call gives none. A note of white
+/// space or null gives none, and the word null as a text gives none from its first letter.
 #[test]
-fn the_started_note_of_each_call_gives_a_work_note_in_call_order() {
+fn the_started_note_of_the_first_call_gives_a_work_note() {
     let note = |items: &[NativeStreamItem]| of_items(items).and_then(|preview| preview.work_notes);
     let notes = |texts: &[&str]| Some(texts.iter().map(|&text| text.to_owned()).collect());
     let read = |arguments| call("read_chapter", arguments);
@@ -211,14 +211,23 @@ fn the_started_note_of_each_call_gives_a_work_note_in_call_order() {
                 read(r#"{"note":"先读第三章。","chapter":3}"#),
                 call("web_search", r#"{"note":null,"query":"灯塔"}"#),
             ]),
+            note(&[
+                read(r#"{"note":null,"chapter":3}"#),
+                call("web_search", r#"{"note":"再查灯塔","query":"#),
+            ]),
+            note(&[read(r#"{"note":"nu"#)]),
+            note(&[read(r#"{"note":"null","chapter":3}"#)]),
             note(&[read(r#"{"note":" ","chapter":3}"#)]),
             note(&[message("Rain"), read(r#"{"note":"先读"#)]),
         ],
         [
             notes(&["先读第三"]),
             notes(&["先读第三章。"]),
-            notes(&["先读第三章。", "再查灯塔"]),
             notes(&["先读第三章。"]),
+            notes(&["先读第三章。"]),
+            None,
+            None,
+            None,
             None,
             notes(&["先读"]),
         ]
@@ -232,8 +241,8 @@ fn the_started_note_of_each_call_gives_a_work_note_in_call_order() {
     );
 }
 
-/// The Run Timeline gives the Work Note of a stored call, so the Run Preview gives none of it, also
-/// when a call that is not stored has the same note. The other texts stay.
+/// The Run Timeline gives the Work Note of a stored call, so the Run Preview gives none of it, and none of
+/// a later call that is not stored. The other texts stay.
 #[test]
 fn a_stored_call_gives_no_work_note() {
     let read = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
@@ -254,11 +263,7 @@ fn a_stored_call_gives_no_work_note() {
             ),
             note(std::slice::from_ref(&read), &["call_web_search"]),
         ],
-        [
-            Some("先读第三章。".to_owned()),
-            None,
-            Some("先读第三章。".to_owned())
-        ]
+        [None, None, Some("先读第三章。".to_owned())]
     );
     assert_eq!(
         [
@@ -355,43 +360,6 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
                 work_notes: Some(vec!["先改第一段。".to_owned()]),
                 ..preview(None, Some(&["Rain."])).expect("a preview")
             }),
-        ]
-    );
-}
-
-/// Issue 2524, finding 10: two calls of one response give two notes in call order while neither is
-/// stored, and the note of the first stays when the second starts. A stored call gives none.
-#[test]
-fn two_calls_of_one_response_give_two_notes_and_a_stored_call_gives_none() {
-    let first = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
-    let second = |arguments| NativeStreamItem {
-        call_id: Some("call_second".to_owned()),
-        ..call("web_search", arguments)
-    };
-    let notes = |items: &[NativeStreamItem], stored: &[&str]| {
-        let stored: Vec<String> = stored.iter().map(|id| (*id).to_owned()).collect();
-        RunPreview::of_attempt(items, &stored, &[], DecisionShows::Nothing)
-            .and_then(|preview| preview.work_notes)
-    };
-
-    assert_eq!(
-        [
-            notes(std::slice::from_ref(&first), &[]),
-            notes(&[first.clone(), second(r#"{"note":"再查"#)], &[]),
-            notes(
-                &[first.clone(), second(r#"{"note":"再查灯塔。"}"#)],
-                &["call_read_chapter"]
-            ),
-            notes(
-                &[first, second(r#"{"note":"再查灯塔。"}"#)],
-                &["call_read_chapter", "call_second"]
-            ),
-        ],
-        [
-            Some(vec!["先读第三章。".to_owned()]),
-            Some(vec!["先读第三章。".to_owned(), "再查".to_owned()]),
-            Some(vec!["再查灯塔。".to_owned()]),
-            None,
         ]
     );
 }
