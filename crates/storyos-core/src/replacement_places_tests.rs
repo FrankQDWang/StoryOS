@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    PlaceChoice, PlaceReason, PlaceSide, ReplacementRule, ReplacementSuggestion, block_text_digest,
-    sentence_of,
+    PlaceChoice, PlaceReason, PlaceSide, ReplacementRule, ReplacementSuggestion, SearchChoice,
+    block_text_digest, search_choices, sentence_of,
 };
 use crate::ReadableChapter;
 use crate::propose_replacement::tests::{admitted, certain, chapters, judged};
@@ -131,6 +131,56 @@ fn a_choice_ends_with_the_text_that_the_author_saw() {
                 "1-2 change later chosen",
                 "2-1 change -"
             ],
+        ]
+    );
+}
+
+/// The choices of a search: the last one for each place counts, one for a place that the text does not have
+/// changes nothing, and one for an earlier text keeps each place of its Block.
+#[test]
+fn the_choices_of_a_search_name_the_places_of_the_present_text() {
+    let pair = crate::ReplacementPair {
+        text: "小舟".to_owned(),
+        replacement: "小晚".to_owned(),
+    };
+    let sides = |present: &str, choices: &[(&str, usize, bool)]| {
+        let choices: Vec<_> = (choices.iter())
+            .map(|&(text, place, change)| SearchChoice {
+                block_id: "b1".to_owned(),
+                text_digest: block_text_digest(text),
+                place,
+                change,
+            })
+            .collect();
+        let recorded = search_choices(&pair, &choices, |id| (id == "b1").then_some(present));
+        let suggestion = ReplacementSuggestion::of_search(pair.clone());
+        let rule = ReplacementRule::new(&suggestion, recorded.iter().map(|one| &one.choice));
+        (rule.places("b1", present).into_iter())
+            .map(|place| (place.side, place.chosen))
+            .collect::<Vec<_>>()
+    };
+    let (change, keep) = ((PlaceSide::Change, false), (PlaceSide::Keep, true));
+    let edited = format!("{FIRST}雨停了。");
+    assert_eq!(
+        [
+            sides(FIRST, &[(FIRST, 1, false)]),
+            sides(FIRST, &[(FIRST, 1, false), (FIRST, 1, true)]),
+            sides(FIRST, &[(FIRST, 3, false), ("another text", 0, true)]),
+            sides(&edited, &[(FIRST, 1, false)]),
+            // The choice of one place takes no choice of another place away, also after an edit.
+            sides(
+                &edited,
+                &[(FIRST, 1, false), (FIRST, 2, false), (FIRST, 2, true)]
+            ),
+            sides(&edited, &[(FIRST, 1, false), (FIRST, 1, true)]),
+        ],
+        [
+            vec![change, keep, change],
+            vec![change, (PlaceSide::Change, true), change],
+            vec![change; 3],
+            vec![(PlaceSide::Unsure, false); 3],
+            vec![(PlaceSide::Unsure, false); 3],
+            vec![change; 3],
         ]
     );
 }

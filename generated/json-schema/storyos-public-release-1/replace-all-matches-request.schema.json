@@ -53,6 +53,12 @@
         {
           "additionalProperties": false,
           "properties": {
+            "choices": {
+              "items": {
+                "$ref": "#/$defs/ReplacementSearchChoice"
+              },
+              "type": "array"
+            },
             "kind": {
               "const": "search",
               "type": "string"
@@ -70,11 +76,40 @@
           "required": [
             "kind",
             "text",
-            "replacement"
+            "replacement",
+            "choices"
           ],
           "type": "object"
         }
       ]
+    },
+    "ReplacementSearchChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "boolean"
+        },
+        "manuscript_block_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "place": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manuscript_block_id",
+        "text_digest",
+        "place",
+        "change"
+      ],
+      "type": "object"
     }
   },
   "$id": "storyos.command.replace-all-matches.request.v1",

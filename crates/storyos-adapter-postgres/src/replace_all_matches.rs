@@ -11,7 +11,7 @@ use storyos_application::{
 use storyos_contracts::CommandKind;
 use storyos_core::{
     ManuscriptBlock, ReplaceAllMatches, ReplaceAllMatchesApplied, ReplacementChapter,
-    TransitionOutcome, replace_all_matches,
+    TransitionOutcome, replace_all_matches, search_choices,
 };
 
 use crate::PostgresProjectReader;
@@ -106,7 +106,7 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         let scope = &envelope.project_scope;
         let suggestion = async {
             match &self.source {
-                ReplacementSource::Search(_) => Ok(None),
+                ReplacementSource::Search { .. } => Ok(None),
                 ReplacementSource::Suggestion { tool_call_id } => {
                     let stored = read_suggestion(client, scope, tool_call_id).await;
                     (stored.map_err(unavailable)?)
@@ -138,7 +138,14 @@ impl ProjectCommand for ReplaceAllMatchesInput {
         reads: ManuscriptReads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let stored = match (&self.source, reads.stored) {
-            (ReplacementSource::Search(pair), _) => StoredSuggestion::of_search(pair.clone()),
+            (ReplacementSource::Search { pair, choices }, _) => {
+                let choices = search_choices(pair, choices, |id| {
+                    (reads.chapters.iter().flat_map(|chapter| &chapter.blocks))
+                        .find(|block| block.manuscript_block_id == id)
+                        .map(|block| block.text.as_str())
+                });
+                StoredSuggestion::of_search(pair.clone(), choices)
+            }
             (ReplacementSource::Suggestion { .. }, stored) => {
                 stored.ok_or(ProjectCommandError::MissingProject)?
             }

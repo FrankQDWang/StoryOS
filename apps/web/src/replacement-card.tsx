@@ -53,7 +53,7 @@ export function ReplacementCard({ result, closed }: { result: ReplacementResult;
   const readOnly = useReadOnlyTab();
   const id = result.tool_call_id;
   useSyncExternalStore(host?.cards.subscribe ?? noChanges, () => host?.cards.version());
-  const { places, waits } = host?.cards.of(id) ?? { places: undefined, waits: false };
+  const { places, waits, refused } = host?.cards.of(id) ?? { places: undefined, waits: false, refused: undefined };
   // 撤销 shows only until the next act of the author. Each letter is one, so only the card follows them.
   const undoes = useSyncExternalStore(host?.acts.subscribe ?? noChanges, () => host?.cards.of(id).undoes === true);
   const state = places?.state ?? result.state;
@@ -64,7 +64,7 @@ export function ReplacementCard({ result, closed }: { result: ReplacementResult;
   const now = places === undefined ? undefined : replacementCounts(places);
   const sum = (counts: readonly (number | string)[]) => counts.reduce<number>((total, count) => total + Number(count), 0);
   const replaced = places !== undefined && places.replaced_counts.length > 0 ? places.replaced_counts : result.counts;
-  const counts = state === "waiting" && now !== undefined && closed === undefined ? now.pairs : state === "waiting" || state === "refused" ? result.counts : replaced;
+  const counts = state === "waiting" && now !== undefined && closed === undefined ? now.pairs : state === "refused" ? refused ?? result.counts : state === "waiting" ? result.counts : replaced;
   const none = now !== undefined && now.change + now.keep + now.unsure === 0;
   const allHeld = now !== undefined && now.change > 0 && now.change === now.held;
   const rest = (now?.change ?? 0) === 0 ? "" : `还有 ${now!.change} 处没换${!allHeld ? "" : `：${now.heldBlocks === 1 ? "那一段" : "那几段"

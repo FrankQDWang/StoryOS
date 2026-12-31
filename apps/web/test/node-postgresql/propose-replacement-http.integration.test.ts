@@ -16,7 +16,7 @@ test("a suggested replacement has its places, and the author chooses a side, ref
   assert.deepEqual(shown, { kind: "replacement", summary: "全书找到两种叫法。", state: "waiting", counts: ["2", "1"],
     pairs: [{ text: "林舟", replacement: "林晚" }, { text: "小舟", replacement: "小晚" }] });
   assert.deepEqual(await card(), ["waiting", WAITS]);
-  const search = await places({ kind: "search", text: "小舟", replacement: "" });
+  const search = await places({ kind: "search", text: "小舟", replacement: "", choices: [] });
   assert.deepEqual(search.chapters.flatMap(({ blocks }) => blocks.flatMap((each) => each.places.map(({ side }) => side))), ["change", "change"]);
 
   const chosen = await story.send("chooseReplacementPlace", await choice(1, true));

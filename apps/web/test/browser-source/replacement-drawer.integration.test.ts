@@ -37,10 +37,13 @@ it("follows each choice at its press, and goes back (case 9)", async () => {
   server.hold(CHOOSE);
   await presses(0, "换");
   await expect.poll(() => server.isHeld(CHOOSE)).toBe(true);
+  const chapters = () => [...drawer()!.querySelectorAll(".replacement-chapter")].map((chapter) => chapter.textContent);
   // The place stays in its part, and the counts are the ones of now.
+  expect(chapters()).toEqual(["Chapter A2 处", "Chapter B2 处"]);
   expect([places()[0], foot(), line()]).toEqual([["unsure", "change", "林舟和小舟小晚。Chapter B · 都说得通"], "要换 4 处，1 处不动替换 4 处", "2 章，要换 4 处。1 处不换。"]);
   await presses(2, "不换");
   expect([places()[2], foot()]).toEqual([["change", "keep", "林舟来了。"], "要换 3 处，2 处不动替换 3 处"]);
+  expect(chapters()).toEqual(["Chapter A1 处", "Chapter B2 处"]);
   server.release(CHOOSE);
   await expect.poll(() => server.requests.filter((name) => name === CHOOSE).length).toBe(2);
   await presses(0, "不换");
