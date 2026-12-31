@@ -23,8 +23,8 @@
 .tree-panel button[data-chapter-id] {
   flex: 1;
   min-width: 0;
-  height: 40px;
-  padding: 0 8px 0 58px;
+  height: 36px;
+  padding: 0 8px 0 52px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -47,6 +47,9 @@
 
 .tree-panel li[data-volume-expanded="false"] > ul { display: none; }
 
+/* A row of the tree: its fill is 8 px from each side of the tree. */
+.tree-panel :is(.volume-row, li[data-chapter-id], [data-recently-deleted-expand]) { min-height: 36px; margin: 0 8px; border-radius: var(--radius-8); }
+
 /* The drag of a Chapter: its earlier place, the title at the pointer, and the line where it goes. */
 .tree-panel li[data-dragged] > button[data-chapter-title] { color: var(--faint); }
 .chapter-drag-card { position: fixed; z-index: 60; box-sizing: border-box; max-width: 240px; height: 30px; padding: 0 12px; overflow: hidden; translate: -40% 11px; border-radius: var(--radius-8); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink); font: var(--text-13) var(--font-serif); line-height: 30px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
@@ -55,7 +58,7 @@
 /* 最近删除 at the end of the tree. */
 .recently-deleted { color: var(--muted); font-size: var(--text-12); }
 .tree-panel nav > ul > .recently-deleted { margin-top: 14px; }
-[data-recently-deleted-expand] { display: flex; align-items: center; gap: 3px; width: 100%; min-height: 40px; padding: 0 11px 0 26px; border: 0; background: transparent; font: var(--text-12) var(--font-ui); text-align: left; cursor: pointer; }
+[data-recently-deleted-expand] { display: flex; align-items: center; gap: 3px; width: calc(100% - 16px); padding: 0 3px 0 18px; border: 0; background: transparent; font: var(--text-12) var(--font-ui); text-align: left; cursor: pointer; }
 [data-recently-deleted-expand]:hover { background: var(--fill); }
 [data-recently-deleted-expand][aria-expanded="true"] > svg { rotate: 90deg; }
 .recently-deleted li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin-bottom: 10px; padding: 0 11px 0 60px; }
@@ -68,7 +71,7 @@
 
 .tree-footer { display: flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-top: 1px solid var(--line); }
 
-.inline-chapter-creation { padding: 4px 11px 4px 52px; }
+.inline-chapter-creation { padding: 2px 11px 2px 52px; }
 .inline-chapter-creation [data-create-chapter-error] { font-size: var(--text-12); margin: 4px 0; }
 li[data-chapter-id] { position: relative; }
 
@@ -92,11 +95,11 @@ li[data-chapter-id] { position: relative; }
 /* The arrow of a Volume points down while the Volume is open. */
 [data-volume-expand]:not([aria-expanded="false"]) > svg { rotate: 90deg; }
 
-.volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
+.volume-row { display: flex; align-items: center; padding: 0 3px 0 15px; }
 .volume-row-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
 [data-volume-title] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text-13) var(--font-serif); }
-.tree-panel li[data-chapter-id] { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
-.tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: var(--fill); border-left-color: var(--ink); }
+.tree-panel li[data-chapter-id] { display: flex; align-items: center; flex-wrap: wrap; padding-right: 3px; }
+.tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: var(--fill); }
 
 [data-create-chapter-menu], [data-chapter-menu] { opacity: 0; }
 :is(.volume-row, li[data-chapter-id]):hover :is([data-create-chapter-menu], [data-chapter-menu]), :is([data-create-chapter-menu], [data-chapter-menu]):is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
@@ -104,14 +107,14 @@ li[data-chapter-id] { position: relative; }
 /* The fill of a hovered row and of a row with an open menu is on the whole row, with its ⋯. */
 .tree-panel :is(li[data-chapter-id]:hover, li[data-chapter-id][data-menu-open], .volume-row:has(> [data-menu-open])) { background: var(--fill); }
 .tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
-.tree-panel [data-rename-chapter] { padding-left: 50px; }
+.tree-panel [data-rename-chapter] { padding-left: 44px; }
 /* The text of a title field is in line with the titles of its rows. */
 .tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume], [data-create-chapter]) input { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid var(--faint); border-radius: var(--radius-6); outline: 0; background: var(--surface); color: var(--ink); font: var(--text-13) var(--font-serif); }
 /* The arrow of the Volume is directly before its field. */
 .tree-panel [data-rename-volume] { margin-left: -5px; }
 .tree-panel [data-rename-volume] input { padding-left: 4px; }
 .tree-panel [data-rename] input { padding-left: 3px; }
-.inline-volume-creation { padding: 4px 11px 4px 32px; }
+.inline-volume-creation { padding: 2px 11px 2px 32px; }
 .tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: var(--text-12); }
 /* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
 .tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }

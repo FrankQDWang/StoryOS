@@ -197,7 +197,7 @@ it("cuts a long Chapter title on one line at a window of 1000 px, shows it in fu
       expect({ height: row(CHAPTER_B).getBoundingClientRect().height, cut: title.scrollWidth > title.clientWidth,
         ellipsis: getComputedStyle(title).textOverflow, hover: title.title, more: more(CHAPTER_B),
         volume: volume.title === volume.textContent && volume.title !== "" })
-        .toEqual({ height: 40, cut: true, ellipsis: "ellipsis", hover: long, more: more(CHAPTER), volume: true });
+        .toEqual({ height: 36, cut: true, ellipsis: "ellipsis", hover: long, more: more(CHAPTER), volume: true });
     } finally {
       await page.viewport(1440, 900);
     }
