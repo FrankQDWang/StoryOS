@@ -192,7 +192,7 @@ export function ManuscriptTree({
         ] }]} /> : null}
     </>, plusSlot)}
     <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
-      <ul ref={list} className="tree-list soft-edge" onPointerDown={drag.onPointerDown} onClickCapture={drag.onClickCapture}>
+      <ul ref={list} className="tree-list soft-edge" onPointerDown={drag.onPointerDown}>
         {tree.volumes.map((volume, volumeIndex) => {
           const expanded = !closed.has(volume.volume_id) || dragged?.opened.includes(volume.volume_id) === true;
           return (

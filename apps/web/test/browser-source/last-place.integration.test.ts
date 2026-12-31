@@ -117,27 +117,6 @@ it("shows the last place at the click, before the Server answers the switch", as
   expect([early, seen(page)]).toEqual([{ ...left, inText: true }, scrolled]);
 });
 
-it("keeps the view at the open of a Chapter during a drag in the tree", async () => {
-  const page = await start();
-  await writesAt(page);
-  await opens(page, CHAPTER_B, "Chapter B");
-  page.server.hold(SWITCH);
-  await userEvent.click(row(page, CHAPTER));
-  await expect.poll(() => page.shown().title).toBe("Chapter A");
-  await frames(3);
-  const early = view(page);
-  await applyTrustedInput({ operation: "pointer_down", selector: `button[data-chapter-title][data-chapter-id="${CHAPTER_C}"]` });
-  onTestFinished(async () => { await applyTrustedInput({ operation: "pointer_up" }); });
-  const { left, top } = row(page, CHAPTER_B).getBoundingClientRect();
-  await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 20, y: top + 4 });
-  expect(document.querySelector(".chapter-drag-card")).not.toBeNull();
-  page.server.release(SWITCH);
-  await page.opened("Chapter A");
-  await frames(3);
-  expect([panel().scrollTop > 0, view(page), document.querySelector(".chapter-drag-card") !== null]).toEqual([true, early, true]);
-  await userEvent.keyboard("{Escape}");
-});
-
 const COPIES = {
   "a copy and no open suggestion": { copy: true, takes: true },
   "a copy and an open suggestion": { copy: true, takes: false },
@@ -331,7 +310,7 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
     .toEqual({ early: [true, true, true], inText: true, candidate: key === "a key" ? "xFirst new." : "First new.", shows: true, sent: 0 });
 });
 
-it("leaves the view of a new Chapter at its open when the author typed more than one screen", async () => {
+it.each(["", " during a drag in the tree"])("leaves the view of a new Chapter at its open%s when the author typed more than one screen", async (drag) => {
   const page = await start((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
   const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
   page.server.hold(CREATE);
@@ -343,10 +322,20 @@ it("leaves the view of a new Chapter at its open when the author typed more than
   await userEvent.keyboard("行{Enter}".repeat(40));
   await frames(3);
   const before = panel().scrollTop;
+  if (drag !== "") {
+    await applyTrustedInput({ operation: "pointer_down", selector: `button[data-chapter-title][data-chapter-id="${CHAPTER_C}"]` });
+    onTestFinished(async () => { await applyTrustedInput({ operation: "pointer_up" }); });
+    const { left, top } = row(page, CHAPTER_B).getBoundingClientRect();
+    await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 20, y: top + 4 });
+  }
   page.server.release(CREATE);
   await page.opened("New");
   await expect.poll(page.saveState, { timeout: 5_000 }).toBe("saved");
   await frames(5);
+  if (drag !== "") {
+    expect([panel().scrollTop, document.querySelector(".chapter-drag-card")?.textContent]).toEqual([before, "Chapter C"]);
+    await userEvent.keyboard("{Escape}");
+  }
   expect([before > 300, panel().scrollTop, inText(page)]).toEqual([true, before, true]);
 });
 

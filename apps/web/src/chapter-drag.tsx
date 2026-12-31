@@ -1,4 +1,4 @@
-import { type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { type DropPlace, dropOf, type Tree } from "./tree-acts.ts";
 import type { ItemAct } from "./tree-item-acts.ts";
@@ -55,8 +55,6 @@ function createChapterDrag(page: () => Page, list: () => HTMLElement | null) {
   let press: { id: number; ends: AbortController; writes: boolean } | undefined;
   let waits: { volumeId: string; timer: ReturnType<typeof setTimeout> } | undefined;
   let frame: number | undefined;
-  // The click of a press that became a drag opens no Chapter.
-  let moved = false;
   const listeners = new Set<() => void>();
   const show = (next: Shown | undefined) => {
     shown = next;
@@ -110,16 +108,9 @@ function createChapterDrag(page: () => Page, list: () => HTMLElement | null) {
     },
     shown: () => shown,
     dragged: () => shown?.dragged,
-    onClickCapture: (event: MouseEvent) => {
-      // A click of the keyboard has no press.
-      if (!moved || event.detail === 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-    },
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
       const { target, button, pointerType, pointerId: id, clientX, clientY } = event;
       if (press !== undefined) return;
-      moved = false;
       const row = target instanceof Element ? target.closest<HTMLElement>("li[data-chapter-id]") : null;
       const title = row?.querySelector<HTMLElement>("[data-chapter-title]");
       if (button !== 0 || pointerType === "touch" || event.metaKey || event.ctrlKey || page().off() || title == null
@@ -134,8 +125,7 @@ function createChapterDrag(page: () => Page, list: () => HTMLElement | null) {
         const { clientX: x, clientY: y } = move;
         if (shown === undefined) {
           if (Math.hypot(x - clientX, y - clientY) < DRAG_DISTANCE) return;
-          moved = true;
-          // The rows get no hover and no other event of the pointer.
+          // The rows get no hover and no click: a release on the own row opens no Chapter.
           list()?.setPointerCapture(id);
           show({ dragged: { chapterId: row!.dataset.chapterId!, opened: [] }, title: title.textContent, x, y });
         }
