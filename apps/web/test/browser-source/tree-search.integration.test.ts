@@ -25,7 +25,7 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
 const field = () => document.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]');
 const outcome = () => document.querySelector<HTMLElement>("[data-search-outcome]");
-const status = () => outcome()?.querySelector("[role=status]")?.textContent;
+const status = () => document.querySelector("[data-search-status]")?.textContent;
 const nav = () => document.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')!;
 /** The heading and the number of matches of each group. */
 const groups = () => [...document.querySelectorAll("[data-search-group]")].map((group) =>
@@ -96,6 +96,25 @@ it("keeps the tree until the first answer, and searches the whole manuscript aft
     spaces: { pauses: 0, tree: false }, typed: { tree: false, queries: [] },
     groups: [["Chapter A本章", 2], ["Chapter B", 1]], named: { role: "presentation", note: colour("var(--muted)"), group: true },
     away: colour("var(--muted)"), tree: true, queries: ["星辰"], unexpected: [] });
+});
+
+it("has its field and its sentences in one box above the list, with one live region from the open to the close", async () => {
+  const workspace = await openWorkspace((server) => { server.search = MATCHES; });
+  workspace.holdPauses();
+  await userEvent.click(document.querySelector("[data-search-toggle]")!);
+  const box = document.querySelector<HTMLElement>(".tree-search-box")!;
+  const region = document.querySelector("[data-search-status]")!;
+  const shown = () => ({ sentence: region.textContent, height: box.offsetHeight, region: box.contains(region) && region.isConnected });
+  const opened = shown();
+  typeSearch(field()!, "星辰");
+  workspace.pause();
+  await expect.poll(status).toBe("2 章，3 处");
+  const found = shown();
+  const below = document.querySelector(".tree-search-place")!.getBoundingClientRect().top >= box.getBoundingClientRect().bottom;
+  typeSearch(field()!, "");
+  // The box with no text has only the field of 40 px and its border.
+  expect({ opened, found, below, empty: shown() }).toEqual({ opened: { sentence: "", height: 42, region: true },
+    found: { sentence: "2 章，3 处", height: 42 + 1 + 10 + 19, region: true }, below: true, empty: { sentence: "", height: 42, region: true } });
 });
 
 it("starts no search during an IME composition, also one that starts during the typing pause, and keeps the search"

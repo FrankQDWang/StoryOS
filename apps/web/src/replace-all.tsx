@@ -103,7 +103,7 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     },
     /** The new words of a match, while the field is open. */
     replacement: (match: Match) => open && !stays(match) ? text : undefined,
-    row: !open || replace === undefined ? null : <div className="tree-top" data-replace-row="">
+    row: !open || replace === undefined ? null : <div className="tree-search-row" data-replace-row="">
       <span className="tree-search-symbol"><ReplaceSymbol /></span>
       <input ref={input} name="manuscript-replacement" aria-label="替换为" placeholder="替换为" maxLength={1024} value={text}
         onChange={(event) => { setText(event.currentTarget.value); }}

@@ -78,7 +78,7 @@ function keptMatch(items: readonly Match[], key: string | undefined): string | u
 }
 
 export interface ManuscriptSearch {
-  /** The search field is in the top row of the tree. */
+  /** The box of the search is in the place of the top row of the tree. */
   open: boolean;
   /** The matches are in the place of the tree. */
   showsMatches: boolean;
@@ -86,9 +86,8 @@ export interface ManuscriptSearch {
   start: () => void;
   /** The search symbol of the top row. The focus goes back to it when the search closes. */
   toggle: RefObject<HTMLButtonElement | null>;
-  field: ReactNode;
-  /** The row of 替换为, below the one of the field. */
-  replaceRow: ReactNode;
+  /** The box: the search field, the field 替换为, the line of the count, and each sentence of the search. */
+  box: ReactNode;
   matches: ReactNode;
 }
 
@@ -263,7 +262,14 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     }
   }, [activeIndex, outcome]);
 
-  const field = open ? <>
+  const sentence = !showsMatches ? ""
+    : outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
+    : outcome.kind === "unavailable" ? "无法搜索稿件。"
+    : items.length === 0 ? `没有找到“${outcome.query}”`
+    // A bounded answer has a part of the matches, so its count is a lower limit, and it counts no Chapters.
+    : outcome.kind === "ready" && outcome.page.completeness === "truncated" ? `至少 ${items.length} 处`
+    : `${groups.length} 章，${items.length} 处`;
+  const box = open ? <div className="tree-search-box"><div className="tree-search-row">
     <span className="tree-search-symbol"><SearchSymbol /></span>
     <input ref={input} name="manuscript-search-query" aria-label="搜索稿件" placeholder="搜索全书" maxLength={1024}
       role="combobox" aria-autocomplete="list" aria-expanded={current}
@@ -302,7 +308,12 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
         }
       }} />
     <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>
-  </> : null;
+  </div>
+    {text.trim() === "" ? null : replacing.row}
+    {/* The live region is in the box also before the first answer. */}
+    <div className="tree-search-count"><p role="status" data-search-status="">{sentence}</p>{showsMatches ? replacing.control : null}</div>
+    {showsMatches ? replacing.note : null}
+  </div> : null;
 
   const matches = !showsMatches ? null : <div className="tree-search-place" onPointerEnter={comesBack}>
     <section ref={scroller} className="tree-search-matches soft-edge"
@@ -312,13 +323,6 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
         "data-search-watermark": outcome.page.projection_watermark,
         "data-search-snapshot-id": outcome.page.source_snapshot.snapshot_id, "data-search-count": String(items.length),
       } : {})}>
-      <div className="tree-search-count"><p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
-        : outcome.kind === "unavailable" ? "无法搜索稿件。"
-        : items.length === 0 ? `没有找到“${outcome.query}”`
-        // A bounded answer has a part of the matches, so its count is a lower limit, and it counts no Chapters.
-        : outcome.kind === "ready" && outcome.page.completeness === "truncated" ? `至少 ${items.length} 处`
-        : `${groups.length} 章，${items.length} 处`}</p>{replacing.control}</div>
-      {replacing.note}
       {rows.length === 0 ? null : <div id={MATCHES_ID} role="listbox" aria-label="搜索结果">
         {groups.map((group) => <div key={group.chapterId} role="group"
           aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>
@@ -339,7 +343,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     {replacing.foot}
   </div>;
 
-  return { open, showsMatches, start, toggle, field, replaceRow: replacing.row, matches };
+  return { open, showsMatches, start, toggle, box, matches };
 }
 
 function MatchRow({ match, query, replacement, index, active, onChoose, onPointer }: {

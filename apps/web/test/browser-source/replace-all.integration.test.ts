@@ -29,7 +29,7 @@ const named = (first = "Base") => (server: Server) => {
   } });
 };
 const rows = () => [...document.querySelectorAll("[data-search-text]")].map((row) => row.textContent);
-const status = () => element("[data-search-outcome] p[role=status]")?.textContent;
+const status = () => element("[data-search-status]")?.textContent;
 const foot = () => element("[data-replace-foot] span")?.textContent;
 const all = () => element<HTMLButtonElement>("[data-replace-all]");
 const field = () => element<HTMLInputElement>('[name="manuscript-replacement"]')!;

@@ -69,7 +69,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   expect(currentHit.getAttribute("data-search-lag")).toBe("0");
   expect(currentHit.getAttribute("data-search-snapshot-id")).toMatch(UUID);
   expect(currentHit.getAttribute("data-search-watermark")).toMatch(/^[1-9][0-9]*$/);
-  expect({ line: currentHit.querySelector("[role=status]")?.textContent,
+  expect({ line: appRoot(frame).querySelector("[data-search-status]")?.textContent,
     group: currentHit.querySelector("[data-search-heading]")?.textContent }).toEqual({ line: "1 章，1 处", group: "Chapter B本章" });
   const currentMatch = currentHit.querySelector("[data-search-match]");
   expect(currentMatch?.getAttribute("data-chapter-id")).toBe(chapterBId);
@@ -78,8 +78,8 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   expect(currentMatch?.getAttribute("data-range-end")).toBe(String(TOKEN_B.length));
 
   // 全部替换 changes the text of the two Chapters, and one ⌘Z, here the row 撤销 of the menu, gives it back.
-  const shared = await search(frame, "Search");
-  expect(shared.querySelector("[role=status]")?.textContent).toBe("2 章，2 处");
+  await search(frame, "Search");
+  expect(appRoot(frame).querySelector("[data-search-status]")?.textContent).toBe("2 章，2 处");
   const at = <Item extends Element>(selector: string) => appRoot(frame).querySelector<Item>(selector);
   const text = () => at(MANUSCRIPT_EDITOR_SELECTOR)?.textContent;
   at<HTMLButtonElement>("[data-replace-open]")?.click();
@@ -114,7 +114,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   const none = await search(frame, "zzz-no-match");
   expect(none.getAttribute("data-search-count")).toBe("0");
   expect(none.getAttribute("data-search-completeness")).toBe("complete");
-  expect(none.querySelector("[role=status]")?.textContent).toBe("没有找到“zzz-no-match”");
+  expect(appRoot(frame).querySelector("[data-search-status]")?.textContent).toBe("没有找到“zzz-no-match”");
   // The cross gives the tree back.
   appRoot(frame).querySelector<HTMLButtonElement>("[data-search-close]")?.click();
   await expect.poll(() => appRoot(frame).querySelector("nav[hidden]") === null
