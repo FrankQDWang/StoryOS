@@ -173,6 +173,9 @@ pub struct CurrentMemoryEntry {
     /// The entry is a character entry with the origin `author_request`: the part of the author of
     /// a character file (ADR 0101).
     pub author_part: bool,
+    /// The text that the author wrote with `updateMemoryEntry` (ADR 0132). The text of a part of
+    /// the background work starts with it.
+    pub author_text: Option<String>,
 }
 
 /// The writer of one version: the request of the author (`write_memory`) or background work (an
@@ -181,6 +184,9 @@ pub struct CurrentMemoryEntry {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MemoryWriter {
     Author,
+    /// The edit of the author on the memory page (ADR 0132). It keeps the class of a character
+    /// entry, and a new name is not the name of another character.
+    AuthorEdit,
     Background,
 }
 
@@ -286,7 +292,7 @@ pub(crate) fn memory_title(title: &str) -> &str {
 
 /// Decides one write of `writer` from `write` and the current entries of the Project, and returns
 /// the version to write or the refusal. The checks are in the order of the refusals of S7-D1a2.
-/// The author cannot change a character entry of the background work (ADR 0101).
+/// `write_memory` cannot change a character entry of the background work (ADR 0101).
 pub fn decide_memory_write(
     writer: MemoryWriter,
     write: &MemoryWrite,
@@ -392,23 +398,41 @@ pub fn decide_memory_write(
     if version.state == MemoryEntryState::Deleted {
         return Ok(version);
     }
-    let author_part =
-        writer == MemoryWriter::Author && version.entry_type == MemoryEntryType::Character;
+    let character = version.entry_type == MemoryEntryType::Character;
+    let author_part = character
+        && match writer {
+            MemoryWriter::Author => true,
+            MemoryWriter::AuthorEdit => named.is_some_and(|entry| entry.author_part),
+            MemoryWriter::Background => false,
+        };
+    let author_edited = character
+        && match writer {
+            MemoryWriter::Author => false,
+            MemoryWriter::AuthorEdit => {
+                named.is_some_and(|entry| entry.author_text.is_some() || entry.text != version.text)
+            }
+            MemoryWriter::Background => named.is_some_and(|entry| entry.author_text.is_some()),
+        };
+    // The two parts of a character have one name, so an edit compares only a new name, and it
+    // compares that name with each part of each other character (ADR 0132).
+    let edit = writer == MemoryWriter::AuthorEdit && character;
+    let new_name = named.is_none_or(|entry| entry.title != version.title);
     let others = entries
         .iter()
         .filter(|entry| entry.number != version.number);
     if (write.action == MemoryWriteAction::Create
         || write.title.is_some()
         || write.entry_type.is_some())
+        && (!edit || new_name)
         && let Some(other) = others.clone().find(|entry| {
             entry.entry_type == version.entry_type
-                && entry.author_part == author_part
+                && (edit || entry.author_part == author_part)
                 && entry.title.trim() == version.title
         })
     {
         return Err(MemoryWriteRefusal::Exists(other.number));
     }
-    // The written version has no flag, and each other line keeps its flag. Above the limit, the
+    // A version of the author has no flag, and each other line keeps its flag. Above the limit, the
     // Index of a Run is an excerpt. The check counts no intent.
     let index: Vec<MemoryIndexEntry> = others
         .map(|entry| MemoryIndexEntry {
@@ -418,6 +442,8 @@ pub fn decide_memory_write(
             description: entry.description.clone(),
             flagged: entry.flagged,
             author_part: entry.author_part,
+            author_edited: entry.entry_type == MemoryEntryType::Character
+                && entry.author_text.is_some(),
             intent: None,
         })
         .chain([MemoryIndexEntry {
@@ -425,8 +451,9 @@ pub fn decide_memory_write(
             entry_type: version.entry_type,
             title: version.title.clone(),
             description: version.description.clone(),
-            flagged: false,
+            flagged: writer == MemoryWriter::Background && named.is_some_and(|entry| entry.flagged),
             author_part,
+            author_edited,
             intent: None,
         }])
         .collect();

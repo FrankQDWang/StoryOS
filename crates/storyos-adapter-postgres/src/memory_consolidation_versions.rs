@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::agent_run_tool_authority::damaged;
 use crate::memory_entries::{
-    LAST_CHANGE, SourceReferences, TIME_FORM, VersionSource, write_memory_version,
+    ENTRY_FACTS, SourceReferences, TIME_FORM, VersionSource, write_memory_version,
 };
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -40,7 +40,8 @@ pub(crate) async fn unused_entries(
             .iter()
             .find(|(_, read_number, _)| *read_number == number);
         let last_read = read.and_then(|(_, _, time)| time.as_deref());
-        storyos_core::memory_entry_unused(pass_entry.origin, last_read, changed_at, &now)
+        !pass_entry.has_author_text()
+            && storyos_core::memory_entry_unused(pass_entry.origin, last_read, changed_at, &now)
     });
     Ok(unused
         .map(|(pass_entry, _)| pass_entry.entry.number)
@@ -125,12 +126,14 @@ pub(crate) async fn pass_entries(
         .query(
             &format!(
                 "SELECT memory_entry_id::text, entry_number::text, version::text, entry_type,
-                        title, description, text, origin, to_char({LAST_CHANGE} AT TIME ZONE 'UTC',
-                        '{TIME_FORM}'), source_references::text, flag_reason IS NOT NULL
+                        title, description, text, origin, to_char(facts.changed_at AT TIME ZONE 'UTC',
+                        '{TIME_FORM}'), source_references::text, facts.flag_reason IS NOT NULL,
+                        facts.author_text, facts.author_named
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                           ORDER BY memory_entry_id, memory_revision DESC) AS latest
+                        {ENTRY_FACTS}
                   WHERE state = 'current'
                   ORDER BY latest.entry_number"
             ),
@@ -155,8 +158,10 @@ pub(crate) async fn pass_entries(
                         text: row.get(6),
                         flagged: row.get(10),
                         author_part: storyos_core::memory_author_part(entry_type, origin),
+                        author_text: row.get(11),
                     },
                     origin,
+                    author_named: row.get(12),
                 },
                 changed_at: row.get(8),
                 sources: serde_json::from_str(row.get(9))?,
@@ -196,7 +201,7 @@ pub(crate) async fn write_admitted(
         version_cause["kind"] = json!("conflict_flag");
     }
     let source = VersionSource {
-        origin: admitted.origin.as_str(),
+        origin: Some(admitted.origin.as_str()),
         cause: version_cause,
         source_references: SourceReferences::Set(Value::from(unique)),
     };
@@ -209,7 +214,7 @@ pub(crate) async fn write_admitted(
     for merged in &admitted.merged {
         let item = stored_of(merged.number).ok_or_else(|| damaged("A merged entry is missing"))?;
         let source = VersionSource {
-            origin: item.entry.origin.as_str(),
+            origin: Some(item.entry.origin.as_str()),
             cause: cause.clone(),
             source_references: SourceReferences::Set(Value::from(item.sources.clone())),
         };

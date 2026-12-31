@@ -24,8 +24,11 @@
     },
     "MemoryEntryInspect": {
       "additionalProperties": false,
-      "description": "The current version of one Memory Entry. The `source` is `null` when the version has no source\nreference that the Host can decode. Only an entry with a conflict flag has `flag`. Only a\ncharacter entry of the background work with a current intent result has `intent`.",
+      "description": "The current version of one Memory Entry. The `source` is `null` when the version has no source\nreference that the Host can decode. Only the part of the author of a character file has\n`author_part` (ADR 0101). Only an entry with a conflict flag has `flag`. Only a\ncharacter entry of the background work with a current intent result has `intent`.",
       "properties": {
+        "author_part": {
+          "type": "boolean"
+        },
         "changed_at": {
           "format": "date-time",
           "type": "string"
@@ -125,7 +128,7 @@
       "type": "object"
     },
     "MemoryEntryOriginInspect": {
-      "description": "What made the current version of an entry. `author_edit`: the last version that changed the title\nor the text is a change of the author with `updateMemoryEntry` (ADR 0132); its stored origin is\n`author_request`.",
+      "description": "What made the current version of an entry. `author_edit`: the entry has a text that the author\nwrote with `updateMemoryEntry` (ADR 0132).",
       "enum": [
         "author_request",
         "author_edit",

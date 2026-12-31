@@ -22,6 +22,7 @@ fn entry(
         description: description.to_owned(),
         flagged: false,
         author_part: false,
+        author_edited: false,
         intent: None,
     }
 }
@@ -222,5 +223,20 @@ fn the_record_keeps_the_pin_and_adds_an_item_only_for_a_pin_with_entries() {
             (Some(5), Vec::new(), 0),
             (None, Vec::new(), 0),
         ]
+    );
+}
+
+/// The line of a character entry whose text the author edited has the field `author_edited`
+/// (ADR 0132).
+#[test]
+fn the_line_of_an_edited_character_entry_has_one_more_field() {
+    let edited = MemoryIndexEntry {
+        author_edited: true,
+        ..entry(3, MemoryEntryType::Character, "林舟", "沉默的船夫。")
+    };
+    assert_eq!(
+        memory_index_text(&[edited]).0,
+        "{\"type\":\"character\"}\n\
+         {\"author_edited\":true,\"description\":\"沉默的船夫。\",\"id\":3,\"title\":\"林舟\"}"
     );
 }

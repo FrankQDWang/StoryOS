@@ -53,6 +53,7 @@ fn results() -> Results {
         text: text.to_owned(),
         flagged: false,
         author_part: false,
+        author_text: None,
     };
     let memory = MemoryEntryRead {
         memory_entry_id: "entry-1".to_owned(),
@@ -63,6 +64,7 @@ fn results() -> Results {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-23T08:00:00.000Z".to_owned(),
         text: "- 十年前落水\n- 从此不上船".to_owned(),
+        author_edited: false,
         flag: None,
         intent: None,
     };

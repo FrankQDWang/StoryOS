@@ -71,20 +71,23 @@ pub(crate) async fn read_memory_index(
         &scope.project_id.as_ref(),
         &memory_revision_text,
     ];
-    let (intents, rows) = tokio::join!(
-        biased;
-        intents(client, scope, memory_revision, reader),
-        client.query(
-            "SELECT entry_number::text, entry_type, title, description, flag_reason IS NOT NULL,
-                    origin, memory_entry_id::text
-               FROM (SELECT DISTINCT ON (memory_entry_id)
-                            memory_entry_id, entry_number, state, entry_type, origin, title,
-                            description, flag_reason
+    let statement = format!(
+        "SELECT entry_number::text, entry_type, title, description,
+                    facts.flag_reason IS NOT NULL, origin, memory_entry_id::text,
+                    entry_type = 'character' AND facts.author_text IS NOT NULL
+               FROM (SELECT DISTINCT ON (memory_entry_id) *
                        FROM storyos.memory_entry_versions
                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                         AND memory_revision <= $3::text::numeric
                       ORDER BY memory_entry_id, memory_revision DESC) AS latest
-              WHERE state = 'current'",
+                    {ENTRY_FACTS}
+              WHERE state = 'current'"
+    );
+    let (intents, rows) = tokio::join!(
+        biased;
+        intents(client, scope, memory_revision, reader),
+        client.query(
+            &statement,
             &entries,
         ),
     );
@@ -100,6 +103,7 @@ pub(crate) async fn read_memory_index(
                 description: row.get(3),
                 flagged: row.get(4),
                 author_part: author_part(entry_type, row.get(5))?,
+                author_edited: row.get(7),
                 intent: intents.remove(row.get::<_, &str>(6)),
             })
         })
@@ -178,6 +182,16 @@ pub(crate) async fn current_memory(
 ) -> Result<(u64, u64, Vec<CurrentMemoryEntry>), Box<dyn std::error::Error + Send + Sync>> {
     let values: [&(dyn tokio_postgres::types::ToSql + Sync); 2] =
         [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
+    let statement = format!(
+        "SELECT memory_entry_id::text, entry_number::text, version::text, entry_type, title,
+                    description, text, facts.flag_reason IS NOT NULL, origin, facts.author_text
+               FROM (SELECT DISTINCT ON (memory_entry_id) *
+                       FROM storyos.memory_entry_versions
+                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                      ORDER BY memory_entry_id, memory_revision DESC) AS latest
+                    {ENTRY_FACTS}
+              WHERE state = 'current'"
+    );
     let (head, rows) = tokio::join!(
         biased;
         client.query_opt(
@@ -187,13 +201,7 @@ pub(crate) async fn current_memory(
             &values,
         ),
         client.query(
-            "SELECT memory_entry_id::text, entry_number::text, version::text, entry_type, title,
-                    description, text, flag_reason IS NOT NULL, origin
-               FROM (SELECT DISTINCT ON (memory_entry_id) *
-                       FROM storyos.memory_entry_versions
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                      ORDER BY memory_entry_id, memory_revision DESC) AS latest
-              WHERE state = 'current'",
+            &statement,
             &values,
         ),
     );
@@ -217,6 +225,7 @@ pub(crate) async fn current_memory(
                 text: row.get(6),
                 flagged: row.get(7),
                 author_part: author_part(entry_type, row.get(8))?,
+                author_text: row.get(9),
             })
         })
         .collect::<Result<_, Box<dyn std::error::Error + Send + Sync>>>()?;
@@ -285,26 +294,33 @@ pub(crate) async fn last_entry_version(
 /// the texts is the order of the times.
 pub(crate) const TIME_FORM: &str = r#"YYYY-MM-DD"T"HH24:MI:SS.MS"Z""#;
 
-/// The time of the last change of the entry of the row `latest` (ADR 0094, ADR 0101): the time of
-/// its last version that is not a flag version and not an intent version.
-macro_rules! last_change {
-    ($column:literal) => {
-        concat!(
-            "(SELECT changed.",
-            $column,
-            "
-       FROM storyos.memory_entry_versions AS changed
-      WHERE (changed.owner_user_id, changed.project_id, changed.memory_entry_id) =
-            (latest.owner_user_id, latest.project_id, latest.memory_entry_id)
-        AND changed.flag_reason IS NULL AND changed.intent IS NULL
-      ORDER BY changed.memory_revision DESC
-      LIMIT 1)"
-        )
-    };
-}
-pub(crate) const LAST_CHANGE: &str = last_change!("recorded_at");
-/// The cause kind of the version that gives `LAST_CHANGE`: a flag version does not change it.
-pub(crate) const LAST_CHANGE_CAUSE: &str = last_change!("cause ->> 'kind'");
+/// The facts of the entry of the row `latest` that more than one version gives. `changed_at`: the
+/// time of the last version that changed the text (ADR 0094, ADR 0101). `author_text`: the text
+/// that the author wrote with `updateMemoryEntry`, until a later `write_memory` changes it, and
+/// `author_named`: that command gave the entry its name (ADR 0132). The flag is the last conflict
+/// flag that no later version of the author ended.
+pub(crate) const ENTRY_FACTS: &str = "CROSS JOIN LATERAL (
+    SELECT (array_agg(entry.recorded_at ORDER BY entry.version DESC) FILTER (
+              WHERE entry.kind NOT IN ('conflict_flag', 'intent_pass', 'author_rename',
+                                       'author_rename_part')))[1] AS changed_at,
+           (array_agg(CASE WHEN entry.kind = 'author_edit' THEN entry.text END
+                      ORDER BY entry.version DESC) FILTER (
+              WHERE entry.kind IN ('author_edit', 'author_request')))[1] AS author_text,
+           COALESCE(bool_or(entry.kind IN ('author_edit', 'author_rename', 'author_rename_part')),
+                    false) AS author_named,
+           (array_agg(entry.flag_reason ORDER BY entry.version DESC) FILTER (
+              WHERE entry.sets_flag))[1] AS flag_reason,
+           (array_agg(entry.flag_source ORDER BY entry.version DESC) FILTER (
+              WHERE entry.sets_flag))[1] AS flag_source,
+           (array_agg(entry.recorded_at ORDER BY entry.version DESC) FILTER (
+              WHERE entry.sets_flag))[1] AS flagged_at
+      FROM (SELECT version.*, COALESCE(version.cause ->> 'kind', '') AS kind,
+                   COALESCE(version.cause ->> 'kind' IN ('conflict_flag', 'author_edit',
+                            'author_request', 'author_rename'), false) AS sets_flag
+              FROM storyos.memory_entry_versions AS version
+             WHERE (version.owner_user_id, version.project_id, version.memory_entry_id) =
+                   (latest.owner_user_id, latest.project_id, latest.memory_entry_id)
+               AND version.version <= latest.version) AS entry) AS facts";
 
 /// The current version of the entry with the number `number` of the Project now for a Run of the
 /// kind `reader`, or `None` when no current entry has the number. A flag version gives its reason
@@ -319,13 +335,15 @@ pub(crate) async fn read_current_entry(
         .query_opt(
             &format!(
                 "SELECT memory_entry_id::text, version::text, entry_type, title, description,
-                        origin, to_char({LAST_CHANGE} AT TIME ZONE 'UTC', $4), text,
-                        flag_reason, flag_source::text
+                        origin, to_char(facts.changed_at AT TIME ZONE 'UTC', $4), text,
+                        facts.flag_reason, facts.flag_source::text,
+                        entry_type = 'character' AND facts.author_text IS NOT NULL
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                             AND entry_number = $3::text::numeric
                           ORDER BY memory_entry_id, memory_revision DESC) AS latest
+                        {ENTRY_FACTS}
                   WHERE state = 'current'"
             ),
             &[
@@ -364,6 +382,7 @@ pub(crate) async fn read_current_entry(
             origin: row.get(5),
             changed_at: row.get(6),
             text: row.get(7),
+            author_edited: row.get(10),
             flag,
             intent,
         })
@@ -460,9 +479,10 @@ pub(crate) enum SourceReferences {
     KeepPrior,
 }
 
-/// The origin, the cause, and the source references of one version.
+/// The origin, the cause, and the source references of one version. With no origin, the version
+/// keeps the origin of the version before.
 pub(crate) struct VersionSource<'a> {
-    pub origin: &'a str,
+    pub origin: Option<&'a str>,
     pub cause: serde_json::Value,
     pub source_references: SourceReferences,
 }
@@ -499,7 +519,13 @@ pub(crate) async fn write_memory_version(
                   memory_revision, state, entry_type, origin, title, description, text, cause,
                   source_references, flag_reason, flag_source)
              SELECT $1::text::uuid, $2::text::uuid, $5::text::uuid, $6::text::numeric,
-                    $7::text::numeric, head.memory_revision, $8, $9, $10, $11, $12, $13,
+                    $7::text::numeric, head.memory_revision, $8, $9,
+                    COALESCE($10, (
+                      SELECT prior.origin FROM storyos.memory_entry_versions AS prior
+                       WHERE (prior.owner_user_id, prior.project_id, prior.memory_entry_id) =
+                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+                         AND prior.version = $7::text::numeric - 1)),
+                    $11, $12, $13,
                     $14::text::jsonb,
                     COALESCE($15::text::jsonb, (
                       SELECT prior.source_references FROM storyos.memory_entry_versions AS prior

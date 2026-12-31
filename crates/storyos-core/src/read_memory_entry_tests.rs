@@ -137,6 +137,7 @@ fn a_read_gives_the_lines_and_the_exact_text_and_a_missing_entry_is_refused() {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "- 十年前落水\n\t- 从此不上船\n".to_owned(),
+        author_edited: false,
         flag: None,
         intent: None,
     };
@@ -173,6 +174,7 @@ fn a_read_of_an_entry_with_an_intent_gives_the_line_intent() {
         origin: "conversation".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "林舟是船夫。".to_owned(),
+        author_edited: false,
         flag,
         intent: Some("我明天一早去渡口。".to_owned()),
     };
@@ -207,6 +209,7 @@ fn an_intent_with_line_breaks_gives_one_line() {
         origin: "conversation".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "林舟是船夫。".to_owned(),
+        author_edited: false,
         flag: None,
         intent: Some("我明天去渡口。 \n\n  看那条船。\r\n还在不在".to_owned()),
     };
@@ -239,6 +242,7 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
         origin: "author_request".to_owned(),
         changed_at: "2026-11-17T08:00:00.000Z".to_owned(),
         text: "桥在渡口上游。".to_owned(),
+        author_edited: false,
         flag: Some(MemoryReadFlag {
             reason: "第三章说桥在下游。".to_owned(),
             source,
@@ -265,5 +269,29 @@ fn a_read_of_a_flagged_entry_gives_the_reason_and_the_source() {
             "a source that is not available now",
         ]
         .map(|source| format!("{head}{source}\n\n桥在渡口上游。"))
+    );
+}
+
+/// ADR 0132: a read of a character entry whose text the author edited has the line `author_edited`
+/// after its origin.
+#[test]
+fn a_read_of_an_edited_character_entry_says_so() {
+    let read = MemoryEntryRead {
+        memory_entry_id: "entry-1".to_owned(),
+        version: 2,
+        entry_type: MemoryEntryType::Character,
+        title: "林舟".to_owned(),
+        description: "他怕水。".to_owned(),
+        origin: "chapter".to_owned(),
+        changed_at: "2026-12-31T08:00:00.000Z".to_owned(),
+        text: "他怕水。".to_owned(),
+        author_edited: true,
+        flag: None,
+        intent: None,
+    };
+    assert_eq!(
+        read.result().text,
+        "type: character\ntitle: 林舟\ndescription: 他怕水。\norigin: chapter\n\
+         author_edited: true\nchanged_at: 2026-12-31T08:00:00.000Z\n\n他怕水。"
     );
 }

@@ -24,8 +24,17 @@ pub struct UpdateMemoryEntry {
     pub text: String,
 }
 
+/// One applied edit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemoryEntryEdit {
+    pub version: MemoryVersionWrite,
+    pub text_changed: bool,
+    /// The identities of the other parts of the character file that get the new name.
+    pub renamed: Vec<String>,
+}
+
 pub type UpdateMemoryEntryResult = TransitionOutcome<
-    MemoryVersionWrite,
+    MemoryEntryEdit,
     UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryConflict,
     UpdateMemoryEntryRefusal,
@@ -46,8 +55,6 @@ pub enum UpdateMemoryEntryConflict {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UpdateMemoryEntryRefusal {
     EntryNotFound,
-    /// The author does not edit a character entry.
-    CharacterEntry,
     /// A refusal of the rules of `write_memory`.
     Write(MemoryWriteRefusal),
 }
@@ -57,7 +64,6 @@ impl UpdateMemoryEntryRefusal {
     pub fn label(self) -> &'static str {
         match self {
             Self::EntryNotFound => "memory_entry_not_found",
-            Self::CharacterEntry => "memory_entry_character",
             Self::Write(refusal) => refusal.label(),
         }
     }
@@ -70,16 +76,14 @@ reason_codes!(UpdateMemoryEntryConflict {
 });
 
 /// Classify one change. The applied outcome is the next version of the entry with the new title
-/// and text and no conflict flag. When the text changes, the description is the start of the new
+/// and text and no conflict flag. A new name of a character is also the name of the other part of
+/// its file. When the text changes, the description is the start of the new
 /// text: each run of white space becomes one space, and the description stops at its limit. When
 /// only the title changes, the description stays.
 pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResult {
     let Some(last) = &command.last else {
         return TransitionOutcome::Refused(UpdateMemoryEntryRefusal::EntryNotFound);
     };
-    if last.entry_type == MemoryEntryType::Character {
-        return TransitionOutcome::Refused(UpdateMemoryEntryRefusal::CharacterEntry);
-    }
     if last.state == MemoryEntryState::Deleted {
         return TransitionOutcome::Conflicted(UpdateMemoryEntryConflict::EntryDeleted);
     }
@@ -107,7 +111,7 @@ pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResu
     // The room of the Memory Index is the last rule of `write_memory`, so a change that keeps each
     // value is `unchanged` also when the Index is above its limit.
     match decide_memory_write(
-        MemoryWriter::Author,
+        MemoryWriter::AuthorEdit,
         &write,
         &command.entries,
         command.next_entry_number,
@@ -115,7 +119,20 @@ pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResu
         Ok(_) | Err(MemoryWriteRefusal::IndexFull) if unchanged => {
             TransitionOutcome::NoEffect(UpdateMemoryEntryNoEffect::Unchanged)
         }
-        Ok(version) => TransitionOutcome::Applied(version),
+        Ok(version) => TransitionOutcome::Applied(MemoryEntryEdit {
+            renamed: (command.entries.iter())
+                .filter(|other| {
+                    entry.entry_type == MemoryEntryType::Character
+                        && other.entry_type == entry.entry_type
+                        && other.number != entry.number
+                        && other.title == entry.title
+                        && version.title != entry.title
+                })
+                .map(|other| other.memory_entry_id.clone())
+                .collect(),
+            version,
+            text_changed,
+        }),
         Err(refusal) => TransitionOutcome::Refused(UpdateMemoryEntryRefusal::Write(refusal)),
     }
 }

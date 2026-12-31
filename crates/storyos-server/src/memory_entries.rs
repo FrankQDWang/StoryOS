@@ -39,6 +39,7 @@ pub(super) async fn list_memory_entries(
                 description: entry.description,
                 text: entry.text,
                 origin: origin(entry.origin),
+                author_part: entry.author_part,
                 source: entry.source.map(source),
                 changed_at: entry.changed_at,
                 flag: entry.flag.map(|flag| contracts::MemoryEntryFlagInspect {

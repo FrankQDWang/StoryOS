@@ -52,8 +52,7 @@ pub struct MemoryEntryIntentItem {
 }
 
 /// The origin of an entry as the memory page shows it: the stored origin, or a change of the author
-/// when the last version that is not a flag version and not an intent version came from
-/// `updateMemoryEntry` (ADR 0132).
+/// when the entry has a text that the author wrote with `updateMemoryEntry` (ADR 0132).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MemoryEntryListOrigin {
     AuthorRequest,
@@ -87,6 +86,8 @@ pub struct MemoryEntryListItem {
     pub description: String,
     pub text: String,
     pub origin: MemoryEntryListOrigin,
+    /// The entry is the part of the author of a character file (ADR 0101).
+    pub author_part: bool,
     /// `None` when the version has no source reference that decodes.
     pub source: Option<MemoryEntrySourceItem>,
     /// RFC 3339 in UTC with milliseconds.

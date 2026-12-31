@@ -215,6 +215,16 @@ pub(crate) fn arguments(operations: &[MemoryOperationCandidate]) -> Value {
 pub struct PassMemoryEntry {
     pub entry: CurrentMemoryEntry,
     pub origin: MemoryEntryOrigin,
+    /// The author gave the entry its name with `updateMemoryEntry`, so a pass keeps the name.
+    pub author_named: bool,
+}
+
+impl PassMemoryEntry {
+    /// Whether the entry has a text of the author, so a conflict with it is a flag: an entry of
+    /// the author, or a part of the background work that the author edited (ADR 0132).
+    pub fn has_author_text(&self) -> bool {
+        self.origin == MemoryEntryOrigin::AuthorRequest || self.entry.author_text.is_some()
+    }
 }
 
 /// Why the Host refused one operation. A refused operation does not stop the other operations.

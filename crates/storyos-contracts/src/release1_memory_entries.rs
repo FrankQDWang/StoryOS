@@ -111,9 +111,8 @@ pub enum MemoryEntryTypeInspect {
     Other,
 }
 
-/// What made the current version of an entry. `author_edit`: the last version that changed the title
-/// or the text is a change of the author with `updateMemoryEntry` (ADR 0132); its stored origin is
-/// `author_request`.
+/// What made the current version of an entry. `author_edit`: the entry has a text that the author
+/// wrote with `updateMemoryEntry` (ADR 0132).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryEntryOriginInspect {
@@ -187,7 +186,8 @@ pub struct MemoryEntryIntentInspect {
 }
 
 /// The current version of one Memory Entry. The `source` is `null` when the version has no source
-/// reference that the Host can decode. Only an entry with a conflict flag has `flag`. Only a
+/// reference that the Host can decode. Only the part of the author of a character file has
+/// `author_part` (ADR 0101). Only an entry with a conflict flag has `flag`. Only a
 /// character entry of the background work with a current intent result has `intent`.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -200,6 +200,10 @@ pub struct MemoryEntryInspect {
     pub description: String,
     pub text: String,
     pub origin: MemoryEntryOriginInspect,
+    // The field can be absent, and then the entry is not a part of the author.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub author_part: bool,
     #[schemars(required)]
     pub source: Option<MemoryEntrySourceInspect>,
     pub changed_at: String,
@@ -317,8 +321,6 @@ pub enum UpdateMemoryEntryNoEffectReason {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateMemoryEntryRefusalCode {
-    /// The entry is a character entry, which the author does not edit.
-    MemoryEntryCharacter,
     /// The title is not one line that is not empty, or the text is empty.
     MemoryEntryInvalid,
     /// The title or the text is above its limit.

@@ -528,7 +528,7 @@ pub use update_chapter::{
     UpdateChapterNoEffect, UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
 pub use update_memory_entry::{
-    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    MemoryEntryEdit, UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
 };
 pub use update_plan::{

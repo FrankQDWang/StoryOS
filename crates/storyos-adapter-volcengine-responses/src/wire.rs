@@ -249,6 +249,14 @@ one time for one entry in one Conversation, and continue the task of the author 
 reply. After the answer, call write_memory: a change when the entry is wrong, a delete when the \
 author wants it, or a change with the same text when the author says that the entry is correct.";
 
+/// The paragraph of the current mapping between the paragraphs of the intent and of the conflict
+/// (ADR 0132): a character entry whose text the author edited is right.
+pub(crate) const AUTHOR_EDITED_INSTRUCTION: &str = "\
+A line of a character with \"author_edited\": true in the section Memory index has a text that the \
+author wrote or corrected. When that entry and the other entry of the character do not agree, follow \
+the entry with \"author_edited\": true. When it also has \"conflict_flag\": true, tell the author the \
+conflict, and say that the author can correct the entry in the project settings.";
+
 /// The paragraph of the current mapping that directly follows the paragraph of the Memory Index
 /// and its read and search sentences (ADR 0101): the intent of a character.
 pub(crate) const INTENT_INSTRUCTION: &str = "\
@@ -449,7 +457,7 @@ pub(crate) fn create_body(
                 }
             }
             format!(
-                "{instructions}\n\n{paragraph}\n\n{INTENT_INSTRUCTION}\n\n{CONFLICT_FLAG_INSTRUCTION}"
+                "{instructions}\n\n{paragraph}\n\n{INTENT_INSTRUCTION}\n\n{AUTHOR_EDITED_INSTRUCTION}\n\n{CONFLICT_FLAG_INSTRUCTION}"
             )
         }
         false => instructions,

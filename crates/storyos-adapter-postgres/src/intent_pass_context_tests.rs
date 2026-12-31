@@ -1,12 +1,12 @@
 //! The current intent of a character in the Runs of the Project (ADR 0101): the Memory
 //! Index and the reads of a Run of the author, the Index and the reads of a capture, the end of a
 //! result, the items of each kind of Run, and the search. The leads of these tests are `71`, `72`,
-//! and `73`. Each test completes each Run that it queued.
+//! `73`, and `9ed` to `9ef`. Each test completes each Run that it queued.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 
-use super::tests::{change, character, consolidate, run_intent};
+use super::tests::{change, character, consolidate, file, run_intent};
 use crate::shared_tests::agent_run_finish_rule::{calls, complete};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
@@ -15,6 +15,8 @@ use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_capture::{project, run_capture, start};
 use crate::shared_tests::memory_capture_loop::{record, script};
 use crate::shared_tests::memory_conflict_flag_show::{run, write};
+use crate::shared_tests::memory_consolidation_conflict::entry_id;
+use crate::update_memory_entry::tests::update as update_entry;
 
 /// The intent of the fake reply of an intent pass, and its question.
 const INTENT: &str = "我明天一早去渡口，看看那条船还在不在。";
@@ -357,4 +359,54 @@ async fn no_run_gets_the_question_and_only_a_run_of_the_author_gets_the_intent()
             vec![json!(NO_MATCH); 2],
         )
     );
+}
+
+/// ADR 0132: an edit of a part of the character on the memory page, and a new name, keep the
+/// intent until the next pass, which reads the new text and the new name. The Index and a read of a
+/// new Run say that the author edited the part.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_edit_on_the_page_keeps_the_intent_until_a_new_pass() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, source) = project(&store, &admin, "9ee").await;
+    let project = (&scope, chapter_id.as_str());
+    let create = [character("林舟", "林舟是船夫。")];
+    consolidate(&store, &admin, &scope, &source, &create).await;
+    run_intent(&store, &admin, &scope).await;
+    let id = entry_id(&admin, &scope, 1).await;
+    let edited = update_entry(&store, &scope, 0x9ed8, (&id, 2), ("林舟", "他怕水。")).await;
+    let read = "SCRIPT:read_memory_entry 1";
+    let after_edit = run(&store, &admin, project, "9ef", read).await;
+    let second = run_intent(&store, &admin, &scope).await;
+    let renamed = update_entry(&store, &scope, 0x9edc, (&id, 4), ("林渡", "他怕水。")).await;
+    let after_name = run(&store, &admin, project, "73e", "Help.").await;
+    let third = run_intent(&store, &admin, &scope).await;
+    let after_pass = run(&store, &admin, project, "73f", "Help.").await;
+
+    assert!(edited.is_ok() && renamed.is_ok());
+    assert_eq!(
+        [
+            intent_of_entry_1(&admin, &after_edit).await,
+            intent_of_entry_1(&admin, &after_name).await,
+            intent_of_entry_1(&admin, &after_pass).await,
+        ],
+        [json!(INTENT), json!(INTENT), json!(INTENT)]
+    );
+    assert_eq!(
+        [file(&admin, &second).await, file(&admin, &third).await],
+        [
+            json!("{\"name\":\"林舟\"}\n\nFrom the manuscript:\n他怕水。"),
+            json!("{\"name\":\"林渡\"}\n\nFrom the manuscript:\n他怕水。"),
+        ]
+    );
+    let index = indexes(&admin, &after_edit).await;
+    let result = results_of(&admin, &after_edit, "read_memory_entry").await;
+    assert!(
+        index[0]
+            .as_str()
+            .unwrap()
+            .contains("\"author_edited\":true")
+    );
+    assert!(timeless(&result[0]).contains("origin: conversation\nauthor_edited: true\n"));
 }

@@ -1,5 +1,5 @@
 use super::{
-    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    MemoryEntryEdit, UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryRefusal, update_memory_entry,
 };
 use crate::{
@@ -23,6 +23,7 @@ fn entry(number: u64) -> CurrentMemoryEntry {
         text: "旧的正文。".to_owned(),
         flagged: true,
         author_part: false,
+        author_text: None,
     }
 }
 
@@ -66,7 +67,7 @@ fn change(
         ..update(2, MemoryEntryState::Current, MemoryEntryType::Foreshadowing)
     };
     match update_memory_entry(&command) {
-        TransitionOutcome::Applied(version) => {
+        TransitionOutcome::Applied(MemoryEntryEdit { version, .. }) => {
             TransitionOutcome::Applied((version.title, version.description, version.text))
         }
         TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
@@ -75,14 +76,13 @@ fn change(
     }
 }
 
-/// A character entry is refused before each other check, and a deleted entry conflicts as deleted
-/// with each expected version. The store tests have each other row.
+/// A deleted entry conflicts as deleted with each expected version. The store tests have each other
+/// row.
 #[test]
 fn the_checks_of_the_outcome_table_come_in_order() {
     let (current, deleted) = (MemoryEntryState::Current, MemoryEntryState::Deleted);
     let other = MemoryEntryType::Foreshadowing;
     let outcomes = [
-        update(3, deleted, MemoryEntryType::Character),
         update(3, deleted, other),
         update(3, current, other),
         UpdateMemoryEntry {
@@ -95,7 +95,6 @@ fn the_checks_of_the_outcome_table_come_in_order() {
     assert_eq!(
         outcomes,
         [
-            TransitionOutcome::Refused(UpdateMemoryEntryRefusal::CharacterEntry),
             TransitionOutcome::Conflicted(UpdateMemoryEntryConflict::EntryDeleted),
             TransitionOutcome::Conflicted(UpdateMemoryEntryConflict::EntryChanged),
             TransitionOutcome::Refused(UpdateMemoryEntryRefusal::EntryNotFound),
@@ -154,6 +153,106 @@ fn the_description_is_the_start_of_the_new_text_as_one_line() {
         [
             "钥匙在井底。 阿青 知道。".to_owned(),
             "长".repeat(MEMORY_DESCRIPTION_MAX_CHARS),
+        ]
+    );
+}
+
+/// The entries of the character tests: the two parts of 林舟, the part of the background work of
+/// 老周, and the part of the author of 苏晚.
+fn character_entries() -> Vec<CurrentMemoryEntry> {
+    [
+        (1, "林舟", true),
+        (2, "林舟", false),
+        (3, "老周", false),
+        (4, "苏晚", true),
+    ]
+    .map(|(number, title, author_part)| CurrentMemoryEntry {
+        entry_type: MemoryEntryType::Character,
+        title: title.to_owned(),
+        author_part,
+        ..entry(number)
+    })
+    .to_vec()
+}
+
+/// The outcome of an edit of the character entry `number`: the title, the text, whether the text
+/// changed, and the entries that get the new name.
+fn edit_character(
+    number: u64,
+    title: &str,
+    text: &str,
+) -> Result<(String, String, bool, Vec<String>), String> {
+    let entries = character_entries();
+    let named = entries.iter().find(|entry| entry.number == number).unwrap();
+    let command = UpdateMemoryEntry {
+        last: Some(LastMemoryVersion {
+            memory_entry_id: named.memory_entry_id.clone(),
+            number,
+            version: 2,
+            state: MemoryEntryState::Current,
+            entry_type: MemoryEntryType::Character,
+            title: named.title.clone(),
+            description: named.description.clone(),
+        }),
+        entries: entries.clone(),
+        next_entry_number: 5,
+        expected_version: 2,
+        title: title.to_owned(),
+        text: text.to_owned(),
+    };
+    match update_memory_entry(&command) {
+        TransitionOutcome::Applied(edit) => Ok((
+            edit.version.title,
+            edit.version.text,
+            edit.text_changed,
+            edit.renamed,
+        )),
+        TransitionOutcome::NoEffect(_) => Err("unchanged".to_owned()),
+        TransitionOutcome::Conflicted(_) => Err("conflicted".to_owned()),
+        TransitionOutcome::Refused(refusal) => Err(refusal.label().to_owned()),
+    }
+}
+
+/// ADR 0132: the author edits each part of a character file. An edit of a text changes no other
+/// part. A new name goes to the other part of the file, and it is not the name of another
+/// character in the part of the author or of the background work.
+#[test]
+fn an_edit_of_a_character_changes_its_part_and_a_new_name_goes_to_each_part() {
+    let long = "字".repeat(4001);
+    let applied = |title: &str, text: &str, text_changed: bool, renamed: &[&str]| {
+        let renamed = renamed.iter().map(|id| (*id).to_owned()).collect();
+        Ok((title.to_owned(), text.to_owned(), text_changed, renamed))
+    };
+    let refused = |label: &str| Err(label.to_owned());
+
+    assert_eq!(
+        [
+            edit_character(1, "林舟", "新的正文。"),
+            edit_character(2, "林舟", "新的正文。"),
+            edit_character(3, "老周", &long[..3 * 4000]),
+            edit_character(1, " 林渡 ", "旧的正文。"),
+            edit_character(1, "林渡", "新的正文。"),
+            edit_character(3, "周伯", "旧的正文。"),
+            edit_character(1, "老周", "旧的正文。"),
+            edit_character(3, "苏晚", "新的正文。"),
+            edit_character(1, "林舟", "旧的正文。"),
+            edit_character(1, " ", "旧的正文。"),
+            edit_character(1, "林舟", " "),
+            edit_character(1, "林舟", &long),
+        ],
+        [
+            applied("林舟", "新的正文。", true, &[]),
+            applied("林舟", "新的正文。", true, &[]),
+            applied("老周", &long[..3 * 4000], true, &[]),
+            applied("林渡", "旧的正文。", false, &["entry-2"]),
+            applied("林渡", "新的正文。", true, &["entry-2"]),
+            applied("周伯", "旧的正文。", false, &[]),
+            refused("memory_entry_exists"),
+            refused("memory_entry_exists"),
+            refused("unchanged"),
+            refused("memory_entry_invalid"),
+            refused("memory_entry_invalid"),
+            refused("memory_entry_too_long"),
         ]
     );
 }

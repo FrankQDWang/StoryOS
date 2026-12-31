@@ -165,3 +165,20 @@ fn a_result_is_current_again_when_the_parts_are_again_the_parts_that_the_pass_re
         [Some(2), None, Some(2)]
     );
 }
+
+/// ADR 0132: an edit of the author on the memory page ends no result, in each part and also after
+/// a result that names the edit. A later change of the part ends it.
+#[test]
+fn an_edit_of_the_author_on_the_page_keeps_the_result() {
+    let edit = |id, number, revision| version(id, number, revision, MemoryVersionKind::AuthorEdit);
+    let (mut entry, mut author) = parts();
+    entry.push(edit(MANUSCRIPT, 3, 4));
+    author.push(edit(AUTHOR, 2, 5));
+    entry.push(intent(4, 6, Some(2)));
+    author.push(edit(AUTHOR, 3, 7));
+    author.push(change(AUTHOR, 4, 8));
+    assert_eq!(
+        [3, 4, 5, 6, 7, 8].map(|revision| result(&entry, &author, revision)),
+        [Some(2), Some(2), Some(2), Some(4), Some(4), None]
+    );
+}

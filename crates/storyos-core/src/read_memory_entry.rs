@@ -78,6 +78,8 @@ pub struct MemoryEntryRead {
     /// The time of the write of the version, in UTC, in the form of RFC 3339.
     pub changed_at: String,
     pub text: String,
+    /// The author edited the text of the character entry on the memory page (ADR 0132).
+    pub author_edited: bool,
     /// The conflict flag of the version, when it is a flag version (ADR 0094).
     pub flag: Option<MemoryReadFlag>,
     /// The text of the current intent of the character, when the entry is the part of the
@@ -162,8 +164,12 @@ impl MemoryEntryRead {
                 flag.source.line()
             )
         });
+        let edited = match self.author_edited {
+            true => "\nauthor_edited: true",
+            false => "",
+        };
         crate::host_tool_result(&format!(
-            "type: {}\ntitle: {}\ndescription: {}\norigin: {}\nchanged_at: {}{intent}{flag}\n\n{}",
+            "type: {}\ntitle: {}\ndescription: {}\norigin: {}{edited}\nchanged_at: {}{intent}{flag}\n\n{}",
             self.entry_type.as_str(),
             self.title,
             self.description,

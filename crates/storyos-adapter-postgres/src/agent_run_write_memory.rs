@@ -47,7 +47,7 @@ pub(crate) async fn execute(
                 .get::<_, Option<String>>(0)
                 .ok_or_else(|| damaged("A Memory write needs the Conversation of its Run"))?;
             let source = VersionSource {
-                origin: "author_request",
+                origin: Some("author_request"),
                 cause: json!({ "kind": "author_request" }),
                 source_references: SourceReferences::Set(json!([{
                     "kind": "conversation",

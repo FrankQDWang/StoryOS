@@ -19,7 +19,7 @@ use storyos_core::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
-use crate::memory_entries::{LAST_CHANGE, LAST_CHANGE_CAUSE, TIME_FORM};
+use crate::memory_entries::{ENTRY_FACTS, TIME_FORM};
 
 /// The rows of the current entries, the Conversations of the Project, the title of each live
 /// Chapter, and the current intent results by entry, or `None` when the Project is not visible.
@@ -106,20 +106,20 @@ impl PostgresProjectReader {
                     }),
                     None => None,
                 };
+                let entry_type = MemoryEntryType::parse(row.get(3))
+                    .ok_or_else(|| damaged("A Memory Entry type is invalid"))?;
+                let origin = MemoryEntryOrigin::parse(row.get(7))
+                    .ok_or_else(|| damaged("A Memory Entry origin is invalid"))?;
                 Ok(MemoryEntryListItem {
                     memory_entry_id: row.get(0),
                     number: counter(row.get(1))?,
                     version: counter(row.get(2))?,
-                    entry_type: MemoryEntryType::parse(row.get(3))
-                        .ok_or_else(|| damaged("A Memory Entry type is invalid"))?,
+                    entry_type,
                     title: row.get(4),
                     description: row.get(5),
                     text: row.get(6),
-                    origin: MemoryEntryListOrigin::new(
-                        MemoryEntryOrigin::parse(row.get(7))
-                            .ok_or_else(|| damaged("A Memory Entry origin is invalid"))?,
-                        row.get(13),
-                    ),
+                    origin: MemoryEntryListOrigin::new(origin, row.get(13)),
+                    author_part: storyos_core::memory_author_part(entry_type, origin),
                     source: source(row.get(8)),
                     changed_at: row.get(9),
                     flag,
@@ -156,14 +156,15 @@ async fn read_facts(
             &format!(
                 "SELECT memory_entry_id::text, entry_number::text, version::text, entry_type,
                         title, description, text, origin, (source_references -> 0)::text,
-                        to_char({LAST_CHANGE} AT TIME ZONE 'UTC', '{TIME_FORM}'),
-                        flag_reason, flag_source::text,
-                        to_char(recorded_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
-                        {LAST_CHANGE_CAUSE} IS NOT DISTINCT FROM 'author_edit'
+                        to_char(facts.changed_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
+                        facts.flag_reason, facts.flag_source::text,
+                        to_char(facts.flagged_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
+                        facts.author_text IS NOT NULL
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                           ORDER BY memory_entry_id, memory_revision DESC) AS latest
+                        {ENTRY_FACTS}
                   WHERE state = 'current'"
             ),
             &values,
@@ -219,13 +220,15 @@ pub(crate) const INTENT: usize = 10;
 const QUESTIONS: usize = 11;
 const CHAPTER: usize = 12;
 const RECORDED_AT: usize = 13;
+const AUTHOR_EDIT: usize = 14;
 
 /// Each version of the entries of the Project.
 const VERSIONS: &str =
     "SELECT memory_entry_id::text, version::text, memory_revision::text, state, entry_type,
         origin = 'author_request', title, flag_reason IS NOT NULL, intent_author_entry_id::text,
         intent_author_version::text, intent, intent_questions::text, intent_chapter_id::text,
-        to_char(recorded_at AT TIME ZONE 'UTC', $3)
+        to_char(recorded_at AT TIME ZONE 'UTC', $3),
+        COALESCE(cause ->> 'kind' IN ('author_edit', 'author_rename', 'author_rename_part'), false)
    FROM storyos.memory_entry_versions
   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid";
 
@@ -273,6 +276,7 @@ pub(crate) async fn intents_at(
                     author: row.get::<_, Option<&str>>(8).zip(named),
                 },
                 (None, true) => MemoryVersionKind::Flag,
+                (None, false) if row.get(AUTHOR_EDIT) => MemoryVersionKind::AuthorEdit,
                 (None, false) => MemoryVersionKind::Change,
             };
             MemoryVersionFacts {
