@@ -9,6 +9,7 @@
   display: grid;
   grid-template-rows: var(--assistant-header-height) minmax(0, 1fr) auto;
   height: 100%;
+  timeline-scope: --top-line;
 }
 
 .assistant-body[hidden] { display: none; }
@@ -19,7 +20,6 @@
   align-items: center;
   gap: 2px;
   padding: 0 40px 0 29px;
-  border-bottom: 1px solid var(--line);
   font-family: var(--font-serif);
 }
 
@@ -53,6 +53,7 @@
    padding here, and the cover of the plan below (64 + 22). */
 .assistant-conversation {
   min-height: 0;
+  scroll-timeline: --top-line block;
   overflow: auto;
   overscroll-behavior: contain;
   margin-bottom: -22px;

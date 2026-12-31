@@ -7,3 +7,7 @@
 /* The fade at the bottom of the list shows over each row, also over a Volume row that stays at the top. */
 .soft-edge.export-list::after { z-index: 2; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
 @keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }
+
+/* The line below the top row of the tree and of the assistant: it shows while content is scrolled away below the row. */
+:is(.tree-top, .agent-header) { border-bottom: 1px solid transparent; animation: top-line linear both; animation-timeline: --top-line; animation-range: 0 1px; }
+@keyframes top-line { to { border-bottom-color: var(--line); } }

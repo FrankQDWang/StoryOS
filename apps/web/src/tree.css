@@ -4,7 +4,7 @@
   border-right: 1px solid var(--line);
 }
 
-.tree-body { display: flex; flex-direction: column; height: 100%; }
+.tree-body { display: flex; flex-direction: column; height: 100%; timeline-scope: --top-line; }
 .tree-body[hidden] { display: none; }
 
 .tree-panel nav[aria-label="稿件目录"] {
@@ -76,7 +76,7 @@
 li[data-chapter-id] { position: relative; }
 
 /* The top row: the Project title with its menu, then the search symbol and the plus symbol. */
-.tree-top { flex: none; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 40px; padding: 0 9px 0 36px; border-bottom: 1px solid var(--line); }
+.tree-top { flex: none; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 40px; padding: 0 9px 0 36px; }
 .tree-top[hidden] { display: none; }
 .tree-top-plus { display: contents; }
 .project-heading { flex: 1; min-width: 0; display: flex; align-items: center; }
@@ -122,7 +122,7 @@ li[data-chapter-id] { position: relative; }
 .tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: var(--text-12); }
 
 /* 8 px stay free above the foot of the tree. */
-.tree-panel nav > ul { overflow: auto; min-height: 0; margin-bottom: 8px; padding-top: 18px; scrollbar-width: thin; scrollbar-gutter: stable; }
+.tree-panel nav > ul { scroll-timeline: --soft-edge block, --top-line block; overflow: auto; min-height: 0; margin-bottom: 8px; padding-top: 18px; scrollbar-width: thin; scrollbar-gutter: stable; }
 .tree-panel nav > ul > li { margin-bottom: 10px; }
 
 /* The search: its box, in the form of the composer, takes the place of the top row beside the button of the column. */
