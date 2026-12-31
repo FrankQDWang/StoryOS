@@ -32,9 +32,9 @@ The page has six looks. The first four are day looks, and the last two are night
 | | `--tree-panel` | `#f4f3ef` | `#eae4d7` | `#e7ebe6` | `#f0f1f4` | `#151412` | `#10141a` | The tree |
 | | `--assistant-panel` | `#f4f3ef` | `#eae4d7` | `#e7ebe6` | `#f0f1f4` | `#151412` | `#10141a` | The writing assistant |
 | | `--surface` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#242220` | `#1d242e` | Menu, card, composer |
-| | `--fill` | `#eae8e3` | `#dfd8c8` | `#dce2db` | `#e4e6eb` | `#2b2926` | `#232b36` | Hover, selected row, candidate, author message, field and button of a card |
-| | `--fill-strong` | `#dbd9d4` | `#d2cbbc` | `#ced4cd` | `#d4d6da` | `#353330` | `#2d3540` | Hover of a filled button |
-| | `--pressed` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#3e3c38` | `#363e4a` | The pressed button of a choice |
+| | `--fill` | `#eae8e3` | `#dfd8c8` | `#dce2db` | `#e4e6eb` | `#302e2c` | `#29303a` | Hover, selected row, candidate, author message, field and button of a card |
+| | `--fill-strong` | `#dbd9d4` | `#d2cbbc` | `#ced4cd` | `#d4d6da` | `#393734` | `#323943` | Hover of a filled button |
+| | `--pressed` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#434039` | `#3c444f` | The pressed button of a choice |
 | Mark | `--mark` | `#ede0c5` | `#e7d7b8` | `#e6dbc0` | `#ecdfc7` | `#574827` | `#534830` | Search match, landing mark |
 | | `--selection` | `#dadee1` | `#e6d1c6` | `#d1d9d3` | `#dadee1` | `#463b2e` | `#2f3c4a` | Selected text in the manuscript, the pair of a change mark |
 | Accent | `--accent` | `#3e5c76` | `#a84632` | `#4b6b5b` | `#2f4858` | `#c59b6d` | `#7a9ec2` | The send button, the main button of the export card, the ink of the drop, and the ink of a dot, and nothing else |
