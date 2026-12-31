@@ -8,6 +8,8 @@
 .soft-edge.export-list::after { z-index: 2; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
 @keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }
 
-/* The line below the top row of the tree and of the assistant: it shows while content is scrolled away below the row. */
-:is(.tree-top, .agent-header) { border-bottom: 1px solid transparent; animation: top-line linear both; animation-timeline: --top-line; animation-range: 0 1px; }
-@keyframes top-line { to { border-bottom-color: var(--line); } }
+/* The line below the top row of the tree and of the assistant: it shows while content is scrolled away below the row. The
+   opacity changes and not the colour, because Chrome keeps the colour of a keyframe when the page goes to dark. */
+:is(.tree-top, .agent-header) { position: relative; border-bottom: 1px solid transparent; }
+:is(.tree-top, .agent-header)::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--line); opacity: 0; animation: top-line linear both; animation-timeline: --top-line; animation-range: 0 1px; }
+@keyframes top-line { to { opacity: 1; } }
