@@ -26,7 +26,7 @@ const A = "A:Volume A@1 [a1:One@1 a2:Two@2 a3:Three@3]";
 const B = "B:Volume B@2 []";
 /** The request without the Project and the tree revision. */
 const requestOf = (act: AuthorAct) => {
-  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act);
+  const { projectId, expectedTreeRevision, ...request } = kindOf(act).request(TREE, act, "");
   expect([projectId, expectedTreeRevision]).toEqual([TREE.project_scope.project_id, "7"]);
   return request;
 };

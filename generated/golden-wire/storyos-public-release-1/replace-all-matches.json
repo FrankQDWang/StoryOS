@@ -1,0 +1,67 @@
+{
+  "author_command_admission_id": "018f0000-0000-7001-8000-000000000c22",
+  "command_id": "018f0000-0000-7001-8000-000000000c21",
+  "correlation_id": "018f0000-0000-7001-8000-000000000c20",
+  "effect": {
+    "author_action_sequence": "4",
+    "kept_block_ids": [
+      "018f0000-0000-7001-8000-000000000c31"
+    ],
+    "kind": "authoritative_applied",
+    "project_activity_position": "7",
+    "replaced_count": "3"
+  },
+  "project": {
+    "open": {
+      "current_chapter_id": "018f0000-0000-7001-8000-000000000003",
+      "kind": "current_chapter"
+    },
+    "project_id": "018f0000-0000-7001-8000-000000000002",
+    "title": "Project A"
+  },
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "018f0000-0000-7001-8000-000000000002"
+  },
+  "receipt": {
+    "artifact_lifecycle_event_refs": [],
+    "author_action_sequence": "4",
+    "author_command_admission_id": "018f0000-0000-7001-8000-000000000c22",
+    "authoritative_commit_ids": [
+      "018f0000-0000-7001-8000-000000000c41",
+      "018f0000-0000-7001-8000-000000000c42"
+    ],
+    "authoritative_revision_ids": [
+      "018f0000-0000-7001-8000-000000000c51",
+      "018f0000-0000-7001-8000-000000000c52"
+    ],
+    "command_digest": {
+      "algorithm": "sha256",
+      "profile": "storyos.command.replaceAllMatches.jcs.v1",
+      "value_hex_lowercase": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "command_kind": "replaceAllMatches",
+    "condition_refs": [],
+    "created_at": "2026-12-31T12:00:00.000Z",
+    "draft_artifact_refs": [],
+    "expected_heads": [],
+    "idempotency_key": "018f0000-0000-7001-8000-000000000c24",
+    "prior_heads": [
+      "018f0000-0000-7001-8000-000000000004",
+      "018f0000-0000-7001-8000-000000000c62"
+    ],
+    "producer_cause": "author_command_admission",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "018f0000-0000-7001-8000-000000000002"
+    },
+    "proposal_revision_ids": [],
+    "receipt_id": "018f0000-0000-7001-8000-000000000c23",
+    "result": "authoritative_applied",
+    "resulting_heads": [
+      "018f0000-0000-7001-8000-000000000c51",
+      "018f0000-0000-7001-8000-000000000c52"
+    ]
+  },
+  "schema_id": "storyos.command.replace-all-matches.response.v1"
+}

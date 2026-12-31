@@ -1,5 +1,4 @@
 import { beforeEach, expect, it } from "vitest";
-import { PIN_TOP } from "../../src/question-pin.tsx";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
@@ -279,7 +278,7 @@ it("keeps the view at a Steering Input with a label whose bubble showed before t
   const place = document.querySelector("[data-steering-input]")!.getBoundingClientRect().top
     - view().getBoundingClientRect().top;
 
-  expect({ place: Math.round(place), bottom: atBottom() }).toEqual({ place: PIN_TOP, bottom: false });
+  expect({ place: Math.round(place), bottom: atBottom() }).toEqual({ place: 10, bottom: false });
 });
 
 // #2502: a done web search step of an open group opens to one chip for each search result: the site (the host with no

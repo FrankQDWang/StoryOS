@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use storyos_application::{EditorSessionId, ProjectCommandError, ProjectScope};
 use storyos_core::AuthorUndoFrontierKind;
 
@@ -8,6 +10,7 @@ use crate::command_sequence::unavailable;
 use crate::open_author_action::OpenAuthorAction;
 use crate::put_back::put_back_revision;
 use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
+use crate::replace_all_matches::{ObservedReplacement, load_replacement};
 use crate::statement_cache::Client;
 use crate::structural_authority_settlement::{ObservedStructureFrontier, StructureCompensation};
 use crate::undo_compensation::{CompensationAdapter, UndoDisposition, UndoRequest};
@@ -20,6 +23,7 @@ pub(crate) enum ObservedFrontier {
     Proposal(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     Rejection(ObservedRejection),
+    Replacement(ObservedReplacement),
     Barrier { sequence: u64 },
 }
 
@@ -57,6 +61,9 @@ pub(crate) async fn load_observed_frontier(
         UndoDisposition::Rejection => RejectionCompensation::load(client, command, (), sequence)
             .await?
             .map(ObservedFrontier::Rejection),
+        UndoDisposition::Replacement => load_replacement(client, command, sequence)
+            .await?
+            .map(ObservedFrontier::Replacement),
         // The walk of the open actions passes over each switch of the Chapter.
         UndoDisposition::CurrentChapter | UndoDisposition::Barrier => None,
     };
@@ -72,6 +79,7 @@ impl ObservedFrontier {
             Self::Proposal(frontier) => frontier.sequence,
             Self::AuthorWithdrawal(frontier) => frontier.sequence,
             Self::Rejection(frontier) => frontier.sequence,
+            Self::Replacement(frontier) => frontier.sequence,
             Self::Barrier { sequence } => *sequence,
         }
     }
@@ -86,6 +94,7 @@ impl ObservedFrontier {
                 AuthorWithdrawalCompensation::frontier_kind(frontier)
             }
             Self::Rejection(frontier) => RejectionCompensation::frontier_kind(frontier),
+            Self::Replacement(frontier) => frontier.frontier_kind(),
             Self::Barrier { .. } => AuthorUndoFrontierKind::Barrier,
         }
     }
@@ -99,29 +108,30 @@ impl ObservedFrontier {
             | Self::Proposal(_)
             | Self::AuthorWithdrawal(_)
             | Self::Rejection(_)
+            | Self::Replacement(_)
             | Self::Barrier { .. } => None,
         }
     }
 }
 
-/// The lineage Revision of the Head of the Chapter that the Author Action at `sequence` changed (ADR
-/// 0067). A Compensation Revision restores the prior Revision of its source Forward Commit, so the
+/// The lineage Revision of the Head of each Chapter that the Author Action at `sequence` changed (ADR
+/// 0067), by the identity of the Chapter. The Receipt of an action names its commits, one for each
+/// changed Chapter. A Compensation Revision restores the prior Revision of its source Forward Commit, so the
 /// walk goes to that prior Revision and continues. The walk stops at a Revision that a Forward action
 /// or the Chapter creation wrote.
-pub(crate) async fn head_lineage_revision(
+pub(crate) async fn head_lineage_revisions(
     client: &Client,
     command: &UndoRequest,
     sequence: u64,
-) -> Result<Option<String>, ProjectCommandError> {
-    let row = client
-        .query_opt(
+) -> Result<HashMap<String, String>, ProjectCommandError> {
+    let rows = client
+        .query(
             "WITH RECURSIVE lineage(chapter_id, revision_id, depth) AS (
                  SELECT head.manuscript_object_id, head.current_revision_id, 0
                    FROM storyos.author_action_entries AS action
                    JOIN storyos.authoritative_commits AS changed
-                     ON (changed.owner_user_id, changed.project_id,
-                         changed.authoritative_commit_id) =
-                        (action.owner_user_id, action.project_id, action.authoritative_commit_id)
+                     ON (changed.owner_user_id, changed.project_id, changed.receipt_id) =
+                        (action.owner_user_id, action.project_id, action.receipt_id)
                    JOIN storyos.authoritative_heads AS head
                      ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
                         (changed.owner_user_id, changed.project_id, changed.manuscript_object_id)
@@ -138,8 +148,8 @@ pub(crate) async fn head_lineage_revision(
                     AND commit.resulting_revision_id = lineage.revision_id
                    JOIN storyos.author_action_entries AS compensation
                      ON (compensation.owner_user_id, compensation.project_id,
-                         compensation.authoritative_commit_id) =
-                        (commit.owner_user_id, commit.project_id, commit.authoritative_commit_id)
+                         compensation.receipt_id) =
+                        (commit.owner_user_id, commit.project_id, commit.receipt_id)
                     AND compensation.disposition = 'compensation'
                    JOIN storyos.author_action_entries AS source
                      ON (source.owner_user_id, source.project_id, source.author_action_sequence) =
@@ -147,14 +157,14 @@ pub(crate) async fn head_lineage_revision(
                          compensation.compensated_source_sequence)
                    JOIN storyos.authoritative_commits AS source_commit
                      ON (source_commit.owner_user_id, source_commit.project_id,
-                         source_commit.authoritative_commit_id) =
-                        (source.owner_user_id, source.project_id, source.authoritative_commit_id)
-                    AND source_commit.manuscript_object_id = commit.manuscript_object_id
+                         source_commit.receipt_id, source_commit.manuscript_object_id) =
+                        (source.owner_user_id, source.project_id, source.receipt_id,
+                         commit.manuscript_object_id)
              ) CYCLE revision_id SET looped USING path
-             SELECT revision_id::text FROM lineage
-              WHERE NOT looped
-              ORDER BY depth DESC
-              LIMIT 1",
+             SELECT DISTINCT ON (chapter_id) chapter_id::text, revision_id::text
+               FROM lineage
+              WHERE NOT looped AND revision_id IS NOT NULL
+              ORDER BY chapter_id, depth DESC",
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
@@ -163,7 +173,9 @@ pub(crate) async fn head_lineage_revision(
         )
         .await
         .map_err(unavailable)?;
-    Ok(row.and_then(|row| row.get(/*idx*/ 0)))
+    Ok((rows.iter())
+        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+        .collect())
 }
 
 /// Whether the Revision that the Author Action at `sequence` edited or withdrew is a Proposal Head

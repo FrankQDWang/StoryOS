@@ -38,7 +38,9 @@ author manipulation uses the existing author-command and Core paths. An
 Agent-, Tool-, MCP-, extension-, bulk-, cross-location-, or otherwise
 not-fully-previsible prose change remains an editable Core Proposal and
 requires the author's explicit Acceptance before it changes Authoritative
-State. Rejection is a complete non-destructive author decision and leaves
+State. Replace All Matches is the one exception
+([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)).
+Rejection is a complete non-destructive author decision and leaves
 Authoritative State unchanged.
 
 StoryOS has one general, Project-scoped Agent Loop. Stage-specific behavior
@@ -324,7 +326,7 @@ initialization through export, not merely prove one write path.
 | S2-REQ-003 | Create, rename, reorder, remove, and navigate volumes and chapters without losing pending editor work. An admitted author command can make another eligible Chapter current; install its authorized base and preserve unsettled input in the same Editor Session. Write in more than one Chapter and reopen the Project at its authoritative current Chapter with truthful save state. Presentation selection alone is not the current-Chapter transition. | Web Editor Session, Protocol, Core, and PostgreSQL owners |
 | S2-REQ-004 | Directly write and revise supported manuscript blocks with typing, paste, cut, selection replacement, split, join, move, retype, keyboard navigation, clipboard, undo, and Chinese and English IME behavior. | Web Editor Session, Admission, Core, Artifact, and Protocol owners |
 | S2-REQ-005 | Keep the durable saving, saved, and needs-attention states on the status line, with the shown text of section 5.1 of the synchronization semantics (no text for saved; 保存中 only when the state stays `saving` for 5 s with no applied save); preserve input through network delay, acknowledgement/Event ordering, reload, Web Client crash, Server restart, Project Activity replay-floor resynchronization, and two tabs that write. In an isolated verification environment, also exercise the applicable Recovery Copy/PITR restore path, validate the runtime roles and forced RLS, rebuild disposable projections from canonical facts, apply the applicable lifecycle ranges and gaps, and expose ordinary reads or execution only after Recovery Visibility Proof succeeds. | Web Editor Session, Protocol, Core, PostgreSQL, and retention owners |
-| S2-REQ-006 | Search the full manuscript with bounded results and directly replace one visible match. A broader, multi-match, or cross-location change reaches the existing Core classification and returns the approved typed refusal with zero direct authority effect. Stage 2 does not add the full Proposal experience or a second direct-write path. | Protocol, Web Editor Session, Core/Proposal, and search projection owners |
+| S2-REQ-006 | Search the full manuscript with bounded results and directly replace one visible match, or each match of the manuscript with one command that one Author Undo takes back ([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)). Another broader, multi-match, or cross-location change reaches the existing Core classification and returns the approved typed refusal with zero direct authority effect. Stage 2 does not add the full Proposal experience or a second direct-write path. | Protocol, Web Editor Session, Core/Proposal, and search projection owners |
 | S2-REQ-007 | Show basic word, character, chapter, and manuscript progress statistics and export a deterministic, human-readable manuscript in volume/chapter order with explicit representation of unavailable content. Produce the versioned Project Export Archive only through its existing owner contracts. | Protocol, Web Editor Session, PostgreSQL, retention, and Artifact owners |
 | S2-REQ-008 | Sustain a long writing session with responsive local input, repeated chapter switches, reload, controlled upgrade, and the measured cold-open, search, journal, Snapshot, replay, storage, and restore envelope adopted by the relevant owner. | Web Editor Session, PostgreSQL, retention, protocol, and measurement owners |
 | S2-REQ-009 | Adopt Tiptap and ProseMirror in the production Protected Web Client through a StoryOS-owned adapter, with an exact dependency graph and production adoption decision. Deliver the approved fixed three-column workspace: manuscript tree, central editor, and collapsible adjacent Agent area. Keep the quiet visual direction, stable Block identity, versioned coordinates, and reconstructible projection boundary. Unavailable AI cannot prevent writing. | Web Editor Session and Core owners, consuming the approved workspace design and editor-mechanics evidence |
@@ -353,7 +355,7 @@ add:
   multi-author editing; or
 - controlled-cloud deployment as an implementation stage.
 
-The existing Core Proposal boundary still applies when a manual command is
+The existing Core Proposal boundary still applies when an Author Edit is
 bulk, cross-location, or otherwise not fully previsible. AI being disabled
 does not authorize a second direct-write path. Stage 2 proves the typed
 refusal already required by its approved parent specification; Stage 3 owns
@@ -397,8 +399,9 @@ does not create it.
    edits, with the text that the first tab did not save (ADR 0166). Write in a
    second browser too. A save on an earlier base gets `stale_authoritative_head` and writes no text.
 8. Search the full manuscript, replace one visible match
-   directly, and verify that a selected multi-match or cross-location change
-   returns the approved inspectable refusal without direct authority.
+   directly, and verify that an Author Edit with a multi-match or cross-location
+   change returns the approved inspectable refusal without direct authority.
+   Replace each match, and take the act back with one Author Undo.
 9. Navigate among chapters, inspect word, character, chapter, and manuscript
    statistics, and continue writing after repeated chapter switches.
 10. Exercise the replay-floor boundary through the existing typed Snapshot/resync

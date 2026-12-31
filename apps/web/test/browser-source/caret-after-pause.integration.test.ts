@@ -42,8 +42,9 @@ const searches = async (request: string, prepare: (server: Page["server"]) => vo
   shortLimits();
   await click("[data-search-toggle]");
   await userEvent.keyboard("江上");
-  await expect.poll(() => { page.pause(); return document.querySelector("[data-search-match]"); }).not.toBeNull();
+  await expect.poll(() => { page.pause(); return document.querySelector("[data-search-each]"); }).not.toBeNull();
   page.server.hold(request);
+  await click("[data-search-each]");
   await click("[data-search-match]");
   await held(page, request);
   await inMiddle(page);

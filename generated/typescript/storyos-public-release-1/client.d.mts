@@ -113,7 +113,7 @@ export type MemoryIntentChapterInspect = { chapter_id: string, title: string | n
 
 export type MemoryEntryIntentInspect = { text: string, questions: Array<string>, chapter: MemoryIntentChapterInspect | null, recorded_at: string, };
 
-export type MemoryEntryInspect = { memory_entry_id: string, entry_number: string, version: string, entry_type: MemoryEntryTypeInspect, title: string, description: string, text: string, origin: MemoryEntryOriginInspect, source: MemoryEntrySourceInspect | null, changed_at: string, flag?: MemoryEntryFlagInspect, intent?: MemoryEntryIntentInspect, };
+export type MemoryEntryInspect = { memory_entry_id: string, entry_number: string, version: string, entry_type: MemoryEntryTypeInspect, title: string, description: string, text: string, origin: MemoryEntryOriginInspect, author_part?: boolean, source: MemoryEntrySourceInspect | null, changed_at: string, flag?: MemoryEntryFlagInspect, intent?: MemoryEntryIntentInspect, };
 
 export type ListMemoryEntriesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, entries: Array<MemoryEntryInspect>, };
 
@@ -137,7 +137,7 @@ export type UpdateMemoryEntryNoEffectReason = "unchanged";
 
 export type UpdateMemoryEntryConflictReason = "entry_changed" | "entry_deleted";
 
-export type UpdateMemoryEntryRefusalCode = "memory_entry_character" | "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
+export type UpdateMemoryEntryRefusalCode = "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
 
 export type UpdateMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: UpdateMemoryEntryConflictReason, };
 
@@ -253,6 +253,18 @@ export type RestoreManuscriptObjectEffect = { "kind": "authoritative_applied", m
 
 export type RestoreManuscriptObjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: RestoreManuscriptObjectEffect, };
 
+export type ReplaceAllMatchesInput = { editor_session_id: string, text: string, replacement: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type ReplaceAllMatchesRequest = { command_schema: string, replace_all_matches_input: ReplaceAllMatchesInput, };
+
+export type ReplaceAllMatchesNoEffectReason = "no_match_replaced";
+
+export type ReplaceAllMatchesRefusalReason = "chapter_too_large";
+
+export type ReplaceAllMatchesEffect = { "kind": "authoritative_applied", replaced_count: string, kept_block_ids: Array<string>, author_action_sequence: string, project_activity_position: string, } | { "kind": "no_effect", reason: ReplaceAllMatchesNoEffectReason, kept_block_ids: Array<string>, } | { "kind": "refused", reason: ReplaceAllMatchesRefusalReason, chapter_id: string, };
+
+export type ReplaceAllMatchesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: ReplaceAllMatchesEffect, editor_session_state?: EditorSessionState | null, };
+
 export type SetCurrentChapterInput = { chapter_id: string, expected_current_chapter_id: string, expected_target_revision_id: string, editor_session_id: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type SetCurrentChapterRequest = { command_schema: string, set_current_chapter_input: SetCurrentChapterInput, };
@@ -277,7 +289,7 @@ export type AuthorEditProposalTarget = { proposal_id: string, operation_id: stri
 
 export type ApplyAuthorEditRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, editor_session_id: string, chapter_id: string, expected_authoritative_revision_id: string, expected_proposal_head_revision_ids: Array<string>, proposal_target?: AuthorEditProposalTarget | null, target_refs: Array<string>, observed_ownership_partition: string, editor_contract_revision: string, undo_group_id: string, compensated_source_sequence?: string | null, completed_intent_record_id: string, local_intent_sequence: string, author_edit_units: Array<AuthorEditUnit>, };
 
-export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "restoreManuscriptObject" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
+export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "restoreManuscriptObject" | "replaceAllMatches" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
 
 export type DomainReceiptProducerCause = "author_command_admission";
 
@@ -707,7 +719,7 @@ export type ManuscriptSearchSelection = "current_chapter" | "manuscript";
 
 export type SearchManuscriptRequest = { schema_id: string, selection: ManuscriptSearchSelection, query_text: string, required_watermark: string | null, };
 
-export type ManuscriptSearchMatch = { chapter_id: string, manuscript_block_id: string, start: string, end: string, before_text: string, before_truncated: boolean, after_text: string, after_truncated: boolean, };
+export type ManuscriptSearchMatch = { chapter_id: string, manuscript_block_id: string, start: string, end: string, before_text: string, before_truncated: boolean, after_text: string, after_truncated: boolean, open_suggestion: boolean, };
 
 export type ManuscriptSearchCompleteness = "complete" | "truncated";
 
@@ -741,6 +753,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly updateChapter: { readonly method: "PATCH"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}"; readonly requestSchema: "storyos.command.update-chapter.request.v1" };
   readonly deleteChapter: { readonly method: "DELETE"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}"; readonly requestSchema: "storyos.command.delete-chapter.request.v1" };
   readonly restoreManuscriptObject: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations"; readonly requestSchema: "storyos.command.restore-manuscript-object.request.v1" };
+  readonly replaceAllMatches: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/replacements"; readonly requestSchema: "storyos.command.replace-all-matches.request.v1" };
   readonly setCurrentChapter: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/current-chapter"; readonly requestSchema: "storyos.command.set-current-chapter.request.v1" };
   readonly applyAuthorEdit: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edits"; readonly requestSchema: "storyos.command.apply-author-edit.request.v2" };
   readonly acceptProposal: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances"; readonly requestSchema: "storyos.command.accept-proposal.request.v1" };
@@ -819,6 +832,8 @@ export declare function digestDeleteChapter(request: DeleteChapterRequest, crypt
 export declare function deleteChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string; request: DeleteChapterRequest; idempotencyKey: string }): Promise<DeleteChapterResponse>;
 export declare function digestRestoreManuscriptObject(request: RestoreManuscriptObjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function restoreManuscriptObject(options: StoryOSQueryOptions & { projectId: string; manuscriptObjectId: string; request: RestoreManuscriptObjectRequest; idempotencyKey: string }): Promise<RestoreManuscriptObjectResponse>;
+export declare function digestReplaceAllMatches(request: ReplaceAllMatchesRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function replaceAllMatches(options: StoryOSQueryOptions & { projectId: string; request: ReplaceAllMatchesRequest; idempotencyKey: string }): Promise<ReplaceAllMatchesResponse>;
 export declare function digestSetCurrentChapter(request: SetCurrentChapterRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function setCurrentChapter(options: StoryOSQueryOptions & { projectId: string; request: SetCurrentChapterRequest; idempotencyKey: string }): Promise<SetCurrentChapterResponse>;
 export declare function digestApplyAuthorEdit(request: ApplyAuthorEditRequest, cryptoImpl?: Crypto): Promise<DigestValue>;

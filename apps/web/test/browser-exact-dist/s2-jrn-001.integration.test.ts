@@ -83,7 +83,7 @@ it("runs the AI-disabled production journey without losing Chapter work", {
 
   const searchOutcome = await searchManuscriptFor(appRoot(frame), "Hello", 10_000);
   expect({ outcome: searchOutcome.getAttribute("data-search-outcome"),
-    matches: searchOutcome.querySelectorAll("[data-search-match]").length > 0 })
+    matches: Number(searchOutcome.getAttribute("data-search-count")) > 0 })
     .toEqual({ outcome: "ready", matches: true });
   await expect.poll(() =>
     appRoot(frame).querySelector("[data-statistics-outcome='ready']")?.getAttribute("data-statistics-lag")

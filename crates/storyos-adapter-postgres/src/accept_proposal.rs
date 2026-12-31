@@ -19,11 +19,11 @@ use storyos_core::{
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    ActionDisposition, Admission, AppliedVariant, AuthoritativeRevision, Classification,
-    Classified, CommandResponse, CommandSpec, CommandWrite, EditorAdmission, LockedProject,
-    ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
-    RevisionMembers, RevisionWrite, ZeroReceipt, ZeroRowsWrite, one_row, settle_project_command,
-    unavailable,
+    ActionDisposition, Admission, AppliedVariant, AuthoritativeRevision, ChapterWrite,
+    Classification, Classified, CommandResponse, CommandSpec, CommandWrite, EditorAdmission,
+    LockedProject, ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect,
+    RevisionBase, RevisionMembers, RevisionWrite, ZeroReceipt, ZeroRowsWrite, one_row,
+    settle_project_command, unavailable,
 };
 use crate::undo_compensation::ForwardCommand;
 
@@ -228,23 +228,25 @@ impl ProjectCommand for AcceptProposal {
         let resolution = plan.resolution.code();
         let revision = RevisionWrite {
             effect: plan.resolution,
-            chapter_id: plan.chapter_id,
-            prior_revision_id: input.expected_authoritative_revision_id.clone(),
-            payload: plan
-                .chapter
-                .payload
-                .ok_or(ProjectCommandError::BindingConflict)?,
-            members: match plan.chapter.split_blocks {
-                Some(blocks) => RevisionMembers::Blocks(blocks),
-                None => RevisionMembers::CopyFrom {
-                    revision_id: input.expected_authoritative_revision_id.clone(),
-                    count: plan.member_count,
+            chapter: ChapterWrite {
+                chapter_id: plan.chapter_id,
+                prior_revision_id: input.expected_authoritative_revision_id.clone(),
+                payload: plan
+                    .chapter
+                    .payload
+                    .ok_or(ProjectCommandError::BindingConflict)?,
+                members: match plan.chapter.split_blocks {
+                    Some(blocks) => RevisionMembers::Blocks(blocks),
+                    None => RevisionMembers::CopyFrom {
+                        revision_id: input.expected_authoritative_revision_id.clone(),
+                        count: plan.member_count,
+                    },
                 },
+                capture_due_at: plan.capture_due_at,
             },
             disposition: ActionDisposition::Forward,
             editor_session_id: input.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::WhenOnPrior,
-            capture_due_at: plan.capture_due_at,
             reports_session: true,
         };
         Ok(CommandWrite::with_rows(

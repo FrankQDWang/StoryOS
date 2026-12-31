@@ -455,9 +455,11 @@ response schema ID. The OpenAPI document has the parameters, the request
 schema, and the status codes. This document owns the meaning: the admission,
 the preconditions, the settlement, and the stable errors.
 
-The only browser author-edit ingress is
+The browser author-edit ingress is
 `POST /api/v1/projects/{project_id}/manuscript/author-edits`
-(`applyAuthorEdit`). Core classifies the entire command. A single visible
+(`applyAuthorEdit`). `replaceAllMatches` is the one other command that changes
+the text of the author directly
+([ADR 0169](../adr/0169-let-the-author-replace-each-match-of-the-manuscript-at-once.md)). Core classifies the entire command. A single visible
 replacement may settle as a direct typed author outcome; a selected
 multi-match or cross-location replacement remains the same ingress and is
 classified into a Core Proposal. The Web Client never chooses an
@@ -2054,8 +2056,10 @@ version that the page showed, the title, and the text. It settles as
 applied change writes the next version with the origin `author_request`; the
 same title and text give `no_effect` with `unchanged`, a stale version gives
 `conflicted` with `entry_changed`, and a deleted entry gives `conflicted` with
-`entry_deleted`. The rules of `write_memory` and a character entry refuse the
-command before Admission with no Receipt.
+`entry_deleted`. The rules of `write_memory` refuse the command before Admission
+with no Receipt. A changed character entry keeps its class and its origin, and
+`author_part` of `listMemoryEntries` tells the class. A new name of a character
+also writes a version of its other part, with the same Receipt (ADR 0171).
 
 In a Run of a Project Conversation, the Agent gets the Memory Index and reads
 Memory Entries only through Host Tools (ADR 0094). `search_memory` and

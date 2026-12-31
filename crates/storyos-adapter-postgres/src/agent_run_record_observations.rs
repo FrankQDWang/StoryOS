@@ -4,7 +4,7 @@
 //! transaction that checked the Run Lease fence, so no request follows a settled call.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{MemoryEntryOrigin, ObservationCallSettlement, ObservationCandidate};
+use storyos_core::{ObservationCallSettlement, ObservationCandidate};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 
@@ -19,7 +19,7 @@ pub(crate) async fn execute(
         .await
         .map_err(CompleteAgentRunError::Unavailable)?;
     let author_entries: Vec<u64> = (entries.iter())
-        .filter(|item| item.entry.origin == MemoryEntryOrigin::AuthorRequest)
+        .filter(|item| item.entry.has_author_text())
         .map(|item| item.entry.entry.number)
         .collect();
     let settlement = storyos_core::settle_observation_call(candidates, &author_entries);

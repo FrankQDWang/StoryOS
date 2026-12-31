@@ -48,19 +48,19 @@
 .character-part { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .character-part:first-child { padding-top: 0; }
 .character-part:last-child, .character-part:has(+ .character-intent) { padding-bottom: 0; border-bottom: 0; }
-.character-part-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.character-part-head { min-height: 30px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .character-part-head > :first-child { flex: 1; min-width: 0; }
 .character-part .memory-entry-origin { margin-top: 4px; overflow-wrap: anywhere; }
 .character-part .memory-entry-origin > * { min-width: 0; }
 .character-part-head > .memory-entry-origin { margin-top: 0; }
-.character-part .memory-entry-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 60%; }
-.character-part .memory-entry-actions p { flex-basis: 100%; margin: 0; text-align: right; }
+.character-part .memory-edit { margin-top: 12px; }
 .character-part .memory-entry-text { color: var(--ink-soft); font-size: var(--text-13); line-height: 1.7; }
 /* 记忆 has the layout of 人物 (ADR 0132): the titles below their type names at the left, one entry at the right. */
 [data-settings-panel="memory"]:has(.memory-columns) { overflow: hidden; }
 .memory-section:has(.memory-columns) { display: flex; flex-direction: column; height: 100%; }
 .character-columns.memory-columns { grid-template-columns: 208px minmax(0, 1fr); }
-.memory-list ul { flex: 1 1 auto; margin-top: 0; padding-bottom: 20px; }
+.memory-list ul { flex: 1 1 auto; margin-top: 0; }
+.memory-list li:last-child { margin-bottom: 20px; }
 /* The foot of a list after 删除: 已删除。 or 已删除 N 条。 with 撤销, or 已恢复。 */
 .settings-section .undo-foot { min-height: 30px; margin: auto 0 16px; padding: 10px 0 0 12px; }
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }

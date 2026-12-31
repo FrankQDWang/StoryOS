@@ -277,7 +277,7 @@ async fn add_references(
     .await
     .map_err(unavailable)?;
     let chapters = crate::create_agent_run::context::chapter_list_entries(client, scope).await?;
-    let delete_marks = crate::memory_entries::read_delete_marks(client, scope)
+    let delete_marks = crate::memory_delete_marks::read_delete_marks(client, scope)
         .await
         .map_err(unavailable)?;
     storyos_core::assemble_capture_references(

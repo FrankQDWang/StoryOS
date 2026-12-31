@@ -74,8 +74,10 @@ fn the_input_of_a_pass_has_the_mark_unused_and_the_delete_marks() {
                 text: "文。".to_owned(),
                 flagged: false,
                 author_part: false,
+                author_text: None,
             },
             origin: MemoryEntryOrigin::Chapter,
+            author_named: false,
         };
         (entry, LIMIT.to_owned())
     };

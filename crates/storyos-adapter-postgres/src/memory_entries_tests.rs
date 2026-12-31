@@ -40,6 +40,7 @@ async fn the_runtime_role_cannot_change_a_version_and_each_project_reads_only_it
         description: description.to_owned(),
         flagged: false,
         author_part: entry_type == MemoryEntryType::Character,
+        author_edited: false,
         intent: None,
     };
     let statements = [

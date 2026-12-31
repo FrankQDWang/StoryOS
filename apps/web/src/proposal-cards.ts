@@ -101,3 +101,12 @@ export const cardsOf = (proposals: readonly BlockProposalInspect[], page: CardPa
 export const heldByAcceptance = ({ act, accepted }: Pick<DecisionEntry, "act" | "accepted">): HeldBlock[] =>
   act.cards.filter(({ operationId }) => accepted?.operationIds.includes(operationId) !== false).map((card) => card.removal === true
     ? { blockId: card.blockId, removal: true } : { blockId: card.blockId, text: card.text });
+/** True for a decision whose accepted text the document on `revisionId` does not have. */
+export const isNotInDocument = ({ act, accepted }: Pick<DecisionEntry, "act" | "accepted">, revisionId: string): boolean => act.kind === "accept"
+  && (accepted === undefined || accepted.shownRevisionId === revisionId && accepted.revisionId !== revisionId);
+/** `blocks` with the text of `held`. */
+export const withHeld = (blocks: readonly ManuscriptParagraph[], held: readonly HeldBlock[]): readonly ManuscriptParagraph[] =>
+  held.length === 0 ? blocks : blocks.flatMap((block) => {
+    const own = held.find(({ blockId }) => blockId === block.manuscript_block_id);
+    return own === undefined ? [block] : "removal" in own ? [] : [{ ...block, text: own.text }];
+  });

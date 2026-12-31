@@ -116,6 +116,7 @@ project_command_request!(
     contracts::RestoreManuscriptObjectRequest,
     nested restore_manuscript_object_input
 );
+project_command_request!(contracts::ReplaceAllMatchesRequest, nested replace_all_matches_input);
 project_command_request!(contracts::UpdateProjectRequest, nested update_project_input);
 project_command_request!(contracts::DeleteProjectRequest, nested delete_project_input);
 project_command_request!(contracts::SetCurrentChapterRequest, nested set_current_chapter_input);

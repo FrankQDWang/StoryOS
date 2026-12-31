@@ -7,7 +7,7 @@ use storyos_core::{
     ContextSufficiency, CurrentPassageAssemblyRecord, DeclaredTargetKind, OpenCandidate,
 };
 
-use crate::statement_cache::Client;
+use crate::statement_cache::{Client, GenericClient};
 
 /// Whether `operation` is the open suggestion of its Block. `revision` is the head revision of its
 /// `proposal`. A Proposal keeps its base when the Chapter head moves, so an earlier base does not
@@ -99,6 +99,33 @@ pub(crate) async fn read(
         }
     }
     Ok(reserved)
+}
+
+/// The Blocks of the Project that have an open suggestion. An edit of the author does not change such a
+/// Block (ADR 0125).
+pub(crate) async fn suggested_blocks(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+) -> Result<HashSet<String>, tokio_postgres::Error> {
+    let rows = client
+        .query(
+            "SELECT operation.manuscript_block_id::text
+               FROM storyos.proposal_operations AS operation
+               JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+               JOIN storyos.proposal_revisions AS revision
+                 ON (revision.owner_user_id, revision.project_id, revision.proposal_id,
+                     revision.revision_id) =
+                    (head.owner_user_id, head.project_id, head.proposal_id,
+                     head.current_revision_id)
+              WHERE operation.owner_user_id = $1::text::uuid
+                AND operation.project_id = $2::text::uuid
+                AND operation.reservation_state = 'unresolved'
+                AND operation.resolution = 'pending'
+                AND revision.closure = 'open'",
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await?;
+    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
 }
 
 /// Puts into the requirement of `record` each suggestion of `open` that its request gives the

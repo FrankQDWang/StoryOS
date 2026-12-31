@@ -258,6 +258,7 @@ fn a_due_mark_obeys_the_rate_and_only_a_character_write_needs_one() {
         text: String::new(),
         flagged: false,
         author_part: false,
+        author_text: None,
     };
     let write = |id: Option<&str>, entry_type| crate::MemoryVersionWrite {
         action: crate::MemoryWriteAction::Change,

@@ -16,6 +16,7 @@ mod admission;
 mod admit;
 mod applied_variant;
 mod authoritative_revision;
+mod authoritative_revisions;
 mod chapter_selection;
 mod contention;
 mod idempotency_key;
@@ -36,8 +37,12 @@ pub(crate) use activity_only::{ActivityOnly, ActivitySequences, ActivityWrite};
 pub(crate) use admit::{AdmitCommand, AdmitSpec, admit_project_command};
 pub(crate) use applied_variant::AppliedVariant;
 pub(crate) use authoritative_revision::{
-    ActionDisposition, AuthoritativeRevision, RevisionBase, RevisionMembers, RevisionSequences,
-    RevisionWrite,
+    ActionDisposition, AuthoritativeRevision, ChapterWrite, RevisionBase, RevisionMembers,
+    RevisionSequences, RevisionWrite,
+};
+pub(crate) use authoritative_revisions::{
+    AuthoritativeRevisions, REVISIONS_REPLAY_EFFECT, RevisionsSequences, RevisionsWrite,
+    receipt_commits, replayed_commits, write_revisions,
 };
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;

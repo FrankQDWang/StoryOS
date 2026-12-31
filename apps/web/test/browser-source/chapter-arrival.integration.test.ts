@@ -17,7 +17,7 @@ import {
   JUMP, JUMP_PROPOSAL, RUN, SOURCE_RUN, runEvent, seedRun, suggestFromRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { authorCanSend } from "./send-control.ts";
 
@@ -167,7 +167,7 @@ it.each([
   if (source !== "a search result with no copy") await workspace.copy(CHAPTER_B);
   if (source !== "contents") {
     await searchManuscriptFor(workspace.root, "Beta");
-    await expect.poll(() => workspace.root.querySelector("[data-search-match]")).not.toBeNull();
+    await showMatches(workspace.root);
   }
   const before = workspace.server.requests.length;
   workspace.server.hold(READ_B);

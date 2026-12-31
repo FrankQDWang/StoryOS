@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, JUMP, P, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals, searchMatch, suggestFromRun } from "./chapter-arrival-harness.ts";
 import { ONE, cards, click, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
@@ -248,14 +248,17 @@ it.each(["a click on another Chapter", "a click on a search result"])("keeps the
   if (searches) {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
-    await expect.poll(() => document.querySelector("[data-search-match]")).not.toBeNull();
+    await expect.poll(() => document.querySelector("[data-search-each]")).not.toBeNull();
   }
   workspace.server.refuse.add(UNDO);
   workspace.server.hold(UNDO);
   await click("[data-manuscript-editor]");
   await undo();
   await heldUndo(workspace);
-  await (searches ? click('[data-search-query="Beta"] [data-search-match]') : userEvent.click(workspace.button(CHAPTER_B)));
+  if (searches) {
+    await click('[data-search-query="Beta"] [data-search-each]');
+    await click("[data-search-match]");
+  } else await userEvent.click(workspace.button(CHAPTER_B));
   await frames(5);
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, workspace.shown().alert]).toEqual(["Chapter B!", UNCHANGED]);
@@ -312,8 +315,9 @@ it.each([["the contents", false], ["a search result at the end of an IME composi
   const switches = server.switches.length;
   if (isSearch) {
     await searchManuscriptFor(workspace.root, "Gamma");
+    const [match] = await showMatches(workspace.root);
     workspace.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-    document.querySelector<HTMLElement>("[data-search-match]")!.click();
+    match!.click();
     workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   } else await userEvent.click(workspace.button(CHAPTER_C));
   server.release(UNDO);

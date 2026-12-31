@@ -41,7 +41,6 @@ type Volume = GetManuscriptTreeResponse["volumes"][number];
 
 export function ManuscriptTree({
   plusSlot,
-  hidden = false,
   projectId,
   tree,
   changes,
@@ -57,8 +56,6 @@ export function ManuscriptTree({
 }: {
   /** The place of the plus symbol in the top row (`TreeTop`). */
   plusSlot?: HTMLElement | null;
-  /** The matches of the search are in the place of the tree. The tree keeps its scroll and its closed Volumes. */
-  hidden?: boolean;
   projectId: string;
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
@@ -183,7 +180,7 @@ export function ManuscriptTree({
             onChoose: () => open({ kind: "create-volume" }) },
         ] }]} /> : null}
     </>, plusSlot)}
-    <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
+    <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
       <ul className="tree-list soft-edge">
         {tree.volumes.map((volume, volumeIndex) => {
           const expanded = !closed.has(volume.volume_id);
@@ -262,7 +259,7 @@ export function ManuscriptTree({
           onRestore={(target) => { restore({ item: "chapter", target }, { preventScroll: true }); }} />
       </ul>
     </nav>
-    <LastDelete tree={tree} place={changes.lastDelete} hidden={hidden} onUndo={restore} />
+    <LastDelete tree={tree} place={changes.lastDelete} onUndo={restore} />
     </>
   );
 }

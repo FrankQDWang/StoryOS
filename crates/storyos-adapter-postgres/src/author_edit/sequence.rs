@@ -23,10 +23,10 @@ use super::{ClassifiedAuthorEdit, classify_author_edit};
 use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    ActionDisposition, Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse,
-    CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission, LockedProject,
-    ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
-    RevisionMembers, RevisionWrite, ZeroReceipt,
+    ActionDisposition, Admission, AppliedReceipt, AppliedVariant, ChapterWrite, Classification,
+    CommandResponse, CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission,
+    LockedProject, ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect,
+    RevisionBase, RevisionMembers, RevisionWrite, ZeroReceipt,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
 
@@ -340,16 +340,18 @@ impl ProjectCommand for AuthorEdit<'_> {
                         record,
                         proposal_revision_id: None,
                     },
-                    chapter_id: command.chapter_id.clone(),
-                    prior_revision_id: plan.current_revision_id,
-                    payload,
-                    members,
+                    chapter: ChapterWrite {
+                        chapter_id: command.chapter_id.clone(),
+                        prior_revision_id: plan.current_revision_id,
+                        payload,
+                        members,
+                        capture_due_at: plan
+                            .capture_due_at
+                            .ok_or(ProjectCommandError::BindingConflict)?,
+                    },
                     disposition: plan.disposition,
                     editor_session_id: command.editor_session_id.as_ref().to_owned(),
                     session_base: RevisionBase::Required,
-                    capture_due_at: plan
-                        .capture_due_at
-                        .ok_or(ProjectCommandError::BindingConflict)?,
                     reports_session: true,
                 }))
             }

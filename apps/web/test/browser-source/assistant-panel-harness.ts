@@ -19,17 +19,19 @@ interface PanelHost {
   close(): Promise<void>;
 }
 
-// The page reads the body of a command before it takes the answer (`stoppedFetch`), and the browser needs its own time for it.
+// The page reads the body of a command before it takes the answer (`stoppedFetch`), and the client reads the text of each
+// answer. The browser needs its own time for the two.
 let bodyReads = 0;
-const readBody = Response.prototype.arrayBuffer;
-Response.prototype.arrayBuffer = async function (this: Response) {
+const counted = <T>(read: (this: Response) => Promise<T>) => async function (this: Response) {
   bodyReads += 1;
   try {
-    return await readBody.call(this);
+    return await read.call(this);
   } finally {
     bodyReads -= 1;
   }
 };
+Response.prototype.arrayBuffer = counted(Response.prototype.arrayBuffer);
+Response.prototype.text = counted(Response.prototype.text);
 
 /**
  * Runs the steps of the page until only held answers and timers are left: 40 tasks with no open read of a body. A message

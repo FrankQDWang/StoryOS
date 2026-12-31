@@ -33,7 +33,7 @@ The bounded Context item of a Run that lists each current Memory Entry. A line h
 _Avoid_: Memory navigation summary, whole Memory collection, loaded Memory
 
 **Character File**:
-The Agent Memory of one character: at most two Memory Entries of the type character with the name of the character as their title. The part of the author holds what the author told the assistant to remember about the character and that the character knows. Background work never changes the text of that part. The part of the background work holds the view of the character from the manuscript, and the capture of a Chapter and the consolidation pass keep it current. A Character File is not a structured record of a character ([ADR 0101](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md)).
+The Agent Memory of one character: at most two Memory Entries of the type character with the name of the character as their title. The part of the author holds what the author told the assistant to remember about the character and that the character knows. Background work never changes the text of that part. The part of the background work holds the view of the character from the manuscript, and the capture of a Chapter and the consolidation pass keep it current. A text that the author edited in the settings card is the fixed start of its part: background work writes only after it ([ADR 0171](../adr/0171-keep-the-text-of-the-author-at-the-start-of-an-edited-part-of-a-character-file.md)). A Character File is not a structured record of a character ([ADR 0101](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md)).
 _Avoid_: Character sheet, character record, character card, persona
 
 **Intent Pass**:
@@ -41,7 +41,7 @@ Background work for one character that starts with no request of the author afte
 _Avoid_: Simulation, character agent, dreaming, role play
 
 **Character Intent**:
-What one character wants to do next in the story, as the newest result of an Intent Pass. It is a suggestion that uses only the Character File. It is not a fact of the story, it has no Instruction Authority, and the author decides what the manuscript gets. It is current only while the two parts of the Character File are the parts that the Intent Pass read. Only a Run of the author gets a current Character Intent, and the settings card shows it.
+What one character wants to do next in the story, as the newest result of an Intent Pass. It is a suggestion that uses only the Character File. It is not a fact of the story, it has no Instruction Authority, and the author decides what the manuscript gets. It is current only while the two parts of the Character File are the parts that the Intent Pass read; an edit of the author in the settings card keeps it until the next result. Only a Run of the author gets a current Character Intent, and the settings card shows it.
 _Avoid_: Character plan, plot decision, character goal as a fact
 
 **Conversation Memory Settings**:

@@ -23,7 +23,7 @@ async fn every_failing_step_rolls_back_every_row_and_keeps_the_key_unused() {
         delete_memory_entry: 0xad10, update_memory_entry: 0xae30, reject_proposal_operations: 0x7b30,
         withdraw_proposal: 0x7480, pause_agent_run: 0xb230, cancel_agent_run: 0xd530,
         create_agent_run: call create, steer_agent_run: 0xc730, accept_proposal: 0xa830,
-        restore_manuscript_object: 0x5ee0,
+        restore_manuscript_object: 0x5ee0, replace_all_matches: 0x2c20,
     );
     observed.extend([
         failed_then_settled(&store, &admin, &{
@@ -55,7 +55,7 @@ async fn every_failing_step_rolls_back_every_row_and_keeps_the_key_unused() {
     };
     let mut expected = vec![rolled_back(ReceiptResult::AuthoritativeApplied); 17];
     expected.push(rolled_back(ReceiptResult::NoEffect));
-    expected.extend(vec![rolled_back(ReceiptResult::AuthoritativeApplied); 2]);
+    expected.extend(vec![rolled_back(ReceiptResult::AuthoritativeApplied); 3]);
     expected.push(rolled_back(ReceiptResult::Refused));
     expected.push(rolled_back(ReceiptResult::NoEffect));
     assert_eq!(observed, expected);

@@ -2,7 +2,7 @@
 
 use storyos_application::{
     ActionApplied, ActivityApplied, ChapterSelectionApplied, ProjectCommandSettlement,
-    RevisionApplied, StructureApplied, UndoApplied,
+    RevisionApplied, RevisionsApplied, StructureApplied, UndoApplied,
 };
 use storyos_core::ReasonCode;
 
@@ -57,6 +57,10 @@ impl<E: Send> AppliedRecord for ActivityApplied<E> {
 }
 
 impl<E: Send> AppliedRecord for RevisionApplied<E> {
+    type Effect = E;
+}
+
+impl<E: Send> AppliedRecord for RevisionsApplied<E> {
     type Effect = E;
 }
 

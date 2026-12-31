@@ -4,7 +4,6 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
-import { PIN_TOP } from "../../src/question-pin.tsx";
 import { readRunControl } from "../../src/run-control-intent.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -170,9 +169,9 @@ it.each([
   expect(panel.status()).toBe(null);
   if (collapsed) await panel.expand();
 
-  // With no result, the input is at the bottom, as a sent request is. Else it is at the place of the question at the
-  // top, so its text does not move when the copy takes it, and the button 回到底部 shows.
+  // With no result, the input is at the bottom, as a sent request is. Else it is 10 px below the top,
+  // and the button 回到底部 shows.
   await expect.poll(() => document.querySelector('button[aria-label="回到底部"]') !== null).toBe(kept !== undefined);
   expect({ visible: panel.visible(), bottom: panel.atBottom(), top: kept === undefined ? "bottom" : panel.top() })
-    .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : PIN_TOP });
+    .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : 10 });
 });

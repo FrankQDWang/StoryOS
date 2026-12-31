@@ -58,6 +58,7 @@ mod read_tool_result;
 mod rebuild_expired_reference;
 mod record_character_intent;
 mod record_memory_observations;
+mod replace_all_matches;
 mod request_input;
 mod research_destination;
 mod research_source;
@@ -354,7 +355,7 @@ pub use read_chapter::{
     ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
-    MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
+    MEMORY_READ_NOT_FOUND, MemoryAuthorText, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
     READ_MEMORY_ENTRY_TOOL_SPEC, memory_read_not_found,
 };
 pub use read_skill_resource::{
@@ -386,6 +387,12 @@ pub use record_memory_observations::{
 pub use reject_proposal_operations::{
     RejectProposalOperations, RejectProposalOperationsConflict, RejectProposalOperationsRefusal,
     RejectProposalOperationsResult, reject_proposal_operations,
+};
+pub use replace_all_matches::{
+    REPLACEMENT_TEXT_MAX_UTF16, ReplaceAllMatches, ReplaceAllMatchesApplied,
+    ReplaceAllMatchesNoEffect, ReplaceAllMatchesOutcome, ReplaceAllMatchesRefusal,
+    ReplaceAllMatchesResult, ReplacedChapter, ReplacementChapter, replace_all_matches,
+    replacement_texts_are_valid,
 };
 pub use request_input::{
     REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,
@@ -528,7 +535,7 @@ pub use update_chapter::{
     UpdateChapterNoEffect, UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
 pub use update_memory_entry::{
-    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    MemoryEntryEdit, UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
 };
 pub use update_plan::{
@@ -900,4 +907,4 @@ pub use selection_reference::{
 mod assemble_candidate_context;
 pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;
-pub use used_memory::{UsedMemoryRow, used_sentence};
+pub use used_memory::{UsedMemoryRow, sentence_ranges, used_sentence};

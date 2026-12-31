@@ -30,7 +30,7 @@ export type MemorySaveFlight = {
 };
 
 const REFUSAL_CODES: readonly UpdateMemoryEntryRefusalCode[] = [
-  "memory_entry_character", "memory_entry_invalid", "memory_entry_too_long", "memory_entry_exists",
+  "memory_entry_invalid", "memory_entry_too_long", "memory_entry_exists",
   "memory_index_full",
 ];
 
