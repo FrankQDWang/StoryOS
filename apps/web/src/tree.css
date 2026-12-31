@@ -144,7 +144,7 @@ li[data-chapter-id] { position: relative; }
 .search-matches [data-search-heading] > svg { flex: none; color: var(--faint); }
 .search-matches [data-search-heading][aria-expanded="true"] > svg { rotate: 90deg; }
 .search-matches [data-search-chapter] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-matches [data-search-heading] small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-ui); line-height: 20px; }
+.search-matches [data-search-heading] small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-count); line-height: 20px; }
 .search-matches [data-search-match] { box-sizing: border-box; padding: 6px 14px; border-radius: var(--radius-8); color: var(--ink-soft); font: var(--text-13) var(--font-ui); line-height: 20px; overflow-wrap: anywhere; cursor: pointer; }
 .search-matches [data-search-match]:is(:hover, [aria-selected="true"]) { background: var(--fill); }
 .search-matches [data-search-text] { white-space: pre-wrap; }

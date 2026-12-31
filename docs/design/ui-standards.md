@@ -16,28 +16,40 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 ## Base values
 
-The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 13 colours (text, line, surface, mark, and accent). The six others are states of them: `--fill-strong`, `--pressed`, `--selection`, `--accent-hover`, `--on-accent`, and `--scrim`.
+The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette of a look has 13 colours (text, line, surface, mark, and accent). The seven others are states of them: `--fill-strong`, `--pressed`, `--selection`, `--accent-hover`, `--on-accent`, `--caret`, and `--scrim`.
 
-Each colour has a light value and a dark value, and `ui-base.css` gives the two in one `light-dark()`. The property `color-scheme` of the page tells which one shows: the one of the system, or the choice of the author ("Settings card"). No other file asks which one shows, so a surface with the correct variables is correct in the two. There is no third set of colours. The first frame of a page load has the correct colours.
+The page has six looks. The first four are day looks, and the last two are night looks. The attribute `data-look` of the root names the look that shows, and `ui-base.css` has one complete set of colours for each. No other style sheet reads the attribute, so a surface with the correct variables is correct in each look. What depends only on day and night, as a shadow, has two values in one `light-dark()`, and the `color-scheme` of the look tells which one shows. A seventh look needs a decision of the author.
 
-| Group | Variable | Light | Dark | Use |
-| --- | --- | --- | --- | --- |
-| Text | `--ink` | `#23221e` | `#e4e1da` | Titles, manuscript text, selected item |
-| | `--ink-soft` | `#3f3d38` | `#c9c5bc` | Answers, menu rows, buttons |
-| | `--muted` | `#77756e` | `#9a968d` | Explanations, times, states, group headings, Chapter names |
-| | `--faint` | `#aaa7a0` | `#6f6c65` | Placeholder, disabled, completed, empty checkbox |
-| Line | `--line` | `#ece9e5` | `#302e2b` | Between columns and rows |
-| | `--line-strong` | `#dfdcd7` | `#3f3d38` | Border of the composer, a field, or a card part |
-| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fcfbf9`, `#f4f3ef`, `#f4f3ef` | `#1e1d1b`, `#191816`, `#191816` | The three columns |
-| | `--surface` | `#ffffff` | `#282623` | Menu, card, composer |
-| | `--fill` | `#edebe6` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
-| | `--fill-strong` | `#e4e1db` | `#3b3934` | Hover of a filled button |
-| | `--pressed` | `#ffffff` | `#4a4740` | The pressed button of a choice |
-| Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
-| | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
-| Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | `#cf6d49`, `#dd7d59` | The send button and the main button of the export card, and nothing else |
-| | `--on-accent` | `#ffffff` | `#ffffff` | Text and symbols on `--accent` |
-| Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | `rgba(0, 0, 0, .45)` | Behind a card or a drawer |
+| Group | Variable | 宣纸白 `paper` | 旧书页 `folio` | 雾苔 `moss` | 瑞士刊物 `swiss` | 松烟夜 `ink` | 月夜 `moon` | Use |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Text | `--ink` | `#2c2a29` | `#362f28` | `#262f29` | `#18181b` | `#d6d2c9` | `#ced6e0` | Titles, manuscript text, selected item |
+| | `--ink-soft` | `#3a3735` | `#433b33` | `#323d36` | `#28282d` | `#c7c3b9` | `#bec7d2` | Answers, menu rows, buttons |
+| | `--muted` | `#74716c` | `#786d60` | `#68766d` | `#6a6a73` | `#8e897f` | `#808d9d` | Explanations, times, states, group headings, Chapter names |
+| | `--faint` | `#a7a4a0` | `#a69c8f` | `#9ba79e` | `#9f9fa7` | `#767168` | `#687687` | Placeholder, disabled, completed, empty checkbox |
+| Line | `--line` | `#e5e4e0` | `#dcd6c9` | `#d9ded9` | `#dfe0e3` | `#23211f` | `#1f242a` | Between columns and rows |
+| | `--line-strong` | `#d8d7d3` | `#cfc9bd` | `#ccd1cc` | `#cdced1` | `#302f2c` | `#2c3138` | Border of the composer, a field, a card part, or a dot of a look |
+| Surface | `--canvas` | `#fcfbf9` | `#f3efe6` | `#f2f4f1` | `#fafafb` | `#1c1b19` | `#161b22` | The manuscript |
+| | `--tree-panel` | `#f4f3ef` | `#eae4d7` | `#e7ebe6` | `#f0f1f4` | `#151412` | `#10141a` | The tree |
+| | `--assistant-panel` | `#f4f3ef` | `#eae4d7` | `#e7ebe6` | `#f0f1f4` | `#151412` | `#10141a` | The writing assistant |
+| | `--surface` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#242220` | `#1d242e` | Menu, card, composer |
+| | `--fill` | `#eae8e3` | `#dfd8c8` | `#dce2db` | `#e4e6eb` | `#2b2926` | `#232b36` | Hover, selected row, candidate, author message, field and button of a card |
+| | `--fill-strong` | `#dbd9d4` | `#d2cbbc` | `#ced4cd` | `#d4d6da` | `#353330` | `#2d3540` | Hover of a filled button |
+| | `--pressed` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#3e3c38` | `#363e4a` | The pressed button of a choice |
+| Mark | `--mark` | `#ede0c5` | `#e7d7b8` | `#e6dbc0` | `#ecdfc7` | `#574827` | `#534830` | Search match, landing mark |
+| | `--selection` | `#dadee1` | `#e6d1c6` | `#d1d9d3` | `#dadee1` | `#463b2e` | `#2f3c4a` | Selected text in the manuscript, the pair of a change mark |
+| Accent | `--accent` | `#3e5c76` | `#a84632` | `#4b6b5b` | `#2f4858` | `#c59b6d` | `#7a9ec2` | The send button, the main button of the export card, the ink of the drop, and the ink of a dot, and nothing else |
+| | `--accent-hover` | `#354f66` | `#923c2a` | `#405c4e` | `#273d4b` | `#cba57c` | `#87a7c8` | Hover of the two buttons |
+| | `--on-accent` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#151412` | `#10141a` | Text and symbols on `--accent` |
+| Caret | `--caret` | `#3e5c76` | `#a84632` | `#4b6b5b` | `#18181b` | `#c59b6d` | `#d4a373` | The caret of the manuscript and of each text field |
+
+瑞士刊物 also changes two fonts:
+
+| Group | Variable | 瑞士刊物 `swiss` | Use |
+| --- | --- | --- | --- |
+| Font | `--font-serif` | `var(--font-ui)` | Titles and the manuscript have the font of the interface |
+| | `--font-count` | `ui-monospace, Menlo, "PingFang SC", monospace` | Counts and times have the monospace font of the system |
+
+These values are the same in each look:
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -59,12 +71,25 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 | | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
 | Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
 | | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
+| | `--font-count` | `var(--font-ui)` | Counts and times |
+| Scrim | `--scrim` | `light-dark(rgba(35, 34, 30, .2), rgba(0, 0, 0, .45))` | Behind a card or a drawer |
 | Shadow | `--shadow-low` | `0 1px 2px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 3px 10px light-dark(rgba(54, 51, 46, .05), rgba(0, 0, 0, .2))` | Composer, the box of the search, the pressed button of a choice |
 | | `--shadow-menu` | `0 0 0 1px light-dark(rgba(54, 51, 46, .09), rgba(255, 255, 255, .08)), 0 2px 5px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 10px 28px light-dark(rgba(54, 51, 46, .11), rgba(0, 0, 0, .35))` | Menu and small card |
 | | `--shadow-card` | `0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5))` | Card over the workspace, the drawer over the manuscript |
 
-- The two tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
+- The tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
 - An earlier text size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
+
+### The looks
+
+- A look changes the colours, and 瑞士刊物 also the two fonts. No look changes a text, the first line of a paragraph, or a part of the Project. So the choice works in a tab that does not edit.
+- A symbol button with an ink drop stands at the top right of the manuscript, at the left of ⋯, 4 px from it. Its name is 外观. Its line has the colour of each other symbol, and its ink has `--accent`.
+- A press on the drop brings out a row at its left, on the same line and 8 px from it: 32 px high, radius 16, `--surface`, and `--shadow-menu`. The row has one name, 12 px in `--ink`, and then seven dots of 18 px: 自动, a hairline, the four day looks, a hairline, and the two night looks. A dot has the paper of its look and, below the wave of the drop, its accent. The left half of 自动 is the last chosen day look, and the right half is the last chosen night look: 宣纸白 and 松烟夜 at first.
+- The name is the one of the dot under the pointer or with the keyboard focus, and else the one of the chosen dot. It has a fixed width, so the dots do not move. The chosen dot has a ring of `--ink`, and the dot under the pointer is a little larger.
+- A press on a look shows it at once, and the page stays with it. With 自动, the first choice, the page has the last day look or the last night look, as the system has light or dark colours, and it changes with the system at once. The row stays open at a press. A click outside the row, Esc, and a press on the drop close it, and after Esc the drop has the focus.
+- The colours change in 200 ms, and the row comes out in 160 ms. With reduced motion both take no time.
+- The choice is a value of the browser, as the column widths are. Each open tab shows it, and the first frame of a page load has it. When the browser refuses its storage or the kept value is damaged, the page has 自动, and a choice holds until the reload.
+- The settings have the same row, with no shadow ("Settings card").
 - A menu and a card have no border: the first layer of their shadow is the hairline.
 
 ## Common parts
@@ -225,7 +250,7 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 ### Composer
 
 - The composer is `--surface` with a `--line-strong` border, radius 14, and `--shadow-low`. The text of the conversation goes behind it ("Scroll"), and only the button 回到底部 stands above it. A press or a wheel at a visible text is for the conversation, and on the composer it is for the composer. A control of the conversation that takes the keyboard focus, and a part that a jump shows, come into view above it.
-- The bottom row has, from the right: the send button, then the model button. The send button is 28 x 28 px, radius 8, `--accent`, with a white return arrow. It shows only when the author can send. When it shows, the model button moves to the left in 160 ms.
+- The bottom row has, from the right: the send button, then the model button. The send button is 28 x 28 px, radius 8, `--accent`, with a return arrow in `--on-accent`. It shows only when the author can send. When it shows, the model button moves to the left in 160 ms.
 - While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work, and it also shows for a paused AgentRun. When the input has text and the author can send, the arrow shows in its place. When the work cannot be stopped at that time, the place is empty. No other stop or pause control exists. While a send or a steering input has no answer, the square shows also with text in the input: a press ends its tries, and a steering input stays in the input. The square goes at a press of 停止, and its request goes again until the Server answers or the Run ends. The arrow then shows for a text in the input. The square and the arrow are two elements, so a press that starts on one and ends after the change does nothing.
 - The place stays open from a send or a stop until the work ends, so the model button moves only at the start and at the end of the work. A stop, and a steering input with no Selection Reference, do not wait for the automatic save. A steering input with a Selection Reference has no send arrow while the save or a decision of the page waits. A steering input whose Run ended during the save waits for the save as a new message does, and then goes as the next AgentRun. When it can neither go nor wait, it stays in the input with 上次的消息未发送，已放回输入框。请检查后重新发送。 A stop or a steering input of an earlier page load that has no answer goes again at the load, because its request is frozen and needs no save. When its Run ended, its message stays in the input with the same sentence, and only a press of the author sends it.
 - The text of the field with its Skills, and a message that waits for a save, a decision, or ⌘Z, stay for the tab: after a reload, or after another page, they are in the field again. A message whose command went to the Server is in its turn, and not in the field. A closed tab keeps nothing.
@@ -249,7 +274,7 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 - The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文, 外观. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - The section 正文 has the row 段落首行 with a choice ("Choice") of 空两格 and 顶格. A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
-- The section 外观, with the symbol of a moon, has the row 颜色 with the sentence 用于这个浏览器里的所有作品。 and a choice ("Choice") of 跟随系统, 浅色, and 深色. With 跟随系统, the first choice, the page has the colours of the system and changes with it at once. A press shows at the click, in each open tab of the browser. The choice is a value of the browser, as the column widths are: it changes nothing in the Project, so it works in a tab that does not edit, and the home page has it too. When the browser refuses its storage or the kept value is damaged, the page has the colours of the system, and a choice holds until the reload.
+- The section 外观, with the symbol of a moon, has the row 颜色 with the sentence 用于这个浏览器里的所有作品。 and the row of the looks ("The looks"). It works in a tab that does not edit, and the home page has the look too.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence. When a failure changes what the open card shows, a focus that does not show now goes where an open of the card puts it, and a focus that still shows stays.
 

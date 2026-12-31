@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Refuse a raw style value outside the :root rule of apps/web/src/ui-base.css (docs/design/ui-standards.md).
+"""Refuse a raw style value outside the base rules of apps/web/src/ui-base.css (docs/design/ui-standards.md).
 
 The guard stops the usual regression by a person or an agent who does not know the standard. It is no defence against
 an attacker. It allows a small set and refuses all else:
 - In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
   no value of its own. A property with a vendor prefix has the check of its property. The groups are the tables of the
-  standard. `var()` has no fallback, and a custom property outside the :root rule of ui-base.css is a layout size.
-  `--accent` is only on the send button and the export button. Each property whose name ends in `opacity` is 0 or 1,
-  also in the :root rule: it only hides or shows a part.
+  standard. `var()` has no fallback, and a custom property outside the base rules of ui-base.css is a layout size.
+  `--accent` is only on the send button, the export button, and the ink of a look. Each property whose name ends in `opacity` is 0 or 1,
+  also in a base rule: it only hides or shows a part.
 - In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
   same file whose written return type is one such object type. A node style sets only those names. No string, also in
   the `${…}` of a template, names a style or is a colour value; only an issue number in brackets, `(#123)`, is free.
   An SVG colour (an attribute, a `setAttribute`, or the key `fill` or `stroke` of an object) is the string `none` or
   `currentColor`. An SVG opacity (an attribute, a `setAttribute`, or a key whose name ends in `opacity`, in camel case
   or with a hyphen) is 0 or 1, as a number or a string. An HTML file has no style.
-- The :root rule of ui-base.css has only the variables of the tables of the standard, each one time, with their values.
-  Each colour, and each layer of a shadow, has one `light-dark(…, …)`. No other file has the text `color-scheme`, and
-  no other style sheet has `data-colours`: only ui-base.css knows which of the two values shows.
+- The base rules of ui-base.css are the :root rule and one rule for each look, `[data-look="…"]`. Each has only the
+  variables of its columns in the tables of the standard, each one time, with their values. A look is complete: it has
+  its `color-scheme` and each variable that the :root rule does not have. A colour of a look is one colour value. A
+  colour of the :root rule, and each layer of a shadow, has one `light-dark(…, …)` for the day and the night. No other
+  file has the text `color-scheme`, but colours.ts asks the system for it, and no other style sheet has `data-look`.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
 from pathlib import Path
@@ -25,6 +27,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
+# It asks the system for its colours, and names the look that shows.
+LOOK_FILE = "colours.ts"
 STANDARD = "docs/design/ui-standards.md"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-panel-width",
                      "--tree-width"}
@@ -37,7 +41,9 @@ PLACES_TEXT = "a place or a size (left, top, right, bottom, inset, width, height
 # The groups of the second table of the standard. Each other row is a colour.
 TABLE_GROUPS = {"Radius": "radius", "Text size": "text size", "Font": "font", "Shadow": "shadow"}
 SCRIPT_STYLE_NAMES = ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets", "attributeStyleMap")
-ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
+ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button|look-accent)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
+
+LOOK_RULE = re.compile(r'(?::root, )?\[data-look="([a-z]+)"\]')
 
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*\)", re.IGNORECASE)
 FALLBACK = re.compile(r"var\(\s*--[\w-]+\s*,", re.IGNORECASE)
@@ -65,35 +71,38 @@ OPACITY_NAME = r"[\w-]*[oO]pacity"
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
 
-def table_rows(standard: str) -> dict[str, tuple[int, str, str]]:
-    """The variables of the tables of "Base values" in the standard, each with its line, its value, and its group. A
-    table with the columns Light and Dark gives the value `light-dark(light, dark)`."""
+def table_rows(standard: str) -> dict[tuple[str, str], tuple[int, str, str]]:
+    """The values of the tables of "Base values" in the standard, each with its line, its value, and its group. The key
+    is a look and a variable. The columns between `Variable` and `Use` are the looks, each with its name in backticks,
+    or one column for the :root rule, whose look is the empty string. An empty cell gives the value `""`."""
     section = re.search(r"^## Base values\n(.*?)(?=^## )", standard, re.MULTILINE | re.DOTALL)
     if section is None:
         return {}
     first = standard.count("\n", 0, section.start(1)) + 1
-    rows, group, two_values = {}, "colour", False
+    rows, group, looks = {}, "colour", [""]
     for index, row in enumerate(section.group(1).split("\n")):
         cells = [cell.strip() for cell in row.strip().strip("|").split("|")] if row.startswith("|") else []
         if cells and cells[0] == "Group":
-            two_values = cells[2:4] == ["Light", "Dark"]
+            looks = [(re.findall(r"`([a-z]+)`", cell) or [""])[0] for cell in cells[2:-1]]
         if len(cells) < 3 or cells[0] in ("Group", "---"):
             continue
         group = TABLE_GROUPS.get(cells[0], "colour") if cells[0] else group
-        variables = re.findall(r"`(--[\w-]+)`", cells[1])
-        values = re.findall(r"`([^`]*)`", cells[2])
-        if two_values:
-            values = [f"light-dark({light}, {dark})"
-                      for light, dark in zip(values, re.findall(r"`([^`]*)`", cells[3]))]
-        for variable, value in zip(variables, values if len(values) == len(variables) else []):
-            rows[variable] = (first + index, " ".join(value.split()), group)
+        for variable in re.findall(r"`(--[\w-]+)`", cells[1]):
+            for look, cell in zip(looks, cells[2:-1]):
+                rows[look, variable] = (first + index, " ".join("".join(re.findall(r"`([^`]*)`", cell)).split()), group)
     return rows
 
 
 def read_groups(standard: str) -> dict[str, str]:
     """The group of each variable: the group of its table row, or a layout size."""
-    return {**{name: group for name, (_, _, group) in table_rows(standard).items()},
+    return {**{name: group for (_, name), (_, _, group) in table_rows(standard).items()},
             **{name: "layout size" for name in LAYOUT_PROPERTIES}}
+
+
+def base_look(selector: str) -> str | None:
+    """The look of a base rule of ui-base.css, the empty string for the :root rule, or None for another rule."""
+    look = LOOK_RULE.fullmatch(selector)
+    return "" if selector == ":root" else look.group(1) if look else None
 
 
 def groups_of(name: str) -> set[str]:
@@ -115,7 +124,7 @@ def one_variable_or_inherit(value: str) -> bool:
 
 
 def raw_kinds(name: str, value: str, groups: dict[str, str]) -> list[str]:
-    """Each problem of one CSS declaration outside the :root rule of ui-base.css, with what to do."""
+    """Each problem of one CSS declaration outside the base rules of ui-base.css, with what to do."""
     value = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
     shown = f"`{name}: {value}`"
     name = VENDOR.sub("", name)
@@ -136,7 +145,7 @@ def raw_kinds(name: str, value: str, groups: dict[str, str]) -> list[str]:
     if FALLBACK.search(value):
         kinds.append(f"{shown} has a var() fallback. Remove the fallback: each variable has its value in ui-base.css.")
     if name.startswith("--") and name not in LAYOUT_PROPERTIES:
-        kinds.append(f"{shown} makes a new custom property. Add a value only to the :root rule of ui-base.css and to "
+        kinds.append(f"{shown} makes a new custom property. Add a value only to a base rule of ui-base.css and to "
                      f"a table of {STANDARD}, or use a variable of the tables.")
     if name in LAYOUT_PROPERTIES and any(not NUMBER.fullmatch(word) and word not in LENGTH_WORDS
                                          for word in words(value)):
@@ -205,19 +214,19 @@ def alternatives(selector: str) -> list[str]:
 
 
 def shown_colours(relative: str, text: str, *names: str) -> list[str]:
-    """Each line of a file other than ui-base.css that asks which of the two values of the colours shows, or sets it."""
+    """Each line of a file other than ui-base.css that asks which look shows, or sets it."""
     return [f"{relative}:{number}: `{name}` is only for {BASE_FILE}. Use a colour variable of the tables: it has the "
-            "light value and the dark value."
+            "value of each look."
             for number, line in enumerate(text.split("\n"), 1) for name in names if name in line.lower()]
 
 
 def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
     text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
-    failures = [] if relative == BASE_FILE else shown_colours(relative, text, "color-scheme", "data-colours")
+    failures = [] if relative == BASE_FILE else shown_colours(relative, text, "color-scheme", "data-look")
     for line, selector, name, value in declarations(text):
-        if relative != BASE_FILE or selector != ":root":
+        if relative != BASE_FILE or base_look(selector) is None:
             failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
-        # Also in the :root rule: an opacity only hides or shows a part.
+        # Also in a base rule: an opacity only hides or shows a part.
         plain = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
         if VENDOR.sub("", name).endswith("opacity") and plain.lower() not in ("0", "1", *KEYWORDS):
             failures.append(f"{relative}:{line}: `{name}: {plain}` gives a part opacity. Use `--faint` for a disabled "
@@ -225,8 +234,8 @@ def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
         if re.search(r"var\(\s*--accent", value, re.IGNORECASE) and not all(
                 ACCENT_SELECTOR.fullmatch(each.strip()) for part in top_level(selector, ",")
                 for each in alternatives(part)):
-            failures.append(f"{relative}:{line}: `--accent` is only for the send button and the export button, and "
-                            f"`{selector}` is another place. Use another colour variable.")
+            failures.append(f"{relative}:{line}: `--accent` is only for the send button, the export button, and the "
+                            f"ink of a look, and `{selector}` is another place. Use another colour variable.")
     return failures
 
 
@@ -369,10 +378,10 @@ def check_script(relative: str, text: str) -> list[str]:
     def line(position: int) -> int:
         return text.count("\n", 0, position) + 1
 
-    failures = shown_colours(relative, text, "color-scheme")
+    failures = [] if relative == LOOK_FILE else shown_colours(relative, text, "color-scheme")
     if re.search("--accent", text, re.IGNORECASE):
-        failures.append(f"{relative}: `--accent` is only for the send button and the export button, in CSS. Use a "
-                        "class of a CSS file.")
+        failures.append(f"{relative}: `--accent` is only for the send button, the export button, and the ink of "
+                        "a look, in CSS. Use a class of a CSS file.")
     for match in STRING.finditer(text):
         content = match.group()[1:-1]
         if content == "style" or re.search(r"style\s*=|<style", content):
@@ -449,52 +458,71 @@ def check_html(relative: str, text: str) -> list[str]:
         + shown_colours(relative, text, "color-scheme")
 
 
+def one_colour(value: str) -> bool:
+    return COLOUR_VALUE.match(value) is not None and len(top_level(value, " ")) == 1
+
+
 def two_colours(value: str) -> bool:
     """True when `value` is one `light-dark(light, dark)` of two colour values."""
     return value.startswith("light-dark(") and closing(value, len("light-dark")) == len(value) \
-        and [COLOUR_VALUE.match(part.strip()) is not None and len(top_level(part.strip(), " ")) == 1
-             for part in top_level(value[len("light-dark("):-1], ",")] == [True, True]
+        and [one_colour(part.strip()) for part in top_level(value[len("light-dark("):-1], ",")] == [True, True]
 
 
-def each_colour_has_two_values(value: str, group: str) -> bool:
-    """True when a colour is one `light-dark(light, dark)`, or when each layer of a shadow has one, after its lengths."""
-    if group == "colour":
-        return two_colours(value)
-    return all(two_colours(parts[-1]) and all(NUMBER.fullmatch(part) or part == "inset" for part in parts[:-1])
-               for layer in top_level(value, ",") for parts in [top_level(layer.strip(), " ")])
+def colour_problem(value: str, group: str, look: str) -> str | None:
+    """What is wrong with a colour or a shadow of a base rule, with what to do."""
+    if look:
+        return None if one_colour(value) else "is not one colour value. Give the colour of this look."
+    layers = [top_level(layer.strip(), " ") for layer in top_level(value, ",")] if group == "shadow" else [[value]]
+    if all(two_colours(parts[-1]) and all(NUMBER.fullmatch(part) or part == "inset" for part in parts[:-1])
+           for parts in layers):
+        return None
+    return "does not have two values for each colour. Give a colour, and the colour of each layer of a shadow, as " \
+           "`light-dark(…, …)`, first the value of the day and then the value of the night."
 
 
 def check_base(base: str, standard: str) -> list[str]:
-    """The variables of the :root rule of ui-base.css and the rows of the standard are one list with the same values."""
+    """The base rules of ui-base.css and the tables of the standard are one list with the same values."""
     base = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), base, flags=re.DOTALL)
-    defined: dict[str, tuple[int, str]] = {}
+    defined: dict[tuple[str, str], tuple[int, str]] = {}
     rows = table_rows(standard)
-    failures = []
+    looks = {look for look, _ in rows if look}
+    file, failures = f"apps/web/src/{BASE_FILE}", []
+
+    def rule(look: str) -> str:
+        return f"the rule of the look `{look}`" if look else "the :root rule"
+
     for line, selector, name, value in declarations(base):
-        if selector != ":root":
+        look = base_look(selector)
+        if look is None:
             continue
-        if not name.startswith("--"):
-            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}: {value}` is in the :root rule, which has only "
-                            "the variables of the tables. Put it in another rule, with the variables of the tables.")
-        elif name in defined:
-            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}` is in the :root rule a second time. Remove one "
-                            "of the two.")
+        if (look, name) in defined:
+            failures.append(f"{file}:{line}: `{name}` is in {rule(look)} a second time. Remove one of the two.")
+        elif name.startswith("--") or look and name == "color-scheme" and value in ("light", "dark"):
+            defined[look, name] = (line, value)
         else:
-            defined[name] = (line, value)
-    for name, (line, value) in defined.items():
-        if name in rows and rows[name][2] in ("colour", "shadow") \
-                and not each_colour_has_two_values(value, rows[name][2]):
-            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}: {value}` does not have two values for each "
-                            "colour. Give a colour, and the colour of each layer of a shadow, as `light-dark(…, …)`, "
-                            "first the light value and then the dark value.")
-        if name not in rows:
-            failures.append(f"apps/web/src/{BASE_FILE}:{line}: {name} is in no table of {STANDARD}, \"Base values\": "
-                            "add its row there, or remove it here")
-        elif rows[name][1] != value:
-            failures.append(f"{STANDARD}:{rows[name][0]}: {name} is `{rows[name][1]}`, but apps/web/src/{BASE_FILE}:"
-                            f"{line} has `{value}`: change the one that is wrong")
-    failures += [f"{STANDARD}:{line}: {name} is not in apps/web/src/{BASE_FILE}: add it there, or remove the row"
-                 for name, (line, _, _) in rows.items() if name not in defined]
+            failures.append(f"{file}:{line}: `{name}: {value}` is in {rule(look)}, which has only the variables of the "
+                            "tables. Put it in another rule, with the variables of the tables.")
+    for (look, name), (line, value) in defined.items():
+        if name == "color-scheme":
+            continue
+        if (look, name) not in rows:
+            failures.append(f"{file}:{line}: {name} of {rule(look)} is in no table of {STANDARD}, \"Base values\": "
+                            "add it there, or remove it here")
+            continue
+        row, expected, group = rows[look, name]
+        problem = colour_problem(value, group, look) if group in ("colour", "shadow") else None
+        if problem is not None:
+            failures.append(f"{file}:{line}: `{name}: {value}` {problem}")
+        if expected != value:
+            failures.append(f"{STANDARD}:{row}: {name} is `{expected}`, but {file}:{line} has `{value}` in "
+                            f"{rule(look)}: change the one that is wrong")
+    failures += [f"{STANDARD}:{line}: {name} is not in {rule(look)} of {file}: add it there, or remove the value"
+                 for (look, name), (line, _, _) in rows.items() if (look, name) not in defined]
+    failures += [f"{file}: {rule(look)} has no `color-scheme`. Add `light` for a day look, or `dark` for a night look."
+                 for look in sorted(looks) if (look, "color-scheme") not in defined]
+    failures += [f"{STANDARD}: {name} has no value for the look `{look}`. Add it to the table and to {file}."
+                 for name in dict.fromkeys(name for _, name in rows) if ("", name) not in rows
+                 for look in sorted(looks) if (look, name) not in rows]
     return failures
 
 

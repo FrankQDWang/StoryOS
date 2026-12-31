@@ -41,10 +41,10 @@
 .read-only-line button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
 .read-only-line button:disabled { color: var(--faint); cursor: default; }
 
-/* The ⋯ of the manuscript is 14 px from the edge of the column, on the middle of the two top rows. Its place is in the
-   workspace, so that no scroll and no scrollbar of the column moves it. */
-.manuscript-more { position: absolute; z-index: 20; top: 6px; right: calc(var(--assistant-panel-width) + 14px); }
-.agent-is-collapsed .manuscript-more { right: calc(var(--assistant-rail-width) + 14px); }
+/* The symbols of the manuscript are 14 px from the edge of the column, on the middle of the two top rows. Their place is
+   in the workspace, so that no scroll and no scrollbar of the column moves them. */
+.manuscript-symbols { display: flex; gap: 4px; position: absolute; z-index: 20; top: 6px; right: calc(var(--assistant-panel-width) + 14px); }
+.agent-is-collapsed .manuscript-symbols { right: calc(var(--assistant-rail-width) + 14px); }
 
 /* The editor fills the panel, so that a click below the last block reaches it. */
 .manuscript-editor-frame {
