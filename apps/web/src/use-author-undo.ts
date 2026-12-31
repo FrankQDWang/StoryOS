@@ -16,7 +16,7 @@ import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, closedAfter, type FreePlaces, runUndo, type UndoEnd } from "./undo-run.ts";
 import { changesNoText, leavesOf } from "./tree-acts.ts";
-import { beforeChange, changeOf, type DecidedChange, NO_CHANGE, textWith } from "./undone-decision.ts";
+import { beforeChange, changeOf, type DecidedChange, NO_CHANGE, replacedAt, textWith } from "./undone-decision.ts";
 import { undoneCard, unrejectedCard } from "./waiting-cards.ts";
 import { getEditorSession } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -174,11 +174,9 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     }
     return entry !== undefined && entry.place === place ? { entry } : act && { act };
   };
-  /** The change of the decision `act`, when the page can show the text from before it. */
-  const known = ({ action, noText }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
+  /** The change of the decision or of the replacement `act`, when the page can show the text from before it. */
+  const known = ({ action, noText, replaced }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
     if (noText === true) return NO_CHANGE;
-    const change = history.decisions.get(String(action));
-    if (change === undefined) return undefined;
     const { entries } = latest.current.queue.snapshot();
     const text = entries.reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
       if (isReplace(undo)) return shown && [...textWith(shown, "", [undo], chapterId, undefined)];
@@ -187,7 +185,9 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of a command of the tree and the step of a candidate change no text of the Chapter.
       return shown && earlier !== undefined ? beforeChange(shown, earlier) : undo.step?.candidate === false ? undefined : shown;
     }, editorParagraphs(writing.snapshot().projection.blocks));
-    return text === undefined || beforeChange(text, change) === undefined ? undefined : change;
+    // The page did not show each Chapter at the press of 全部替换.
+    const change = history.decisions.get(String(action)) ?? (text && replaced && replacedAt(text, replaced, chapterId));
+    return text === undefined || change === undefined || beforeChange(text, change) === undefined ? undefined : change;
   };
 
   /**

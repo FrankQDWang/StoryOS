@@ -77,14 +77,16 @@ import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { CREATE_UNCONFIRMED_SENTENCE, ManuscriptTree } from "./manuscript-tree.tsx";
-import { type AuthorAct, changesTree, leavesOf, nextAfterDelete, type ReplacementSource, type TreeItem } from "./tree-acts.ts";
+import { type AuthorAct, changesTree, leavesOf, nextAfterDelete, type ReplaceAct, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
+import { useTreeItemMemory } from "./tree-item-acts.ts";
+import { ChapterTitle, type ChapterTitles, type OpenTitleField, titleComposed, TitleFailure } from "./chapter-title.tsx";
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
 import type { ReplaceAll } from "./replace-all.tsx";
 import { changeOf, type DecidedChange, replacedText, textWith } from "./undone-decision.ts";
 import { Replacements } from "./replacement-card.tsx";
-import { replacedPlaces } from "./replacement-view.ts";
+import { placeRows, replacedPlaces } from "./replacement-view.ts";
 import { useReplacements } from "./use-replacements.tsx";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
@@ -152,6 +154,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   caretStore: { current: ChapterCaret | undefined };
   /** The waiting selection. It stays through the change of the editor part (ADR 0168). */
   waitingStore: { current: WaitingSelection | undefined };
+  /** The open field of the title above the text. */
+  openField: ChapterTitles["openField"];
   /** Sends the text that waits, with no idle wait (⌘S). */
   sendNow: () => void;
   /** The pauses before the next open of a new Chapter that failed. */
@@ -187,7 +191,7 @@ interface ProjectEditorHandle {
    * 全部替换, or 替换 of a card, at its press. `change` gives its change in the shown text of the open Chapter, apart from the
    * paragraphs that `keeps` names. `began` runs when the act is in the queue. `ended` gets no end for an act that did not start.
    */
-  replaceAll: (source: ReplacementSource, change: (shown: readonly ManuscriptParagraph[], keeps: (blockId: string) => boolean) => NonNullable<DecidedChange["text"]>,
+  replaceAll: (words: Pick<ReplaceAct, "source" | "pairs" | "matches">, change: (shown: readonly ManuscriptParagraph[], keeps: (blockId: string) => boolean) => NonNullable<DecidedChange["text"]>,
     began: () => void, ended: (end: ActEnd | undefined) => void) => void;
   /** Shows the text that an answer of 全部替换 gave. */
   replaced: (answer: ReplaceAllMatchesResponse) => Promise<void>;
@@ -230,6 +234,7 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The latest name that the tree had for each Chapter. */
   chapterNames: ReadonlyMap<string, string>;
   treeChanges: TreeChanges;
+  titles: ChapterTitles;
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
   handle: { current: ProjectEditorHandle | undefined };
@@ -422,12 +427,14 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       editor.current?.showRecovery(undefined);
       if (noChapter && act.item === "chapter") editor.current?.showsRestored(act.target);
     },
-    applied: (entry, action, open) => {
+    applied: (entry, end) => {
+      const { open } = end;
       const leaves = leavesOf(entry.act, currentChapterId);
-      histories.acts.addCommand(entry, action, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
+      histories.acts.addCommand(entry, end, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
         entry.act.kind === "delete" ? entry.act.target : currentChapterId);
     } });
   const { tree, shown: shownTree } = changes;
+  const memory = useTreeItemMemory(shownTree);
   // A decision that waits needs its display.
   const noChapter = arriving === undefined && runs && shownTree?.volumes.every(({ chapters }) => chapters.length === 0) === true
     && !entries.some((entry) => isDecision(entry) && entry.phase === "waits");
@@ -464,8 +471,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
       queue: props.authorQueue, acts: histories.acts,
       waits: textUnknown,
-      press: (text, replacement, ...ends) => {
-        editor.current?.replaceAll({ kind: "search", text, replacement }, (shown, keeps) => replacedText(shown, text, replacement, keeps), ...ends);
+      press: (text, replacement, matches, ...ends) => {
+        editor.current?.replaceAll({ source: { kind: "search", text, replacement }, pairs: [{ text, replacement }], matches: matches.map((match) =>
+          ({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start), pair: 0 })) }, (shown, keeps) => replacedText(shown, text, replacement, keeps), ...ends);
       },
       undo: (pressed) => { shownControls.current?.run("undo", pressed); },
     },
@@ -477,7 +485,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     onShowPlace: (place) => { editor.current?.showPlace(place); }, onOpen: search.closeDrawer,
     press: {
       replace: (toolCallId, places, began) => {
-        editor.current?.replaceAll({ kind: "suggestion", tool_call_id: toolCallId }, (shown, keeps) => replacedPlaces(places, shown, keeps), began, (end) => {
+        editor.current?.replaceAll({ source: { kind: "suggestion", tool_call_id: toolCallId }, pairs: places.pairs, matches: placeRows(places)
+          .flatMap(({ chapterId, block, place: { side, start, pair } }) => side === "change" ? [{ chapterId, blockId: block.manuscript_block_id, start, pair }] : []) }, (shown, keeps) => replacedPlaces(places, shown, keeps), began, (end) => {
           if (end?.kind === "dropped") editor.current?.showRecovery("无法保存这次选择，没有替换。");
         });
       },
@@ -600,7 +609,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               projectId={projectId}
               tree={shownTree}
               changes={changes}
+              memory={memory}
               selectedChapterId={seenChapterId}
+              titleChapterId={seenText.chapterId}
               onSelectChapter={(chapterId, toField) => {
                 // The text of the Chapter takes the focus from its row.
                 if (toField !== true) chooseChapter(document.activeElement);
@@ -633,6 +644,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       editor={<>
         <ManuscriptMore controls={shownControls} />
         <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
+          titles={{ acts: { changes, memory, onUpdated: readTree }, focusText, openField: props.openField }}
           treeOpen={treeOpen}
           historyControls={historyControls}
           handle={editor}
@@ -670,7 +682,7 @@ const actsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, shows, proposalFocus, setProposalFocus, focusSettled,
-  proposalLocatorStore, tree, noChapter, shownTree, chapterNames, treeChanges, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
+  proposalLocatorStore, tree, noChapter, shownTree, chapterNames, treeChanges, titles, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
   onStatus, onUndoTree, arrivals, openPauses, opensWithLetters,
   copies, textChanges,
   paragraphFirstLine, onProjectActivity,
@@ -1535,9 +1547,9 @@ function ProjectEditorView({
   // The row leaves the tree at the click (ADR 0123).
   const remove = (item: TreeItem, target: string) => {
     if (!treeChanges.add({ kind: "delete", item, target }, (end) => {
-      // The Chapter is still there, and the author typed nothing in the next one, so the page goes back to it.
+      // The Chapter is still there, and the author typed nothing in the next one and not in its title, so the page goes back to it.
       const shown = arrivals.now();
-      if (end.kind === "applied" || shown?.left !== target || shown.hasInput() || titleShown(authorQueue.snapshot(), target) === undefined) return;
+      if (end.kind === "applied" || shown?.left !== target || shown.hasInput() || titles.openField.current?.chapterId === shown.chapterId || titleShown(authorQueue.snapshot(), target) === undefined) return;
       choiceFails();
       arrivals.leave();
     })) return;
@@ -1597,7 +1609,7 @@ function ProjectEditorView({
     }
   };
 
-  const replaceAll: ProjectEditorHandle["replaceAll"] = async (source, change, began, ended) => {
+  const replaceAll: ProjectEditorHandle["replaceAll"] = async (words, change, began, ended) => {
     // An open IME composition ends first, so its letters are in the text of the press.
     await writing?.whenComposed();
     if (writing === undefined || editorState.kind !== "editor-ready" || opensAgain() || arrivals.now() !== undefined
@@ -1614,7 +1626,7 @@ function ProjectEditorView({
     const { projection } = writing.snapshot();
     const shown = textWith(editorParagraphs(projection.blocks), projection.authoritative_revision_id, before, currentChapterId, own);
     flushSync(() => {
-      if (treeChanges.add({ kind: "replace", target: currentChapterId, source, text: change(shown, (id) => suggested.has(id)) }, ended)) began();
+      if (treeChanges.add({ kind: "replace", target: currentChapterId, ...words, text: change(shown, (id) => suggested.has(id)) }, ended)) began();
       else ended(undefined);
     });
   };
@@ -1785,9 +1797,10 @@ function ProjectEditorView({
         {alert === undefined ? null : (
             <p role="alert">{alert}</p>
           )}
+        <TitleFailure chapterId={shownChapterId} acts={titles.acts} />
         {readOnlyTab || readOnlyPart ? <ReadOnlyLine projectId={projectId} /> : null}
       </div>
-      <h2>{shownTitle}</h2>
+      <ChapterTitle key={shownChapterId} {...titles} chapterId={shownChapterId} title={shownTitle} />
       <ParagraphFirstLine.Provider value={paragraphFirstLine}>
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
@@ -2060,6 +2073,7 @@ function EmptyProjectReadyView({
   authorQueue,
   arrivals,
   waitingStore,
+  openField,
   sendNow,
   settingsControl,
   paragraphFirstLine,
@@ -2071,6 +2085,7 @@ function EmptyProjectReadyView({
   authorQueue: AuthorQueue;
   arrivals: Arrivals;
   waitingStore: { current: WaitingSelection | undefined };
+  openField: ChapterTitles["openField"];
   sendNow: () => void;
   settingsControl: SettingsControl;
   searchTimers: PageTimers | undefined;
@@ -2107,13 +2122,16 @@ function EmptyProjectReadyView({
     else if (act.kind === "delete" || act.kind === "restore") undo.tell(notApplied(act.kind === "delete" ? "删除" : "恢复", act.item, end));
   };
   const ownChanges = useTreeChanges(authorQueue, { steps,
-    applied: (entry, action) => { acts.addCommand(entry, action, leavesEmptyProject(entry.act)); } }, openedTree);
+    applied: (entry, end) => { acts.addCommand(entry, end, leavesEmptyProject(entry.act)); } }, openedTree);
   const remove = (item: TreeItem, target: string) => { changes.add({ kind: "delete", item, target }, () => {}); };
   useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
     acts, open, presses, covered: arriving !== undefined, authorQueue, baseUrl, fetchImpl, cryptoImpl });
   const { changes } = undo;
   const { tree } = changes;
+  const memory = useTreeItemMemory(changes.shown);
+  const titles: ChapterTitles = { acts: { changes, memory, onUpdated: () => {} }, openField,
+    focusText: () => { arriving?.controls.current?.focus?.(); } };
   const newTitle = arriving && (chapterName(changes.shown, arriving.chapterId) ?? arriving.title);
   useTabTitle(workspaceTabTitle(name.title, newTitle));
   const saveState = saveStateWith(arriving, textsView?.saveState ?? "saved");
@@ -2144,8 +2162,10 @@ function EmptyProjectReadyView({
             projectId={project.project.project_id}
             tree={changes.shown}
             changes={changes}
+            memory={memory}
             empty
             selectedChapterId={arriving?.chapterId}
+            titleChapterId={arriving?.chapterId}
             arriving={arriving}
             onSelectChapter={(chapterId, toField = false) => {
               const act = arriving?.chapterId === chapterId ? undefined : createIn(changes, chapterId);
@@ -2155,6 +2175,7 @@ function EmptyProjectReadyView({
               waitingStore.current = waits ? { chapterId, contents: true, press } : undefined;
               if (press !== undefined && !waits) arrivals.show(press);
             }}
+            focusText={titles.focusText}
             onVolumeUpdated={() => {}}
             onRemoveChapter={(target) => { remove("chapter", target); }}
             onRemoveVolume={(target) => { remove("volume", target); }}
@@ -2166,9 +2187,12 @@ function EmptyProjectReadyView({
       )}
       editor={<>
         <ManuscriptMore controls={arriving?.controls ?? undo.controls} />
-        {readOnly ? <div className="manuscript-notice"><ReadOnlyLine projectId={project.project.project_id} /></div> : null}
+        {readOnly || arriving !== undefined ? <div className="manuscript-notice">
+          {arriving === undefined ? null : <TitleFailure chapterId={arriving.chapterId} acts={titles.acts} />}
+          {readOnly ? <ReadOnlyLine projectId={project.project.project_id} /> : null}
+        </div> : null}
         {arriving === undefined ? <NoChapterLine /> : <>
-          <h2>{newTitle}</h2>
+          <ChapterTitle key={arriving.chapterId} {...titles} chapterId={arriving.chapterId} title={newTitle ?? ""} />
           <ParagraphFirstLine.Provider value={paragraphFirstLine}>
             <ArrivingEditor key={arriving.chapterId} arriving={arrivingView(arriving)} presses={presses}
               onFailure={() => { undo.tell(AUTHOR_UNDO_UNCHANGED_MESSAGE); }}
@@ -2501,6 +2525,7 @@ function Stage1View({
   const [histories] = useState((): ChapterHistories => createChapterHistories(() => authorQueue.snapshot()));
   const caretStore = useRef<ChapterCaret>(undefined);
   const waitingStore = useRef<WaitingSelection>(undefined);
+  const openField = useRef<OpenTitleField>(undefined);
   const [sendNow] = useState(() => () => { void textsRef.current?.flush(); });
   const [openPauses] = useState(() => createRetryPauses(writingTimers));
   const texts = current.kind === "empty-project-ready" ? current.texts
@@ -2514,9 +2539,10 @@ function Stage1View({
   const arrivalRests = async () => {
     const shown = arrivals.now();
     if (shown?.composing() === true) await compositionEnded(shown);
+    await titleComposed(openField.current);
   };
   const shows: ShowProject = async (next, { anew = false, still, caret } = {}) => {
-    if (arrivals.now()?.composing() === true) {
+    if (arrivals.now()?.composing() === true || openField.current?.composing === true) {
       await arrivalRests();
       if (still?.() === false) return false;
     }
@@ -2653,6 +2679,7 @@ function Stage1View({
         histories={histories}
         caretStore={caretStore}
         waitingStore={waitingStore}
+        openField={openField}
         sendNow={sendNow}
         openPauses={openPauses}
         opensWithLetters={opensWithLetters}
@@ -2688,6 +2715,7 @@ function Stage1View({
         authorQueue={authorQueue}
         arrivals={arrivals}
         waitingStore={waitingStore}
+        openField={openField}
         sendNow={sendNow}
       />
     </ReadOnlyTab>;

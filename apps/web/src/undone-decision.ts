@@ -1,7 +1,9 @@
+import type { ReplaceAllMatchesResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { HeldBlock } from "./accepted-at-click.ts";
 import { type Entry, isDecision, isReplace, isUndo, type UndoEntry, undosOf } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
+import type { ReplaceAct } from "./tree-acts.ts";
 import { heldByAcceptance, isNotInDocument, withHeld } from "./proposal-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -54,6 +56,50 @@ export const NO_CHANGE: DecidedChange = { cards: [] };
 export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean): NonNullable<DecidedChange["text"]> {
   const before = blocks.filter((block) => block.text.includes(search) && !keeps(block.manuscript_block_id));
   return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
+}
+
+/** An applied replacement. `matches` are the ones of the list of the page that the Server changed, and `hasEach` tells that it changed no other one. */
+export interface AppliedReplacement extends Pick<ReplaceAct, "pairs" | "matches"> { readonly hasEach: boolean }
+/**
+ * What `act` did by its answer. The Server keeps a paragraph with a suggestion that the list does not know. For a card, the Server can
+ * choose by a later text than the list, so an equal count does not prove its places.
+ */
+export const appliedReplacement = ({ source, pairs, matches }: ReplaceAct,
+  { replaced_count: count, kept_block_ids: kept }: Extract<ReplaceAllMatchesResponse["effect"], { kind: "authoritative_applied" }>): AppliedReplacement => {
+  const changed = matches.filter((match) => !kept.includes(match.blockId));
+  return { pairs, matches: changed, hasEach: source.kind === "search" && changed.length === Number(count) };
+};
+
+/**
+ * The change of a replacement in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the text does not prove
+ * it: the new words do not stand at each place of the list, or the list does not have each changed match and new words
+ * stand also at another place. Empty new words stand at each place, so they prove nothing about a match.
+ */
+export function replacedAt(blocks: Blocks, { pairs, matches, hasEach }: AppliedReplacement, chapterId: string): DecidedChange | undefined {
+  const own = matches.filter((match) => match.chapterId === chapterId);
+  if (hasEach ? own.some(({ pair }) => pairs[pair]!.replacement === "") : pairs.some(({ replacement }) => replacement === "")) return undefined;
+  const [before, after]: [ManuscriptParagraph[], ManuscriptParagraph[]] = [[], []];
+  let found = 0;
+  for (const block of blocks) {
+    const { text } = block;
+    // Each match moves the later ones of its paragraph.
+    let moved = 0;
+    const places = own.filter(({ blockId }) => blockId === block.manuscript_block_id).map(({ start, pair }) => {
+      const { text: old, replacement } = pairs[pair]!;
+      const at = start + moved;
+      moved += replacement.length - old.length;
+      return { at, old, replacement };
+    });
+    if (!places.every(({ at, replacement }) => text.startsWith(replacement, at))) return undefined;
+    for (let at = 0; !hasEach && at < text.length; at += 1) {
+      if (pairs.some(({ replacement }) => text.startsWith(replacement, at)) && !places.some((place) => place.at === at)) return undefined;
+    }
+    if (places.length === 0) continue;
+    found += places.length;
+    after.push(block);
+    before.push({ ...block, text: places.reduceRight((now, { at, old, replacement }) => now.slice(0, at) + old + now.slice(at + replacement.length), text) });
+  }
+  return found === own.length ? { cards: [], text: { before, after } } : undefined;
 }
 
 /**

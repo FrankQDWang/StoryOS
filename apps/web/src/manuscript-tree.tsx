@@ -10,7 +10,9 @@ import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement
 import { uuidV7 } from "./client-identity.ts";
 import { type CreateAct, kindOf, type Place } from "./tree-acts.ts";
 import type { ArrivingChapter } from "./arriving-chapter.tsx";
-import { TreeItemActions, useTreeItemMemory } from "./tree-item-actions.tsx";
+import { ChapterDragLayer, useChapterDrag } from "./chapter-drag.tsx";
+import { TreeItemActions } from "./tree-item-actions.tsx";
+import { sendItemAct, type TreeItemActs, type TreeItemMemory } from "./tree-item-acts.ts";
 import { LastDelete, RecentlyDeleted } from "./recently-deleted.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
@@ -44,8 +46,10 @@ export function ManuscriptTree({
   projectId,
   tree,
   changes,
+  memory,
   empty = false,
   selectedChapterId,
+  titleChapterId,
   onSelectChapter,
   onChapterPointer,
   onVolumeUpdated,
@@ -60,9 +64,13 @@ export function ManuscriptTree({
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
   changes: TreeChanges;
+  /** What the rows and the title above the text keep of their acts. */
+  memory: TreeItemMemory;
   /** The tree is in the view of a Project with no Chapter. */
   empty?: boolean;
   selectedChapterId?: string | undefined;
+  /** The Chapter whose title shows above the text. */
+  titleChapterId?: string | undefined;
   /** `toField`: a new Chapter shows with no focus, because the author went from its title to another control. */
   onSelectChapter: (chapterId: string, toField?: boolean) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
@@ -97,10 +105,10 @@ export function ManuscriptTree({
     if (volume.chapters.some((chapter) => !had.has(chapter.chapter_id))) expand(volume.volume_id);
     else if (volume.chapters.length < had.size) collapse(volume);
   }
-  const memory = useTreeItemMemory();
-  const items = new Set(tree.volumes.flatMap(({ volume_id: id, chapters }) => [id, ...chapters.map((chapter) => chapter.chapter_id)]));
-  // An item that comes back with an undo has no sentence from before its delete.
-  for (const id of memory.failures.keys()) if (!items.has(id)) memory.fail(id, undefined);
+  const acts: TreeItemActs = { changes, memory, onUpdated: onVolumeUpdated };
+  const list = useRef<HTMLUListElement>(null);
+  const { now: dragged, ...drag } = useChapterDrag(list, { tree, off: changes.refuses,
+    onDrop: (act) => { sendItemAct(acts, act); }, focusText });
   const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
   /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
   const open = (place: CreateForm["place"]) => {
@@ -181,9 +189,9 @@ export function ManuscriptTree({
         ] }]} /> : null}
     </>, plusSlot)}
     <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
-      <ul className="tree-list soft-edge">
+      <ul ref={list} className="tree-list soft-edge" onPointerDown={drag.onPointerDown}>
         {tree.volumes.map((volume, volumeIndex) => {
-          const expanded = !closed.has(volume.volume_id);
+          const expanded = !closed.has(volume.volume_id) || dragged?.opened.includes(volume.volume_id) === true;
           return (
             <li
               key={volume.volume_id}
@@ -211,8 +219,7 @@ export function ManuscriptTree({
                   order={volume.order}
                   above={tree.volumes[volumeIndex - 1]?.volume_id}
                   below={tree.volumes[volumeIndex + 1]?.volume_id}
-                  changes={changes} memory={memory}
-                  onUpdated={onVolumeUpdated} focusText={focusText}
+                  acts={acts} focusText={focusText}
                   creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
                     data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
                   onRemove={onRemoveVolume}
@@ -232,8 +239,9 @@ export function ManuscriptTree({
                     onSelectChapter={onSelectChapter}
                     onChapterPointer={onChapterPointer}
                     onRemove={onRemoveChapter}
-                    changes={changes} memory={memory}
-                    onUpdated={onVolumeUpdated} focusText={focusText}
+                    acts={acts} focusText={focusText}
+                    shownAbove={chapter.chapter_id === titleChapterId}
+                    dragged={chapter.chapter_id === dragged?.chapterId}
                     otherVolumes={tree.volumes.filter((each) => each !== volume)}
                     creationRows={[
                       { key: "before", label: "在上方创建章", symbol: <CreateAboveSymbol />, opensField: true,
@@ -258,6 +266,7 @@ export function ManuscriptTree({
         <RecentlyDeleted chapters={tree.deleted?.chapters ?? []}
           onRestore={(target) => { restore({ item: "chapter", target }, { preventScroll: true }); }} />
       </ul>
+      <ChapterDragLayer drag={drag} />
     </nav>
     <LastDelete tree={tree} place={changes.lastDelete} onUndo={restore} />
     </>

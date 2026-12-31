@@ -11,9 +11,9 @@ import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts"
 import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
-import { isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
+import { type ActEnd, isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
 import { changesNoText, type TreeChange } from "./tree-acts.ts";
-import type { DecidedChange } from "./undone-decision.ts";
+import { type AppliedReplacement, appliedReplacement, type DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -74,6 +74,8 @@ export interface ServerAct {
   readonly ofReplace?: boolean | undefined;
   /** It changed no text and no card of a candidate, so its Undo shows nothing in the manuscript: 不换 on a replacement of the assistant. */
   readonly noText?: boolean | undefined;
+  /** What it changed in the Chapters that the page did not show. */
+  readonly replaced?: AppliedReplacement | undefined;
   /** The Chapter that the command deleted. */
   readonly deleted?: string | undefined;
   /** The names of a decision (`decisionNames`). */
@@ -110,8 +112,9 @@ export class ServerActs {
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
-  addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
+  addCommand({ act, place, back }: QueueEntry, { action, replaced }: Extract<ActEnd, { kind: "applied" }>, leaves: ServerAct["leaves"], opens?: string): void {
     if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace", noText: changesNoText(act),
+      replaced: act.kind === "replace" && replaced?.kind === "authoritative_applied" ? appliedReplacement(act, replaced) : undefined,
       deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }
