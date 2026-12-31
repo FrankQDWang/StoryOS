@@ -348,7 +348,7 @@ async function scenario(page, baseUrl) {
   const file = await downloaded;
   const bytes = readFileSync(await file.path());
   result.export = now() - start;
-  const expected = "# Volume A" + titles.map((title, i) => "\n\n## " + title + "\n\n　　" + texts[i]).join("") + "\n";
+  const expected = "Volume A" + titles.map((title, i) => "\n\n" + title + "\n\n　　" + texts[i]).join("") + "\n";
   assert.ok(bytes.equals(Buffer.from(expected)), "The readable export differs from the manuscript.");
   result.exportBytes = bytes.length;
   if (control) {

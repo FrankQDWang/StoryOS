@@ -66,7 +66,7 @@ export async function compareStatistics({ mode, page, project, server, texts, me
         await page.keyboard.insertText(text);
         await page.waitForFunction(({ editor, text, count }) =>
           document.querySelector(editor)?.textContent.endsWith(text)
-          && document.querySelector("[data-manuscript-statistics] > span")?.textContent === "本章 " + count + " 字",
+          && document.querySelector("[data-chapter-count]")?.textContent === "本章 " + count + " 字",
           { editor, text, count: texts[0].length });
         const input = now() - started;
         await installed(before);

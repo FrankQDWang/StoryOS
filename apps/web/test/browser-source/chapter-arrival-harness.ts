@@ -284,14 +284,14 @@ export function arrivalServer() {
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,
     /**
-     * The readable manuscript of the state now in the profile v2, as `render_readable_manuscript` and
+     * The readable manuscript of the state now in the profile v3, as `render_readable_manuscript` and
      * `readable_chapter_body` of `crates/storyos-core/src/readable_export.rs` make it: each Chapter, or only
      * `chapterIds`. A paragraph that is not empty starts with two U+3000 when its first line, or the default of the
      * Project, is indented.
      */
-    manuscript: (chapterIds?: readonly string[]) => `# ${server.volumeTitle}${Object.entries(texts)
+    manuscript: (chapterIds?: readonly string[]) => `${server.volumeTitle}${Object.entries(texts)
       .filter(([id]) => chapterIds?.includes(id) ?? true)
-      .map(([, text]) => `\n\n## ${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
+      .map(([, text]) => `\n\n${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
         .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
           ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
     /** `lines` has the text of each Block after it, or the last Block gets one more letter. */

@@ -200,15 +200,17 @@ pub(crate) async fn complete_claimed_export(
             .map_err(complete_read_error)?
             {
                 PinnedExportSourceLoad::Available(source) => {
-                    // The body was made at the admission with the profile of the operation, and the
-                    // Artifact keeps that profile: an operation of v1 that ends after an upgrade stays v1.
-                    let manuscript_utf8 = render_readable_manuscript_from_pinned_source(&source);
+                    // The body was made at the admission with the profile of the operation. The titles and the
+                    // Artifact take that profile too: an operation of v2 that ends after an upgrade stays v2.
+                    let export_profile = operation.get::<_, String>(/*idx*/ 1);
+                    let manuscript_utf8 =
+                        render_readable_manuscript_from_pinned_source(&source, &export_profile);
                     persist_ready_export(
                         client,
                         claim,
                         &canonical_command_digest,
                         &snapshot,
-                        &operation.get::<_, String>(/*idx*/ 1),
+                        &export_profile,
                         &manuscript_utf8,
                     )
                     .await

@@ -1,4 +1,5 @@
 {
+  "character_count_at_start_of_day": null,
   "completeness": "complete",
   "correlation_id": "018f0000-0000-7001-8000-000000000072",
   "counting_profile": "storyos.statistics.unicode-16.0.0.v2",

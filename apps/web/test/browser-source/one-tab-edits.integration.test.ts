@@ -66,7 +66,7 @@ it("shows the Project in a tab that does not edit, with no command and no Editor
   expect([page.saveState(), page.footer(), element("[data-local-recovery]")]).toEqual(["saved", "", null]);
 
   // The suggestion has only its copy, and the composer has nothing.
-  expect(enabled(".editor-panel")).toEqual(["更多", "在这里编辑", "复制"]);
+  expect(enabled(":is(.manuscript-symbols, .editor-panel)")).toEqual(["专注模式", "更多", "在这里编辑", "复制", "本章 4 字"]);
   expect([...document.querySelectorAll(".editor-panel [role=status]")].map((status) => status.textContent).join("")).toBe("");
   await expect.poll(() => element("[data-model-choice]")).not.toBeNull();
   expect(enabled("form")).toEqual([]);
@@ -265,11 +265,11 @@ const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown, target?: s
   "the paragraph menu": [async () => {
     await userEvent.hover(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
     await click("[data-paragraph-handle]");
-  }, () => { nativeClick("[data-paragraph-menu] [role^=menuitem]"); }, "[data-paragraph-menu] [role^=menuitem]"],
+  }, () => { nativeClick("[data-paragraph-menu] button"); }, "[data-paragraph-menu] button"],
   "the card of a selection": [async () => {
     await userEvent.tripleClick(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
-    await expect.poll(() => element("[data-selection-kind=heading]")).not.toBeNull();
-  }, () => { nativeClick("[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"); }, "[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"],
+    await expect.poll(() => element("[data-paragraph-action=heading]")).not.toBeNull();
+  }, () => { nativeClick("[data-paragraph-action=heading], [data-paragraph-action=flush], [data-selection-card-send]"); }, "[data-paragraph-action=heading], [data-paragraph-action=flush], [data-selection-card-send]"],
   "接受": [nothing, () => { nativeClick("[data-proposal-accept]"); }, "[data-proposal-accept]"],
   "拒绝": [nothing, () => { nativeClick("[data-proposal-reject]"); }, "[data-proposal-reject]"],
   "撤回": [nothing, () => { nativeClick("[data-proposal-withdraw]"); }, "[data-proposal-withdraw]"],

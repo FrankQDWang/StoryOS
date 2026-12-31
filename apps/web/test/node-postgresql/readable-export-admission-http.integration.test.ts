@@ -50,7 +50,7 @@ test("exportHumanReadableManuscript admits and replays", async () => {
   assert.equal("receipt" in sent.response, false);
   if (effect.kind !== "admitted") throw new Error("Human-readable export must admit");
   assert.match(exportId, UUID_V7);
-  assert.equal(effect.export_profile, "storyos.readable-export.utf8-lf.v2");
+  assert.equal(effect.export_profile, "storyos.readable-export.utf8-lf.v3");
   assert.match(effect.source_snapshot.snapshot_id, UUID_V7);
   assert.equal(sent.response.operation_ref?.kind, "human_readable_manuscript_export");
   const inspected = await read();
@@ -120,12 +120,12 @@ test("exportHumanReadableManuscript writes only the selected Chapters in tree or
   };
   const input = exportInput(project, [third!, first!]);
   const selected = await manuscript(input);
-  assert.equal(selected.manuscript, "# Volume A\n\n## Chapter A\n\n\n\n# Volume B\n\n## Chapter C\n\n\n");
+  assert.equal(selected.manuscript, "Volume A\n\nChapter A\n\n\n\nVolume B\n\nChapter C\n\n\n");
   assert.equal((await manuscript(exportInput(project, [second!, third!, first!]))).manuscript,
     (await manuscript(exportInput(project))).manuscript);
   // The Server compares the values of the ids, so an id in upper case names the same Chapter.
   assert.equal((await manuscript(exportInput(project, [third!.toUpperCase()]))).manuscript,
-    "# Volume B\n\n## Chapter C\n\n\n");
+    "Volume B\n\nChapter C\n\n\n");
 
   assert.deepEqual(await selected.sent.command.send(), { response: selected.sent.response, body: selected.sent.body });
   // The same request with only another selection.

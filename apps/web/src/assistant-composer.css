@@ -1,7 +1,6 @@
 /* A press beside the composer goes to the text of the conversation behind the dock. */
 .composer-dock { position: relative; padding: 8px 20px 14px; pointer-events: none; }
 .composer-dock > * { pointer-events: auto; }
-.assistant-to-end { position: absolute; top: -36px; left: 50%; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; margin-left: -14px; padding: 0; border: 0; border-radius: var(--radius-round); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--muted); cursor: pointer; }
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
 .composer:focus-within { border-color: var(--faint); }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }
@@ -20,16 +19,12 @@
 .composer-references button { display: grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-4); background: transparent; color: var(--muted); }
 .composer-references button:hover { background: var(--fill-strong); color: var(--ink); }
 
-.composer-controls { display: flex; align-items: center; justify-content: flex-end; min-height: 28px; padding: 2px 8px 8px; }
+.composer-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; padding: 2px 8px 8px; }
 .composer-controls .choice-button { display: block; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); font-size: var(--text-13); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .composer-controls .choice-button:hover, .composer-controls .choice-button[aria-expanded="true"] { background: var(--fill); }
 .choice-effort { color: var(--muted); }
-/* The place of the send button: 28 px and a gap of 8 px while it is open, else nothing. */
-.composer-actions { display: flex; flex: none; justify-content: flex-end; width: 0; margin-left: 0; overflow: hidden; transition: width 160ms ease, margin-left 160ms ease; }
-.composer-actions[data-open="true"] { width: 28px; margin-left: 8px; }
-@media (prefers-reduced-motion: reduce) { .composer-actions { transition: none; } }
 .composer-controls .stop-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; cursor: pointer; }
 .composer-controls .stop-button:hover { background: var(--fill); }
-/* The place clips its content while it moves, so the focus line is inside the button. */
+/* The focus line is inside the button, as the one of the send button. */
 .composer-controls .stop-button:focus-visible { outline-offset: -2px; }
 .stop-square { width: 12px; height: 12px; border-radius: var(--radius-4); background: var(--ink); }

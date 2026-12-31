@@ -116,7 +116,7 @@ it.each<[string, string[]]>([
     unexpected: server.unexpected,
   }).toEqual({
     opens: [true],
-    creations: ['{"volume_title":"第一卷","chapter_title":"第一章"}'],
+    creations: ['{"volume_title":"第一卷","chapter_title":"第1章"}'],
     // A repeat is the exact request: the same key and the same body, which has the ID of the new Project.
     sends: [[lost.includes(CREATE) ? 2 : 1, 1]],
     unexpected: [],

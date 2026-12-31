@@ -83,10 +83,10 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   const titleInput = appRoot(frame).querySelector<HTMLInputElement>('input[name="title"]')!;
   titleInput.value = "Address Novel";
   titleInput.form!.requestSubmit();
-  await expect.poll(() => page(frame).heading, { timeout: 15_000 }).toBe("第一章");
+  await expect.poll(() => page(frame).heading, { timeout: 15_000 }).toBe("第1章 章节名");
   const projectId = appRoot(frame).querySelector("[data-project-id]")?.getAttribute("data-project-id") ?? "";
-  const project = { state: "project-ready", path: `/projects/${projectId}`, tab: "第一章 · Address Novel",
-    heading: "第一章" };
+  const project = { state: "project-ready", path: `/projects/${projectId}`, tab: "第1章 · Address Novel",
+    heading: "第1章 章节名" };
   expect(page(frame)).toEqual(project);
   const realm = () => applicationWindow(frame);
   expect(await afterLoad(frame, () => { realm().location.reload(); }, "project-ready")).toEqual(project);
@@ -111,7 +111,7 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   const otherInput = appRoot(frame).querySelector<HTMLInputElement>('input[name="title"]')!;
   otherInput.value = "Other Novel";
   otherInput.form!.requestSubmit();
-  await expect.poll(() => page(frame).tab, { timeout: 15_000 }).toBe("第一章 · Other Novel");
+  await expect.poll(() => page(frame).tab, { timeout: 15_000 }).toBe("第1章 · Other Novel");
   const row = await projectMenuRow(frame, `[data-project-choice="${projectId}"]`);
   expect({ href: row.getAttribute("href"), text: row.textContent })
     .toEqual({ href: `/projects/${projectId}`, text: "Address Novel" });

@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-/** The Block of an open paragraph menu (docs/design/ui-standards.md, "Manuscript"): it is on `--fill`. */
+/** The Block of the open card of a paragraph (docs/design/ui-standards.md, "Manuscript"): it is on `--fill`. */
 const markedKey = new PluginKey<DecorationSet>("storyos-marked-block");
 
 export const markedBlock = Extension.create({

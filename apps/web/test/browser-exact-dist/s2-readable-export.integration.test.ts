@@ -60,7 +60,7 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(shownFile(first.file)).toEqual(expectedFile("Readable Export Novel", first.artifact));
   // The default of the Project is indented, and the paragraph follows it.
   expect([first.artifact.export_profile, shownFile(first.file).text])
-    .toEqual(["storyos.readable-export.utf8-lf.v2", `# Volume A\n\n## Chapter A\n\n${INDENT}Hello world\n`]);
+    .toEqual(["storyos.readable-export.utf8-lf.v3", `Volume A\n\nChapter A\n\n${INDENT}Hello world\n`]);
   await submitChapterForm(frame, "Chapter B");
   await expect.poll(() =>
     [...appRoot(frame).querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
@@ -87,7 +87,7 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(second.artifact.export_id).not.toBe(first.artifact.export_id);
   expect(shownFile(second.file)).toEqual(expectedFile("Readable Export Novel", second.artifact));
   expect(shownFile(second.file).text)
-    .toBe(`# Volume A\n\n## Chapter A\n\n${INDENT}${CHAPTER_A}\n\n## Chapter B\n\n${CHAPTER_B}\n`);
+    .toBe(`Volume A\n\nChapter A\n\n${INDENT}${CHAPTER_A}\n\nChapter B\n\n${CHAPTER_B}\n`);
 
   // A selection of two Chapters from two Volumes (#2363). The new Chapter C is the Current Chapter.
   await submitVolumeForm(frame, "Volume B");
@@ -117,5 +117,5 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   });
   expect(shownFile(third.file)).toEqual(expectedFile("Readable Export Novel", third.artifact));
   expect(shownFile(third.file).text)
-    .toBe(`# Volume A\n\n## Chapter A\n\n${INDENT}${CHAPTER_A}\n\n# Volume B\n\n## Chapter C\n\n${INDENT}${CHAPTER_C}\n`);
+    .toBe(`Volume A\n\nChapter A\n\n${INDENT}${CHAPTER_A}\n\nVolume B\n\nChapter C\n\n${INDENT}${CHAPTER_C}\n`);
 });

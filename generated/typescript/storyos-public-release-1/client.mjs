@@ -71,6 +71,12 @@ export class StoryOSProtocolError extends Error {
   }
 }
 
+/** The query string of the given values. A null or empty value is not given. */
+function queryOf(values) {
+  const given = Object.entries(values).filter(([, value]) => value != null && value !== "");
+  return given.length === 0 ? "" : `?${new URLSearchParams(given)}`;
+}
+
 async function queryJson({ baseUrl, path, fetchImpl = globalThis.fetch, signal }) {
   if (typeof baseUrl !== "string" || baseUrl.length === 0) throw new TypeError("StoryOS query requires a non-empty baseUrl");
   if (typeof fetchImpl !== "function") throw new TypeError("StoryOS query requires a fetch implementation");
@@ -597,7 +603,7 @@ export async function createAgentRun({ projectId, request, idempotencyKey, ...op
 export async function getAgentRun({ projectId, runId, modelAttemptId, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getAgentRun requires projectId");
   if (typeof runId !== "string" || runId.length === 0) throw new TypeError("getAgentRun requires runId");
-  const query = modelAttemptId == null || modelAttemptId === "" ? "" : `?model_attempt_id=${encodeURIComponent(modelAttemptId)}`;
+  const query = queryOf({ model_attempt_id: modelAttemptId });
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/agent-runs/${encodeURIComponent(runId)}${query}` });
 }
 
@@ -622,7 +628,7 @@ export async function listProjectConversations({ projectId, ...options } = {}) {
 export async function getProjectConversation({ projectId, conversationId, throughRunId, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getProjectConversation requires projectId");
   if (typeof conversationId !== "string" || conversationId.length === 0) throw new TypeError("getProjectConversation requires conversationId");
-  const query = throughRunId == null || throughRunId === "" ? "" : `?through_run_id=${encodeURIComponent(throughRunId)}`;
+  const query = queryOf({ through_run_id: throughRunId });
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}${query}` });
 }
 
@@ -731,9 +737,9 @@ export async function getChapter({ projectId, chapterId, ...options } = {}) {
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/chapters/${encodeURIComponent(chapterId)}` });
 }
 
-export async function getStatistics({ projectId, requiredWatermark, ...options } = {}) {
+export async function getStatistics({ projectId, requiredWatermark, startOfDay, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getStatistics requires projectId");
-  const query = requiredWatermark == null || requiredWatermark === "" ? "" : `?required_watermark=${encodeURIComponent(requiredWatermark)}`;
+  const query = queryOf({ required_watermark: requiredWatermark, start_of_day: startOfDay });
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/statistics${query}` });
 }
 

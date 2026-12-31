@@ -673,7 +673,7 @@ export type ChapterStatistics = { chapter_id: string, word_count: string, charac
 
 export type ManuscriptTotals = { chapter_count: string, word_count: string, character_count: string, };
 
-export type GetStatisticsResponse = { schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, source_snapshot: SnapshotDescriptor, projection_kind: string, projection_generation: string, projection_watermark: string, required_watermark: string | null, completeness: ManuscriptStatisticsCompleteness, lag: string, counting_profile: string, current_chapter: ChapterStatistics | null, manuscript: ManuscriptTotals, next_cursor: string | null, page_count: string, page_bytes: string, redaction_profile: string, limit_profile_revision: string, };
+export type GetStatisticsResponse = { schema_id: string, query_id: string, correlation_id: string, project_scope: ProjectScope, source_snapshot: SnapshotDescriptor, projection_kind: string, projection_generation: string, projection_watermark: string, required_watermark: string | null, completeness: ManuscriptStatisticsCompleteness, lag: string, counting_profile: string, current_chapter: ChapterStatistics | null, manuscript: ManuscriptTotals, character_count_at_start_of_day: string | null, next_cursor: string | null, page_count: string, page_bytes: string, redaction_profile: string, limit_profile_revision: string, };
 
 export type ProposalSourceInspect = { "kind": "agent_run_decision", run_id: string, decision_id: string, };
 
@@ -918,7 +918,7 @@ export declare function digestExportHumanReadableManuscript(request: ExportHuman
 export declare function exportHumanReadableManuscript(options: StoryOSQueryOptions & { projectId: string; request: ExportHumanReadableManuscriptRequest; idempotencyKey: string }): Promise<ExportHumanReadableManuscriptResponse>;
 export declare function getManuscriptTree(options: StoryOSQueryOptions & { projectId: string }): Promise<GetManuscriptTreeResponse>;
 export declare function getChapter(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<GetChapterResponse>;
-export declare function getStatistics(options: StoryOSQueryOptions & { projectId: string; requiredWatermark?: string | null }): Promise<GetStatisticsResponse>;
+export declare function getStatistics(options: StoryOSQueryOptions & { projectId: string; requiredWatermark?: string | null; startOfDay?: string | null }): Promise<GetStatisticsResponse>;
 export declare function getProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string }): Promise<GetProposalResponse>;
 export declare function listChapterOpenProposals(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<ListChapterOpenProposalsResponse>;
 export declare function closeAuthorEditKey(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; request: CloseAuthorEditKeyRequest }): Promise<CloseAuthorEditKeyResponse>;

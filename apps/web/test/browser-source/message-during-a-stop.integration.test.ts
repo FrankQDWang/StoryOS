@@ -31,7 +31,7 @@ const PROCESSING = "正在处理…";
 const STOPPING = "正在停止…";
 
 const panel = () => document.querySelector<HTMLElement>("[data-writing-assistant]")!;
-const control = () => panel().querySelector<HTMLButtonElement>(".composer-actions button");
+const control = () => panel().querySelector<HTMLButtonElement>(".composer-controls :is(.send-button, .stop-button):not(:disabled)");
 const named = (name: string) => panel().querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
 const texts = (selector: string, root: Element = panel()) => [...root.querySelectorAll(selector)].map((element) => element.textContent);
 const shown = () => ({ field: messageField().value, control: control()?.getAttribute("aria-label") ?? null,
@@ -379,7 +379,8 @@ it.each(["before", "after"])("sends the message in a Conversation of `历史对�
   await expect.poll(commands).toEqual(["cancel", "message"]);
   if (order === "after") server.release(CANCEL);
   await expect.poll(() => server.earlierRuns.get(RUN)!.status).toBe("cancelled");
-  expect({ control: shown().control, places: places(), unexpected: server.unexpected }).toEqual({ control: "停止",
+  await expect.poll(() => shown().control).toBe("停止");
+  expect({ places: places(), unexpected: server.unexpected }).toEqual({
     places: [{ kind: "existing", conversation_id: OTHER, after_run_id: OTHER_RUN }], unexpected: [] });
 });
 

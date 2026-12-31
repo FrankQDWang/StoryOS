@@ -43,7 +43,7 @@ async function mountPanel() {
   const show = (props: { open: unknown; saveState: string; treeRevision: string | undefined;
     openTree?: boolean; currentChapterId?: string; projectId?: string }) => act(async () => {
     root.render(createElement(ManuscriptStatisticsPanel, { projectId: PROJECT, baseUrl: location.origin, fetchImpl,
-      currentChapterId: CHAPTER, openTree: true, ...props }));
+      currentChapterId: CHAPTER, openTree: true, countAtStart: { count: undefined, read: () => {} }, ...props }));
   });
   const watermark = () => host.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-watermark");
   const release = () => act(async () => { server.release(STATISTICS); });

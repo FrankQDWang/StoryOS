@@ -63,11 +63,11 @@ const page = () => ({
     .map((title) => title.textContent),
   counts: document.querySelector(".export-choice small")?.textContent,
 });
-/** The Chapters and the counts of a file. */
+/** The Chapters and the counts of a file. Each title of these tests starts with its kind. */
 const fileView = (text: string) => {
   const lines = text.split("\n");
-  const chapters = lines.filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
-  return { chapters, counts: `${lines.filter((line) => line.startsWith("# ")).length} 卷 ${chapters.length} 章` };
+  const chapters = lines.filter((line) => line.startsWith("Chapter "));
+  return { chapters, counts: `${lines.filter((line) => line.startsWith("Volume ")).length} 卷 ${chapters.length} 章` };
 };
 /** Records each outcome of the card from now. */
 function watchOutcomes() {

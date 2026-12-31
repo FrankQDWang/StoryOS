@@ -65,13 +65,13 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   mounted = { root, page: workspace };
   /**
    * Renders the editor with the options of the call and `change`: `blocks` gives the Blocks of a new Revision for this call only,
-   * `source: false` gives no reference source, and
+   * `source: false` gives no reference source, `revisionId` the saved Revision of the source, and
    * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, `proposals` the cards, and
    * `openCandidates` the open candidates, by default those of the cards.
    */
   const render = (change: { blocks?: ManuscriptParagraph[]; editable?: boolean; source?: boolean; arrival?: ArrivalSink;
     focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[]; openCandidates?: OpenCandidate[];
-    paragraphFirstLine?: FirstLine } = {}) =>
+    paragraphFirstLine?: FirstLine; revisionId?: string } = {}) =>
     withActEnvironment(async () => {
       const proposals = change.proposals ?? options.proposals ?? [];
       await act(async () => {
@@ -83,7 +83,7 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
             ?? proposals.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })),
           arrival: change.arrival, focusProposal: change.focusProposal, onEditLimit: options.onEditLimit,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
-            revisionId: REVISION, saved: true,
+            revisionId: change.revisionId ?? REVISION, saved: true,
             tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
           })));
       });

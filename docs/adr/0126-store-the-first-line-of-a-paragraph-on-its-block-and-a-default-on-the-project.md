@@ -12,5 +12,5 @@ The author chooses for the book if a paragraph starts indented or flush, and cha
 ## Consequences
 
 - A Block with no value has no `first_line` key, so each earlier payload keeps its bytes and its digest.
-- A new readable export has the profile v2, which writes the indent as two U+3000 characters. It is a new profile, because a profile names one set of bytes, and each v1 export keeps its bytes.
+- A readable export writes the indent as two U+3000 characters from the profile v2 on. A profile names one set of bytes, and each v1 export keeps its bytes.
 - The model does not read and does not change the first line.

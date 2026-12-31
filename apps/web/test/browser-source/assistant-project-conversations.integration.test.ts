@@ -1,4 +1,4 @@
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -13,6 +13,7 @@ import { relativeTime } from "../../src/relative-time.ts";
 import {
   WritingAssistantPanel, type ConversationOpener, type OpenResult,
 } from "../../src/writing-assistant-panel.tsx";
+import { useWorkspaceColumns } from "../../src/workspace-columns.ts";
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, settle } from "./assistant-panel-harness.ts";
@@ -86,6 +87,10 @@ afterEach(async () => {
   cleanup = [];
   sessionStorage.clear();
 });
+
+function Workspace(props: Pick<ComponentProps<typeof WritingWorkspace>, "assistant" | "onConversationOpener">) {
+  return createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: null, more: null, editor: null, ...props });
+}
 
 /** Opens the panel on a fake Server that holds `runs`, the oldest first. */
 async function openPanel(setup: Setup) {
@@ -200,8 +205,7 @@ async function openPanel(setup: Setup) {
     await act(async () => {
       panelHost.root.render(setup.workspace === undefined ? createElement(WritingAssistantPanel, {
         collapsed: false, requestedConversationId: requested, context })
-        : createElement(WritingWorkspace, { tree: null, editor: null, assistant: context,
-          onConversationOpener: setup.workspace }));
+        : createElement(Workspace, { assistant: context, onConversationOpener: setup.workspace }));
     });
     await settle();
   };

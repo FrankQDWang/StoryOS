@@ -1,4 +1,6 @@
-use storyos_core::{READABLE_EXPORT_UNAVAILABLE_MARKER, render_readable_manuscript};
+use storyos_core::{
+    READABLE_EXPORT_PROFILE, READABLE_EXPORT_UNAVAILABLE_MARKER, render_readable_manuscript,
+};
 
 use super::*;
 use crate::{
@@ -67,9 +69,9 @@ fn live_tree_order_joins_block_text_and_marks_unavailable_chapters() {
         storyos_core::FirstLine::Indented,
     );
     assert_eq!(
-        render_readable_manuscript(&volumes),
+        render_readable_manuscript(READABLE_EXPORT_PROFILE, &volumes),
         format!(
-            "# Volume A\n\n## Chapter A\n\n\u{3000}\u{3000}Hello world\n\n## Chapter B\n\n{READABLE_EXPORT_UNAVAILABLE_MARKER}\n"
+            "Volume A\n\nChapter A\n\n\u{3000}\u{3000}Hello world\n\nChapter B\n\n{READABLE_EXPORT_UNAVAILABLE_MARKER}\n"
         )
     );
 }

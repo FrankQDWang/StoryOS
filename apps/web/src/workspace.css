@@ -1,6 +1,5 @@
 :root {
   --assistant-header-height: 40px;
-  --assistant-rail-width: 44px;
   --assistant-panel-width: clamp(340px, 27.1vw, 404px);
   --tree-width: clamp(220px, 17.5vw, 268px);
 }
@@ -14,9 +13,9 @@
   background: var(--canvas);
 }
 
-.workspace.agent-is-collapsed {
-  grid-template-columns: var(--tree-width) minmax(560px, 1fr) var(--assistant-rail-width);
-}
+/* The focus mode: a column that does not show has the width 0, and it takes no focus. */
+.workspace[data-away~="tree"] > :is(.tree-panel, .tree-toggle),
+.workspace[data-away~="assistant"] > :is(.agent-panel, .assistant-toggle) { visibility: hidden; }
 
 .tree-panel,
 .agent-panel,

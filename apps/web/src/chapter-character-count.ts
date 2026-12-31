@@ -12,18 +12,21 @@ export function chapterCharacterCount(texts: readonly string[]): number {
   return count;
 }
 
+/** The Chapter on the screen and its count. The editor of a Chapter that still opens gives no `chapterId`. */
+type ShownChapter = { chapterId: string | undefined; count: number };
+
 // The editor that shows a Chapter gives its count here, and the statistics panel shows it.
-let shown: number | undefined;
+let shown: ShownChapter | undefined;
 const listeners = new Set<() => void>();
 
-/** The editor shows a Chapter with `count` characters, or no Chapter (`undefined`). */
-export function showChapterCharacterCount(count: number | undefined): void {
-  shown = count;
+/** The editor shows this Chapter, or no Chapter (`undefined`). */
+export function showChapterCharacterCount(chapter: ShownChapter | undefined): void {
+  shown = chapter;
   for (const listener of listeners) listener();
 }
 
-/** The character count of the Chapter on the screen, or `undefined` before an editor shows a Chapter. */
-export function useShownChapterCharacterCount(): number | undefined {
+/** The Chapter on the screen with its count, or `undefined` before an editor shows a Chapter. */
+export function useShownChapterCharacterCount(): ShownChapter | undefined {
   return useSyncExternalStore((listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };

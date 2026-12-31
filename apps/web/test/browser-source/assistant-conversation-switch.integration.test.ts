@@ -339,29 +339,6 @@ it("shows the selected Conversation before its newest Run answers, and no part o
     });
   });
 
-// The place of the send button opens only for a send of the panel, or for a Run that its read shows as working (#2319).
-// A page load and the open of a Conversation whose Runs ended do not move the model button.
-it("keeps the place of the send button closed through a page load and the open of a Conversation whose Runs ended",
-  async () => {
-    const places: string[] = [];
-    const watch = new MutationObserver((records) => {
-      for (const record of records) places.push((record.target as HTMLElement).dataset.open!);
-    });
-    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
-    const panel = await openPanel({ conversations: [A], held: [runRoute(STORED)] });
-    const place = () => panel.host.querySelector<HTMLElement>(".composer-actions")!.dataset.open;
-    const loading = place();
-    await panel.release(runRoute(STORED));
-    panel.hold(A_READ, A3);
-    await panel.select(A);
-    await panel.release(A_READ);
-    await panel.release(A3);
-    watch.disconnect();
-
-    expect({ loading, places, opened: panel.exchanges(), unexpected: panel.unexpected })
-      .toEqual({ loading: "false", places: [], opened: A_SHOWN, unexpected: [] });
-  });
-
 // A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
 // result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(

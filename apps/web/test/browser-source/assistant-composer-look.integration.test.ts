@@ -8,7 +8,6 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import { AssistantComposer } from "../../src/assistant-composer.tsx";
 import { addDraftReferences, clearDraftReferences } from "../../src/selection-reference-draft.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
-import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { baseColour } from "./base-colour.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
@@ -92,7 +91,7 @@ function labelLook(label: Element) {
 }
 
 /** Renders the composer in a panel of 390 px, so that the composer is 350 px wide. */
-async function renderComposer(runState: "no-run" | "run-works", { saving = false } = {}) {
+async function renderComposer(runState: "no-run" | "run-works", { saving = false, sending = false } = {}) {
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     unexpected.push(String(input instanceof Request ? input.url : input));
@@ -104,7 +103,7 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
     panel.root.render(createElement(AssistantComposer, {
       context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
         cryptoImpl: crypto },
-      available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
+      available: true, sending, skills: [SKILL], model: assistanceFixture.model,
       ...(runState === "run-works" ? { current: { runId: run.run_id, conversationId: run.conversation_id }, run } : {}),
       onSend: () => false, onHold: () => () => {},
       onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
@@ -114,44 +113,39 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
   const { host } = panel;
   const field = host.querySelector<HTMLTextAreaElement>("textarea[name=assistant-message]")!;
   const view = async () => {
-    // The place of the send button grows in 160 ms, so the view waits for its end.
-    await Promise.all(host.querySelector(".composer-actions")!.getAnimations().map((move) => move.finished));
-    const button = host.querySelector<HTMLButtonElement>(".composer-actions button");
+    const button = host.querySelector<HTMLButtonElement>(".composer-controls :is(.send-button, .stop-button)")!;
     const form = host.querySelector<HTMLFormElement>("form.composer")!;
     const row = host.querySelector(".composer-controls")!.getBoundingClientRect();
-    const actions = host.querySelector(".composer-actions")!.getBoundingClientRect();
-    const style = button === null ? null : getComputedStyle(button);
+    const style = getComputedStyle(button);
     return {
       placeholder: field.placeholder,
-      // The place of the send button: no button, the send button, or the stop square.
-      place: button === null || style === null ? null : { label: button.getAttribute("aria-label"),
-        kind: button.className, size: [button.offsetWidth, button.offsetHeight], radius: style.borderTopLeftRadius,
+      // The place of the send button: the send button or the stop square.
+      place: { label: button.getAttribute("aria-label"),
+        disabled: button.disabled, kind: button.className, size: [button.offsetWidth, button.offsetHeight], radius: style.borderTopLeftRadius,
         fill: style.backgroundColor, symbol: await symbolOf(button),
         ink: getComputedStyle(button.querySelector(".stop-square") ?? button).getPropertyValue(
           button.querySelector(".stop-square") === null ? "color" : "background-color") },
       width: Math.round(form.getBoundingClientRect().width),
       overflow: form.scrollWidth > form.clientWidth,
-      // The actions stay at the right end of the bottom row.
-      freeStart: actions.left - row.left >= 200,
+      // The button stays at the right end of the bottom row.
+      freeStart: button.getBoundingClientRect().left - row.left >= 200,
     };
   };
-  /** Sets the text of the field in one input event, so that the place starts its move at once. */
+  /** Sets the text of the field in one input event. */
   const enter = (text: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const model = () => host.querySelector("[data-model-choice]")!.getBoundingClientRect().right;
-  const actions = host.querySelector<HTMLElement>(".composer-actions")!;
-  return { host, field, view, enter, model, actions, unexpected, close: () => panel.close() };
+  return { host, field, view, enter, unexpected, close: () => panel.close() };
 }
 
-const SEND = () => ({ label: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: baseColour("--accent"),
+const SEND = () => ({ label: "发送", disabled: false, kind: "send-button", size: [28, 28], radius: "8px", fill: baseColour("--accent"),
   ink: baseColour("--on-accent"), symbol: { returnArrow: true, square: false } });
-const STOP = () => ({ label: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
+const STOP = () => ({ label: "停止", disabled: false, kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
   ink: baseColour("--ink"), symbol: { returnArrow: false, square: true } });
 const FRAME = { placeholder: "给写作助手发消息…", width: 350, overflow: false, freeStart: true };
 
-it("shows no send button when the composer cannot send, and the accent button with the white return arrow for a"
+it("shows a disabled send button when the composer cannot send, and the accent button with the white return arrow for a"
   + " message", async () => {
   const composer = await renderComposer("no-run");
   try {
@@ -160,7 +154,7 @@ it("shows no send button when the composer cannot send, and the accent button wi
     await expect.poll(() => authorCanSend(composer.host)).toBe(true);
 
     expect({ empty, message: await composer.view(), unexpected: composer.unexpected }).toEqual({
-      empty: { ...FRAME, place: null }, message: { ...FRAME, place: SEND() }, unexpected: [] });
+      empty: { ...FRAME, place: { ...SEND(), disabled: true, fill: baseColour("--fill"), ink: baseColour("--muted") } }, message: { ...FRAME, place: SEND() }, unexpected: [] });
   } finally {
     await composer.close();
   }
@@ -217,53 +211,23 @@ it("shows the stop square in the place of the send button while a Run works with
   }
 });
 
-it("moves the model button to the left in 160 ms when the place opens, and at once with reduced motion", async () => {
-  const composer = await renderComposer("no-run");
+it("shows the disabled arrow while the work cannot be stopped at that time", async () => {
+  const composer = await renderComposer("run-works", { sending: true });
   try {
-    const before = composer.model();
-    const look = getComputedStyle(composer.actions);
-    const timing = { property: look.transitionProperty, duration: look.transitionDuration };
-    await composer.enter("Help.");
-    // The move is held at its middle, and then ended.
-    const moves = composer.actions.getAnimations();
-    for (const move of moves) {
-      move.pause();
-      move.currentTime = 80;
-    }
-    const half = before - composer.model();
-    for (const move of moves) move.finish();
-    const moved = before - composer.model();
-    await composer.enter("");
-    for (const move of composer.actions.getAnimations()) move.finish();
-    await updateReducedMotion({ reducedMotion: "reduce" });
-    const reduced = { property: getComputedStyle(composer.actions).transitionProperty,
-      duration: getComputedStyle(composer.actions).transitionDuration };
-    await composer.enter("Help.");
-    const instant = { moves: composer.actions.getAnimations().length, moved: before - composer.model() };
-
-    expect({ timing, moves: moves.length, half: half > 0 && half < 36, moved, reduced, instant }).toEqual({
-      timing: { property: "width, margin-left", duration: "0.16s, 0.16s" }, moves: 2, half: true, moved: 36,
-      reduced: { property: "none", duration: "0s" }, instant: { moves: 0, moved: 36 } });
+    const { label, disabled } = (await composer.view()).place;
+    expect({ label, disabled }).toEqual({ label: "发送", disabled: true });
   } finally {
-    await updateReducedMotion({ reducedMotion: "no-preference" });
     await composer.close();
   }
 });
 
-it("shows no button and puts the model button back when the text goes while the place still moves", async () => {
+it("gives the focus of the arrow to the message field when the author cannot send now", async () => {
   const composer = await renderComposer("no-run");
   try {
-    const before = composer.model();
-    await composer.enter("H");
-    for (const move of composer.actions.getAnimations()) {
-      move.pause();
-      move.currentTime = 80;
-    }
-    const moving = before - composer.model() > 0;
+    await composer.enter("Help.");
+    composer.host.querySelector<HTMLButtonElement>("button.send-button")!.focus();
     await composer.enter("");
-
-    expect({ moving, view: await composer.view(), moved: before - composer.model() }).toEqual({ moving: true,
-      view: { ...FRAME, place: null }, moved: 0 });
+    expect([authorCanSend(composer.host), document.activeElement === composer.field]).toEqual([false, true]);
   } finally {
     await composer.close();
   }
@@ -322,15 +286,15 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
     const look = { height: "24px", border: `1px solid ${baseColour("--line")}`, radius: "6px",
       fill: baseColour("--fill"), text: baseColour("--ink-soft"), size: "12px" };
 
-    // A chip with no text does not let the author send, so no send button shows.
+    // A Skill with no text is enough for a send.
     expect({ reference: await label("[data-selection-reference-label]"), skill: await label("[data-skill-chip]"),
-      overflow: (await composer.view()).overflow, place: (await composer.view()).place,
+      overflow: (await composer.view()).overflow, canSend: authorCanSend(composer.host),
       unexpected: composer.unexpected }).toEqual({
       // Only the Skill label has a symbol before its name.
       reference: { look, text: "第 1 章 渡口（第 1 段）", beforeName: false, remove: ["移除引用", true] },
       skill: { look, text: "dialogue-style-guide", beforeName: true, remove: ["移除技能", true] },
       overflow: false,
-      place: null,
+      canSend: true,
       unexpected: [],
     });
   } finally {
@@ -390,40 +354,5 @@ it("shows the hover fill of the remove button of a label on the ground of the la
   } finally {
     clearDraftReferences(scope, keys);
     await composer.close();
-  }
-});
-
-// A page load and the switch to a Conversation give a Run that the panel did not read yet. The place opens only when the
-// read shows that the Run works, so the model button does not move for a Run that ended (#2319).
-it.each([
-  { name: "an ended Run", status: "completed", changes: [] },
-  { name: "a Run that works", status: run.status, changes: ["true"] },
-])("keeps the place closed until the read of the Run of a page load shows that it works: $name", async ({ status,
-  changes }) => {
-  const panel = openPanelHost();
-  const draw = (read: GetAgentRunResponse | undefined) => act(async () => {
-    panel.root.render(createElement(AssistantComposer, {
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, cryptoImpl: crypto,
-        fetchImpl: async () => { throw new Error("unexpected request"); } },
-      available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
-      current: { runId: run.run_id, conversationId: run.conversation_id }, run: read,
-      onSend: () => false, onHold: () => () => {},
-      onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
-      onStopRun: () => {}, onStopsGoOn: () => {},
-    }));
-  });
-  try {
-    await draw(undefined);
-    const actions = panel.host.querySelector<HTMLElement>(".composer-actions")!;
-    const first = actions.dataset.open;
-    const seen: string[] = [];
-    const watch = new MutationObserver(() => seen.push(actions.dataset.open!));
-    watch.observe(actions, { attributes: true, attributeFilter: ["data-open"] });
-    await draw({ ...run, status } as GetAgentRunResponse);
-    watch.disconnect();
-
-    expect({ first, changes: seen }).toEqual({ first: "false", changes });
-  } finally {
-    await panel.close();
   }
 });

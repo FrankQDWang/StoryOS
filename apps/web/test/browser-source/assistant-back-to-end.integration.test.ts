@@ -56,7 +56,7 @@ const WORK = { timeline: [1, 2, 3, 4, 5, 6].map((key) => ({ kind: "tool_use", to
   tool_use: { kind: "keyword_search", state: "done", query: "林舟", matches: key } })) };
 
 const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
-const shown = () => button() !== null;
+const shown = () => button()?.checkVisibility() === true;
 const toEnd = () => view().scrollHeight - view().clientHeight - view().scrollTop;
 /** The 复制 button of the answer of the current turn. */
 const copy = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] [data-copy-answer]");
@@ -402,4 +402,26 @@ it("goes at the start of a new Conversation", async () => {
   await expect.poll(shown).toBe(false);
 
   expect({ text: view().textContent!.includes("第 1 段"), loopErrors }).toEqual({ text: false, loopErrors: [] });
+});
+
+it.each([
+  ["of a Run that ended below the view", settled, "result"],
+  ["of a Run that failed below the view", { status: "refused", run_preview: undefined }, "result"],
+  ["at rest for a Run that the author stopped", { status: "cancelled", run_preview: undefined }, "rest"],
+] as const)("shows the new result %s, and only until the author is at the end", async (_, end, work) => {
+  const { give } = await sendMessage();
+  // The turn is taller than the view, also with no answer.
+  viewSize.textContent = ".assistant-conversation { flex: none; height: 40px; }";
+  await showParagraphs(give, 6);
+  await moveUp();
+  give(end);
+  await expect.poll(() => document.querySelector("[data-assistant-dispatch]")!.getAttribute("data-assistant-dispatch"))
+    .toBe(end.status);
+  await frames(2);
+  const ended = button()?.dataset.work;
+  view().scrollTop = view().scrollHeight;
+  await expect.poll(shown).toBe(false);
+  await moveUp();
+
+  expect({ ended, later: button()!.dataset.work }).toEqual({ ended: work, later: "rest" });
 });

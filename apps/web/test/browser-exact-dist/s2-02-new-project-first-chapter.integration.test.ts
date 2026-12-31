@@ -45,8 +45,8 @@ it("a new Project opens on its first Chapter, and the text that the author types
       caret: editor !== null && realm.document.activeElement === editor && selection?.isCollapsed === true
         && editor.contains(selection.anchorNode),
     };
-  }, { timeout: 10_000 }).toEqual({ state: "project-ready", heading: "第一章", volumes: ["第一卷"],
-    chapters: ["第一章"], editable: true, caret: true });
+  }, { timeout: 10_000 }).toEqual({ state: "project-ready", heading: "第1章 章节名", volumes: ["第一卷"],
+    chapters: ["第1章"], editable: true, caret: true });
   const revision = await waitSaved(root);
 
   await applyTrustedInput({ operation: "insert_text", text: "雨落在渡口。" });
@@ -56,7 +56,7 @@ it("a new Project opens on its first Chapter, and the text that the author types
   expect({
     heading: reloaded.querySelector("h2")?.textContent,
     body: manuscriptBody(reloaded.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!),
-  }).toEqual({ heading: "第一章", body: "雨落在渡口。" });
+  }).toEqual({ heading: "第1章 章节名", body: "雨落在渡口。" });
 });
 
 // The first Volume and the first Chapter are no act of the author, so ⌘Z has nothing to take back (#2603).
@@ -72,7 +72,7 @@ it("⌘Z in a new Project that the author did not touch changes nothing", async 
   const shown = () => ({ state: root.getAttribute("data-boot-state"), heading: root.querySelector("h2")?.textContent,
     volumes: treeTitles(root, "[data-volume-title]"), chapters: treeTitles(root, "[data-chapter-title]"),
     alerts: [...root.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent) });
-  const untouched = { state: "project-ready", heading: "第一章", volumes: ["第一卷"], chapters: ["第一章"], alerts: [] };
+  const untouched = { state: "project-ready", heading: "第1章 章节名", volumes: ["第一卷"], chapters: ["第1章"], alerts: [] };
   await expect.poll(shown, { timeout: 10_000 }).toEqual(untouched);
   await waitSaved(root);
   const frontier = root.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier");

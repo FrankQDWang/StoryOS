@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ActFailure, SentRequest } from "./author-queue.ts";
+import { nextNumber } from "./chapter-number.ts";
 import { InlineCreateForm } from "./inline-create-form.tsx";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -25,6 +26,8 @@ const PLUS_MENU_WIDTH = 232;
 interface CreateForm {
   key: string;
   place: { kind: "create-chapter"; volumeId: string; placement?: CreateChapterPlacement } | { kind: "create-volume" };
+  /** The number that the field of a new Chapter starts with. */
+  number: string;
   /**
    * A create that failed: its sentence, the typed title, and the act with its request when it got no answer. It has no
    * sentence when only its neighbour failed.
@@ -40,6 +43,15 @@ const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure):
 })[failure];
 
 type Volume = GetManuscriptTreeResponse["volumes"][number];
+
+/** The number of a new Chapter at `place`: the one after the Chapter before it in the tree, or nothing. */
+function numberAt({ volumes }: GetManuscriptTreeResponse, { volumeId, placement }: Extract<CreateForm["place"], { kind: "create-chapter" }>) {
+  const chapters = volumes.flatMap((volume) => volume.chapters);
+  const at = placement === undefined
+    ? volumes.slice(0, volumes.findIndex((volume) => volume.volume_id === volumeId) + 1).flatMap((volume) => volume.chapters).length
+    : chapters.findIndex((chapter) => chapter.chapter_id === placement.chapter_id) + (placement.kind === "after" ? 1 : 0);
+  return nextNumber(chapters[at - 1]?.title, chapters[at]?.title);
+}
 
 export function ManuscriptTree({
   plusSlot,
@@ -114,12 +126,13 @@ export function ManuscriptTree({
   const open = (place: CreateForm["place"]) => {
     if (blocked()) return;
     setPlusOpen(false);
-    setForms((now) => [...now.filter(({ failure }) => failure !== undefined), { key: uuidV7(), place }]);
+    setForms((now) => [...now.filter(({ failure }) => failure !== undefined), { key: uuidV7(), place,
+      number: place.kind === "create-chapter" ? numberAt(tree, place) : "" }]);
     if (place.kind === "create-chapter") expand(place.volumeId);
   };
   const begin = (volumeId: string, placement?: CreateChapterPlacement) =>
     open({ kind: "create-chapter", volumeId, ...(placement === undefined ? {} : { placement }) });
-  const submit = ({ key, place, failure }: CreateForm, typed: string, toField: boolean) => {
+  const submit = ({ key, place, number, failure }: CreateForm, typed: string, toField: boolean) => {
     close(key);
     const title = typed.trim();
     // Another title is another create: the Server can still apply the first one.
@@ -134,11 +147,11 @@ export function ManuscriptTree({
         const focus = focusIsFree() || shown?.chapterId === act.target && shown.controls.current?.caret?.()?.focused === true && !shown.hasInput();
         const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus,
           again: end.lost && { act, lost: end.lost } };
-        setForms((now) => [...now, { key, place, failure: failed }]);
+        setForms((now) => [...now, { key, place, number, failure: failed }]);
       } else if (end.kind === "dropped" && place.kind === "create-chapter") {
         // Its neighbour is not there, so the form goes to the end of the Volume.
         const failed = { sentence: undefined, title: typed, focus: false, again: undefined };
-        setForms((now) => [...now, { key, place: { kind: place.kind, volumeId: place.volumeId }, failure: failed }]);
+        setForms((now) => [...now, { key, place: { kind: place.kind, volumeId: place.volumeId }, number, failure: failed }]);
       }
     }, again?.lost);
     if (added && place.kind === "create-chapter") onSelectChapter(act.target, toField);
@@ -149,7 +162,7 @@ export function ManuscriptTree({
       && place.kind === "create-chapter" && !tree.volumes.some((volume) => volume.volume_id === place.volumeId));
   if (forms.some(ends)) setForms(forms.filter((form) => !ends(form)));
   const formOf = (form: CreateForm) => <InlineCreateForm key={form.key} place={form.place} projectId={projectId}
-    failure={form.failure} refuses={changes.refuses} onSubmit={(title, toField) => { submit(form, title, toField); }}
+    number={form.number} failure={form.failure} refuses={changes.refuses} onSubmit={(title, toField) => { submit(form, title, toField); }}
     onCancel={() => { close(form.key); }} />;
   /** The forms at a Chapter, or at the end of a Volume: also the ones whose Chapter is not there now. */
   const chapterForms = (volume: GetManuscriptTreeResponse["volumes"][number], side?: "before" | "after", chapterId?: string) =>

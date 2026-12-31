@@ -175,7 +175,7 @@ it("opens the workspace with the settings card at the settings address of a Proj
       .map((element) => element.textContent || element.getAttribute("aria-label")) }).toEqual({
     shown: true, modal: true, workspace: true,
     lines: ["项目设置", "关闭", "项目指令", "保存后从下一次请求开始生效，进行中的请求不受影响。", "记忆", SOURCE_SENTENCE, "人物",
-      SOURCE_SENTENCE, "正文", "用于这本书的所有段落。你单独改过的段落不变。", "外观", "用于这个浏览器里的所有作品。"],
+      SOURCE_SENTENCE, "正文", "紧凑：首行空两格，段距小。舒展：顶格，段距大。你单独改过首行的段落不变。", "外观", "用于这个浏览器里的所有作品。"],
   });
   expect(server.sent.filter(({ path }) => path === INSTRUCTION || path === MEMORY).length).toBe(2);
 

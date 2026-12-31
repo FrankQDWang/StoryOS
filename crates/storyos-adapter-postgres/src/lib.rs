@@ -182,6 +182,7 @@ mod author_edit;
 mod author_edit_outcome;
 mod author_edit_proposal;
 mod cancel_agent_run;
+mod changed_chapters;
 mod chapter_capture_schedule;
 mod chapter_query;
 mod choose_replacement_place;

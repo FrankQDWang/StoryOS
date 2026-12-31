@@ -10,8 +10,10 @@ import steerFixture from "../../../../generated/golden-wire/storyos-public-relea
 import type { CreateAgentRunRequest, SkillCatalogEntry, SkillUseInspect, SteerAgentRunRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { composerPortOf } from "../../src/composer-port.ts";
+import { writeMessageDraft } from "../../src/message-draft.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
-import { addDraftReferences } from "../../src/selection-reference-draft.ts";
+import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
@@ -62,6 +64,7 @@ let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const step of cleanup) await step();
   cleanup = [];
+  clearDraftReferences(scope, draftEntries(scope).map((entry) => entry.key));
   sessionStorage.clear();
 });
 
@@ -89,6 +92,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       runId: RUN_IN_PROGRESS, conversationId: CONVERSATION });
   }
   const posts: Post[] = [];
+  // The key of each createAgentRun.
+  const keys = new Set<string>();
   const replies = [...setup.create ?? []];
   let skillReads = 0;
   let assistanceReads = 0;
@@ -136,6 +141,11 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         status: inProgress ? "claimed" : "completed", decision: inProgress ? { kind: "absent" } : advisory,
         ...readRun === RUNS[0] && setup.uses !== undefined ? { skill_uses: setup.uses } : {} });
     }
+    if (route === `POST ${project}/agent-runs`) keys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
+    // As on the Server, a key with no admitted Run closes.
+    if ([...keys].some((key) => route === `POST ${project}/agent-run-outcomes/${key}/close`)) return jsonResponse({
+      schema_id: "storyos.command.close-agent-run-key.response.v1", correlation_id: "018f0000-0000-7001-8000-000000000c8a",
+      project_scope: scope, outcome: { outcome_kind: "closed" } });
     const served = route === `POST ${project}/agent-runs/${RUN_IN_PROGRESS}/steering-inputs`
       || route === `POST ${project}/agent-runs`;
     if (!served) {
@@ -841,3 +851,103 @@ it("sends nothing when the author clicks 新对话 after the commit of the end o
       posts: panel.posts.length }).toEqual({ waiting: { text: "", message: "Help." }, text: "Help.",
       chips: [["dialogue-style-guide", "移除技能"]], current: null, posts: 0 });
   });
+
+// A message with only a Skill (docs/design/ui-standards.md, "Composer"): the text is the shown name of the Skill.
+const CHECK: SkillCatalogEntry = { ...skill("consistency-check", "c"), description: "核对前后矛盾：找出前后不合的地方。" };
+const PLAN: SkillCatalogEntry = { ...skill("align-first", "d"), description: "先对齐再动笔：先问清楚。" };
+/** The text and the Skills of each create command. */
+const sentCreates = (posts: readonly Post[]) => posts.map(({ body }) => {
+  const input = body.create_agent_run_input;
+  return [input?.author_message?.text, input?.skill_selections, input?.working_target?.kind];
+});
+
+it.each([
+  { name: "a Skill, with the send button", skills: 1, spaces: "", references: false, enter: false },
+  { name: "a Skill, with Enter", skills: 1, spaces: "", references: false, enter: true },
+  { name: "a Skill and a Selection Reference", skills: 1, spaces: "", references: true, enter: true },
+  { name: "a Skill and only spaces", skills: 1, spaces: "  ", references: false, enter: true },
+  { name: "two Skills", skills: 2, spaces: "", references: false, enter: true },
+])("sends a message with only $name, and its turn has the labels and no bubble", async ({ skills, spaces, references, enter }) => {
+  const panel = await openPanel({ skills: [CHECK, PLAN] });
+  if (references) addReference();
+  for (let count = 0; count < skills; count += 1) {
+    await panel.type("$");
+    await panel.key("Enter");
+  }
+  if (spaces !== "") await panel.type(spaces);
+  if (enter) await panel.press("{Enter}");
+  else await panel.send();
+  await expect.poll(panel.results).toEqual([RESULT]);
+  const sent = { text: panel.view().text, chips: panel.view().chips, labels: panel.view().current, message: panel.exchange().message };
+  await panel.reload();
+  await expect.poll(panel.results).toEqual([RESULT]);
+
+  const names = [CHECK, PLAN].slice(0, skills).map(({ description }) => description.split("：")[0]!);
+  const labels = [...references ? [REFERENCE_LABEL] : [], ...names];
+  expect({ creates: sentCreates(panel.posts), sent, reloaded: [panel.view().current, panel.exchange().message] }).toEqual({
+    // The Server gives the Skills of a message in the order of their package names, and the text has this order.
+    creates: [[(skills === 1 ? names : [names[1], names[0]]).join("、"), [CHECK, PLAN].slice(0, skills).map(({ reference: package_ }) => package_),
+      references ? "selection_references" : "current_chapter"]],
+    sent: { text: "", chips: [], labels, message: null }, reloaded: [labels, null] });
+});
+
+it("does not send a Selection Reference with no Skill and no text, and a Skill with no text to a Run that works", async () => {
+  const alone = await openPanel({ skills: [CHECK] });
+  addReference();
+  await expect.poll(() => alone.view().references).toBe(1);
+  const reference = alone.sendDisabled();
+  await alone.press("{Enter}");
+  await settle();
+  const posts = alone.posts.length;
+  sessionStorage.clear();
+  writeMessageDraft(scope, { field: { text: "", skills: [CHECK.reference] } });
+  const works = await openPanel({ skills: [CHECK], claimed: true });
+  await works.press("{Enter}");
+  await settle();
+
+  expect({ reference, posts, works: [works.view().chips.length, works.sendDisabled(), works.posts.length] })
+    .toEqual({ reference: true, posts: 0, works: [1, true, 0] });
+});
+
+it("keeps a message with only a Skill during the save, and gives the Skill back with no text", async () => {
+  const panel = await openPanel({ skills: [CHECK], saving: true, create: ["refused"] });
+  await panel.type("$");
+  await panel.key("Enter");
+  await panel.press("{Enter}");
+  await panel.type("再说。");
+  const waiting = { posts: panel.posts.length, labels: panel.view().current, message: panel.exchange().message };
+  await panel.click("[data-cancel-agent-run]");
+  const stopped = [panel.view().text, panel.view().chips.length];
+  await panel.press("{Backspace}{Backspace}{Backspace}{Enter}");
+  await panel.saved();
+  await expect.poll(() => [panel.view().status, panel.sendDisabled()]).toEqual([OTHER_REFUSAL, false]);
+
+  expect({ waiting, stopped, creates: sentCreates(panel.posts).map(([text]) => text),
+    refused: [panel.view().text, panel.view().chips.map(([name]) => name)] }).toEqual({
+    waiting: { posts: 0, labels: ["核对前后矛盾"], message: null }, stopped: ["再说。", 1], creates: ["核对前后矛盾"],
+    refused: ["", ["核对前后矛盾"]] });
+});
+
+it("gives the Skill back with no text when the Server refuses the message after a reload", async () => {
+  // The page after the reload sends the same command again.
+  const panel = await openPanel({ skills: [CHECK], holdCreate: true, create: ["refused", "refused"] });
+  await panel.type("$");
+  await panel.key("Enter");
+  await panel.press("{Enter}");
+  await expect.poll(() => panel.posts.length).toBe(1);
+  await panel.reload();
+  panel.release();
+  await expect.poll(() => panel.view().status).toBe(OTHER_REFUSAL);
+  expect([panel.view().text, panel.view().chips.map(([name]) => name)]).toEqual(["", ["核对前后矛盾"]]);
+});
+
+it("sends with Enter right after a press on a Skill in the card of selected text", async () => {
+  const panel = await openPanel({ skills: [CHECK] });
+  addReference();
+  await act(async () => { composerPortOf(scope)!.addSkill(CHECK.reference); });
+  const focused = panel.view().focused;
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(panel.results).toEqual([RESULT]);
+  expect({ focused, creates: sentCreates(panel.posts) })
+    .toEqual({ focused: true, creates: [["核对前后矛盾", [CHECK.reference], "selection_references"]] });
+});

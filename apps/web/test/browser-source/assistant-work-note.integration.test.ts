@@ -68,6 +68,33 @@ it("keeps one line that only grows from the first character of the text to the s
     .toEqual({ start: true, atStore: true, falls: false, lines: true, answers: 0, end: [TEXT], unexpected: [] });
 });
 
+// Issue 2753, row 19: the text of a response with no call can be a complete answer, and until its end it is a Work Note.
+it("shows the bold text, the list, and the paragraphs of a note that grows, and none of its marks in a frame", async () => {
+  const { workspace, give } = await sendMessage();
+  const text = "先看**渡口**那一段。\n\n- 船夫的话**太多**了。\n- 铜铃要早一点出现。\n\n然后决定从哪里改。";
+  const blocks = ["P:先看渡口那一段。", "UL:船夫的话太多了。铜铃要早一点出现。", "P:然后决定从哪里改。"];
+  const shown = blocks.map((block) => block.slice(block.indexOf(":") + 1)).join("");
+  const sampled = eachFrame();
+  for (let end = 1; end <= text.length; end += 1) {
+    give({ run_preview: { work_notes: [text.slice(0, end)] } });
+    await frames(1);
+  }
+  await expect.poll(() => notes()[0]?.textContent, { timeout: 5000 }).toBe(shown);
+  const line = notes()[0]!;
+  const grown = [...line.children].map((block) => `${block.tagName}:${block.textContent}`);
+  give({ run_preview: undefined, timeline: [
+    { kind: "work_note", tool_call_id: CALL, text },
+    { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
+  await expect.poll(() => notes()[0]?.getAttribute("aria-busy") ?? null).toBe(null);
+  await sampled.stop();
+  const texts = sampled.samples.flatMap((sample) => sample.notes);
+
+  expect({ marked: texts.filter((note) => !shown.startsWith(note)), falls: falls(texts.map((note) => note.length)), grown,
+    bold: [...line.querySelectorAll("strong")].map((part) => part.textContent), items: line.querySelectorAll("li").length,
+    stored: notes().map((note) => [note === line, note.textContent]), unexpected: workspace.server.unexpected })
+    .toEqual({ marked: [], falls: false, grown: blocks, bold: ["渡口", "太多"], items: 2, stored: [[true, shown]], unexpected: [] });
+});
+
 // Row 7: the response is complete with no call, so its text is the answer. The Server stores the Decision, and then the
 // Run settles. In each frame the text shows one time, and it does not start again at the place of the answer.
 it("shows a text with no call at the place of the answer, and does not start it again", async () => {

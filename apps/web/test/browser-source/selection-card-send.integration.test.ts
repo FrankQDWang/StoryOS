@@ -569,7 +569,7 @@ it("tells that a resent message of an earlier view is not sent only after the as
     const answer = panel.holdAssistance();
     await panel.nextView();
     const tries = { composer: panel.field().value, status: panel.status(),
-      control: panel.host.querySelector(".composer-actions button") };
+      control: panel.host.querySelector(".composer-controls :is(.send-button, .stop-button):not(:disabled)") };
     await answer();
     expect({ waiting, tries, composer: panel.field().value, status: panel.status() }).toEqual({
       waiting: { composer: "", chips: 0, messages: [STEERING] },

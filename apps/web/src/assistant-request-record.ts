@@ -569,7 +569,7 @@ export function createAssistantRequestRecord({
   /** Gets each error of a callback or of a subscriber. The error does not undo or stop the step that called it. */
   reportError: (error: unknown) => void;
   /** Puts the message of a send of an earlier page view back into the composer, which did not take it. */
-  onMessageBack: (message: string, skills: readonly SkillPackageReference[]) => void;
+  onMessageBack: (message: { message: string; skillNames?: string[] }, skills: readonly SkillPackageReference[]) => void;
 }): AssistantRequestRecord {
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
@@ -1038,7 +1038,7 @@ export function createAssistantRequestRecord({
     if (noSkills) notify(() => origin?.unavailable?.());
     if (origin !== undefined) notify(origin.onReturned);
     else if (current !== undefined && !isVersion) {
-      notify(() => onMessageBack(current.message, noSkills ? []
+      notify(() => onMessageBack(current, noSkills ? []
         : current.request?.create_agent_run_input.skill_selections ?? []));
     }
     if (opened !== undefined) await open(opened, CONVERSATION_OPEN_FAILED_SENTENCE, { after: status });

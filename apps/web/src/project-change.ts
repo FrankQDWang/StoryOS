@@ -11,7 +11,7 @@ import { focusIsFree } from "./tree-change.ts";
 
 export const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
 /** The sentence of a change of the default first line that the Server refused or failed with an answer. */
-const FIRST_LINE_UNSAVED_SENTENCE = "段落首行未保存。请重试。";
+const FIRST_LINE_UNSAVED_SENTENCE = "段落排版未保存。请重试。";
 
 const UNCONFIRMED = {
   rename: "重命名未确认，标题已保留。请按 Enter 重试。",

@@ -79,9 +79,7 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
     if shape.kind == OperationKind::Command {
         parameters.push("idempotencyKey");
     }
-    if let Some((name, _)) = &shape.query_parameter {
-        parameters.push(name);
-    }
+    parameters.extend(shape.query_parameters.iter().map(|(name, _)| name.as_str()));
     if shape.watch {
         parameters.push("onAnswer");
     }
@@ -121,9 +119,13 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
         ));
         headers = ", commandHeaders";
     }
-    if let Some((name, wire)) = &shape.query_parameter {
+    if !shape.query_parameters.is_empty() {
+        let values = (shape.query_parameters.iter())
+            .map(|(name, wire)| format!("{wire}: {name}"))
+            .collect::<Vec<_>>();
         source.push_str(&format!(
-            "  const query = {name} == null || {name} === \"\" ? \"\" : `?{wire}=${{encodeURIComponent({name})}}`;\n"
+            "  const query = queryOf({{ {} }});\n",
+            values.join(", ")
         ));
     }
     let path = shape.path_expression();
@@ -167,9 +169,8 @@ pub(super) fn declaration_source(registered: &RegisteredOperation) -> String {
     if shape.kind == OperationKind::Command {
         fields.push("idempotencyKey: string".to_owned());
     }
-    if let Some((name, _)) = &shape.query_parameter {
-        fields.push(format!("{name}?: string | null"));
-    }
+    fields
+        .extend((shape.query_parameters.iter()).map(|(name, _)| format!("{name}?: string | null")));
     let result = if shape.watch {
         fields.push(format!(
             "onAnswer: (answer: {}) => void",
@@ -205,8 +206,8 @@ struct Shape {
     has_body: bool,
     /// The canonical JavaScript value of the request digest of a command.
     digest: Option<String>,
-    /// The TypeScript name and the wire name of the optional query parameter.
-    query_parameter: Option<(String, &'static str)>,
+    /// The TypeScript name and the wire name of each optional query parameter.
+    query_parameters: Vec<(String, &'static str)>,
     /// A watch gives each event to `onAnswer` and settles when the response ends.
     watch: bool,
 }
@@ -243,7 +244,7 @@ impl Shape {
                 OperationKind::Stream | OperationKind::Watch(_) => false,
             },
             digest: (kind == OperationKind::Command).then(|| "canonicalJson(request)".to_owned()),
-            query_parameter: None,
+            query_parameters: Vec::new(),
             watch: matches!(kind, OperationKind::Watch(_)),
         };
         match registered.client {
@@ -259,8 +260,9 @@ impl Shape {
                     .collect::<Vec<_>>();
                 shape.digest = Some(format!("{{ {} }}", fields.join(", ")));
             }
-            ClientOverride::OptionalQueryParameter(wire) => {
-                shape.query_parameter = Some((camel_case(wire), wire));
+            ClientOverride::OptionalQueryParameters(names) => {
+                shape.query_parameters =
+                    names.iter().map(|wire| (camel_case(wire), *wire)).collect();
             }
         }
         shape
@@ -268,7 +270,7 @@ impl Shape {
 
     /// The JavaScript expression of the request path.
     fn path_expression(&self) -> String {
-        if self.path_parameters.is_empty() && self.query_parameter.is_none() {
+        if self.path_parameters.is_empty() && self.query_parameters.is_empty() {
             return format!("\"{}\"", self.path);
         }
         let mut path = self
@@ -280,7 +282,7 @@ impl Shape {
             })
             .collect::<Vec<_>>()
             .join("/");
-        if self.query_parameter.is_some() {
+        if !self.query_parameters.is_empty() {
             path.push_str("${query}");
         }
         format!("`{path}`")

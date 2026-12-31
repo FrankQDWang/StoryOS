@@ -1146,7 +1146,7 @@ it("shows no sentence of an unavailable assistant after one failed read of the o
   await expect.poll(() => parts.panel()?.getAttribute("data-assistant-availability"), { timeout: 3_000 })
     .toBe("available");
   typeMessage(parts.message()!, "Keep the narrator voice.");
-  await expect.poll(() => workspace.root.querySelector("button.send-button")).not.toBeNull();
+  await expect.poll(() => workspace.root.querySelector("button.send-button:not(:disabled)")).not.toBeNull();
   watch.stop();
   expect({ sentences: watch.gaps.filter((gap) => gap.sentence), reads: server.count(ASSISTANCE),
     unexpected: server.log.unexpected }).toEqual({ sentences: [], reads: 2, unexpected: [] });

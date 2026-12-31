@@ -17,7 +17,7 @@
 
 .editor-panel h2 {
   margin-top: 91px;
-  margin-bottom: 38px;
+  margin-bottom: 20px;
   font-family: var(--font-serif);
   font-size: var(--text-chapter-title);
   font-weight: 600;
@@ -30,7 +30,8 @@
 .chapter-title h2[data-edited] { opacity: 0; }
 .chapter-title h2 > button { display: inline-block; vertical-align: top; box-sizing: border-box; max-width: calc(100% + 12px); margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: var(--radius-8); background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: inherit; white-space: inherit; cursor: text; }
 .chapter-title h2 > button:hover { background: var(--fill); }
-.chapter-title form { position: absolute; inset: 0 0 38px; box-sizing: border-box; width: min(100%, 850px); margin: 0 auto; padding: 0 66px 0 84px; }
+.chapter-name-place { color: var(--faint); font-weight: 400; }
+.chapter-title form { position: absolute; inset: 0 0 20px; box-sizing: border-box; width: min(100%, 850px); margin: 0 auto; padding: 0 66px 0 84px; }
 .chapter-title textarea { display: block; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: var(--ink); font: 600 var(--text-chapter-title) var(--font-serif); }
 
 /* The sentence above the manuscript has the free place above the title, so the title stays when it comes or goes. */
@@ -41,10 +42,9 @@
 .read-only-line button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
 .read-only-line button:disabled { color: var(--faint); cursor: default; }
 
-/* The ⋯ of the manuscript is 14 px from the edge of the column, on the middle of the two top rows. Its place is in the
-   workspace, so that no scroll and no scrollbar of the column moves it. */
-.manuscript-more { position: absolute; z-index: 20; top: 6px; right: calc(var(--assistant-panel-width) + 14px); }
-.agent-is-collapsed .manuscript-more { right: calc(var(--assistant-rail-width) + 14px); }
+/* The symbol buttons of the manuscript are 14 px from the edge of the column, on the middle of the two top rows. Their
+   place is in the workspace, so that no scroll and no scrollbar of the column moves them. */
+.manuscript-symbols { position: absolute; z-index: 20; top: 6px; right: calc(var(--assistant-panel-width) + 14px); display: flex; gap: 4px; }
 
 /* The editor fills the panel, so that a click below the last block reaches it. */
 .manuscript-editor-frame {
@@ -76,9 +76,12 @@
 
 .manuscript-editor ::selection { background: var(--selection); }
 
-/* A first-line indent of two characters and a gap of half a line. */
+/* The two paragraph layouts of a book: 紧凑 has an indent of two characters and a small gap, 舒展 has no indent and a large gap. */
+.manuscript-editor { --paragraph-gap: .3em; }
+.manuscript-editor[data-paragraph-first-line="flush"] { --paragraph-gap: 1em; }
 .manuscript-editor > p {
-  margin-bottom: 1em;
+  margin-bottom: var(--paragraph-gap);
+  text-align: justify;
   text-indent: 2em;
 }
 
@@ -98,7 +101,7 @@
 .manuscript-editor[data-paragraph-first-line="flush"] .block-proposal[data-first-line="indented"] .block-proposal-text::before { margin-left: 2em; content: ""; }
 
 /* The border of two lines: the last line box of a paragraph also has the space after it, and the text keeps its place. */
-.manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + 1em); content: ""; vertical-align: top; }
+.manuscript-editor .candidate-line-end::before { display: inline-block; height: calc(1lh + var(--paragraph-gap)); content: ""; vertical-align: top; }
 
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;
@@ -121,6 +124,9 @@
 .manuscript-editor [data-proposal-focused="true"] .block-proposal-text {
   border-left-color: var(--muted);
 }
+
+/* As the paragraph that 接受 makes of it. A small heading is not justified. */
+.manuscript-editor .block-proposal:not([data-first-line="none"]) .block-proposal-text { text-align: justify; }
 
 .manuscript-editor .proposal-change-mark {
   text-decoration: underline;
@@ -205,8 +211,9 @@
   align-items: center;
   gap: 24px;
   padding: 9px 0 0;
-  margin-left: -16px;
+  margin-left: -5px;
   min-height: 40px;
+  white-space: nowrap;
 }
 
 /* A press on the symbol is a press on the button, also when a change of the card takes the symbol away. */
@@ -218,7 +225,6 @@
   font-family: var(--font-ui);
   font-size: var(--text-12);
   line-height: 18px;
-  white-space: nowrap;
 }
 
 /* The status of the editor for a screen reader only. */

@@ -6,7 +6,7 @@ an attacker. It allows a small set and refuses all else:
 - In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
   no value of its own. A property with a vendor prefix has the check of its property. The groups are the tables of the
   standard. `var()` has no fallback, and a custom property outside the :root rule of ui-base.css is a layout size.
-  `--accent` is only on the send button and the export button. Each property whose name ends in `opacity` is 0 or 1,
+  `--accent` is only on the send button, the export button, and the button 回到底部. Each property whose name ends in `opacity` is 0 or 1,
   also in the :root rule: it only hides or shows a part.
 - In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
   same file whose written return type is one such object type. A node style sets only those names. No string, also in
@@ -26,8 +26,8 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
 STANDARD = "docs/design/ui-standards.md"
-LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-panel-width",
-                     "--tree-width"}
+LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-panel-width",
+                     "--paragraph-gap", "--tree-width"}
 PLACE_NAMES = {"left", "top", "right", "bottom", "inset", "width", "height", "minWidth", "maxWidth", "minHeight",
                "maxHeight", "transform", "visibility", "zIndex"}
 # The CSS names of the place names, for `setProperty` and `removeProperty`.
@@ -37,7 +37,7 @@ PLACES_TEXT = "a place or a size (left, top, right, bottom, inset, width, height
 # The groups of the second table of the standard. Each other row is a colour.
 TABLE_GROUPS = {"Radius": "radius", "Text size": "text size", "Font": "font", "Shadow": "shadow"}
 SCRIPT_STYLE_NAMES = ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets", "attributeStyleMap")
-ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
+ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button|assistant-to-end)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
 
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*\)", re.IGNORECASE)
 FALLBACK = re.compile(r"var\(\s*--[\w-]+\s*,", re.IGNORECASE)
@@ -222,11 +222,11 @@ def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
         if VENDOR.sub("", name).endswith("opacity") and plain.lower() not in ("0", "1", *KEYWORDS):
             failures.append(f"{relative}:{line}: `{name}: {plain}` gives a part opacity. Use `--faint` for a disabled "
                             "control, or 0 or 1 to hide or show a part.")
-        if re.search(r"var\(\s*--accent", value, re.IGNORECASE) and not all(
+        if re.search(r"var\(\s*--accent(?!-pale)", value, re.IGNORECASE) and not all(
                 ACCENT_SELECTOR.fullmatch(each.strip()) for part in top_level(selector, ",")
                 for each in alternatives(part)):
-            failures.append(f"{relative}:{line}: `--accent` is only for the send button and the export button, and "
-                            f"`{selector}` is another place. Use another colour variable.")
+            failures.append(f"{relative}:{line}: `--accent` is only for the send button, the export button, and 回到底部, "
+                            f"and `{selector}` is another place. Use another colour variable.")
     return failures
 
 
@@ -371,8 +371,8 @@ def check_script(relative: str, text: str) -> list[str]:
 
     failures = shown_colours(relative, text, "color-scheme")
     if re.search("--accent", text, re.IGNORECASE):
-        failures.append(f"{relative}: `--accent` is only for the send button and the export button, in CSS. Use a "
-                        "class of a CSS file.")
+        failures.append(f"{relative}: `--accent` is only for the send button, the export button, and 回到底部, in "
+                        "CSS. Use a class of a CSS file.")
     for match in STRING.finditer(text):
         content = match.group()[1:-1]
         if content == "style" or re.search(r"style\s*=|<style", content):

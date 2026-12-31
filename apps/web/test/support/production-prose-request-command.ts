@@ -47,7 +47,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.ok(projectId !== null && UUID.test(projectId), `Project id: ${projectId}`);
     // The deployment offers the fake destination, so a Project without a binding is available (ADR 0048).
     await page.locator('[data-assistant-availability="available"]').waitFor();
-    assert.equal(await page.locator(".composer button.send-button").count(), 0);
+    assert.equal(await page.locator(".composer button.send-button").isDisabled(), true);
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("Request Volume");

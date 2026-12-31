@@ -125,7 +125,7 @@ it("keeps the place of the last line, of 回到底部, and of a text in the midd
       button: Math.round(box(composer()).top - box(button()!).bottom) }));
 
     expect({ end, middle }).toEqual({ end: Array(3).fill({ free: true, button: null }),
-      middle: Array(3).fill({ place, top: 400, button: 16 }) });
+      middle: Array(3).fill({ place, top: 400, button: 24 }) });
   });
 
 it("shows a link whole above the composer at a move of the keyboard to it and at a jump to it", async () => {

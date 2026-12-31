@@ -28,10 +28,14 @@ pub struct PinnedExportSource {
     pub facts: PinnedExportSourceFacts,
 }
 
-pub fn render_readable_manuscript_from_pinned_source(source: &PinnedExportSource) -> String {
+/// The text of `source` in the profile of its admission.
+pub fn render_readable_manuscript_from_pinned_source(
+    source: &PinnedExportSource,
+    export_profile: &str,
+) -> String {
     match &source.facts {
         PinnedExportSourceFacts::HumanReadableManuscript { volumes } => {
-            storyos_core::render_readable_manuscript(volumes)
+            storyos_core::render_readable_manuscript(export_profile, volumes)
         }
         PinnedExportSourceFacts::ProjectExportArchive { .. } => {
             unreachable!("Archive facts cannot render a human-readable manuscript")

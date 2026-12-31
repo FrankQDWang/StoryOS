@@ -49,7 +49,7 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
     disabled: controls.current?.can(key) !== true,
     onChoose: () => { chosen.current = true; controls.current?.run(key, control.current); } });
   return <>
-    <SymbolButton ref={control} className="symbol-button manuscript-more" data-manuscript-more="" name="更多"
+    <SymbolButton ref={control} className="symbol-button" data-manuscript-more="" name="更多"
       aria-haspopup="menu" aria-expanded={open}
       onClick={() => { chosen.current = false; setOpen(!open); }}><MoreSymbol /></SymbolButton>
     {!open ? null : <Menu label="更多" marker="data-manuscript-menu" control={control} onClose={() => setOpen(false)}

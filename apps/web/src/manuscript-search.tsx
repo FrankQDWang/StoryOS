@@ -20,6 +20,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { focusIsFree } from "./tree-change.ts";
 import { FoldSymbol, RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
+import type { WorkspaceColumns } from "./workspace-columns.ts";
 
 
 /** The place of a search match in the manuscript. */
@@ -106,7 +107,7 @@ export interface ManuscriptSearch {
  * drawer, or the open of the drawer) after a save, the search reads them again one time.
  */
 export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, isDeleted = NOT_DELETED, currentChapterId, saved, onSelectMatch, onChapterPointer,
-  replace, onDrawer, timers }: {
+  replace, onDrawer, timers, columns }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -124,6 +125,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   /** The drawer opens. */
   onDrawer?: () => void;
   timers?: PageTimers | undefined;
+  columns: WorkspaceColumns;
 }): ManuscriptSearch {
   const later = timers?.setTimeoutImpl ?? ((callback: () => void, timeout: number) => setTimeout(callback, timeout));
   const stop = (handle: TimerHandle | undefined) => {
@@ -203,12 +205,17 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     backToToggle.current = true;
     setOpen(false); setText(""); setOutcome(undefined); setActive(undefined);
     replacing.closes();
+    columns.searchCloses();
   };
   const start = () => {
-    if (open) {
-      input.current?.focus();
-      input.current?.select();
-    } else setOpen(true);
+    // The box is in the tree, which opens before the field takes the focus.
+    flushSync(() => {
+      columns.show("tree");
+      setOpen(true);
+    });
+    if (!open) return;
+    input.current?.focus();
+    input.current?.select();
   };
   const startRef = useRef(start);
   startRef.current = start;
@@ -227,7 +234,11 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   }, []);
   useLayoutEffect(() => {
     if (open) input.current?.focus();
-    else if (backToToggle.current) toggle.current?.focus();
+    else if (backToToggle.current) {
+      toggle.current?.focus();
+      // In the focus mode, the tree went away with its search.
+      if (document.activeElement !== toggle.current) document.querySelector<HTMLElement>("[data-focus-mode-toggle]")?.focus();
+    }
     backToToggle.current = false;
   }, [open]);
 
@@ -300,8 +311,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       list.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
     }
   }, [activeIndex, outcome, drawerOpen]);
-  // The drawer has at least one match.
-  if (drawerOpen && !(showsMatches && items.length > 0)) setDrawerOpen(false);
+  // The drawer has at least one match, and it comes out of the open tree.
+  if (drawerOpen && !(columns.open.tree && showsMatches && items.length > 0)) setDrawerOpen(false);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     // The list of the places can take the place of the list of the matches, which had the focus.

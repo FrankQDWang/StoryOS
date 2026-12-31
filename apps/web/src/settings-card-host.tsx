@@ -132,8 +132,11 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     show(false);
   };
   const close = () => {
-    // A card that the address opened has no control that opened it: the focus goes to the gear control.
-    opener.current ??= document.querySelector<HTMLElement>("[data-project-settings-link]");
+    // A card that the address opened has no control that opened it: the focus goes to the gear control. In a folded tree
+    // it goes to the button of the tree.
+    const gear = document.querySelector<HTMLElement>("[data-project-settings-link]");
+    opener.current ??= gear;
+    if (opener.current === gear && gear?.checkVisibility() === false) opener.current = document.querySelector("[data-tree-toggle]");
     hide();
   };
   const openSource = (source: SettingsSource): OpenResult => {

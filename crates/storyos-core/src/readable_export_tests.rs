@@ -5,10 +5,8 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
     let golden: serde_json::Value =
         serde_json::from_str(include_str!("readable_export_utf8_lf_v1.golden.json"))
             .expect("the readable-export golden file must be JSON");
-    assert_eq!(
-        golden["profile"],
-        serde_json::Value::String("storyos.readable-export.utf8-lf.v1".to_owned())
-    );
+    let profile = golden["profile"].as_str().expect("profile");
+    assert_eq!(profile, "storyos.readable-export.utf8-lf.v1");
     for case in golden["cases"]
         .as_array()
         .expect("golden cases must be an array")
@@ -31,7 +29,7 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
                     .collect(),
             })
             .collect::<Vec<_>>();
-        let rendered = render_readable_manuscript(&volumes);
+        let rendered = render_readable_manuscript(profile, &volumes);
         assert!(
             rendered.ends_with('\n'),
             "{name} must end with one LF newline"
@@ -49,13 +47,25 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
 // layout of v1.
 #[test]
 fn utf8_lf_v2_profile_matches_pinned_golden_cases() {
-    let golden: serde_json::Value =
-        serde_json::from_str(include_str!("readable_export_utf8_lf_v2.golden.json"))
-            .expect("the readable-export golden file must be JSON");
-    assert_eq!(
-        golden["profile"],
-        serde_json::Value::String(READABLE_EXPORT_PROFILE.to_owned())
+    assert_matches_golden_cases(
+        "storyos.readable-export.utf8-lf.v2",
+        include_str!("readable_export_utf8_lf_v2.golden.json"),
     );
+}
+
+// The profile v3 has the bodies of v2, and each title as the author wrote it.
+#[test]
+fn utf8_lf_v3_profile_matches_pinned_golden_cases() {
+    assert_matches_golden_cases(
+        READABLE_EXPORT_PROFILE,
+        include_str!("readable_export_utf8_lf_v3.golden.json"),
+    );
+}
+
+fn assert_matches_golden_cases(profile: &str, golden: &str) {
+    let golden: serde_json::Value =
+        serde_json::from_str(golden).expect("the readable-export golden file must be JSON");
+    assert_eq!(golden["profile"].as_str(), Some(profile));
     for case in golden["cases"].as_array().expect("golden cases") {
         let name = case["name"].as_str().expect("case name");
         let default: FirstLine =
@@ -99,7 +109,7 @@ fn utf8_lf_v2_profile_matches_pinned_golden_cases() {
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            render_readable_manuscript(&volumes),
+            render_readable_manuscript(profile, &volumes),
             case["expected"].as_str().expect("expected"),
             "{name}"
         );

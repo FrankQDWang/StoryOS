@@ -108,12 +108,15 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
 import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
+import { useCountAtStart, type CountAtStart } from "./count-card.tsx";
 import { choiceFails, chooseChapter, chooseJump, jumpEnded, chapterAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
+import { TreeSentence } from "./tree-sentence.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText, useSaveWait } from "./save-state-line.tsx";
+import { useWorkspaceColumns, type WorkspaceColumns } from "./workspace-columns.ts";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
@@ -156,6 +159,7 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   waitingStore: { current: WaitingSelection | undefined };
   /** The open field of the title above the text. */
   openField: ChapterTitles["openField"];
+  columns: WorkspaceColumns;
   /** Sends the text that waits, with no idle wait (⌘S). */
   sendNow: () => void;
   /** The pauses before the next open of a new Chapter that failed. */
@@ -266,6 +270,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   activityStore: { current: ActivityTabPosition | undefined };
   /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
   requestRecord: ReplacedVersionsSource | undefined;
+  /** The count of the Project at the start of the day. It lives longer than each editor part. */
+  countAtStart: CountAtStart;
 }
 
 /** The place that a click goes to in its Chapter: a search match or a candidate. */
@@ -335,13 +341,14 @@ type ShownSentence = { text: string; untilAct: boolean };
  * assistant panel stay on the screen, and only the editor part starts again with the new Chapter or base (#1876).
  */
 function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { editorKey: string }) {
-  const { state, baseUrl, fetchImpl, cryptoImpl, name, histories, caretStore } = props;
+  const { state, baseUrl, fetchImpl, cryptoImpl, name, histories, caretStore, columns } = props;
   const arriving = props.arrivals.shown;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
   // The ⋯ is not in the editor part, so its open menu stays when that part starts again (#2599).
   const historyControls = useRef<HistoryControls>(null);
   const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
+  const countAtStart = useCountAtStart({ projectId, baseUrl, fetchImpl });
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
@@ -464,7 +471,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) };
   // The open Chapter can also be one that the author deleted a moment before.
   const textUnknown = arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined;
-  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles,
+  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, columns,
     onDrawer: () => { replacements.host.closes(); },
     isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
     currentChapterId: seenChapterId, saved, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
@@ -576,6 +583,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <Replacements value={replacements.host}><WritingWorkspace
+      columns={columns}
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => {
@@ -641,8 +649,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           </div>
         </>
       )}
+      more={<ManuscriptMore controls={shownControls} />}
       editor={<>
-        <ManuscriptMore controls={shownControls} />
         <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
           titles={{ acts: { changes, memory, onUpdated: readTree }, focusText, openField: props.openField }}
           treeOpen={treeOpen}
@@ -659,6 +667,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           decisionSentenceStore={decisionSentenceStore}
           activityStore={activityStore}
           requestRecord={requestRecord}
+          countAtStart={countAtStart}
           onUndoTree={readTree}
           onStatus={setStatus} />
       </>}
@@ -687,7 +696,7 @@ function ProjectEditorView({
   copies, textChanges,
   paragraphFirstLine, onProjectActivity,
   caretStore, waitingStore, sendNow, placeStore, sentenceStore, decisionSentenceStore, activityStore,
-  requestRecord, projectEdit,
+  requestRecord, countAtStart, projectEdit,
 }: ProjectEditorViewProps) {
   const readOnlyTab = useReadOnlyTab();
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
@@ -1968,6 +1977,7 @@ function ProjectEditorView({
         openTree={treeOpen?.open === state && treeOpen.first}
         open={state}
         reads={state.reads}
+        countAtStart={countAtStart}
       />
       <small
         data-save-state={saveStateWith(arriving, shownSaveState)}
@@ -2074,6 +2084,7 @@ function EmptyProjectReadyView({
   arrivals,
   waitingStore,
   openField,
+  columns,
   sendNow,
   settingsControl,
   paragraphFirstLine,
@@ -2086,6 +2097,7 @@ function EmptyProjectReadyView({
   arrivals: Arrivals;
   waitingStore: { current: WaitingSelection | undefined };
   openField: ChapterTitles["openField"];
+  columns: WorkspaceColumns;
   sendNow: () => void;
   settingsControl: SettingsControl;
   searchTimers: PageTimers | undefined;
@@ -2111,7 +2123,7 @@ function EmptyProjectReadyView({
   const arriving = arrivals.shown;
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   // A Project with no Chapter has no match, and the search says so.
-  const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
+  const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl, columns,
     chapterTitles: new Map(), currentChapterId: undefined, saved: {}, timers: searchTimers });
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view. The open after a command also gives the Author Undo Frontier,
@@ -2143,6 +2155,7 @@ function EmptyProjectReadyView({
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <WritingWorkspace
+      columns={columns}
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={settingsControl.takeConversationOpener}
       assistant={{
@@ -2156,7 +2169,7 @@ function EmptyProjectReadyView({
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
               fetchImpl={fetchImpl} leave={settingsControl.leave} />}
             search={search} />
-          {failure === undefined ? null : <p role="alert">{failure}</p>}
+          {failure === undefined ? null : <TreeSentence role="alert">{failure}</TreeSentence>}
           <ManuscriptTree
             plusSlot={plusSlot}
             projectId={project.project.project_id}
@@ -2185,8 +2198,8 @@ function EmptyProjectReadyView({
           </div>
         </>
       )}
+      more={<ManuscriptMore controls={arriving?.controls ?? undo.controls} />}
       editor={<>
-        <ManuscriptMore controls={arriving?.controls ?? undo.controls} />
         {readOnly || arriving !== undefined ? <div className="manuscript-notice">
           {arriving === undefined ? null : <TitleFailure chapterId={arriving.chapterId} acts={titles.acts} />}
           {readOnly ? <ReadOnlyLine projectId={project.project.project_id} /> : null}
@@ -2224,7 +2237,7 @@ const newProjectCall = (title: string, cryptoImpl: Crypto): CreateCall => ({
     prospective_project_id: uuidV7(cryptoImpl),
     create_project_input: {
       title,
-      first_chapter: { volume_title: "第一卷", chapter_title: "第一章" },
+      first_chapter: { volume_title: "第一卷", chapter_title: "第1章" },
       client_contract_revision:
         RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION,
@@ -2483,6 +2496,8 @@ function Stage1View({
     if (next.kind === "empty-project-ready" && waitingStore.current?.press === undefined) waitingStore.current = undefined;
     setCurrent(next);
   };
+  // They stay while the Project opens its first Chapter again, or loses its last one.
+  const columns = useWorkspaceColumns(openScope?.project_id);
   const { edits, view: projectEdit } = useProjectEdit({ current, endUndos: () => { histories.presses.end(); authorQueue.dropUndos(); },
     show: (next) => { void shows(next, { anew: true }); }, rests: () => arrivalRests(),
     open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
@@ -2680,6 +2695,7 @@ function Stage1View({
         caretStore={caretStore}
         waitingStore={waitingStore}
         openField={openField}
+        columns={columns}
         sendNow={sendNow}
         openPauses={openPauses}
         opensWithLetters={opensWithLetters}
@@ -2716,6 +2732,7 @@ function Stage1View({
         arrivals={arrivals}
         waitingStore={waitingStore}
         openField={openField}
+        columns={columns}
         sendNow={sendNow}
       />
     </ReadOnlyTab>;

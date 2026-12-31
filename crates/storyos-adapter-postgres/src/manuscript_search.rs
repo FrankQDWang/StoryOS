@@ -44,7 +44,7 @@ impl ManuscriptSearchReader for PostgresProjectReader {
                 let extent = match (fact_extent, current_chapter_id.as_ref()) {
                     (
                         ManuscriptSearchFactExtent::AllChapters
-                        | ManuscriptSearchFactExtent::AllChapterTexts,
+                        | ManuscriptSearchFactExtent::AllChapterTexts { .. },
                         _,
                     ) => Some(LiveChapterReadExtent::AllChapters),
                     (ManuscriptSearchFactExtent::CurrentChapter, Some(chapter_id)) => {
@@ -54,7 +54,7 @@ impl ManuscriptSearchReader for PostgresProjectReader {
                 };
                 let suggestions = async {
                     match fact_extent {
-                        ManuscriptSearchFactExtent::AllChapterTexts => Ok(HashSet::new()),
+                        ManuscriptSearchFactExtent::AllChapterTexts { .. } => Ok(HashSet::new()),
                         ManuscriptSearchFactExtent::AllChapters
                         | ManuscriptSearchFactExtent::CurrentChapter => {
                             suggested_blocks(&transaction, scope).await
@@ -69,10 +69,23 @@ impl ManuscriptSearchReader for PostgresProjectReader {
                     ),
                     None => (Ok(Vec::new()), Ok(HashSet::new())),
                 };
+                let chapters = chapters?;
+                // This read is after the read of the Chapters. So a Chapter that changes between the two is a
+                // changed one, and its new text is not in the count of the instant.
+                let changed_chapters = match fact_extent {
+                    ManuscriptSearchFactExtent::AllChapterTexts { since: Some(since) } => {
+                        crate::changed_chapters::read_changed_chapters(&transaction, scope, since)
+                            .await?
+                    }
+                    ManuscriptSearchFactExtent::AllChapterTexts { since: None }
+                    | ManuscriptSearchFactExtent::AllChapters
+                    | ManuscriptSearchFactExtent::CurrentChapter => Vec::new(),
+                };
                 ManuscriptSearchRead::Ready(Box::new(ManuscriptSearchFacts {
                     snapshot,
                     current_chapter_id,
-                    chapters: chapters?,
+                    chapters,
+                    changed_chapters,
                     suggested_block_ids: suggested_block_ids.map_err(read_error)?,
                 }))
             }

@@ -22,6 +22,16 @@ import "./assistant-answer.css";
  */
 export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
   current?: boolean; pace?: AnswerPace | undefined }) {
+  const { blocks, busy } = useTextBlocks(text, pace);
+  return <div className={`${className} assistant-answer text-blocks`} data-assistant-result={current ? "" : undefined}
+    data-answer-part="" aria-busy={busy ? true : undefined}>{blocks}</div>;
+}
+
+/**
+ * The blocks of a text of the model in the Markdown of `AnswerText`, for an element with the class `text-blocks`, and
+ * `busy` while characters wait. A Work Note has them too.
+ */
+export function useTextBlocks(text: string, pace: AnswerPace | undefined): { blocks: ReactNode[]; busy: boolean } {
   // A CR line end is a line feed, so that no CR shows as a space in the text.
   const source = text.replace(/\r\n?/g, "\n");
   const ended = pace?.ended ?? true;
@@ -30,11 +40,10 @@ export function AnswerText({ text, className, current = false, pace }: { text: s
   const paced = pace !== undefined;
   const blocks = useMemo(() => renderShape(shape, shown.released, paced ? shown.batches : undefined),
     [shape, shown.released, shown.batches, paced]);
-  return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}
-    data-answer-part="" aria-busy={shown.busy ? true : undefined}>{blocks}</div>;
+  return { blocks, busy: shown.busy };
 }
 
-/** The pace of one answer text: its key, the group of its key, and whether more text comes. */
+/** The pace of one answer text or Work Note: its key, the group of its key, and whether more text comes. */
 export type AnswerPace = { readonly key: string; readonly group: string; readonly ended: boolean };
 
 /**
@@ -191,7 +200,7 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       const cells = (row: TableRow, Cell: "th" | "td") => Array.from({ length: head!.children.length }, (_, at) =>
         <Cell key={at}>{row.children[at] === undefined ? null : children(row.children[at], context, false)}</Cell>);
       // A table that is wider than the panel moves inside its own box.
-      return <div key={key} className="assistant-answer-table"><table>
+      return <div key={key} className="text-blocks-table"><table>
         <thead><tr>{cells(head!, "th")}</tr></thead>
         {body.length === 0 ? null
           : <tbody>{Array.from(reached(body, walk), (row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody>}

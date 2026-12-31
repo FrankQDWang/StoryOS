@@ -79,7 +79,7 @@ class RawValueTests(unittest.TestCase):
 
     def test_a_custom_property_outside_the_root_rule_of_the_base_file_fails(self):
         self.assertEqual(css("--paper: 19px"), ["area.css:1: `--paper: 19px` makes a new custom property"])
-        self.assertEqual(css("--assistant-rail-width: 44px"), [])
+        self.assertEqual(css("--tree-width: 44px"), [])
 
     def test_a_raw_value_in_a_nested_keyframe_or_media_rule_fails(self):
         self.assertEqual(found({"area.css": ".row {\n  color: var(--ink);\n  .cell { color: #fff; }\n}\n"}),
@@ -95,7 +95,7 @@ class RawValueTests(unittest.TestCase):
 
 
 class AccentTests(unittest.TestCase):
-    def test_the_accent_outside_its_two_buttons_fails(self):
+    def test_the_accent_outside_its_buttons_fails(self):
         for declaration, selector in (("background: var(--accent)", ".choice-button"),
                                       ("color: var(--accent-hover)", ".row"),
                                       ("background: var( --accent )", ".row"),
@@ -104,17 +104,18 @@ class AccentTests(unittest.TestCase):
                                       ("color: var(--accent)", ".send-button svg")):
             with self.subTest(declaration=declaration, selector=selector):
                 self.assertEqual(css(declaration, selector), [
-                    f"area.css:1: `--accent` is only for the send button and the export button, and `{selector}` is "
+                    f"area.css:1: `--accent` is only for the send button, the export button, and 回到底部, and `{selector}` is "
                     "another place"])
 
     def test_the_accent_in_a_script_fails(self):
         self.assertEqual(tsx('{ background: "var(--accent)" }'), [
-            "part.tsx: `--accent` is only for the send button and the export button, in CSS",
+            "part.tsx: `--accent` is only for the send button, the export button, and 回到底部, in CSS",
             "part.tsx:1: An inline style sets `background`"])
 
-    def test_the_accent_on_its_two_buttons_passes(self):
+    def test_the_accent_on_its_buttons_passes(self):
         self.assertEqual(css("background: var(--accent)", ".composer-controls .send-button:hover:not(:disabled)"), [])
         self.assertEqual(css("background: var(--accent-hover)", ".send-button, .export-button:hover"), [])
+        self.assertEqual(css("color: var(--accent)", ".assistant-to-end"), [])
 
 
 class InlineStyleTests(unittest.TestCase):
@@ -142,7 +143,7 @@ class WayAroundTests(unittest.TestCase):
 
     def test_the_accent_in_capitals_fails(self):
         self.assertEqual(css("background: VAR(--accent)", ".row"), [
-            "area.css:1: `--accent` is only for the send button and the export button, and `.row` is another place"])
+            "area.css:1: `--accent` is only for the send button, the export button, and 回到底部, and `.row` is another place"])
 
     def test_a_layout_variable_with_a_colour_fails(self):
         self.assertEqual(css("--tree-width: red"),
@@ -311,7 +312,7 @@ class WayAroundTests(unittest.TestCase):
             with self.subTest(html=html):
                 self.assertEqual(found({"index.html": f"{html}\n"}), ["index.html:1: An HTML file has a style"])
 
-    def test_the_accent_on_its_two_buttons_in_a_selector_with_brackets_passes(self):
+    def test_the_accent_on_its_buttons_in_a_selector_with_brackets_passes(self):
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button, .export-button)"), [])
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button:not(:disabled), .export-button)"), [])
 
