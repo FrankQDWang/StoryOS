@@ -637,6 +637,7 @@ export function arrivalServer() {
         server.moveBase(String((request.undo_latest_author_action_input as { editor_session_id?: string }).editor_session_id));
         // Its commits are only in the receipt.
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          receipt: { ...undoFixture.receipt, ...back as object },
           effect: { ...effect, author_undo_frontier_sequence, source_sequence: action.sequence } });
       }
       if (action.act === "tree" || action.act === "plain") {
@@ -980,15 +981,23 @@ export function arrivalServer() {
           effect: { kind: "no_effect", reason: "no_match_replaced", kept_block_ids },
           receipt: { ...receipt, result: "no_effect", author_action_sequence: null, authoritative_commit_ids: [], authoritative_revision_ids: [] } });
       }
-      const after = new Map(before.map(([id]) => [id, texts[id]!.revision]));
+      const changed = before.filter(([id, text]) => text.revision !== texts[id]!.revision);
+      /** The records of the changed Chapters, in their order, from the Revisions `prior`. */
+      const heads = (prior: readonly string[]) => {
+        const revisions = changed.map(([id]) => texts[id]!.revision);
+        return { prior_heads: prior, resulting_heads: revisions, authoritative_revision_ids: revisions,
+          authoritative_commit_ids: revisions.map(() => uuidV7(crypto)) };
+      };
       const author_action_sequence = server.act("replace", () => {
-        for (const [id, text] of before) if (text.revision !== after.get(id)) texts[id] = { ...text, revision: uuidV7(crypto) };
+        const prior = changed.map(([id]) => texts[id]!.revision);
+        for (const [id, text] of changed) texts[id] = { ...text, revision: uuidV7(crypto) };
         server.moveSnapshot();
+        return heads(prior);
       });
       snapshot = { id: uuidV7(crypto), position: author_action_sequence };
       server.moveBase(own);
-      const reply = { ...replaceFixture, project: { ...replaceFixture.project, open: open() }, receipt: { ...receipt, author_action_sequence },
-        effect: { ...effect, replaced_count: String(count), kept_block_ids, author_action_sequence, project_activity_position: snapshot.position } };
+      const reply = { ...replaceFixture, project: { ...replaceFixture.project, open: open() }, receipt: { ...receipt, ...heads(changed.map(([, text]) => text.revision)),
+        author_action_sequence }, effect: { ...effect, replaced_count: String(count), kept_block_ids, author_action_sequence, project_activity_position: snapshot.position } };
       replaceReplies.set(replaceKey, reply);
       return jsonResponse({ ...reply, editor_session_state: await stateFor(own) });
     }

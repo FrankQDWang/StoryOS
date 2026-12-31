@@ -1,4 +1,6 @@
-use storyos_application::{EditorSessionId, ReplaceAllMatchesInput};
+use storyos_application::{
+    EditorSessionId, NothingReplaced, ProjectCommandError, ReplaceAllMatchesInput,
+};
 use storyos_core::{TransitionOutcome, replacement_texts_are_valid};
 
 use super::command_admission::{
@@ -82,9 +84,8 @@ pub(super) async fn replace_all_matches(
         TransitionOutcome::Conflicted(reason) => match reason {},
         TransitionOutcome::Refused(reason) => contracts::ReplaceAllMatchesEffect::Refused {
             reason: contract_reason(&reason)?,
-            chapter_id: (settlement.zero_authority_effect)
-                .and_then(|nothing| nothing.too_large_chapter_id)
-                .unwrap_or_default(),
+            chapter_id: too_large_chapter(settlement.zero_authority_effect)
+                .map_err(|error| REPLACE_ALL_MATCHES.problem(error))?,
         },
     };
     let ack = admitted.acknowledgement(
@@ -117,3 +118,14 @@ pub(super) async fn replace_all_matches(
             .map(|session| super::editor_session::session_state(*session)),
     }))
 }
+
+/// The Chapter that a refusal names. A stored refusal with no Chapter is a fault of the store.
+fn too_large_chapter(nothing: Option<NothingReplaced>) -> Result<String, ProjectCommandError> {
+    nothing
+        .and_then(|nothing| nothing.too_large_chapter_id)
+        .ok_or_else(|| ProjectCommandError::Unavailable("the refusal has no Chapter".into()))
+}
+
+#[cfg(test)]
+#[path = "replace_all_matches_tests.rs"]
+mod tests;

@@ -118,6 +118,16 @@ it("has its field and its sentences in one box above the tree, with one live reg
     found: { sentence: "2 章，3 处", height: 42 + 1 + 10 + 19, region: true }, below: true, empty: { sentence: "", height: 42, region: true } });
 });
 
+it("shows the sentence of a long text with no match in one line", async () => {
+  const workspace = await openWorkspace((server) => { server.search = []; });
+  workspace.holdPauses();
+  const height = async (text: string) => {
+    await search(workspace, text);
+    return document.querySelector<HTMLElement>(".tree-search-box")!.offsetHeight;
+  };
+  expect(await height("雨夜".repeat(300))).toBe(await height("雨夜"));
+});
+
 it("starts no search during an IME composition, also one that starts during the typing pause, and keeps the search"
   + " at an Esc of the composition", async () => {
   const workspace = await openWorkspace();

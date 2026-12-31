@@ -161,6 +161,24 @@ fn one_chapter_that_the_store_does_not_hold_refuses_the_complete_replacement() {
     );
 }
 
+/// The length of the new texts is known before one of them is made. A paragraph that stays has no part in it.
+#[test]
+fn the_length_of_the_new_texts_is_known_before_the_texts() {
+    let long = "林".repeat(200_000);
+    let suggested = paragraph("suggested", &long);
+    let small = paragraph("small", "林");
+    let new = "远".repeat(1000);
+    let count = |blocks: &[ManuscriptBlock], kept: &[&str]| {
+        let kept = kept.iter().map(|id| (*id).to_owned()).collect();
+        super::planned_length(blocks, "林", &new, &kept)
+    };
+    let blocks = [suggested, small];
+    assert_eq!(count(&blocks, &["suggested"]), long.len() + new.len());
+    assert_eq!(count(&blocks, &[]), 200_001 * new.len());
+    let kept = replace("林", &new, &[&blocks], &["suggested"]);
+    assert_eq!(applied(kept.outcome).0, 1);
+}
+
 #[test]
 fn the_two_texts_are_one_line_of_the_search_limit() {
     let longest = "a".repeat(REPLACEMENT_TEXT_MAX_UTF16);

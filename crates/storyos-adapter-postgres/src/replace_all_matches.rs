@@ -196,9 +196,13 @@ impl ProjectCommand for ReplaceAllMatchesInput {
             .map(|chapter| ChapterWrite {
                 capture_due_at: plan.due_times.of(&chapter.chapter_id),
                 chapter_id: chapter.chapter_id,
-                prior_revision_id: chapter.prior_revision_id,
                 payload: chapter.text.bytes,
-                members: RevisionMembers::Blocks(chapter.text.blocks),
+                // The act makes, removes, and moves no Block.
+                members: RevisionMembers::CopyFrom {
+                    revision_id: chapter.prior_revision_id.clone(),
+                    count: chapter.text.blocks.len(),
+                },
+                prior_revision_id: chapter.prior_revision_id,
             })
             .collect();
         Ok(CommandWrite::new(RevisionsWrite {

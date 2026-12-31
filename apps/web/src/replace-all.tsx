@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { SearchManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type ActEnd, type AuthorQueue, type Entry, isReplace, undosOf } from "./author-queue.ts";
@@ -48,7 +48,8 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
   query: string | undefined;
   /** The matches are the answer to the text in the search field. */
   current: boolean;
-  readAgain: () => Promise<void>;
+  /** `wasRead` runs when the matches came. */
+  readAgain: () => void;
   searchField: RefObject<HTMLInputElement | null>;
   onPress: () => void;
 }) {
@@ -57,19 +58,18 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
   const [made, setMade] = useState<Made>();
   const input = useRef<HTMLInputElement>(null);
   const entries = useSyncExternalStore(replace?.queue.subscribe ?? noChanges, () => replace?.queue.snapshot().entries ?? NONE);
-  const last = useSyncExternalStore(replace?.acts.subscribe ?? noChanges, () => replace?.acts.last);
+  /** The act is on the line until the next act of the author. Each letter is one, so nothing else of `acts` draws the workspace. */
+  const isLatest = useSyncExternalStore(replace?.acts.subscribe ?? noChanges, () => made !== undefined && replace?.acts.last === made.since);
   useLayoutEffect(() => { if (open) input.current?.focus(); }, [open]);
 
   const state = made === undefined ? "none" : undosOf(entries).some(({ ofReplace }) => ofReplace === true) ? "undoing"
     : entries.some(isReplace) ? "waits" : replace?.acts.at(made.place) !== undefined ? "applied" : "gone";
-  const again = useRef(readAgain);
+  const [again, now] = [useRef(readAgain), useRef(state)];
   again.current = readAgain;
+  now.current = state;
   // The act has its answer, or it went back: the list gets the matches of now.
   useEffect(() => {
-    if (state !== "applied" && state !== "gone") return;
-    void again.current().then(() => {
-      setMade((now) => now?.place !== made?.place ? now : state === "gone" ? undefined : now && { ...now, read: true });
-    });
+    if (state === "applied" || state === "gone") again.current();
   }, [state]);
 
   const stays = (match: Match) => match.open_suggestion;
@@ -84,23 +84,34 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     onPress();
     pressed.current = true;
     const count = complete ? items.filter((match) => !stays(match)).length : undefined;
+    let place: number | undefined;
     replace.press(query, text, () => {
       pressed.current = false;
-      setMade({ place: replace.queue.snapshot().entries.at(-1)!.place, since: replace.acts.last, before: items, count, read: false });
+      place = replace.queue.snapshot().entries.at(-1)!.place;
+      setMade({ place, since: replace.acts.last, before: items, count, read: false });
     }, (end) => {
       pressed.current = false;
       const effect = end?.kind === "applied" ? end.replaced : undefined;
-      if (effect?.kind === "authoritative_applied") setMade((now) => now && { ...now, count: Number(effect.replaced_count) });
+      if (effect?.kind === "authoritative_applied") setMade((now) => now?.place === place ? now && { ...now, count: Number(effect.replaced_count) } : now);
     });
   };
-  const done = (state === "waits" || state === "applied") && made?.since === last ? made?.count : undefined;
+  const done = (state === "waits" || state === "applied") && isLatest ? made?.count : undefined;
   // The new words can have the old ones, so other matches can stand beside the ones that stay.
   const kept = done !== undefined && complete ? shown.filter(stays) : open && onlyKept ? shown : [];
+  /** A press with a key takes its button away, so the focus goes to a field first. A press with the pointer moves no focus. */
+  const toField = (event: MouseEvent) => { if (event.detail === 0) (input.current ?? searchField.current)?.focus(); };
   /** 全部替换, in the box of the search and in the foot of the drawer. */
   const all = <button type="button" className="undo-button" data-replace-all=""
-    disabled={!current || text === query || onlyKept || replace?.waits || state !== "none" && state !== "applied"} onClick={press}>全部替换</button>;
+    disabled={!current || text === query || onlyKept || replace?.waits || state !== "none" && state !== "applied"} onClick={(event) => { toField(event); press(); }}>全部替换</button>;
   return {
     shown,
+    /** An act is on the line, and it reads the matches at its own end. */
+    reads: made !== undefined,
+    /** The matches of now came. After a failed read they come with a later one, and the matches of the press stay. */
+    wasRead: () => {
+      if (now.current === "gone") setMade(undefined);
+      else if (now.current === "applied") setMade((act) => act && { ...act, read: true });
+    },
     /** A new search text ends the last 全部替换 for the search. */
     ends: () => { setMade(undefined); },
     closes: () => {
@@ -131,7 +142,11 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     buttons: (each: ReactNode) => done !== undefined
       // 撤销 comes under the pointer, so the second click of a double click on 全部替换 takes nothing back.
       ? <button type="button" className="undo-button" data-replace-undo=""
-        onClick={(event) => { if (event.detail < 2) replace?.undo(document.activeElement); }}>撤销</button>
+        onClick={(event) => {
+          if (event.detail > 1) return;
+          toField(event);
+          replace?.undo(document.activeElement);
+        }}>撤销</button>
       : shown.length === 0 ? null : <>{each}{replace === undefined ? null : open ? all
         : <button type="button" className="tree-search-button" data-replace-open="" onClick={() => { setOpen(true); }}>替换</button>}</>,
     kept: (each: ReactNode) => kept.length === 0 ? null : <p data-replace-kept="">

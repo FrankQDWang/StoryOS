@@ -89,6 +89,7 @@ fn undo_response(
         proposal_revision_id: None,
         revision_ids: Vec::new(),
         commit_ids: Vec::new(),
+        prior_heads: expected_heads.clone(),
         resulting_heads: expected_heads.clone(),
         action_sequence: None,
     };
@@ -136,7 +137,9 @@ fn undo_response(
                     commits,
                     project_activity_position,
                 } => {
+                    acknowledgement.prior_heads.clear();
                     for commit in commits {
+                        acknowledgement.prior_heads.push(commit.prior_revision_id);
                         acknowledgement
                             .commit_ids
                             .push(commit.authoritative_commit_id);
@@ -254,8 +257,8 @@ fn undo_response(
             idempotency_key: envelope.command_binding.idempotency_key.clone(),
             producer_cause: contracts::DomainReceiptProducerCause::AuthorCommandAdmission,
             author_command_admission_id: settlement.ids.author_command_admission_id,
-            expected_heads: expected_heads.clone(),
-            prior_heads: expected_heads,
+            expected_heads,
+            prior_heads: acknowledgement.prior_heads,
             resulting_heads: acknowledgement.resulting_heads,
             authoritative_revision_ids: acknowledgement.revision_ids,
             proposal_revision_ids: Vec::new(),
@@ -280,6 +283,7 @@ struct UndoAcknowledgement {
     proposal_revision_id: Option<String>,
     revision_ids: Vec<String>,
     commit_ids: Vec<String>,
+    prior_heads: Vec<String>,
     resulting_heads: Vec<String>,
     action_sequence: Option<String>,
 }

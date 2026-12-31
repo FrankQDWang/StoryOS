@@ -361,7 +361,7 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
     const { act, key } = head;
     const kind = kindOf(act);
     // Without the save, the command goes too: the network can be back for it, and the text then goes after it.
-    const saved = await head.text?.flush();
+    const saved = await (act.kind === "replace" ? head.text?.flushAll() : head.text?.flush());
     const confirmed = state.confirmed!;
     // 全部替换 changes text, and a text from before it cannot go after it.
     if (act.kind === "replace" && saved === false) return end(head, { kind: "unconfirmed", treeRead: true }, confirmed);

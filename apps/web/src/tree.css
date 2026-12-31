@@ -127,7 +127,7 @@ li[data-chapter-id] { position: relative; }
 /* The live region stays in the box, and with no sentence its line has no place. */
 .tree-search-box > .tree-search-count:has(> p:empty) { border: 0; padding: 0; }
 .tree-search-box p { margin: 0; color: var(--muted); font-size: var(--text-12); line-height: 18px; overflow-wrap: anywhere; }
-.tree-search-count > p { flex: 1; min-width: 0; }
+.tree-search-count > p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-search-count:has(> button) > p { flex: 1 0 auto; }
 .tree-search-box > [data-replace-kept] { border: 0; padding: 0 14px 8px; }
 .tree-search-button { flex: none; border: 0; border-bottom: 1px solid var(--line-strong); background: transparent; padding: 0; color: var(--muted); cursor: pointer; font-size: var(--text-12); line-height: 18px; }

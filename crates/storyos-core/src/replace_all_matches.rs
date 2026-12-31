@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 
 use crate::transition_outcome::reason_codes;
-use crate::{ManuscriptBlock, StoredChapter, TransitionOutcome, exact_matches, stored_chapter};
+use crate::{
+    CHAPTER_STORED_MAX_BYTES, ManuscriptBlock, StoredChapter, TransitionOutcome, exact_matches,
+    stored_chapter,
+};
 
 /// The largest length of the search text and of the new text, in UTF-16 code units. The search field
 /// of the page has this limit.
@@ -102,14 +105,20 @@ pub fn replace_all_matches(command: ReplaceAllMatches) -> ReplaceAllMatchesResul
     let mut too_large_chapter_id = None;
     for mut chapter in live {
         let count_before = replaced_count;
+        let length = planned_length(&chapter.blocks, &text, &replacement, &suggested_block_ids);
+        // The stored form is not shorter than its texts.
+        if length > CHAPTER_STORED_MAX_BYTES {
+            too_large_chapter_id.get_or_insert(chapter.chapter_id);
+            continue;
+        }
         for block in &mut chapter.blocks {
-            let (new_text, matches) = with_each_match_replaced(&block.text, &text, &replacement);
-            if matches == 0 {
-                continue;
-            }
             if suggested_block_ids.contains(&block.manuscript_block_id) {
-                kept_block_ids.push(block.manuscript_block_id.clone());
+                if exact_matches(&block.text, &text).next().is_some() {
+                    kept_block_ids.push(block.manuscript_block_id.clone());
+                }
             } else if text != replacement {
+                let (new_text, matches) =
+                    with_each_match_replaced(&block.text, &text, &replacement);
                 block.text = new_text;
                 replaced_count += matches;
             }
@@ -141,6 +150,25 @@ pub fn replace_all_matches(command: ReplaceAllMatches) -> ReplaceAllMatchesResul
         kept_block_ids,
         too_large_chapter_id,
     }
+}
+
+/// The bytes of the texts of `blocks` after the replacement, with no new text made.
+fn planned_length(
+    blocks: &[ManuscriptBlock],
+    text: &str,
+    replacement: &str,
+    kept: &HashSet<String>,
+) -> usize {
+    (blocks.iter())
+        .map(|block| {
+            let count = if kept.contains(&block.manuscript_block_id) {
+                0
+            } else {
+                exact_matches(&block.text, text).count()
+            };
+            block.text.len() - count * text.len() + count * replacement.len()
+        })
+        .sum()
 }
 
 /// `block` with `replacement` in the place of each match of `text`, and the count of the matches.

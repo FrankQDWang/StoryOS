@@ -4,7 +4,7 @@ import { composing } from "./composing.ts";
 import "./manuscript-drawer.css";
 import { SymbolButton } from "./symbol-button.tsx";
 import { CloseSymbol } from "./ui-symbols.tsx";
-import { historyKey } from "./undo-key.ts";
+import { pageUndoKey } from "./undo-key.ts";
 
 /**
  * A drawer over the manuscript (docs/design/ui-standards.md, "Workspace"). It comes out of the column `from`. The dim layer covers
@@ -26,8 +26,8 @@ export function ManuscriptDrawer({ from, title, children, foot, onClose, onPoint
       onPointerEnter={onPointerEnter}
       onKeyDown={(event) => {
         if (composing(event)) return;
-        // ⌘Z of the page changes the manuscript, which the drawer covers.
-        if (historyKey(event.nativeEvent) !== undefined) event.preventDefault();
+        // ⌘Z of the page changes the manuscript, which the drawer covers. A field in the drawer keeps its own.
+        if (pageUndoKey(event.nativeEvent) !== undefined) event.preventDefault();
         if (event.key !== "Escape") return;
         event.preventDefault();
         onClose();

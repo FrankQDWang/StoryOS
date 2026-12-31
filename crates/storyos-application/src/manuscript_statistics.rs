@@ -61,7 +61,7 @@ pub async fn get_manuscript_statistics(
     request: &ManuscriptStatisticsRequest,
 ) -> Result<GetManuscriptStatistics, ProjectReadError> {
     match reader
-        .read_search_facts(scope, ManuscriptSearchFactExtent::AllChapters)
+        .read_search_facts(scope, ManuscriptSearchFactExtent::AllChapterTexts)
         .await?
     {
         ManuscriptSearchRead::Missing => Ok(GetManuscriptStatistics::Missing),

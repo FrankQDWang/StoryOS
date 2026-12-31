@@ -19,10 +19,12 @@ pub enum ManuscriptSearchSelection {
 /// Live Chapter facts one manuscript-search or statistics read may load.
 ///
 /// `CurrentChapter` loads at most the current Chapter of the scoped Project.
-/// `AllChapters` loads every live Chapter.
+/// `AllChapters` loads every live Chapter. The two load the open suggestions also.
+/// `AllChapterTexts` loads every live Chapter and no open suggestion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ManuscriptSearchFactExtent {
     AllChapters,
+    AllChapterTexts,
     CurrentChapter,
 }
 
@@ -59,7 +61,7 @@ pub struct ManuscriptSearchFacts {
     pub snapshot: CanonicalSnapshot,
     pub current_chapter_id: Option<ChapterId>,
     pub chapters: Vec<ManuscriptSearchChapterFact>,
-    /// The Blocks of the Project that have an open suggestion.
+    /// The Blocks of the Project that have an open suggestion, when the extent loads them.
     pub suggested_block_ids: HashSet<String>,
 }
 

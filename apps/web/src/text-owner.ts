@@ -28,6 +28,8 @@ export interface TextHold {
   /** The sequences of the kept places: a text that comes in one of them goes before each letter of after the press. */
   readonly places: readonly number[];
   flush(): Promise<boolean>;
+  /** The same for the texts of each Chapter. False also when letters wait for the open of their Chapter. */
+  flushAll(): Promise<boolean>;
   end(): void;
 }
 
@@ -539,13 +541,19 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       const places = Array.from({ length: kept }, (_, at) => first + at);
       cut = texts.last;
       const [last, own] = [cut, hold(cut, true, ofTree ? undefined : into)];
+      const flush = async () => {
+        own.to(last);
+        const saved = await sendsTo(last);
+        own.to(0);
+        return saved;
+      };
       return {
         places,
-        async flush() {
-          own.to(last);
-          const saved = await sendsTo(last);
-          own.to(0);
-          return saved;
+        flush,
+        async flushAll() {
+          const saved = await flush();
+          await others.rests();
+          return saved && !texts.all.some(({ sequence }) => sequence <= last);
         },
         end: own.end,
       };

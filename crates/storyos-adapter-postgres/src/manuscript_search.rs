@@ -42,19 +42,30 @@ impl ManuscriptSearchReader for PostgresProjectReader {
             CanonicalSnapshotQuery::Expired => ManuscriptSearchRead::SnapshotExpired,
             CanonicalSnapshotQuery::Available(snapshot) => {
                 let extent = match (fact_extent, current_chapter_id.as_ref()) {
-                    (ManuscriptSearchFactExtent::AllChapters, _) => {
-                        Some(LiveChapterReadExtent::AllChapters)
-                    }
+                    (
+                        ManuscriptSearchFactExtent::AllChapters
+                        | ManuscriptSearchFactExtent::AllChapterTexts,
+                        _,
+                    ) => Some(LiveChapterReadExtent::AllChapters),
                     (ManuscriptSearchFactExtent::CurrentChapter, Some(chapter_id)) => {
                         Some(LiveChapterReadExtent::CurrentChapter { chapter_id })
                     }
                     (ManuscriptSearchFactExtent::CurrentChapter, None) => None,
                 };
+                let suggestions = async {
+                    match fact_extent {
+                        ManuscriptSearchFactExtent::AllChapterTexts => Ok(HashSet::new()),
+                        ManuscriptSearchFactExtent::AllChapters
+                        | ManuscriptSearchFactExtent::CurrentChapter => {
+                            suggested_blocks(&transaction, scope).await
+                        }
+                    }
+                };
                 let (chapters, suggested_block_ids) = match extent {
                     Some(extent) => tokio::join!(
                         biased;
                         read_live_chapter_blocks(&transaction, scope, extent),
-                        suggested_blocks(&transaction, scope),
+                        suggestions,
                     ),
                     None => (Ok(Vec::new()), Ok(HashSet::new())),
                 };

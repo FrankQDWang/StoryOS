@@ -18,7 +18,6 @@ import { focusIsFree } from "./tree-change.ts";
 import { FoldSymbol, RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
 
-export type { ReplaceAll };
 
 /** The place of a search match in the manuscript. */
 export interface SearchPlace extends ManuscriptPlace {
@@ -144,12 +143,18 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const stale = useRef(false);
   const revisions = useRef(new Map<string, string>());
   useEffect(() => {
+    let actEnded = false;
     for (const [part, revision] of Object.entries(saved)) {
       if (revision === undefined) continue;
       const earlier = revisions.current.get(part);
-      if (earlier !== undefined && earlier !== revision) stale.current = true;
+      if (earlier !== undefined && earlier !== revision) {
+        stale.current = true;
+        actEnded ||= part === "acts";
+      }
       revisions.current.set(part, revision);
     }
+    // 全部替换 can wait for the decision, so the matches come with no move of the author.
+    if (actEnded && !replacing.reads) comesBack();
   });
 
   const read = (query: string) => {
@@ -221,12 +226,13 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   }, [open]);
 
   /** Reads the matches again, with the same highlight and the same scroll place. After a failed read the earlier list stays. */
-  const readAgain = (): Promise<void> => {
-    if (outcome?.kind !== "ready") return Promise.resolve();
+  const readAgain = () => {
+    if (outcome?.kind !== "ready") return;
     const mine = ++latest.current;
     const { query } = outcome;
-    return read(query).then((page) => {
+    void read(query).then((page) => {
       if (mine !== latest.current) return;
+      replacing.wasRead();
       setOutcome({ kind: "ready", query, page, again: true });
       setActive((key) => keptMatch(page.items, key));
     }, () => { if (mine === latest.current) stale.current = true; });
@@ -252,7 +258,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const comesBack = () => {
     if (!stale.current || !showsMatches || outcome.kind !== "ready" || outcome.query !== text.trim()
       || timer.current !== undefined) return;
-    void readAgain();
+    readAgain();
   };
   // A click and a key open a match only when the matches are the answer to the text in the field.
   const choose = (match: Match | undefined) => {
@@ -335,7 +341,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
             || (outcome !== undefined && outcome.kind !== "ready" && outcome.query === query))) {
             stopPause();
             run(query);
-          } else if (current) openDrawer();
+          // The Enter of a press of 撤销 can still be down.
+          } else if (current && !event.repeat) openDrawer();
         }
       }} />
     <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>

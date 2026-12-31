@@ -1,7 +1,8 @@
 import type { HeldBlock } from "./accepted-at-click.ts";
-import { type Entry, isReplace, isUndo, type UndoEntry } from "./author-queue.ts";
+import { type Entry, isDecision, isReplace, isUndo, type UndoEntry, undosOf } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
+import { heldByAcceptance, isNotInDocument, withHeld } from "./proposal-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 
@@ -53,11 +54,15 @@ export function replacedText(blocks: Blocks, search: string, replacement: string
 }
 
 /**
- * The text that the page shows on the text `blocks` of the Chapter `chapterId`: with each 全部替换 with no answer, and without each
- * change that ⌘Z takes back, in the order of the presses.
+ * The text that the page shows on the text `blocks` of the Revision `revisionId` of the Chapter `chapterId`: with each accepted
+ * text and each 全部替换 that `blocks` does not have, and without each change that ⌘Z takes back, in the order of the presses.
  */
-export const textWith = (blocks: Blocks, entries: readonly Entry[], chapterId: string,
+export const textWith = (blocks: Blocks, revisionId: string, entries: readonly Entry[], chapterId: string,
   decisions: ReadonlyMap<string, DecidedChange> | undefined): Blocks => entries.reduce<Blocks>((shown, entry) => {
+  if (isDecision(entry)) {
+    return entry.act.chapterId !== chapterId || entry.phase === "back" || undosOf(entries).some(({ of }) => of === entry.key)
+      || !isNotInDocument(entry, revisionId) ? shown : withHeld(shown, heldByAcceptance(entry));
+  }
   const { before, after } = isReplace(entry) && entry.act.target === chapterId ? entry.act.text : {};
   const change = before !== undefined && after !== undefined ? { cards: [], text: { before: after, after: before } }
     : isUndo(entry) ? changeOf(entry, decisions) : undefined;

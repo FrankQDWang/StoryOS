@@ -71,7 +71,7 @@ import {
 } from "./block-proposal-display.tsx";
 import type { DecisionSentenceStore, ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
-import { type ReplaceAll, type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
+import { type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
@@ -81,7 +81,8 @@ import { type AuthorAct, leavesOf, nextAfterDelete, type TreeItem } from "./tree
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
-import { replacedText, textWith } from "./undone-decision.ts";
+import type { ReplaceAll } from "./replace-all.tsx";
+import { changeOf, replacedText, textWith } from "./undone-decision.ts";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
@@ -341,11 +342,19 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   useEffect(() => () => { copies.close(); }, [copies]);
   // It counts the ends of 全部替换 and of its ⌘Z: each one can change only Chapters that do not show.
   const [textChanges, setTextChanges] = useState(0);
+  // It counts the ends of each act that can change a text or a suggestion: also of the decisions and of each ⌘Z. The statistics
+  // do not use it, because a rejection changes no text and needs no read of them.
+  const [actEnds, setActEnds] = useState(0);
   // From the press of 全部替换, or of its ⌘Z, to the end, the text of a copy can be the earlier one.
   useEffect(() => {
     let changed = false;
+    let acts = 0;
     return props.authorQueue.subscribe(() => {
-      const changes = props.authorQueue.snapshot().entries.some((entry) => isReplace(entry) || isUndo(entry) && entry.ofReplace === true);
+      const { entries: now } = props.authorQueue.snapshot();
+      const open = now.filter(changesText).length;
+      if (open < acts) setActEnds((count) => count + 1);
+      acts = open;
+      const changes = now.some((entry) => isReplace(entry) || isUndo(entry) && entry.ofReplace === true);
       if (changed || changes) copies.dropTexts();
       if (changed && !changes) setTextChanges((count) => count + 1);
       changed = changes;
@@ -438,7 +447,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       [chapter.chapter_id, chapter.title]))),
     isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
     currentChapterId: seenChapterId, saved: { tree: tree?.tree_revision,
-      ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, text: String(textChanges) }, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
+      ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) }, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
       queue: props.authorQueue, acts: histories.acts,
       // The open Chapter can also be one that the author deleted a moment before.
@@ -1554,9 +1563,16 @@ function ProjectEditorView({
     if (writing === undefined || editorState.kind !== "editor-ready" || opensAgain() || arrivals.now() !== undefined
       || titleShown(authorQueue.snapshot(), currentChapterId) === undefined) return ended(undefined);
     const own = histories.of(currentChapterId).decisions;
-    const suggested = new Set((copies.suggestions(currentChapterId) ?? []).flatMap(({ operations }) =>
-      operations.filter(({ resolution }) => resolution === "pending").map(({ manuscript_block_id: id }) => id)));
-    const shown = textWith(editorParagraphs(writing.snapshot().projection.blocks), authorQueue.snapshot().entries, currentChapterId, own);
+    const { entries: before } = authorQueue.snapshot();
+    const undone = undosOf(before);
+    // A decision before the press goes first, also with no answer, and so does a ⌘Z that gives a suggestion back.
+    const decided = new Set(before.filter(isDecision).filter(({ key, phase }) => phase !== "back" && !undone.some(({ of }) => of === key))
+      .flatMap(({ act }) => act.cards.map(({ operationId }) => operationId)));
+    const suggested = new Set([...undone.flatMap((entry) => changeOf(entry, own)?.cards ?? []).map(({ blockId }) => blockId),
+      ...(copies.suggestions(currentChapterId) ?? []).flatMap(({ operations }) => operations.filter(({ resolution, operation_id: id }) =>
+        resolution === "pending" && !decided.has(id)).map(({ manuscript_block_id: id }) => id))]);
+    const { projection } = writing.snapshot();
+    const shown = textWith(editorParagraphs(projection.blocks), projection.authoritative_revision_id, before, currentChapterId, own);
     flushSync(() => {
       if (treeChanges.add({ kind: "replace", target: currentChapterId, search, replacement,
         text: replacedText(shown, search, replacement, (id) => suggested.has(id)) }, ended)) began();

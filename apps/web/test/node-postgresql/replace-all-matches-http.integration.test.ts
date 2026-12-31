@@ -67,7 +67,10 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
     expectedRevisionId: now[0]!.revision_id, editorSessionId }))).response;
   if (undone.effect.kind !== "compensated") throw new Error("the Undo must compensate");
   assert.deepEqual([undone.effect.source_sequence, undone.effect.authoritative_commit_id, undone.receipt.authoritative_commit_ids.length,
-    undone.editor_session_state?.base_snapshot.materialized_revision.body], [effect.author_action_sequence, undefined, 2, "林舟看林舟。"]);
+    undone.receipt.expected_heads, undone.receipt.prior_heads, undone.receipt.resulting_heads,
+    undone.editor_session_state?.base_snapshot.materialized_revision.body], [effect.author_action_sequence, undefined, 2,
+    [now[0]!.revision_id], now.slice(0, 2).map((revision) => revision.revision_id),
+    (await chapters()).slice(0, 2).map((revision) => revision.revision_id), "林舟看林舟。"]);
   assert.deepEqual(await manuscript(), before);
 
   for (const [text, to] of [["", "a"], ["a\nb", "a"], ["a", "a\u0000"], ["a", "a\nb"], ["a", "b".repeat(1025)]] as const) {

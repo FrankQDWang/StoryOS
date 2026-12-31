@@ -18,7 +18,7 @@ import type { ShownWork } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
-import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isReplace, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
+import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
 import { changeOf, type DecidedChange, heldAs, textWith } from "./undone-decision.ts";
 import { latestUndo, type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
@@ -27,7 +27,7 @@ import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVe
 import { type DecisionAct, type DecisionAnswers, type DecisionFailure, type DecisionKind, decisionNames, sendDecision }
   from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
-import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, openCandidatesOf, shownOperations } from "./proposal-cards.ts";
+import { type CardPage, cardOf, cardsOf, controlsOf, hasPlace, heldByAcceptance, isNotInDocument, openCandidatesOf, shownOperations, withHeld } from "./proposal-cards.ts";
 import { ACCEPTANCE_REFUSED_SENTENCE } from "./proposal-recovery-surface.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
@@ -316,19 +316,12 @@ export function BlockProposalDisplay({
   shownRevision.current = authoritativeRevisionId;
   // The text of each Acceptance from the click until the editor shows a Revision other than the one at its answer, or the
   // Revision of the answer (ADR 0123). The document has the earlier text under it, so its Block takes no input.
-  const shownHeld = [...away.filter(({ act }) => act.kind === "accept"), ...notShown].filter(({ accepted }) => accepted === undefined
-    || accepted.shownRevisionId === authoritativeRevisionId && accepted.revisionId !== authoritativeRevisionId);
-  const accepted = shownHeld.flatMap(heldByAcceptance);
-  // 全部替换 shows its text in the same way until its answer.
-  const undoneText = textWith(editorProps.blocks, entries.filter((entry) => isReplace(entry) || isUndo(entry) && undos.includes(entry)),
-    chapterId, histories?.of(chapterId).decisions);
-  const heldBlocks = [...accepted, ...undoneText === editorProps.blocks ? [] : heldAs(editorProps.blocks, undoneText)
-    .filter(({ blockId }) => !accepted.some((item) => item.blockId === blockId))];
-  /** The text that the page shows. */
-  const shownText = undoneText.flatMap((block) => {
-    const held = accepted.find(({ blockId }) => blockId === block.manuscript_block_id);
-    return held === undefined ? [block] : "removal" in held ? [] : [{ ...block, text: held.text }];
-  });
+  const isShown = (entry: DecisionEntry) => isNotInDocument(entry, authoritativeRevisionId);
+  const shownHeld = [...away, ...notShown].filter(isShown);
+  /** The text that the page shows. 全部替换 shows its text in the same way until its answer. */
+  const shownText = textWith(withHeld(editorProps.blocks, notShown.filter(isShown).flatMap(heldByAcceptance)), authoritativeRevisionId,
+    entries.filter((entry) => !isUndo(entry) || undos.includes(entry)), chapterId, histories?.of(chapterId).decisions);
+  const heldBlocks = shownText === editorProps.blocks ? [] : heldAs(editorProps.blocks, shownText);
   // An Undo of a Rejection changes no text, and the caret stays.
   const textUndo = undos.filter((entry) => entry.closes || undoneBy(entry)?.text !== undefined
     || decided.some(({ key, act }) => key === entry.of && act.kind === "accept")).at(-1);

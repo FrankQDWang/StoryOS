@@ -180,7 +180,7 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     if (change === undefined) return undefined;
     const { entries } = latest.current.queue.snapshot();
     const text = entries.reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
-      if (isReplace(undo)) return shown && [...textWith(shown, [undo], chapterId, undefined)];
+      if (isReplace(undo)) return shown && [...textWith(shown, "", [undo], chapterId, undefined)];
       if (!isUndo(undo)) return shown;
       const earlier = changeOf(undo, history.decisions);
       // The Undo of a command of the tree and the step of a candidate change no text of the Chapter.
