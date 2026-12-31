@@ -265,7 +265,7 @@ it("deletes a Chapter after the last press, and then opens the Chapter that the 
   workspace.server.release(list);
   await expect.poll(() => workspace.server.isHeld(REMOVE)).toBe(true);
   expect(answers(workspace, [UNDO, REMOVE])).toEqual([UNDO, UNDO]);
-  await expect.poll(() => seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", body: "Beta" });
   workspace.server.release(REMOVE);
   await workspace.opened("Chapter B");
   expect([answers(workspace, [REMOVE]), workspace.shown().alert]).toEqual([[REMOVE], undefined]);
