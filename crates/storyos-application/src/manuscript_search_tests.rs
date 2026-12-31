@@ -222,18 +222,28 @@ async fn sides_of(text: &str, query: &str) -> Vec<(ManuscriptSearchSide, Manuscr
 }
 
 #[tokio::test]
-async fn match_in_a_long_block_shows_twenty_characters_on_each_side_with_cut_signs() {
-    let before = "前".repeat(5) + "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸";
-    let after = "子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒".to_owned() + &"后".repeat(5);
+async fn match_in_a_long_sentence_shows_two_hundred_characters_on_each_side_with_cut_signs() {
+    let before = "前".to_owned() + &"甲乙".repeat(100);
+    let after = "丙丁".repeat(100) + "后";
 
     let sides = sides_of(&format!("{before}星辰{after}"), "星辰").await;
 
     assert_eq!(
         sides,
-        vec![(
-            cut("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸"),
-            cut("子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒"),
-        )]
+        vec![(cut(&"甲乙".repeat(100)), cut(&"丙丁".repeat(100)))]
+    );
+}
+
+#[tokio::test]
+async fn match_shows_its_complete_sentence_and_each_sentence_that_it_is_in() {
+    let text = "江上有雾。　老人说：“星辰落了。”他没有抬头。";
+
+    assert_eq!(
+        (sides_of(text, "星辰").await, sides_of(text, "”他").await),
+        (
+            vec![(whole("老人说：“"), whole("落了。”"))],
+            vec![(whole("老人说：“星辰落了。"), whole("没有抬头。"))],
+        )
     );
 }
 
@@ -255,14 +265,14 @@ async fn match_at_the_start_or_the_end_of_a_block_has_an_empty_side_with_no_cut_
 
 #[tokio::test]
 async fn side_near_characters_of_more_than_one_utf16_unit_or_byte_keeps_whole_characters() {
-    let before = "a".repeat(3) + &"😀é".repeat(10);
-    let after = "漢😀".repeat(10) + "z";
+    let before = "a".repeat(3) + &"😀é".repeat(100);
+    let after = "漢😀".repeat(100) + "z";
 
     let sides = sides_of(&format!("{before}X{after}"), "X").await;
 
     assert_eq!(
         sides,
-        vec![(cut(&"😀é".repeat(10)), cut(&"漢😀".repeat(10)))]
+        vec![(cut(&"😀é".repeat(100)), cut(&"漢😀".repeat(100)))]
     );
 }
 

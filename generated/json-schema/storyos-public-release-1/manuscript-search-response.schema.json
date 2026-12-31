@@ -16,14 +16,14 @@
       "additionalProperties": false,
       "properties": {
         "after_text": {
-          "maxLength": 20,
+          "maxLength": 200,
           "type": "string"
         },
         "after_truncated": {
           "type": "boolean"
         },
         "before_text": {
-          "maxLength": 20,
+          "maxLength": 200,
           "type": "string"
         },
         "before_truncated": {

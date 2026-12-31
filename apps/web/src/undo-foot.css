@@ -3,6 +3,6 @@
 .undo-foot > span { flex: 1; min-width: 0; }
 /* The words of the foot for a screen reader. */
 .undo-foot-status { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* 撤销 in a foot, 恢复 in 最近删除, and 全部替换 in the search. */
-:is(.undo-foot, .recently-deleted, .tree-search-count) .undo-button { flex: none; width: auto; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); font-size: var(--text-13); text-align: center; cursor: pointer; }
-:is(.undo-foot, .recently-deleted, .tree-search-count) .undo-button:hover:not(:disabled) { background: var(--fill-strong); }
+/* 撤销 in a foot, 恢复 in 最近删除, and 全部替换 and 撤销 in the search. */
+:is(.undo-foot, .recently-deleted, .tree-search-count, .manuscript-drawer) .undo-button { flex: none; width: auto; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); font-size: var(--text-13); text-align: center; cursor: pointer; }
+:is(.undo-foot, .recently-deleted, .tree-search-count, .manuscript-drawer) .undo-button:hover:not(:disabled) { background: var(--fill-strong); }

@@ -1,11 +1,11 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { SearchManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type ActEnd, type AuthorQueue, type Entry, isReplace, undosOf } from "./author-queue.ts";
 import type { ServerActs } from "./chapter-edit-history.ts";
 import { composing } from "./composing.ts";
 import { ReplaceSymbol } from "./ui-symbols.tsx";
-import { FootStatus, UndoFoot } from "./undo-foot.tsx";
+import "./undo-foot.css";
 
 type Match = SearchManuscriptResponse["items"][number];
 
@@ -41,7 +41,7 @@ const noChanges = () => () => {};
  * 替换 in the search of the manuscript (docs/design/ui-standards.md, "Manuscript tree"). `items` are the matches of the answer to
  * `query`, `complete` tells that the answer has each match, and `readAgain` reads them again.
  */
-export function useReplaceAll({ replace, items, complete, query, current, readAgain, searchField }: {
+export function useReplaceAll({ replace, items, complete, query, current, readAgain, searchField, onPress }: {
   replace: ReplaceAll | undefined;
   items: readonly Match[];
   complete: boolean;
@@ -50,6 +50,7 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
   current: boolean;
   readAgain: () => Promise<void>;
   searchField: RefObject<HTMLInputElement | null>;
+  onPress: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -72,13 +73,15 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
   }, [state]);
 
   const stays = (match: Match) => match.open_suggestion;
+  // Before the answer, a list that does not have each match does not tell which ones stay.
   const shown = made === undefined || state === "applied" && made.read ? items
-    : state === "undoing" || state === "gone" ? made.before : made.before.filter(stays);
+    : state === "undoing" || state === "gone" || made.count === undefined ? made.before : made.before.filter(stays);
   const onlyKept = complete && shown.length > 0 && shown.every(stays);
   // A press waits for an open IME composition, and a second press in that time is the same one.
   const pressed = useRef(false);
   const press = () => {
     if (replace === undefined || query === undefined || pressed.current) return;
+    onPress();
     pressed.current = true;
     const count = complete ? items.filter((match) => !stays(match)).length : undefined;
     replace.press(query, text, () => {
@@ -90,8 +93,12 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
       if (effect?.kind === "authoritative_applied") setMade((now) => now && { ...now, count: Number(effect.replaced_count) });
     });
   };
-  const footShows = (state === "waits" || state === "applied") && made?.since === last && made?.count !== undefined;
-  const words = footShows ? `已替换 ${made?.count} 处。` : "";
+  const done = (state === "waits" || state === "applied") && made?.since === last ? made?.count : undefined;
+  // The new words can have the old ones, so other matches can stand beside the ones that stay.
+  const kept = done !== undefined && complete ? shown.filter(stays) : open && onlyKept ? shown : [];
+  /** 全部替换, in the box of the search and in the foot of the drawer. */
+  const all = <button type="button" className="undo-button" data-replace-all=""
+    disabled={!current || text === query || onlyKept || replace?.waits || state !== "none" && state !== "applied"} onClick={press}>全部替换</button>;
   return {
     shown,
     /** A new search text ends the last 全部替换 for the search. */
@@ -103,6 +110,8 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     },
     /** The new words of a match, while the field is open. */
     replacement: (match: Match) => open && !stays(match) ? text : undefined,
+    /** The words of the title of the drawer after the ones of the search. */
+    title: open && text !== "" ? ` → ${text}` : "",
     row: !open || replace === undefined ? null : <div className="tree-search-row" data-replace-row="">
       <span className="tree-search-symbol"><ReplaceSymbol /></span>
       <input ref={input} name="manuscript-replacement" aria-label="替换为" placeholder="替换为" maxLength={1024} value={text}
@@ -116,16 +125,18 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
           searchField.current?.focus();
         }} />
     </div>,
-    control: replace === undefined || shown.length === 0 ? null
-      : open ? <button type="button" className="undo-button" data-replace-all=""
-        disabled={!current || text === query || onlyKept || replace.waits || state !== "none" && state !== "applied"} onClick={press}>全部替换</button>
-        : <button type="button" className="tree-search-replace" data-replace-open="" onClick={() => { setOpen(true); }}>替换</button>,
-    note: !open || !onlyKept ? null : <p data-replace-kept="">
-      {new Set(shown.map((match) => match.manuscript_block_id)).size === 1 ? "这一段" : "这几段"}有待处理的建议，没有替换。接受或拒绝之后可以再替换。</p>,
-    foot: <>
-      {open || footShows ? <FootStatus marks={{ "data-replace-status": "" }}>{words}</FootStatus> : null}
-      {!footShows ? null : <UndoFoot marks={{ "data-replace-foot": "" }} undoMark="data-replace-undo"
-        onUndo={() => { replace?.undo(document.activeElement); }}>{words}</UndoFoot>}
-    </>,
+    /** The words of the line after the act, in the place of the count. */
+    done: done === undefined ? undefined : `已替换 ${done} 处。`,
+    /** The buttons of the line. `each` is 逐处查看, which stands at the sentence of the kept matches after the act. */
+    buttons: (each: ReactNode) => done !== undefined
+      // 撤销 comes under the pointer, so the second click of a double click on 全部替换 takes nothing back.
+      ? <button type="button" className="undo-button" data-replace-undo=""
+        onClick={(event) => { if (event.detail < 2) replace?.undo(document.activeElement); }}>撤销</button>
+      : shown.length === 0 ? null : <>{each}{replace === undefined ? null : open ? all
+        : <button type="button" className="tree-search-button" data-replace-open="" onClick={() => { setOpen(true); }}>替换</button>}</>,
+    kept: (each: ReactNode) => kept.length === 0 ? null : <p data-replace-kept="">
+      还有 {kept.length} 处没换：{new Set(kept.map((match) => match.manuscript_block_id)).size === 1 ? "那一段" : "那几段"}有待处理的建议，接受或拒绝之后可以再换。{
+        done === undefined ? null : each}</p>,
+    foot: !open || replace === undefined ? undefined : all,
   };
 }

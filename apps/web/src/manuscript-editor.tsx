@@ -780,9 +780,12 @@ export function ManuscriptEditor({
         landedRef.current = focusPlace;
       }
       if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
-        // An earlier selection does not stay, so the editor selects nothing.
-        const { state } = editor;
-        if (editable) editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
+        // An earlier selection does not stay, so the editor selects nothing. Without the focus, the page keeps showing it.
+        if (editable) {
+          editor.view.focus();
+          const { state } = editor;
+          editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
+        }
         reveal(editor.view, offset);
         return;
       }

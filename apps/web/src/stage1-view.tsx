@@ -451,8 +451,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
   }, [shownTree, state.project.project_scope]);
 
-  const selectChapter: ProjectEditorHandle["selectChapter"] = (...selection) =>
-    editor.current?.selectChapter(...selection) ?? Promise.resolve(false);
+  const selectChapter: ProjectEditorHandle["selectChapter"] = (...selection) => {
+    search.closeDrawer();
+    return editor.current?.selectChapter(...selection) ?? Promise.resolve(false);
+  };
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
   // first line (#2366), then the save of the input of the editor part that is present at that time (#2342). The
   // changes of the default first line are the ones at the click: a change that fails during the wait for a work
@@ -498,7 +500,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={props.settingsControl.takeConversationOpener}
-      onNavigateProposal={(destination) => { editor.current?.showPlace(destination); }}
+      onNavigateProposal={(destination) => {
+        search.closeDrawer();
+        editor.current?.showPlace(destination);
+      }}
+      drawer={search.drawer}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       onRequestRecord={setRequestRecord}
       assistant={{
@@ -519,11 +525,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
             title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl}
               focusText={focusText} leave={props.settingsControl.leave} />}
             search={search} />
-          {search.matches}
           {shownTree === undefined ? null : (
             <ManuscriptTree
               plusSlot={plusSlot}
-              hidden={search.showsMatches}
               projectId={projectId}
               tree={shownTree}
               changes={changes}
@@ -2001,11 +2005,9 @@ function EmptyProjectReadyView({
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
               fetchImpl={fetchImpl} leave={settingsControl.leave} />}
             search={search} />
-          {search.matches}
           {failure === undefined ? null : <p role="alert">{failure}</p>}
           <ManuscriptTree
             plusSlot={plusSlot}
-            hidden={search.showsMatches}
             projectId={project.project.project_id}
             tree={changes.shown}
             changes={changes}

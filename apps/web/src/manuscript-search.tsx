@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import {
   RELEASE_1_OPERATIONS,
@@ -10,9 +11,11 @@ import {
 import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./composing.ts";
+import { ManuscriptDrawer } from "./manuscript-drawer.tsx";
 import { type ReplaceAll, useReplaceAll } from "./replace-all.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
+import { focusIsFree } from "./tree-change.ts";
+import { FoldSymbol, RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
 
 export type { ReplaceAll };
@@ -26,8 +29,6 @@ export interface SearchPlace extends ManuscriptPlace {
 export const SEARCH_PAUSE_MS = 200;
 const MATCHES_ID = "manuscript-search-matches";
 const matchId = (index: number) => `${MATCHES_ID}-${index}`;
-/** A match row shows at most this number of characters before the match, so that the match is in its first lines. */
-const BEFORE_SHOWN = 10;
 
 type SearchOutcome =
   /** `again`: a later read of the same text, so the list keeps its scroll place and its highlighted match. */
@@ -80,24 +81,26 @@ function keptMatch(items: readonly Match[], key: string | undefined): string | u
 export interface ManuscriptSearch {
   /** The box of the search is in the place of the top row of the tree. */
   open: boolean;
-  /** The matches are in the place of the tree. */
-  showsMatches: boolean;
   /** Opens the search, or selects the text of the open field. */
   start: () => void;
   /** The search symbol of the top row. The focus goes back to it when the search closes. */
   toggle: RefObject<HTMLButtonElement | null>;
   /** The box: the search field, the field 替换为, the line of the count, and each sentence of the search. */
   box: ReactNode;
-  matches: ReactNode;
+  /** 逐处查看: each match, in a drawer over the manuscript. */
+  drawer: ReactNode;
+  /** Another act of the author shows a place of the manuscript. */
+  closeDrawer: () => void;
 }
 
 /**
  * The search of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree"). The search is always in the whole
  * manuscript. It starts after a typing pause of `SEARCH_PAUSE_MS` and not during an IME composition, and the answer
- * of an older text never replaces the matches of a newer text. The group of `currentChapterId` is first. Up and Down
- * move the highlighted match and keep the focus in the field. Enter or a click opens a match, and the open gives the
- * focus to the manuscript. Esc and the cross close the search. When the author comes back to the matches (the focus in
- * the field, or the pointer over the list) after a save, the search reads them again one time.
+ * of an older text never replaces the matches of a newer text. The box has their count, and 逐处查看 or Enter in the field
+ * shows them in a drawer, the group of `currentChapterId` first. Up and Down move the highlighted match there. Enter or a
+ * click closes the drawer and opens a match, and the open gives the focus to the manuscript. Esc closes the drawer, and
+ * then the search. When the author comes back to the matches (the focus in the field, the pointer over the box or the
+ * drawer, or the open of the drawer) after a save, the search reads them again one time.
  */
 export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch, onChapterPointer,
   replace, timers }: {
@@ -126,7 +129,11 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const scroller = useRef<HTMLElement>(null);
+  const boxElement = useRef<HTMLDivElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  // The Chapters that the author folded in the drawer.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const list = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
   const timer = useRef<TimerHandle>(undefined);
   const backToToggle = useRef(false);
@@ -155,6 +162,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       if (mine !== latest.current) return;
       setOutcome({ kind: "ready", query, page });
       setActive(undefined);
+      setFolded(new Set());
     }, (error: unknown) => {
       if (mine !== latest.current) return;
       setOutcome({ kind: problemCode(error) === "projection_not_ready" ? "projection_not_ready" : "unavailable", query });
@@ -223,16 +231,18 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   };
   const answered = open && outcome?.kind === "ready" ? outcome : undefined;
   const replacing = useReplaceAll({ replace, items: answered?.page.items ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
-    query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input });
+    query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input,
+    onPress: () => { setDrawerOpen(false); } });
   // The matches in the order of the list: the group of the open Chapter first, then the order of the answer.
   const items = replacing.shown;
   const order = [...new Set(items.map((item) => item.chapter_id))]
     .sort((left, right) => Number(right === currentChapterId) - Number(left === currentChapterId));
   const groups = order.map((chapterId) => ({ chapterId, matches: items.filter((item) => item.chapter_id === chapterId) }));
-  const rows = groups.flatMap((group) => group.matches);
+  // The keys go through the matches that show.
+  const rows = groups.flatMap((group) => folded.has(group.chapterId) ? [] : group.matches);
   const showsMatches = open && text.trim() !== "" && outcome !== undefined;
   // The keys act on the matches only when they are the answer to the text in the field.
-  const current = showsMatches && outcome.kind === "ready" && outcome.query === text.trim() && rows.length > 0;
+  const current = showsMatches && outcome.kind === "ready" && outcome.query === text.trim() && items.length > 0;
   const activeIndex = rows.findIndex((match) => matchKey(match) === active);
 
   /** The author comes back to the matches. A search of the field wins, and after a failed read the earlier list stays. */
@@ -244,37 +254,61 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   // A click and a key open a match only when the matches are the answer to the text in the field.
   const choose = (match: Match | undefined) => {
     if (match === undefined || !current) return;
-    setActive(matchKey(match));
+    // The place gets the focus, unless the author moves it before the Chapter opens.
+    flushSync(() => {
+      setActive(matchKey(match));
+      setDrawerOpen(false);
+    });
     onSelectMatch?.({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start),
       end: Number(match.end), text: outcome.query });
   };
   // A new answer starts at the top of the list, and a later read of the same text moves nothing.
   const isAgain = outcome?.kind === "ready" && outcome.again === true;
   useLayoutEffect(() => {
-    if (scroller.current !== null && !isAgain) scroller.current.scrollTop = 0;
+    if (list.current !== null && !isAgain) list.current.scrollTop = 0;
   }, [outcome]);
   const placed = useRef(outcome);
   useLayoutEffect(() => {
     const moved = isAgain && placed.current !== outcome;
     placed.current = outcome;
     if (activeIndex >= 0 && !moved) {
-      scroller.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
+      list.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
     }
-  }, [activeIndex, outcome]);
+  }, [activeIndex, outcome, drawerOpen]);
+  // The drawer has at least one match.
+  if (drawerOpen && !(showsMatches && items.length > 0)) setDrawerOpen(false);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (drawerOpen) list.current?.focus({ preventScroll: true });
+    else if (wasOpen.current && focusIsFree()) boxElement.current?.querySelector<HTMLElement>("[data-search-each]")?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
+  const openDrawer = () => {
+    if (drawerOpen) list.current?.focus({ preventScroll: true });
+    setDrawerOpen(true);
+    comesBack();
+  };
 
-  const sentence = !showsMatches ? ""
+  const truncated = outcome?.kind === "ready" && outcome.page.completeness === "truncated";
+  const count = !showsMatches ? ""
     : outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
     : outcome.kind === "unavailable" ? "无法搜索稿件。"
     : items.length === 0 ? `没有找到“${outcome.query}”`
     // A bounded answer has a part of the matches, so its count is a lower limit, and it counts no Chapters.
-    : outcome.kind === "ready" && outcome.page.completeness === "truncated" ? `至少 ${items.length} 处`
+    : truncated ? `至少 ${items.length} 处`
     : `${groups.length} 章，${items.length} 处`;
-  const box = open ? <div className="tree-search-box"><div className="tree-search-row">
+  const each = <button type="button" className="tree-search-button" data-search-each="" aria-haspopup="dialog" aria-expanded={drawerOpen}
+    onClick={openDrawer}>逐处查看</button>;
+  const box = open ? <div ref={boxElement} className="tree-search-box" onPointerEnter={comesBack}
+    onKeyDownCapture={(event) => {
+      // Esc closes the drawer before the field and the search.
+      if (!drawerOpen || event.key !== "Escape" || composing(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDrawerOpen(false);
+    }}><div className="tree-search-row">
     <span className="tree-search-symbol"><SearchSymbol /></span>
     <input ref={input} name="manuscript-search-query" aria-label="搜索稿件" placeholder="搜索全书" maxLength={1024}
-      role="combobox" aria-autocomplete="list" aria-expanded={current}
-      aria-controls={current ? MATCHES_ID : undefined}
-      aria-activedescendant={current && activeIndex >= 0 ? matchId(activeIndex) : undefined}
       value={text} onFocus={comesBack}
       onChange={(event) => {
         setText(event.currentTarget.value);
@@ -290,76 +324,85 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
         if (event.key === "Escape") {
           event.preventDefault();
           close();
-        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && current) {
-          event.preventDefault();
-          const down = event.key === "ArrowDown";
-          const next = activeIndex < 0 ? (down ? 0 : rows.length - 1)
-            : (activeIndex + (down ? 1 : rows.length - 1)) % rows.length;
-          setActive(matchKey(rows[next]!));
         } else if (event.key === "Enter") {
           event.preventDefault();
-          // Enter in the pause, or after a failed search of the same text, searches at once. Else it opens the
-          // highlighted match, or the first one. While the answer to the text waits, it opens nothing.
+          // Enter in the pause, or after a failed search of the same text, searches at once. Else it shows the matches.
+          // While the answer to the text waits, it shows nothing.
           if (query !== "" && (timer.current !== undefined
             || (outcome !== undefined && outcome.kind !== "ready" && outcome.query === query))) {
             stopPause();
             run(query);
-          } else if (current) choose(rows[activeIndex < 0 ? 0 : activeIndex]);
+          } else if (current) openDrawer();
         }
       }} />
     <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>
   </div>
     {text.trim() === "" ? null : replacing.row}
     {/* The live region is in the box also before the first answer. */}
-    <div className="tree-search-count"><p role="status" data-search-status="">{sentence}</p>{showsMatches ? replacing.control : null}</div>
-    {showsMatches ? replacing.note : null}
-  </div> : null;
-
-  const matches = !showsMatches ? null : <div className="tree-search-place" onPointerEnter={comesBack}>
-    <section ref={scroller} className="tree-search-matches soft-edge"
-      data-search-outcome={outcome.kind} data-search-query={outcome.query}
-      {...(outcome.kind === "ready" ? {
+    <div className="tree-search-count" {...(!showsMatches ? {} : { "data-search-outcome": outcome.kind, "data-search-query": outcome.query })}
+      {...(showsMatches && outcome.kind === "ready" ? {
         "data-search-completeness": outcome.page.completeness, "data-search-lag": outcome.page.lag,
         "data-search-watermark": outcome.page.projection_watermark,
         "data-search-snapshot-id": outcome.page.source_snapshot.snapshot_id, "data-search-count": String(items.length),
       } : {})}>
-      {rows.length === 0 ? null : <div id={MATCHES_ID} role="listbox" aria-label="搜索结果">
-        {groups.map((group) => <div key={group.chapterId} role="group"
-          aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>
-          <div role="presentation" id={`${MATCHES_ID}-${group.chapterId}`} data-search-heading="">
-            <span data-search-chapter="" title={chapterTitles.get(group.chapterId)}>
-              {chapterTitles.get(group.chapterId) ?? "章节暂不可读"}</span>
-            {group.chapterId === currentChapterId ? <small>本章</small> : null}
-          </div>
-          {group.matches.map((match) => {
-            const index = rows.indexOf(match);
-            return <MatchRow key={matchKey(match)} match={match} query={outcome.query} replacement={replacing.replacement(match)} index={index}
-              active={index === activeIndex} onChoose={() => choose(match)}
-              onPointer={(inside) => { onChapterPointer?.(match.chapter_id, inside); }} />;
-          })}
-        </div>)}
-      </div>}
-    </section>
-    {replacing.foot}
-  </div>;
+      <p role="status" data-search-status="">{showsMatches ? replacing.done ?? count : ""}</p>
+      {showsMatches ? replacing.buttons(each) : null}</div>
+    {showsMatches ? replacing.kept(each) : null}
+  </div> : null;
 
-  return { open, showsMatches, start, toggle, box, matches };
+  const drawer = !drawerOpen || outcome === undefined ? null : <ManuscriptDrawer from="tree" title={`${outcome.query}${replacing.title}`}
+    onClose={() => { setDrawerOpen(false); }} onPointerEnter={comesBack}
+    foot={replacing.foot && <><span>{count}</span>{replacing.foot}</>}>
+    <div ref={list} id={MATCHES_ID} className="search-matches soft-edge" role="listbox" aria-label="搜索结果" tabIndex={0}
+      aria-activedescendant={activeIndex >= 0 ? matchId(activeIndex) : undefined}
+      onKeyDown={(event) => {
+        if (composing(event)) return;
+        if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length > 0) {
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+          const down = event.key === "ArrowDown";
+          const next = activeIndex < 0 ? (down ? 0 : rows.length - 1)
+            : (activeIndex + (down ? 1 : rows.length - 1)) % rows.length;
+          setActive(matchKey(rows[next]!));
+        } else if (event.key === "Enter" && event.target === event.currentTarget) {
+          event.preventDefault();
+          // The Enter of the search field can still be down.
+          if (!event.repeat) choose(rows[activeIndex < 0 ? 0 : activeIndex]);
+        }
+      }}>
+      {groups.map(({ chapterId, matches }) => <div key={chapterId} role="group"
+        aria-labelledby={`${MATCHES_ID}-${chapterId}`} data-search-group={chapterId}>
+        <button type="button" id={`${MATCHES_ID}-${chapterId}`} data-search-heading="" aria-expanded={!folded.has(chapterId)}
+          onClick={() => { setFolded((now) => now.has(chapterId) ? new Set([...now].filter((id) => id !== chapterId)) : new Set([...now, chapterId])); }}>
+          <FoldSymbol />
+          <span data-search-chapter="" title={chapterTitles.get(chapterId)}>{chapterTitles.get(chapterId) ?? "章节暂不可读"}</span>
+          {/* The last Chapter of a bounded answer can have more matches. */}
+          <small>{truncated && chapterId === items.at(-1)?.chapter_id ? "至少 " : ""}{matches.length} 处</small>
+        </button>
+        {folded.has(chapterId) ? null : matches.map((match) => {
+          const index = rows.indexOf(match);
+          return <MatchRow key={matchKey(match)} match={match} query={outcome.query} replacement={replacing.replacement(match)} index={index}
+            active={index === activeIndex} onChoose={() => choose(match)}
+            onPointer={(inside) => { onChapterPointer?.(match.chapter_id, inside); }} />;
+        })}
+      </div>)}
+    </div>
+  </ManuscriptDrawer>;
+
+  return { open, start, toggle, box, drawer, closeDrawer: () => { setDrawerOpen(false); } };
 }
 
 function MatchRow({ match, query, replacement, index, active, onChoose, onPointer }: {
   match: Match; query: string; replacement: string | undefined; index: number; active: boolean; onChoose: () => void; onPointer: (inside: boolean) => void;
 }) {
-  const letters = [...match.before_text];
-  const before = { text: letters.slice(-BEFORE_SHOWN).join(""),
-    cut: match.before_truncated || letters.length > BEFORE_SHOWN };
-  // An option, not a button: a press keeps the focus in the field.
+  // An option, not a button: a press keeps the focus where it is.
   return <div role="option" id={matchId(index)} aria-selected={active}
     data-search-match="" data-chapter-id={match.chapter_id} data-block-id={match.manuscript_block_id}
     data-range-start={match.start} data-range-end={match.end}
     onPointerEnter={() => onPointer(true)} onPointerLeave={() => onPointer(false)}
     onMouseDown={(event) => event.preventDefault()} onClick={onChoose}>
     <span data-search-text="">
-      {before.cut ? "…" : ""}{before.text}{replacement === undefined ? <mark>{query}</mark>
+      {match.before_truncated ? "…" : ""}{match.before_text}{replacement === undefined ? <mark>{query}</mark>
         : <><del>{query}</del>{replacement === "" ? null : <mark>{replacement}</mark>}</>}{match.after_text}
       {match.after_truncated ? "…" : ""}
     </span>

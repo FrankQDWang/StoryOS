@@ -907,4 +907,4 @@ pub use selection_reference::{
 mod assemble_candidate_context;
 pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;
-pub use used_memory::{UsedMemoryRow, used_sentence};
+pub use used_memory::{UsedMemoryRow, sentence_ranges, used_sentence};

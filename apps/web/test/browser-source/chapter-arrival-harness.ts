@@ -1379,13 +1379,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     root = lastLoad.root;
     await expect.poll(() => root.querySelector("[data-save-state], .no-chapter-line")).not.toBeNull();
   };
-  /** The button of a Chapter in the tree. While the matches of a search hide the tree, the author cannot reach it. */
-  const button = (chapterId: string) => {
-    if (root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden) {
-      throw new Error("The matches of the search hide the tree");
-    }
-    return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
-  };
+  /** The button of a Chapter in the tree. */
+  const button = (chapterId: string) => root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
   const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
   const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
