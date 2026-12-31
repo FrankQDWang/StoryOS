@@ -2,14 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 
 import { changedWidths, columnLayout, keepWidths, readKeptWidths, type Column, type Side }
   from "./column-widths.ts";
+import type { OpenColumns } from "./workspace-columns.ts";
 
 const NAMES: Record<Side, string> = { tree: "调整目录宽度", assistant: "调整写作助手宽度" };
 const KEY_STEP = 16;
 
 /** The two dividers of the workspace. They change the widths of the tree and the assistant, which the browser keeps. */
-export function ColumnDividers({ workspace, collapsed }: {
+export function ColumnDividers({ workspace, open }: {
   workspace: HTMLElement | null;
-  collapsed: boolean;
+  open: OpenColumns;
 }) {
   const [kept, setKept] = useState(readKeptWidths);
   const [width, setWidth] = useState<number>();
@@ -22,9 +23,9 @@ export function ColumnDividers({ workspace, collapsed }: {
     observer.observe(workspace);
     return () => observer.disconnect();
   }, [workspace]);
-  const layout = width === undefined ? undefined : columnLayout(kept, width, collapsed);
-  const latest = useRef({ kept, width, collapsed });
-  latest.current = { kept, width, collapsed };
+  const layout = width === undefined ? undefined : columnLayout(kept, width, open);
+  const latest = useRef({ kept, width, open });
+  latest.current = { kept, width, open };
   useLayoutEffect(() => {
     if (layout === undefined) return;
     // The Subrun drawer is outside the workspace, so the widths are on the root element.
@@ -42,7 +43,7 @@ export function ColumnDividers({ workspace, collapsed }: {
   const change = (side: Side, value: number | undefined, keep: boolean) => {
     const current = latest.current;
     if (current.width === undefined) return false;
-    const next = changedWidths(current.kept, current.width, current.collapsed, side, value);
+    const next = changedWidths(current.kept, current.width, current.open, side, value);
     if (next === undefined) return false;
     current.kept = next;
     setKept(next);
@@ -88,7 +89,7 @@ export function ColumnDividers({ workspace, collapsed }: {
     change(side, layout[side].value + direction * KEY_STEP * toRight(side), true);
   };
 
-  return (["tree", "assistant"] as const).map((side) => side === "assistant" && collapsed ? null
+  return (["tree", "assistant"] as const).map((side) => !open[side] ? null
     : <div key={side} className="column-divider" data-column-divider={side} role="separator" tabIndex={0}
       aria-orientation="vertical" aria-label={NAMES[side]} aria-valuenow={layout[side].value}
       aria-valuemin={layout[side].min} aria-valuemax={layout[side].max}

@@ -111,9 +111,11 @@ import { keepLastPlace, type LastPlace, lastPlaceOf } from "./last-place.ts";
 import { choiceFails, chooseChapter, chooseJump, jumpEnded, chapterAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
+import { TreeSentence } from "./tree-sentence.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText, useSaveWait } from "./save-state-line.tsx";
+import { useWorkspaceColumns } from "./workspace-columns.ts";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
@@ -464,7 +466,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) };
   // The open Chapter can also be one that the author deleted a moment before.
   const textUnknown = arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined;
-  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles,
+  const columns = useWorkspaceColumns();
+  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, columns,
     onDrawer: () => { replacements.host.closes(); },
     isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
     currentChapterId: seenChapterId, saved, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
@@ -576,6 +579,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <Replacements value={replacements.host}><WritingWorkspace
+      columns={columns}
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => {
@@ -2110,8 +2114,9 @@ function EmptyProjectReadyView({
     onChange: () => { setTextsView(texts.snapshot()); } }), [texts]);
   const arriving = arrivals.shown;
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
+  const columns = useWorkspaceColumns();
   // A Project with no Chapter has no match, and the search says so.
-  const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
+  const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl, columns,
     chapterTitles: new Map(), currentChapterId: undefined, saved: {}, timers: searchTimers });
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view. The open after a command also gives the Author Undo Frontier,
@@ -2143,6 +2148,7 @@ function EmptyProjectReadyView({
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <WritingWorkspace
+      columns={columns}
       holdAddressConversation={holdAddressConversation}
       onConversationOpener={settingsControl.takeConversationOpener}
       assistant={{
@@ -2156,7 +2162,7 @@ function EmptyProjectReadyView({
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
               fetchImpl={fetchImpl} leave={settingsControl.leave} />}
             search={search} />
-          {failure === undefined ? null : <p role="alert">{failure}</p>}
+          {failure === undefined ? null : <TreeSentence role="alert">{failure}</TreeSentence>}
           <ManuscriptTree
             plusSlot={plusSlot}
             projectId={project.project.project_id}

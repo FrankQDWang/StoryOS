@@ -35,9 +35,9 @@ async function showContents(unexpected: string[]) {
   const page = document.createElement("section");
   page.className = "workspace";
   page.style.height = "600px";
-  page.innerHTML = '<aside class="tree-panel"></aside><section class="editor-panel"></section><aside></aside>';
+  page.innerHTML = '<aside class="tree-panel"><div class="tree-body"></div></aside><section class="editor-panel"></section><aside></aside>';
   document.body.append(page);
-  const root = createRoot(page.querySelector(".tree-panel")!);
+  const root = createRoot(page.querySelector(".tree-body")!);
   mounted = { root, page };
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;

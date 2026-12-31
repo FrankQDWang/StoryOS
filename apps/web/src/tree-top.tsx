@@ -7,6 +7,7 @@ import type { ProjectChange } from "./project-change.ts";
 import type { ManuscriptSearch } from "./manuscript-search.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
+import { TreeSentence } from "./tree-sentence.tsx";
 import { DownSymbol, ProjectsSymbol, RenameSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
 const PROJECT_MENU_WIDTH = 232;
@@ -108,6 +109,6 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave, foc
             onChoose: rename.begin },
         ] }]} /> : null}
     </div>
-    {change.failure === undefined ? null : <p data-rename-error="">{change.failure.sentence}</p>}
+    {change.failure === undefined ? null : <TreeSentence data-rename-error="">{change.failure.sentence}</TreeSentence>}
   </>;
 }

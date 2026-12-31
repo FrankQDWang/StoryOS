@@ -7,6 +7,7 @@ import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveToVolumeSymbol, MoveUpSym
 import type { Tree } from "./tree-acts.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { type ItemAct, sendItemAct, sentenceOf, type TreeItemActs } from "./tree-item-acts.ts";
+import { TreeSentence } from "./tree-sentence.tsx";
 
 const MENU_WIDTH = 172;
 
@@ -123,7 +124,7 @@ export function TreeItemActions({
       ]}
       deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,
         data: data(`delete-${kind}`), onChoose: () => setPendingRemoval(true) }} />}
-    {rename.failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{sentenceOf(rename.failure)}</p>}
+    {rename.failure === undefined ? null : <TreeSentence {...data(`rename-${kind}-error`, "")}>{sentenceOf(rename.failure)}</TreeSentence>}
     {onRemove !== undefined ? (
       pendingRemoval ? (
         <>

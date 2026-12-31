@@ -79,7 +79,7 @@ class RawValueTests(unittest.TestCase):
 
     def test_a_custom_property_outside_the_root_rule_of_the_base_file_fails(self):
         self.assertEqual(css("--paper: 19px"), ["area.css:1: `--paper: 19px` makes a new custom property"])
-        self.assertEqual(css("--assistant-rail-width: 44px"), [])
+        self.assertEqual(css("--tree-width: 44px"), [])
 
     def test_a_raw_value_in_a_nested_keyframe_or_media_rule_fails(self):
         self.assertEqual(found({"area.css": ".row {\n  color: var(--ink);\n  .cell { color: #fff; }\n}\n"}),

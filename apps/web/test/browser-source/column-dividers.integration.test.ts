@@ -3,6 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import { useWorkspaceColumns } from "../../src/workspace-columns.ts";
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 
@@ -37,6 +38,9 @@ async function unmount() {
   [mounted, host] = [undefined, undefined];
 }
 
+const Workspace = () => createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: createElement("nav"),
+  editor: createElement("p") });
+
 async function showWorkspace(windowWidth: number) {
   await page.viewport(windowWidth, 860);
   await expect.poll(() => innerWidth).toBe(windowWidth);
@@ -46,7 +50,7 @@ async function showWorkspace(windowWidth: number) {
   mounted = root;
   await withActEnvironment(async () => {
     await act(async () => {
-      root.render(createElement(WritingWorkspace, { tree: createElement("nav"), editor: createElement("p") }));
+      root.render(createElement(Workspace));
     });
   });
 }

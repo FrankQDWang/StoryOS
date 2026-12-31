@@ -24,7 +24,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
 STANDARD = "docs/design/ui-standards.md"
-LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-panel-width",
+LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-panel-width",
                      "--paragraph-gap", "--tree-width"}
 PLACE_NAMES = {"left", "top", "right", "bottom", "inset", "width", "height", "minWidth", "maxWidth", "minHeight",
                "maxHeight", "transform", "visibility", "zIndex"}

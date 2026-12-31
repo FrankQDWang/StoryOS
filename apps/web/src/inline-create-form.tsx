@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { givesKeyToComposition } from "./composing.ts";
 import { leftField } from "./tree-change.ts";
+import { TreeSentence } from "./tree-sentence.tsx";
 
 /** The form of a new Chapter or Volume. Its submit closes it, and the tree shows the row of the create (ADR 0123). */
 export function InlineCreateForm({ place, projectId, number, failure, refuses, onSubmit, onCancel }: {
@@ -46,7 +47,8 @@ export function InlineCreateForm({ place, projectId, number, failure, refuses, o
           if (event.key === "Escape") { closed.current = true; onCancel(); }
         }} />
       {failure?.sentence === undefined ? null : place.kind === "create-chapter"
-        ? <p data-create-chapter-error role="alert">{failure.sentence}</p> : <p data-create-volume-error>{failure.sentence}</p>}
+        ? <TreeSentence data-create-chapter-error role="alert">{failure.sentence}</TreeSentence>
+        : <TreeSentence data-create-volume-error>{failure.sentence}</TreeSentence>}
     </form>
   </li>;
 }
