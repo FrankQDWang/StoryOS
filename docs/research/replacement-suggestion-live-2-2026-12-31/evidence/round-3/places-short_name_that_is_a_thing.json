@@ -1,0 +1,975 @@
+{
+  "schema_id": "storyos.query.replacement-places.response.v1",
+  "correlation_id": "01a2cc5a-955a-7533-a899-236c8ca5d3d9",
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2cc59-1542-7cba-a0e3-862d2b935cbf"
+  },
+  "state": "waiting",
+  "replaced_counts": [],
+  "pairs": [
+    {
+      "text": "林舟",
+      "replacement": "林晚"
+    },
+    {
+      "text": "小舟",
+      "replacement": "小晚"
+    },
+    {
+      "text": "舟哥",
+      "replacement": "晚哥"
+    }
+  ],
+  "chapters": [
+    {
+      "chapter_id": "01a2cc59-1592-7142-8ed4-19d63cdf8b71",
+      "blocks": [
+        {
+          "manuscript_block_id": "01a2cc59-1592-7142-8ed4-19ea40fab4b2",
+          "text": "信是三月里到的，信封上写着林舟三个字，墨迹已经淡了。",
+          "text_digest": "sha256:b51e615be73c7826a262dc78f122c3a0ceb0fd9b781cde18e73e3920e03c19a9",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 13,
+              "end": 15,
+              "sentence_start": 0,
+              "sentence_end": 26,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950079",
+          "text": "林舟把信翻过来，封口处有一圈水渍，像是在船上晒干过一回。她没有马上拆，先去灶间把火压住。",
+          "text_digest": "sha256:5dccf3746b15727661ccc6892570fc8b6bd52d9641e22789a205d24f9eda6d78",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 28,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495007a",
+          "text": "“小舟，谁来的信？”母亲隔着门帘问。",
+          "text_digest": "sha256:d85ea0d3bf5acb29f6de1519d53cefe7e89ad5978479f4f290b8e5558eb7501a",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495007b",
+          "text": "“没有落款。”林舟说，“看字像是陈默写的。”",
+          "text_digest": "sha256:506ca7a55488fd2318baeca39cc55e35daf61a7cdf25c31ef1f1ebd6965c2c88",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 22,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495007d",
+          "text": "江上一叶小舟，没有人，顺着水慢慢打转。林舟在窗前看了一会儿，才把信拆开。",
+          "text_digest": "sha256:23e3c4501e56a706a182171b2b35b222de20700fac42fb273b19f76878e35d20",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 19,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "江上一叶小舟，实指小船"
+              },
+              "chosen": false
+            },
+            {
+              "pair": 0,
+              "start": 19,
+              "end": 21,
+              "sentence_start": 19,
+              "sentence_end": 36,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950080",
+          "text": "“绿脸儿又没有亮。”隔壁的孩子趴在门槛上说，“小舟姐，你怎么不点它？”",
+          "text_digest": "sha256:908aefb354e7bde874117778ae70266341675429a928f228b3f4b7ddcf0e71e5",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 23,
+              "end": 25,
+              "sentence_start": 10,
+              "sentence_end": 35,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950081",
+          "text": "林舟笑了笑，说灯芯早就断了。",
+          "text_digest": "sha256:62b7fa218493e9d08b62ddd00caa0c85be069496fe31994baac9230228d731e8",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950083",
+          "text": "“船长，你见过陈默没有？”林舟给他添水。",
+          "text_digest": "sha256:04f545a72894c3f987a88b43751378133f7a16d1ac8c4ab1e3caf5e69c7b0383",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 13,
+              "end": 15,
+              "sentence_start": 13,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950085",
+          "text": "码头上那盏旧灯亮了，照着石阶。林舟把信折好，塞进了灯座底下。",
+          "text_digest": "sha256:21817f9009b2376b519a894d4a5b40bef948628be3d8c86d62ba0e4f9d11265a",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 15,
+              "end": 17,
+              "sentence_start": 15,
+              "sentence_end": 30,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-159c-7893-9a69-0889c434c121",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950069",
+          "text": "林舟披衣起来，先看了一眼梁上的旧灯，才去拔门闩。",
+          "text_digest": "sha256:71b779741551c8290ebfca253a985aa2ed9504f9cea0d2041b33dc888fb66497",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 24,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495006b",
+          "text": "“小舟。”他只叫了一声，就不往下说了。",
+          "text_digest": "sha256:e4f08cd9017ee92dc0151cdf01b8c081bc045487e18c73993ed2e243e7c1c4f7",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 5,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495006c",
+          "text": "林舟让他进来，把干布递过去。陈默没有接，先抬头看梁上：“它还在。”",
+          "text_digest": "sha256:438495ee97e1c0dd88e79f6e1e5e32f8ed368184ff109ab9a09f6349fb2de6c2",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495006d",
+          "text": "“你信里说不要卖。”林舟说，“我就没有卖。”",
+          "text_digest": "sha256:038027bdf791e18a05d989c074f4756bcb7cfeacf064dcf719831b3540b6526a",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 10,
+              "end": 12,
+              "sentence_start": 10,
+              "sentence_end": 22,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495006e",
+          "text": "“小舟啊，名字里就带着水。”陈默忽然说，“你爹给你起这个名字的那天，我也在。”",
+          "text_digest": "sha256:be4c83201dfcda9448f69103b1a1c6deab414f34ebe0c468e9b1135768b4dee0",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "unsure",
+              "reason": {
+                "kind": "assistant",
+                "text": "称呼可改为小晚，但“名字里就带着水”与“晚”字不符，全句需重写"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495006f",
+          "text": "她记得这件事。父亲说，生她那年发大水，全家靠一只小舟才到了对岸，所以叫她小舟。",
+          "text_digest": "sha256:9eea2e21b75305de5d84ea5ae6b51c1ef73328590889b373298dcff75d47c6ca",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 24,
+              "end": 26,
+              "sentence_start": 7,
+              "sentence_end": 39,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "靠一只小舟到对岸，实指小船"
+              },
+              "chosen": false
+            },
+            {
+              "pair": 1,
+              "start": 36,
+              "end": 38,
+              "sentence_start": 7,
+              "sentence_end": 39,
+              "side": "unsure",
+              "reason": {
+                "kind": "assistant",
+                "text": "“所以叫她小舟”是起名由来，改为小晚后与发大水、靠小船逃生的说法矛盾，需作者另定由来"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950070",
+          "text": "母亲在里屋咳了一声：“舟哥，是你回来了？”",
+          "text_digest": "sha256:f0498b06922ad24d8e107d6b65f172cbacb610c5e07b809d8805b0ce5223b471",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 11,
+              "end": 13,
+              "sentence_start": 0,
+              "sentence_end": 21,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950071",
+          "text": "两个人都愣住了。母亲病久了，常把人认错。舟哥是她给林舟起的小名，那时候她盼着是个男孩。",
+          "text_digest": "sha256:bb851e863f50f7c260dae1d1bc337f4f789c8e149328f239adb2980cc0d165a1",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 20,
+              "end": 22,
+              "sentence_start": 20,
+              "sentence_end": 43,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 0,
+              "start": 25,
+              "end": 27,
+              "sentence_start": 20,
+              "sentence_end": 43,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950072",
+          "text": "“是我，妈。”林舟应道，“你的舟哥在这儿。”",
+          "text_digest": "sha256:d165989943c858594dc9cde9ccfb897012a47d24eec58ec7a2be787bd4ba69ee",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 22,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 2,
+              "start": 15,
+              "end": 17,
+              "sentence_start": 7,
+              "sentence_end": 22,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15a5-7c22-bb64-6a354fb144e7",
+      "blocks": [
+        {
+          "manuscript_block_id": "01a2cc59-15a5-7c22-bb64-6a4d3e014a6e",
+          "text": "雨停了，林舟把船推下了水。水面还浮着昨夜的落叶，一片一片贴着船舷。",
+          "text_digest": "sha256:4ae7a8c2eb869ee7595c646b77fc0245ebffaf40b1b8e26f221106c7eb4c9368",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495005a",
+          "text": "“你就是林舟？”老人没有抬头。",
+          "text_digest": "sha256:2b2cc28a2aeb432feb8ab6932c37ffe6407b11e61f4a37914976b21c964b5af5",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 8,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495005d",
+          "text": "林舟说秦海山昨天去了上游，要过两天才回。老人叹了口气，从怀里摸出一张旧船票。",
+          "text_digest": "sha256:98e2781eda1e7862c8868b65c1824e5e510ed32c957944ecb4c052acc366c885",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495005e",
+          "text": "“小舟，回来吃饭。”声音从坡上传下来。",
+          "text_digest": "sha256:865a7861acbcb987f7b593f69998a3f9c26f825bdd29ec4b898ad70801c5e9df",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495005f",
+          "text": "她应了一声，却没有动。那只小舟还横在石阶下面，船底朝天，是昨天孩子们翻过来的。",
+          "text_digest": "sha256:173381a9d73813a410911d02153ff9e9d6da4f5de492994ce6c12bbfd3efc241",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 13,
+              "end": 15,
+              "sentence_start": 11,
+              "sentence_end": 39,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "那只小舟横在石阶下，实指小船"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950061",
+          "text": "“你拿它出来做什么？”林舟问。",
+          "text_digest": "sha256:c23697fd9b75b041a83cbf6dfab802f83d631f5a7b55efd38b83607320d13d0b",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 11,
+              "end": 13,
+              "sentence_start": 11,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15af-7a12-89f9-a6daa27418ea",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004a",
+          "text": "林舟看着陈默，陈默看着青铜灯。谁都没有先开口。",
+          "text_digest": "sha256:ac2b4df17198ee3183191fd5b684fab923f0f604533b8c8e9411fe486e818e61",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004d",
+          "text": "屋里静了很久。陈默把纸折的小舟放进水盆里，它歪了一歪，站住了。",
+          "text_digest": "sha256:cef20b2785ee4efb1e8c9f5d43865330a2c8c3c32b0cc6b06612a35fe10a4071",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 13,
+              "end": 15,
+              "sentence_start": 7,
+              "sentence_end": 31,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "纸折的小舟，实指纸船"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004e",
+          "text": "“小舟，你过来。”秦海山招手，“这件事你爹也知道。”",
+          "text_digest": "sha256:91c455df746e784de61447b7bce0337fde331fd5301bbb9d2b648960cf34b254",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 9,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004f",
+          "text": "林舟走过去。秦海山从帽子里抽出一张名单，十一个名字，第七个是她父亲。",
+          "text_digest": "sha256:91a3d5006f33dfb3e8c59de03ed92419e81e807b55fda51c471e2d702352d38b",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 6,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950051",
+          "text": "“舟哥，”母亲停下来问，“船回来了没有？”",
+          "text_digest": "sha256:6f0d775c0e584c9f2f120ee752081b5166033fc1e84f8c780234e6f627f0a52c",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 21,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950052",
+          "text": "林舟说回来了。",
+          "text_digest": "sha256:3fab7808c1c515409a8b6e7b73d8115ae63bb982223fa14f1c85683817c9b31c",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 7,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15b6-7b63-b1dd-59457024083f",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003c",
+          "text": "“你要习惯。”林舟坐在他旁边，“现在是周岚。”",
+          "text_digest": "sha256:131a865f40c971763ddb443d85eb26362bfb70b26c21fc32f842f00f2733c155",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 23,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950042",
+          "text": "船开的时候，林舟站在石阶上。陈默在船上朝她挥手，喊的是小舟，风把后面的话吹散了。",
+          "text_digest": "sha256:7342fac4514d8202c8a32305a84d464613ced55d1727eb2a3ba22b40642390d5",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 6,
+              "end": 8,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 1,
+              "start": 27,
+              "end": 29,
+              "sentence_start": 14,
+              "sentence_end": 40,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950043",
+          "text": "小舟靠岸的时候，她笑了。",
+          "text_digest": "sha256:817fe36dd7e46a3b8799cc07bc119786db0fba6f63372a9cca7e96c163271ae4",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 12,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "小舟靠岸，实指船只靠岸"
+              },
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15bd-77f0-bc17-39b7d7473553",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002b",
+          "text": "林舟每天去渡口问。渡口的人都认得她，不等她开口就先摇头。",
+          "text_digest": "sha256:1ac8ece576634810140945d443a5f6e05cdd17bbabc7f97eeec2b0c948bbc22b",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 9,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002c",
+          "text": "“小舟，别等了，回去吧。”卖面的老板说，“船长是周岚，不会出事的。”",
+          "text_digest": "sha256:de6e8ac611e1bbc730c8375b884333a054f0d8685a53196f48a2c1b4be3de5a4",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002d",
+          "text": "“我不是等船长。”林舟说，“我等陈默。”",
+          "text_digest": "sha256:7c3fd99945175348df55eef540cb4d38ccf1dad07a9c16ec6f1d49cf20a464d7",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 9,
+              "end": 11,
+              "sentence_start": 9,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002e",
+          "text": "第二十一天，下游漂来一只小舟，舱里有半桶水，还有一只木箱。",
+          "text_digest": "sha256:d4573ff391b51ef22884a8b9c1f6b230d5f6919b0afb8e83d477e5382adbff89",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 12,
+              "end": 14,
+              "sentence_start": 0,
+              "sentence_end": 29,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "下游漂来一只小舟，实指小船"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002f",
+          "text": "林舟认得那只木箱。她把它打开，里面是空的，只有一张纸，写着三个字：灯还亮。",
+          "text_digest": "sha256:425c79263158d4e3aae6cdeb1a10748ae6e06bf8f36775fb9ea8c0c920e0ad2e",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 9,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950032",
+          "text": "“船长，你怎么知道？”林舟还是改不了口。",
+          "text_digest": "sha256:bfa3277a41f86b13e2e56270a2da43c1b90a026670b0d554e60be5fd2a28f6f1",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 11,
+              "end": 13,
+              "sentence_start": 11,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950034",
+          "text": "母亲那天很清醒。她坐在床边，一句一句地说：“小舟，把灯油带上，去接他们。”",
+          "text_digest": "sha256:b430c482e847a2bbda026ac11372719bd0044975ac16e8485bc1380de7da070b",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 22,
+              "end": 24,
+              "sentence_start": 8,
+              "sentence_end": 37,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950035",
+          "text": "林舟回头看了一眼空空的房梁。绿脸儿不在那里，她忽然觉得屋子很高。",
+          "text_digest": "sha256:e0400e55b7ec924812732950f97584fff61e1e2d6b1fb8627291a1cdf9759f22",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15c2-70c1-947b-e270e3bcb54a",
+      "blocks": [
+        {
+          "manuscript_block_id": "01a2cc59-15c2-70c1-947b-e283b4011dc4",
+          "text": "林舟借了一条渔船，秦海山掌舵。两个人在江上走了一天一夜。",
+          "text_digest": "sha256:bedb041550a7f3f4d301e6d689023d3c8c710ce44b5354096e910b8ba3aaf2d2",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001a",
+          "text": "“你爹那时候，也叫你小舟。”秦海山说，“他说这孩子命里有水，淹不着。”",
+          "text_digest": "sha256:5635246dbd0fa1ff59ea7e23b52d4013a64712a8d9fcf9a30198c3c7052859e8",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 10,
+              "end": 12,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001c",
+          "text": "“是青铜灯！”林舟站起来，船晃得厉害。",
+          "text_digest": "sha256:1b6f9805d21c05ea9bb52edf9fa8e55ea8185d45c95b5b7babec935470ae6902",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 19,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001f",
+          "text": "陈默从舱里出来，手里还提着那盏旧灯。他看见林舟，先把灯举高了。",
+          "text_digest": "sha256:df48e7a9bc553bd3cf9129c0c7633e147bd6e717a94682980774883ad2dd9117",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 21,
+              "end": 23,
+              "sentence_start": 18,
+              "sentence_end": 31,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950020",
+          "text": "“灯油够不够？”林舟问。",
+          "text_digest": "sha256:434cdd5524c1745554cbe72887a7eeb7d6ee75c744ad5900d14c74ea160bb533",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 8,
+              "end": 10,
+              "sentence_start": 8,
+              "sentence_end": 12,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950024",
+          "text": "周岚接过帽子，看了很久。沙洲边上，那只小舟顺着水去了，越来越小。",
+          "text_digest": "sha256:97ed280b872b095a86882eea59fd41d0abbff780709b7c9eb57b38045ffae865",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 19,
+              "end": 21,
+              "sentence_start": 12,
+              "sentence_end": 32,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "那只小舟顺水去了，实指小船"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950025",
+          "text": "舟哥，她在心里学着母亲的声音叫自己，船回来了。",
+          "text_digest": "sha256:f1ad870b9b00ddd83550e0ec52a6abd4b5ab20ea3787abd39f2dc53d09e48eb4",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 23,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950026",
+          "text": "林舟把青铜灯接过来。灯很沉，铜边是热的。",
+          "text_digest": "sha256:3f1e1a7d4169082d8ff03d8124a5c71b3ec9356e24cab17b35147105911d2d36",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

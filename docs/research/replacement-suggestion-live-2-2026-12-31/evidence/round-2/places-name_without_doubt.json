@@ -1,0 +1,334 @@
+{
+  "schema_id": "storyos.query.replacement-places.response.v1",
+  "correlation_id": "01a2cc54-84e3-7652-bf56-fe6366f49993",
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2cc54-4151-70ab-9a73-04d7cedbf540"
+  },
+  "state": "waiting",
+  "replaced_counts": [],
+  "pairs": [
+    {
+      "text": "陈默",
+      "replacement": "陈砚"
+    }
+  ],
+  "chapters": [
+    {
+      "chapter_id": "01a2cc54-41a4-7ce2-abfb-66e8de8f91d5",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05007b",
+          "text": "“没有落款。”林舟说，“看字像是陈默写的。”",
+          "text_digest": "sha256:506ca7a55488fd2318baeca39cc55e35daf61a7cdf25c31ef1f1ebd6965c2c88",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 16,
+              "end": 18,
+              "sentence_start": 7,
+              "sentence_end": 22,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05007c",
+          "text": "母亲不说话了。陈默走了五年，走的时候只带了一只木箱，连渡口的人都没有惊动。",
+          "text_digest": "sha256:41485ae483ef4e013dc478f9a3843bb7637b9759ed693743a435826ca162a282",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 37,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050083",
+          "text": "“船长，你见过陈默没有？”林舟给他添水。",
+          "text_digest": "sha256:04f545a72894c3f987a88b43751378133f7a16d1ac8c4ab1e3caf5e69c7b0383",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41ae-7003-a75d-dcdfc81967dd",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05006a",
+          "text": "门外站着陈默。他比五年前瘦，肩上的木箱还是那一只。",
+          "text_digest": "sha256:08402f7a515132c966ba0066f0bbbf65b1a79e5bba379b6cd135b56b0fdf9dc3",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 7,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05006c",
+          "text": "林舟让他进来，把干布递过去。陈默没有接，先抬头看梁上：“它还在。”",
+          "text_digest": "sha256:438495ee97e1c0dd88e79f6e1e5e32f8ed368184ff109ab9a09f6349fb2de6c2",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 14,
+              "end": 16,
+              "sentence_start": 14,
+              "sentence_end": 33,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05006e",
+          "text": "“小舟啊，名字里就带着水。”陈默忽然说，“你爹给你起这个名字的那天，我也在。”",
+          "text_digest": "sha256:be4c83201dfcda9448f69103b1a1c6deab414f34ebe0c468e9b1135768b4dee0",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 14,
+              "end": 16,
+              "sentence_start": 14,
+              "sentence_end": 39,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050073",
+          "text": "陈默把木箱打开，里面是一罐灯油，封口的蜡还是新的。",
+          "text_digest": "sha256:fa36cd6f9d1bc12f66747702e9f8ddb7455b891a2be4f72bfe0582e038430822",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 25,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41b7-7f31-a6cf-e28eb354734c",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050060",
+          "text": "陈默走下来，手里提着青铜灯。灯已经擦过了，绿锈还在，铜边却亮了一圈。",
+          "text_digest": "sha256:35c19cb9d576f16bef55414dcbab0c0bcd69a7ee19731f50583145d6fbdc5688",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050062",
+          "text": "“照路。”陈默说，“旧灯也是灯。”",
+          "text_digest": "sha256:0a9ec7bbb31528080bec1abccdbf1da522f2da3c3d1db44e31bab3a1b019c239",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 5,
+              "end": 7,
+              "sentence_start": 5,
+              "sentence_end": 17,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41c1-7843-aa16-6be9dee8f08c",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05004a",
+          "text": "林舟看着陈默，陈默看着青铜灯。谁都没有先开口。",
+          "text_digest": "sha256:ac2b4df17198ee3183191fd5b684fab923f0f604533b8c8e9411fe486e818e61",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05004d",
+          "text": "屋里静了很久。陈默把纸折的小舟放进水盆里，它歪了一歪，站住了。",
+          "text_digest": "sha256:cef20b2785ee4efb1e8c9f5d43865330a2c8c3c32b0cc6b06612a35fe10a4071",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 7,
+              "end": 9,
+              "sentence_start": 7,
+              "sentence_end": 31,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41c9-7c00-b40c-ab71aeaa662b",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05003e",
+          "text": "陈默在船头挂灯。周岚问他挂的是什么，他说是绿脸儿，保平安的。",
+          "text_digest": "sha256:5591e1e50a49d6ddc062842e405f24f03caffce710ebed517dbbf62ca5408956",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 8,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050042",
+          "text": "船开的时候，林舟站在石阶上。陈默在船上朝她挥手，喊的是小舟，风把后面的话吹散了。",
+          "text_digest": "sha256:7342fac4514d8202c8a32305a84d464613ced55d1727eb2a3ba22b40642390d5",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 14,
+              "end": 16,
+              "sentence_start": 14,
+              "sentence_end": 40,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41d0-7ee3-ad56-d4024c71b2cd",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05002d",
+          "text": "“我不是等船长。”林舟说，“我等陈默。”",
+          "text_digest": "sha256:7c3fd99945175348df55eef540cb4d38ccf1dad07a9c16ec6f1d49cf20a464d7",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 16,
+              "end": 18,
+              "sentence_start": 9,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc54-41d6-7b30-983e-3b1200e0b4ef",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de05001f",
+          "text": "陈默从舱里出来，手里还提着那盏旧灯。他看见林舟，先把灯举高了。",
+          "text_digest": "sha256:df48e7a9bc553bd3cf9129c0c7633e147bd6e717a94682980774883ad2dd9117",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 0,
+              "end": 2,
+              "sentence_start": 0,
+              "sentence_end": 18,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-1a03de050021",
+          "text": "“够。”陈默说，“绿脸儿一夜都没有灭。”",
+          "text_digest": "sha256:4d010a1226270687b87de3efab7a83584b142c80a7ef8c8c4345107a56a23fe5",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 4,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

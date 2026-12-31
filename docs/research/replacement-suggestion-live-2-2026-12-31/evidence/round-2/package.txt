@@ -1,0 +1,17 @@
+checkout: ba8f7f8a45286cd620f24799c7a414bebee13d88, tree 01eadfdb30e894f9d34f1ab4af931ce980a6fab4, clean
+source in the Web manifest of the package:
+   1 01eadfdb30e894f9d34f1ab4af931ce980a6fab4
+   1 ba8f7f8a45286cd620f24799c7a414bebee13d88
+the Server has the digest of this manifest:
+check-web-root: exit 0
+8b32e3261ae1c482d2aa7d09d24389065610b8b091591ccf2115b3eb69fa2268  ./skill-packages/conflict-check/SKILL.md
+eb6fbaf75cbf247d5a3b1e5b435c04b67865631e7dd2d1ca455ff2130e9c6041  ./skill-packages/local-revision/SKILL.md
+456583e18d450d3b2a07e2704ff19a9d0021cf19ecb8042cae214eca1787a966  ./skill-packages/scene-brief/SKILL.md
+59c9b8a99ca59327cc99819cdce1f5096d50b1a07890e8d3ce8d89734b3cc901  ./storage-identity.json
+60c053f814a8a831cc0201e33148f7eacaa15c592c6435a61830f3f2bbc981b6  ./storyos-server
+4d87d0967ef386ec2f3c9376b3915ef741c18f8be252019079deae051a043130  ./storyos-storage
+74547be5e3da34114faedfecde3d4bfe358662b170f374b6d4f8531c8745527d  ./storyos-worker
+fe50a412c1111453627e0747964b65f3aca720bb125c9c0cff524e61a34372e5  ./web/assets/index-BNPbhwTv.js
+0830d8ee098199e87212b94b7bae37fbfdf00c60b46bc665ee5beeb2ae779467  ./web/assets/index-C3jIeSIc.css
+3f3da190159a9b43b5731a6717e0e394e4fba7ce972cb10d9696f2b352c65e1e  ./web/index.html
+1c0017a8f17a956ccddd99d3ca15051304545a8578cd543fd4178a97bca589ca  ./web/manifest.json

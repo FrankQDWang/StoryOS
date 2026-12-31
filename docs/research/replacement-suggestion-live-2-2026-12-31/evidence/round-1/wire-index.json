@@ -1,0 +1,82 @@
+[
+  {
+    "model_attempt_id": "01a2cc4a-58ad-7631-958e-bb93fac17214",
+    "run_id": "01a2cc4a-585c-7dc0-86ed-70585d1a260c",
+    "file": "wire/name_without_doubt-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4a-6dda-73a3-b8b4-05bcccac585c",
+    "run_id": "01a2cc4a-585c-7dc0-86ed-70585d1a260c",
+    "file": "wire/name_without_doubt-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4a-845b-7be2-93e6-af9147555ce8",
+    "run_id": "01a2cc4a-585c-7dc0-86ed-70585d1a260c",
+    "file": "wire/name_without_doubt-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4a-94c5-74b0-8840-0d5b65676c05",
+    "run_id": "01a2cc4a-585c-7dc0-86ed-70585d1a260c",
+    "file": "wire/name_without_doubt-M4.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4a-9e98-7be2-9e69-cc96811c367a",
+    "run_id": "01a2cc4a-9e80-7a70-870a-08b1832fa130",
+    "file": "wire/short_name_that_is_a_thing-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4a-bb0e-7381-8948-537451b3e69b",
+    "run_id": "01a2cc4a-9e80-7a70-870a-08b1832fa130",
+    "file": "wire/short_name_that_is_a_thing-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4b-7685-7510-9635-f88a77c0b8bc",
+    "run_id": "01a2cc4a-9e80-7a70-870a-08b1832fa130",
+    "file": "wire/short_name_that_is_a_thing-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4c-2637-7461-a10d-080c1f59e2b5",
+    "run_id": "01a2cc4a-9e80-7a70-870a-08b1832fa130",
+    "file": "wire/short_name_that_is_a_thing-M4.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4c-31c2-72d2-abf8-5c68b320f9fb",
+    "run_id": "01a2cc4c-31ae-7d11-941c-357b1655c942",
+    "file": "wire/title_of_two_persons-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4c-4168-79e3-a400-2b5998aab111",
+    "run_id": "01a2cc4c-31ae-7d11-941c-357b1655c942",
+    "file": "wire/title_of_two_persons-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4c-8968-7852-a43a-e98a16e6196d",
+    "run_id": "01a2cc4c-31ae-7d11-941c-357b1655c942",
+    "file": "wire/title_of_two_persons-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4d-3512-72f2-8a60-21260c66fa3d",
+    "run_id": "01a2cc4c-31ae-7d11-941c-357b1655c942",
+    "file": "wire/title_of_two_persons-M4.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4d-4c46-7b22-bc33-e0d3e34c36c1",
+    "run_id": "01a2cc4d-4c34-7562-ad44-a5314a49a7ce",
+    "file": "wire/thing_with_unrelated_names-M1.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4d-6d44-7592-a57e-bb6cb79e41cb",
+    "run_id": "01a2cc4d-4c34-7562-ad44-a5314a49a7ce",
+    "file": "wire/thing_with_unrelated_names-M2.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4d-b605-7703-984d-83de455cc23e",
+    "run_id": "01a2cc4d-4c34-7562-ad44-a5314a49a7ce",
+    "file": "wire/thing_with_unrelated_names-M3.json"
+  },
+  {
+    "model_attempt_id": "01a2cc4e-228e-7ce1-b261-de8b7a5edaf6",
+    "run_id": "01a2cc4d-4c34-7562-ad44-a5314a49a7ce",
+    "file": "wire/thing_with_unrelated_names-M4.json"
+  }
+]

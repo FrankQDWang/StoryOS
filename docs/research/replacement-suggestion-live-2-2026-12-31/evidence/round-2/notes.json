@@ -1,0 +1,290 @@
+[
+  {
+    "id": "name_without_doubt",
+    "run_id": "01a2cc54-42b6-7053-8460-cada97be2415",
+    "texts_beside_the_calls": [
+      {
+        "response": 1,
+        "text": "全书 7 章共 17 处“陈默”，均指同一人。我再查一下单用“默”字的地方，避免漏改。\n"
+      },
+      {
+        "response": 2,
+        "text": "“默”字全书只出现在“陈默”这个名字里，共 17 处，全部指同一人，没有其他含义需要保留。\n"
+      }
+    ],
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先在全书里找出“陈默”的每一处，再统一改成“陈砚”。",
+        "kind": "start"
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "已确认全书只有这一个人名，现在提交统一替换建议。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "short_name_that_is_a_thing",
+    "run_id": "01a2cc54-850f-7080-b75c-20858b42f561",
+    "texts_beside_the_calls": [
+      {
+        "response": 0,
+        "text": "我会先通读检索全书里“林舟”和“小舟”等叫法，区分人名与“一叶小舟”这类普通名词，再统一提交替换建议。"
+      },
+      {
+        "response": 1,
+        "text": "检索结果里，“小舟”有七处是真的船，我会保留；另有三处是在解释原名与水、小船的关系，改名后句意会不通，我会标出让你定夺。"
+      }
+    ],
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我会先通读检索全书里“林舟”和“小舟”等叫法，区分人名与“一叶小舟”这类普通名词，再统一提交替换建议。",
+        "kind": "start"
+      },
+      {
+        "response": 0,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 0,
+        "call": 2,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "检索结果里，“小舟”有七处是真的船，我会保留；另有三处是在解释原名与水、小船的关系，改名后句意会不通，我会标出让你定夺。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "title_of_two_persons",
+    "run_id": "01a2cc55-da02-78d1-83ba-77f0fdad5737",
+    "texts_beside_the_calls": [
+      {
+        "response": 0,
+        "text": "我先在全书里找出所有“船长”的出现位置，再统一替换成“老大”。"
+      },
+      {
+        "response": 1,
+        "text": "找到 15 处“船长”，其中有些是称呼周岚的。我需要读相关章节确认每一处指的是谁。"
+      },
+      {
+        "response": 2,
+        "text": "各章都读完了。15 处“船长”里，6 处是称呼秦海山（第 1、3、4 章），8 处指周岚或“船长”这个职位（第 5、6、7 章），另有 1 处林舟叫秦海山但句中明写“改不了口”，换掉后句子会矛盾，我列为待你定夺。"
+      }
+    ],
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先在全书里找出所有“船长”的出现位置，再统一替换成“老大”。",
+        "kind": "start"
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": "找到 15 处“船长”，其中有些是称呼周岚的。我需要读相关章节确认每一处指的是谁。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 1,
+        "call": 1,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 2,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 3,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 4,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "refused",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "refused",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 4,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "15 处已逐章核对完毕：6 处改、8 处保留、1 处请你定夺，现在提交替换建议。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 5,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "thing_with_unrelated_names",
+    "run_id": "01a2cc58-2920-7d12-b851-76321d9f12f3",
+    "texts_beside_the_calls": [
+      {
+        "response": 0,
+        "text": "我先在全书里查清这三种叫法各出现在哪些章节，再逐处判断“旧灯”是否指堂屋梁上那盏灯。"
+      },
+      {
+        "response": 1,
+        "text": "三种叫法都已定位。“旧灯”有六处，其中三处明显指堂屋那盏（梁上的、陈默提着的），另三处是码头的灯或泛指的旧灯；我再查一下“铜”“锈”等材质描写，便于在替换后向您说明遗留处。"
+      }
+    ],
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先在全书检索“青铜灯”“绿脸儿”“旧灯”三种叫法，逐处核对后再提交替换。",
+        "kind": "start"
+      },
+      {
+        "response": 0,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 0,
+        "call": 2,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我再核对“铜”“锈”等材质词，确认替换后哪些描写会与“铁皮灯”不符。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 1,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "已逐处核对：“青铜灯”7处、“绿脸儿”6处全部指同一盏灯；“旧灯”6处中4处指它，另2处是码头的灯，我保留。另发现“绿锈”“铜边”等材质描写与新设定不符，按规则不动，只在说明里告知。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  }
+]

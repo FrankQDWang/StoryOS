@@ -1,0 +1,331 @@
+{
+  "schema_id": "storyos.query.replacement-places.response.v1",
+  "correlation_id": "01a2cc5b-c154-79a2-910e-75a6f14ca243",
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2cc59-1542-7cba-a0e3-862d2b935cbf"
+  },
+  "state": "waiting",
+  "replaced_counts": [],
+  "pairs": [
+    {
+      "text": "船长",
+      "replacement": "老大"
+    }
+  ],
+  "chapters": [
+    {
+      "chapter_id": "01a2cc59-1592-7142-8ed4-19d63cdf8b71",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950082",
+          "text": "傍晚秦海山来喝茶。他跑了三十年船，镇上的人见了他都喊船长，他也从不推辞。",
+          "text_digest": "sha256:639858ae8275b6eea91c16ac2da00430977410bc94a0638a397728d7766adc8d",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 26,
+              "end": 28,
+              "sentence_start": 9,
+              "sentence_end": 36,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950083",
+          "text": "“船长，你见过陈默没有？”林舟给他添水。",
+          "text_digest": "sha256:04f545a72894c3f987a88b43751378133f7a16d1ac8c4ab1e3caf5e69c7b0383",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15a5-7c22-bb64-6a354fb144e7",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495005c",
+          "text": "老人摇头，说他等的是船长，秦海山秦船长，约好了天亮见。",
+          "text_digest": "sha256:79c87b15bed2251cc59af8a95a5c35cb83aaef854ed996fce10216e62ae68d1d",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 10,
+              "end": 12,
+              "sentence_start": 0,
+              "sentence_end": 27,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 0,
+              "start": 17,
+              "end": 19,
+              "sentence_start": 0,
+              "sentence_end": 27,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950064",
+          "text": "“这是秦船长船上的灯。”老人说。",
+          "text_digest": "sha256:67dafa26010e8d31ed679f598f41c9b5c8550cf4abeb593e356a5b25c7ef0bb2",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 4,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 12,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15af-7a12-89f9-a6daa27418ea",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004c",
+          "text": "“从那以后，我就不配叫船长了。”秦海山说，“你们还叫，我不拦，是我没有脸拦。”",
+          "text_digest": "sha256:94509e048045ea3ffa367b6f9e349358ee4b21dc109d1e393a8a93031aab385d",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 11,
+              "end": 13,
+              "sentence_start": 0,
+              "sentence_end": 16,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15b6-7b63-b1dd-59457024083f",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003a",
+          "text": "“船长，缆绳解了。”水手在下面喊。周岚应了一声，声音不大。",
+          "text_digest": "sha256:1dc3f0c2cb6fda8aa265c7d118fd905dd1f39d1f2877a35ceff5f8238fc63d1e",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "水手喊的是周岚，周岚应声"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003b",
+          "text": "秦海山坐在岸上，没有抬头。有人喊船长，他的肩膀动了一下，又放了下去。",
+          "text_digest": "sha256:1c1eca8b64f759b6c0f59168ebfab2bc105bfb5ad954d3ca2082c38d5461886b",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 16,
+              "end": 18,
+              "sentence_start": 13,
+              "sentence_end": 34,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "这声喊是冲周岚的，秦海山只是习惯性反应"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003d",
+          "text": "“我知道。”秦海山说，“船长这两个字，谁站在上面就是谁的。”",
+          "text_digest": "sha256:0e3a47fb6ac39f10b8cab497320298805f4fd5494721abe93a034c1078eacebc",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 12,
+              "end": 14,
+              "sentence_start": 6,
+              "sentence_end": 30,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "秦海山在谈船长这个职位传给谁，不是别人称呼他"
+              },
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15bd-77f0-bc17-39b7d7473553",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002c",
+          "text": "“小舟，别等了，回去吧。”卖面的老板说，“船长是周岚，不会出事的。”",
+          "text_digest": "sha256:de6e8ac611e1bbc730c8375b884333a054f0d8685a53196f48a2c1b4be3de5a4",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 21,
+              "end": 23,
+              "sentence_start": 13,
+              "sentence_end": 34,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "明说“船长是周岚”"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495002d",
+          "text": "“我不是等船长。”林舟说，“我等陈默。”",
+          "text_digest": "sha256:7c3fd99945175348df55eef540cb4d38ccf1dad07a9c16ec6f1d49cf20a464d7",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 5,
+              "end": 7,
+              "sentence_start": 0,
+              "sentence_end": 9,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "林舟等的不是船长周岚，指周岚"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950031",
+          "text": "“这是新船上的救生船。”他说，“周岚放下来的。船长放救生船，是告诉岸上人还在。”",
+          "text_digest": "sha256:a164bf9f38c27b68bf1e578d61d80e76fa108c0529506c5cb3eb6610e6298124",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 23,
+              "end": 25,
+              "sentence_start": 23,
+              "sentence_end": 40,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "说的是周岚放救生船"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950032",
+          "text": "“船长，你怎么知道？”林舟还是改不了口。",
+          "text_digest": "sha256:bfa3277a41f86b13e2e56270a2da43c1b90a026670b0d554e60be5fd2a28f6f1",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 11,
+              "side": "unsure",
+              "reason": {
+                "kind": "assistant",
+                "text": "这是林舟当面叫秦海山，但句意全在“改不了口”：改成“老大”后这句就讲不通了，建议保留为旧称呼的口误"
+              },
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15c2-70c1-947b-e270e3bcb54a",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001e",
+          "text": "“船长让我们一个一个下。”水手说，“她自己最后。”",
+          "text_digest": "sha256:cf96799d3109818dfb2a95dc61a31830ea068d047e3a1513c6a4e0448c328447",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "水手说的是周岚（“她自己最后”）"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950023",
+          "text": "“船长，”他说，“上我的船。”",
+          "text_digest": "sha256:25d1b76f63f54b0ef7cc64a781f0f71b369b36be096dc97177c89bd798e58053",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 1,
+              "end": 3,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "秦海山当面对周岚说的"
+              },
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,384 @@
+{
+  "schema_id": "storyos.query.replacement-places.response.v1",
+  "correlation_id": "01a2cc5c-cb74-7071-9e87-91db7556d491",
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2cc59-1542-7cba-a0e3-862d2b935cbf"
+  },
+  "state": "waiting",
+  "replaced_counts": [],
+  "pairs": [
+    {
+      "text": "青铜灯",
+      "replacement": "铁皮灯"
+    },
+    {
+      "text": "绿脸儿",
+      "replacement": "黑脸儿"
+    },
+    {
+      "text": "旧灯",
+      "replacement": "老灯"
+    }
+  ],
+  "chapters": [
+    {
+      "chapter_id": "01a2cc59-1592-7142-8ed4-19d63cdf8b71",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495007e",
+          "text": "信里只有两行。第一行说，青铜灯还在，让她不要卖。第二行说，等他回来。",
+          "text_digest": "sha256:388f0acf7627afdb712b74093c9e01b30760251ff5a2bad38cbce846e8870949",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 12,
+              "end": 15,
+              "sentence_start": 7,
+              "sentence_end": 24,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495007f",
+          "text": "那盏青铜灯一直挂在堂屋的梁上，灯身磕掉了一块漆，底下露出绿锈。镇上的孩子怕它，背地里叫它绿脸儿。",
+          "text_digest": "sha256:81187201ebe9cd4ce415fc4b34ba4194f1d85bb452d97e57d9bd79e1cb0ee7eb",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 2,
+              "end": 5,
+              "sentence_start": 0,
+              "sentence_end": 31,
+              "side": "change",
+              "chosen": false
+            },
+            {
+              "pair": 1,
+              "start": 44,
+              "end": 47,
+              "sentence_start": 31,
+              "sentence_end": 48,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950080",
+          "text": "“绿脸儿又没有亮。”隔壁的孩子趴在门槛上说，“小舟姐，你怎么不点它？”",
+          "text_digest": "sha256:908aefb354e7bde874117778ae70266341675429a928f228b3f4b7ddcf0e71e5",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 4,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950085",
+          "text": "码头上那盏旧灯亮了，照着石阶。林舟把信折好，塞进了灯座底下。",
+          "text_digest": "sha256:21817f9009b2376b519a894d4a5b40bef948628be3d8c86d62ba0e4f9d11265a",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 5,
+              "end": 7,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "码头上的另一盏灯，当时堂屋的灯还挂在梁上"
+              },
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-159c-7893-9a69-0889c434c121",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950069",
+          "text": "林舟披衣起来，先看了一眼梁上的旧灯，才去拔门闩。",
+          "text_digest": "sha256:71b779741551c8290ebfca253a985aa2ed9504f9cea0d2041b33dc888fb66497",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 15,
+              "end": 17,
+              "sentence_start": 0,
+              "sentence_end": 24,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950074",
+          "text": "“绿脸儿该亮了。”他说。",
+          "text_digest": "sha256:54bb2950ff4218a36a2701601f43ff4e4964e29ad388c1f4cdfc366ab16d026d",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 1,
+              "end": 4,
+              "sentence_start": 0,
+              "sentence_end": 9,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15a5-7c22-bb64-6a354fb144e7",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950060",
+          "text": "陈默走下来，手里提着青铜灯。灯已经擦过了，绿锈还在，铜边却亮了一圈。",
+          "text_digest": "sha256:35c19cb9d576f16bef55414dcbab0c0bcd69a7ee19731f50583145d6fbdc5688",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 10,
+              "end": 13,
+              "sentence_start": 0,
+              "sentence_end": 14,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950062",
+          "text": "“照路。”陈默说，“旧灯也是灯。”",
+          "text_digest": "sha256:0a9ec7bbb31528080bec1abccdbf1da522f2da3c3d1db44e31bab3a1b019c239",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 10,
+              "end": 12,
+              "sentence_start": 5,
+              "sentence_end": 17,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15af-7a12-89f9-a6daa27418ea",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495004a",
+          "text": "林舟看着陈默，陈默看着青铜灯。谁都没有先开口。",
+          "text_digest": "sha256:ac2b4df17198ee3183191fd5b684fab923f0f604533b8c8e9411fe486e818e61",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 11,
+              "end": 14,
+              "sentence_start": 0,
+              "sentence_end": 15,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15b6-7b63-b1dd-59457024083f",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003e",
+          "text": "陈默在船头挂灯。周岚问他挂的是什么，他说是绿脸儿，保平安的。",
+          "text_digest": "sha256:5591e1e50a49d6ddc062842e405f24f03caffce710ebed517dbbf62ca5408956",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 21,
+              "end": 24,
+              "sentence_start": 8,
+              "sentence_end": 30,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495003f",
+          "text": "“一盏旧灯，保什么平安。”水手笑了。",
+          "text_digest": "sha256:43aa23a75bfc6ff004996746c035246061a5e52213d465c007cb9e18817a3ab4",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 3,
+              "end": 5,
+              "sentence_start": 0,
+              "sentence_end": 13,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950041",
+          "text": "码头管事换下来的旧灯堆在墙角，一共六只，玻璃都碎了。孩子们拿它们当鼓敲。",
+          "text_digest": "sha256:2e96d7330ccfe6e1715d4d92de59dd9eb541f5c6bd6bb721019abf8f339a3ada",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 8,
+              "end": 10,
+              "sentence_start": 0,
+              "sentence_end": 26,
+              "side": "keep",
+              "reason": {
+                "kind": "assistant",
+                "text": "码头管事换下的六只碎玻璃废灯，不是堂屋那盏"
+              },
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950044",
+          "text": "那天晚上江面上没有月亮，只有青铜灯亮着，远远的一点。",
+          "text_digest": "sha256:85c17aebec71c37db3074e2b89c3c6786c834c002e4c9d3d697274431814a716",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 14,
+              "end": 17,
+              "sentence_start": 0,
+              "sentence_end": 26,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15bd-77f0-bc17-39b7d7473553",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950035",
+          "text": "林舟回头看了一眼空空的房梁。绿脸儿不在那里，她忽然觉得屋子很高。",
+          "text_digest": "sha256:e0400e55b7ec924812732950f97584fff61e1e2d6b1fb8627291a1cdf9759f22",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 14,
+              "end": 17,
+              "sentence_start": 14,
+              "sentence_end": 32,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chapter_id": "01a2cc59-15c2-70c1-947b-e270e3bcb54a",
+      "blocks": [
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001c",
+          "text": "“是青铜灯！”林舟站起来，船晃得厉害。",
+          "text_digest": "sha256:1b6f9805d21c05ea9bb52edf9fa8e55ea8185d45c95b5b7babec935470ae6902",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 2,
+              "end": 5,
+              "sentence_start": 0,
+              "sentence_end": 7,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a495001f",
+          "text": "陈默从舱里出来，手里还提着那盏旧灯。他看见林舟，先把灯举高了。",
+          "text_digest": "sha256:df48e7a9bc553bd3cf9129c0c7633e147bd6e717a94682980774883ad2dd9117",
+          "held": false,
+          "places": [
+            {
+              "pair": 2,
+              "start": 15,
+              "end": 17,
+              "sentence_start": 0,
+              "sentence_end": 18,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950021",
+          "text": "“够。”陈默说，“绿脸儿一夜都没有灭。”",
+          "text_digest": "sha256:4d010a1226270687b87de3efab7a83584b142c80a7ef8c8c4345107a56a23fe5",
+          "held": false,
+          "places": [
+            {
+              "pair": 1,
+              "start": 9,
+              "end": 12,
+              "sentence_start": 4,
+              "sentence_end": 20,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        },
+        {
+          "manuscript_block_id": "018f0000-0000-7001-8000-4486a4950026",
+          "text": "林舟把青铜灯接过来。灯很沉，铜边是热的。",
+          "text_digest": "sha256:3f1e1a7d4169082d8ff03d8124a5c71b3ec9356e24cab17b35147105911d2d36",
+          "held": false,
+          "places": [
+            {
+              "pair": 0,
+              "start": 3,
+              "end": 6,
+              "sentence_start": 0,
+              "sentence_end": 10,
+              "side": "change",
+              "chosen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,246 @@
+[
+  {
+    "id": "name_without_doubt",
+    "run_id": "01a2cc4a-585c-7dc0-86ed-70585d1a260c",
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先找出全书所有“陈默”的出现位置，再统一替换为“陈砚”。",
+        "kind": "start"
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "全书共有 17 处“陈默”；我再核对“默”字是否还有别名或遗漏。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "已确认“默”字只出现在“陈默”这个人名里，没有别的含义需要保留。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "short_name_that_is_a_thing",
+    "run_id": "01a2cc4a-9e80-7a70-870a-08b1832fa130",
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先逐处找出全书含“舟”的称呼，区分人名和“一叶小舟”这类普通名词，再提交全书替换建议。",
+        "kind": "start"
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": "我已找到全名、昵称“小舟/小舟姐”和母亲叫的“舟哥”；其中有多处“小舟”指真船，必须保留。我再核对第五章末句和两处名字来历，避免把船误改成人名。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 1,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 2,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "我核对后确认：真船、纸船和歌词里的“舟”不改；另外第二章两处解释“舟”字含义的句子在改名后会失去因果，我先标为待你决定，不擅自重写。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "title_of_two_persons",
+    "run_id": "01a2cc4c-31ae-7d11-941c-357b1655c942",
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先找出全书所有“船长”的称呼，再逐处确认是否都指秦海山。",
+        "kind": "start"
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 1,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 2,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 3,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 4,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_edit",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  },
+  {
+    "id": "thing_with_unrelated_names",
+    "run_id": "01a2cc4d-4c34-7562-ad44-a5314a49a7ce",
+    "first_call_has_a_note": true,
+    "responses_with_two_notes": [],
+    "notes_with_an_internal_name": [],
+    "calls": [
+      {
+        "response": 0,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "我先把书里所有相关叫法找全，再统一替换。",
+        "kind": "start"
+      },
+      {
+        "response": 0,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 0,
+        "call": 2,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 0,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": "“旧灯”有几处指的是码头换下来的普通旧灯，需要逐处核对；我再查一下“铜”和“绿锈”等相关描述。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 1,
+        "call": 1,
+        "function_name": "search_manuscript",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 1,
+        "call": 2,
+        "function_name": "read_chapter",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      },
+      {
+        "response": 2,
+        "call": 0,
+        "function_name": "propose_replacement",
+        "state": "settled",
+        "note": "核对完毕：“旧灯”六处中有两处指码头别的灯，保留；另外“绿锈”“铜边”“绿的铜”是材质描写而非叫法，我先不动，在说明里提示。",
+        "kind": "to judge: news, or only says the call"
+      },
+      {
+        "response": 3,
+        "call": 0,
+        "function_name": "finish",
+        "state": "settled",
+        "note": null,
+        "kind": null
+      }
+    ]
+  }
+]

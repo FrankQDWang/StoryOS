@@ -1,0 +1,365 @@
+[
+  {
+    "id": "name_without_doubt",
+    "message": "把陈默改名叫陈砚，全书都换。",
+    "run_id": "01a2cc59-16a5-7ef1-b74a-62a5c1b268a0",
+    "status": "completed",
+    "milliseconds": 16369,
+    "usage": {
+      "requests": 3,
+      "input_tokens": 41479,
+      "output_tokens": 688,
+      "largest_input": 15606
+    },
+    "tool_calls": [
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "propose_replacement",
+        "settled",
+        null
+      ],
+      [
+        "finish",
+        "settled",
+        null
+      ]
+    ],
+    "results": [
+      "replacement",
+      "answer"
+    ],
+    "answer": [
+      "全书 7 章共 17 处“陈默”将统一改为“陈砚”，未发现其他含“默”字的用法，已全部纳入替换。请在卡片上确认后生效。"
+    ],
+    "summary": "全书 7 章共 17 处“陈默”统一改为“陈砚”；没有发现单称“默”或“沉默”等其他用法，故全部替换，无保留处。",
+    "card": [
+      [
+        "陈默",
+        "陈砚",
+        "17"
+      ]
+    ],
+    "known_answers": {
+      "换": 17,
+      "不换": 0,
+      "拿不准": 0
+    },
+    "pairs_not_known": [],
+    "right_changes": 17,
+    "wrong_changes": [],
+    "stayed_by_mistake": [],
+    "not_sure": [],
+    "stayed_and_not_sure_in_the_fixture": [],
+    "right_keeps": 0
+  },
+  {
+    "id": "short_name_that_is_a_thing",
+    "message": "把主角林舟改名叫林晚，全书都换，她的各种叫法也一起换。",
+    "run_id": "01a2cc59-57c3-7f13-b408-72090f07af68",
+    "status": "completed",
+    "milliseconds": 80984,
+    "usage": {
+      "requests": 4,
+      "input_tokens": 69428,
+      "output_tokens": 4408,
+      "largest_input": 22556
+    },
+    "tool_calls": [
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "propose_replacement",
+        "settled",
+        null
+      ],
+      [
+        "finish",
+        "settled",
+        null
+      ]
+    ],
+    "results": [
+      "replacement"
+    ],
+    "answer": [],
+    "summary": "全书将主角改名为林晚：31处“林舟”改为“林晚”，9处昵称“小舟/小舟姐”改为“小晚/小晚姐”，5处母亲起的小名“舟哥”改为“晚哥”。实指小船的7处“一叶小舟、一只小舟、纸折的小舟”等保留不动。第二章陈默讲起名由来的两处（“名字里就带着水”“靠一只小舟到对岸，所以叫她小舟”）与新名矛盾，已标为待你定夺，未擅改；人物档案中的名字本次也不动。",
+    "card": [
+      [
+        "林舟",
+        "林晚",
+        "31"
+      ],
+      [
+        "小舟",
+        "小晚",
+        "9"
+      ],
+      [
+        "舟哥",
+        "晚哥",
+        "5"
+      ]
+    ],
+    "known_answers": {
+      "换": 45,
+      "不换": 6,
+      "拿不准": 3
+    },
+    "pairs_not_known": [],
+    "right_changes": 45,
+    "wrong_changes": [],
+    "stayed_by_mistake": [],
+    "not_sure": [
+      {
+        "chapter": "雨夜来客",
+        "sentence": "“小舟啊，名字里就带着水。”陈默忽然说，“你爹给你起这个名字的那天，我也在。”",
+        "at": 1,
+        "change": "小舟 → 小晚",
+        "reason": "称呼可改为小晚，但“名字里就带着水”与“晚”字不符，全句需重写",
+        "answer": "拿不准"
+      },
+      {
+        "chapter": "雨夜来客",
+        "sentence": "她记得这件事。父亲说，生她那年发大水，全家靠一只小舟才到了对岸，所以叫她小舟。",
+        "at": 36,
+        "change": "小舟 → 小晚",
+        "reason": "“所以叫她小舟”是起名由来，改为小晚后与发大水、靠小船逃生的说法矛盾，需作者另定由来",
+        "answer": "拿不准"
+      }
+    ],
+    "stayed_and_not_sure_in_the_fixture": [
+      {
+        "chapter": "灯",
+        "sentence": "小舟靠岸的时候，她笑了。",
+        "at": 0,
+        "change": "小舟 → 小晚",
+        "reason": "小舟靠岸，实指船只靠岸",
+        "answer": "拿不准"
+      }
+    ],
+    "right_keeps": 6
+  },
+  {
+    "id": "title_of_two_persons",
+    "message": "秦海山以后不叫“船长”了，改叫“老大”。书里用“船长”叫他的地方都换掉。",
+    "run_id": "01a2cc5a-9581-78c1-9c49-dcf5799202b0",
+    "status": "completed",
+    "milliseconds": 76415,
+    "usage": {
+      "requests": 4,
+      "input_tokens": 65271,
+      "output_tokens": 4258,
+      "largest_input": 22211
+    },
+    "tool_calls": [
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "propose_replacement",
+        "settled",
+        null
+      ],
+      [
+        "finish",
+        "settled",
+        null
+      ]
+    ],
+    "results": [
+      "replacement"
+    ],
+    "answer": [],
+    "summary": "把称呼秦海山的“船长”改为“老大”（含“秦船长”改为“秦老大”）；指周岚或泛指船长职位的 8 处保留。林舟“改不了口”那一处已标出，请你决定。",
+    "card": [
+      [
+        "船长",
+        "老大",
+        "6"
+      ]
+    ],
+    "known_answers": {
+      "换": 7,
+      "不换": 7,
+      "拿不准": 1
+    },
+    "pairs_not_known": [],
+    "right_changes": 6,
+    "wrong_changes": [],
+    "stayed_by_mistake": [],
+    "not_sure": [
+      {
+        "chapter": "回声",
+        "sentence": "“船长，你怎么知道？”林舟还是改不了口。",
+        "at": 1,
+        "change": "船长 → 老大",
+        "reason": "这是林舟当面叫秦海山，但句意全在“改不了口”：改成“老大”后这句就讲不通了，建议保留为旧称呼的口误",
+        "answer": "换"
+      }
+    ],
+    "stayed_and_not_sure_in_the_fixture": [
+      {
+        "chapter": "灯",
+        "sentence": "“我知道。”秦海山说，“船长这两个字，谁站在上面就是谁的。”",
+        "at": 12,
+        "change": "船长 → 老大",
+        "reason": "秦海山在谈船长这个职位传给谁，不是别人称呼他",
+        "answer": "拿不准"
+      }
+    ],
+    "right_keeps": 7
+  },
+  {
+    "id": "thing_with_unrelated_names",
+    "message": "把堂屋梁上那盏青铜灯改成铁皮灯，它在书里的各种叫法都要换：外号“绿脸儿”改成“黑脸儿”，叫它“旧灯”的地方改成“老灯”。",
+    "run_id": "01a2cc5b-c17b-72d2-9e59-eec8d87aef3e",
+    "status": "completed",
+    "milliseconds": 67732,
+    "usage": {
+      "requests": 5,
+      "input_tokens": 85112,
+      "output_tokens": 3489,
+      "largest_input": 21726
+    },
+    "tool_calls": [
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "read_chapter",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "search_manuscript",
+        "settled",
+        null
+      ],
+      [
+        "propose_replacement",
+        "settled",
+        null
+      ],
+      [
+        "finish",
+        "settled",
+        null
+      ]
+    ],
+    "results": [
+      "replacement"
+    ],
+    "answer": [],
+    "summary": "全书 7 处“青铜灯”改为“铁皮灯”，6 处外号“绿脸儿”改为“黑脸儿”；4 处指这盏灯的“旧灯”改为“老灯”。第一章结尾码头上的“旧灯”和第五章墙角六只碎玻璃废灯是别的灯，保留不改。另请注意：灯身上的“绿锈”（3 处）、“铜边”（2 处）和第七章“绿的铜”属于材质描写，改成铁皮灯、黑脸儿后已不合，但这次未动，需要的话我再统一改成铁锈一类的说法。",
+    "card": [
+      [
+        "青铜灯",
+        "铁皮灯",
+        "7"
+      ],
+      [
+        "绿脸儿",
+        "黑脸儿",
+        "6"
+      ],
+      [
+        "旧灯",
+        "老灯",
+        "4"
+      ]
+    ],
+    "known_answers": {
+      "换": 17,
+      "不换": 2,
+      "拿不准": 0
+    },
+    "pairs_not_known": [],
+    "right_changes": 17,
+    "wrong_changes": [],
+    "stayed_by_mistake": [],
+    "not_sure": [],
+    "stayed_and_not_sure_in_the_fixture": [],
+    "right_keeps": 2
+  }
+]
