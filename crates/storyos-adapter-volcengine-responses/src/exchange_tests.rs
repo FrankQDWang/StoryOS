@@ -220,6 +220,7 @@ pub(crate) fn create(route: RequestRoute, attempt: RequestAttempt) -> Destinatio
         tool_outputs: Vec::new(),
         run_step: storyos_core::AgentRunKind::Author.run_step_place(/*decision_position*/ 0),
         unexecuted_call_ids: Vec::new(),
+        changed_chapters: Vec::new(),
     })
 }
 

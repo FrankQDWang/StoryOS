@@ -2,14 +2,17 @@
 //! Joinable Blocks (ADR 0062, ADR 0071), with the fake of each profile.
 
 use serde_json::{Value, json};
-use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection, ProjectScope};
-use storyos_core::DeploymentDestination;
+use storyos_application::{
+    AgentRunDecisionInspect, AgentRunReadSelection, ApplyAuthorEditCommand, ProjectScope,
+};
+use storyos_core::{AuthorEditPrimitive, DeploymentDestination};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_propose_edit::{
     REVISE, opened, proposal_records, propose_edit_calls,
 };
-use crate::shared_tests::agent_run_propose_edit_revise::Fixture;
+use crate::shared_tests::agent_run_propose_edit_revise::{Fixture, SENTENCES};
+use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 
@@ -30,6 +33,8 @@ async fn locations(store: &PostgresProjectReader, scope: &ProjectScope, run_id: 
     json!(locations)
 }
 
+/// The author edits a Block that the call does not name during its request, and the call revises the
+/// candidate and joins the other Blocks as with no edit (ADR 0173).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_call_revises_the_candidate_or_grows_its_proposal() {
@@ -52,7 +57,9 @@ async fn a_call_revises_the_candidate_or_grows_its_proposal() {
         if joined {
             references.insert(0, fixture.chapter_text(1, 2));
         }
-        let run_id = &fixture.run(&store, &admin, 2, message, references).await;
+        let run_id = &fixture.admit(&store, 2, message, references).await;
+        let edit = fixture.chapter_edit(&store, 2, vec![prefix(&fixture, 0)]);
+        complete_during_edit(&store, &admin, &fixture, run_id, edit.await).await;
         let page = store
             .agent_trace_calls(&fixture.scope, run_id, /*after*/ None)
             .await
@@ -103,6 +110,28 @@ async fn a_call_revises_the_candidate_or_grows_its_proposal() {
     }
 }
 
+fn prefix(fixture: &Fixture, block: usize) -> AuthorEditPrimitive {
+    AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: fixture.block(block).to_owned(),
+        from: 0,
+        to: 0,
+        text: "Soon, ".to_owned(),
+    }
+}
+
+/// Completes the Run `run_id`, and the author makes `edit` during its first request.
+async fn complete_during_edit(
+    store: &PostgresProjectReader,
+    admin: &crate::statement_cache::Client,
+    fixture: &Fixture,
+    run_id: &str,
+    edit: ApplyAuthorEditCommand,
+) {
+    let action = AuthorAction::Edit(Box::new(edit));
+    let author = AuthorAt::new(store, Moment::DuringRequest(1), action);
+    (settle(store, admin, &fixture.scope, run_id, &author).await).unwrap();
+}
+
 /// The bundle policy, the count of the Revisions, and the texts of each Proposal of the Run.
 async fn texts(admin: &crate::statement_cache::Client, run_id: &str) -> Value {
     crate::shared_tests::json_row::json_of(
@@ -121,7 +150,8 @@ async fn texts(admin: &crate::statement_cache::Client, run_id: &str) -> Value {
 }
 
 /// A Block that does not continue the text of the referenced candidate opens in a Proposal of its
-/// own, and one call revises two candidates of one Proposal in one Revision (issue 2641).
+/// own, also when the author puts a new Block between them during the request (ADR 0173). One call
+/// revises two candidates of one Proposal in one Revision (issue 2641).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_block_that_cannot_join_opens_in_its_own_proposal_beside_the_revised_candidates() {
@@ -129,8 +159,10 @@ async fn a_block_that_cannot_join_opens_in_its_own_proposal_beside_the_revised_c
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let mut observed = Vec::new();
-    // A Block that is not joinable, and a joinable Block that leaves a gap.
-    for (lead, script) in [(0x430, "grow_unjoinable"), (0xda9, "grow_gap")] {
+    let grow = format!("{REVISE} SCRIPT:grow_proposal");
+    // A Block that is not joinable, and a joinable Block that leaves a gap. After the first one, the
+    // author puts a new Block between the joinable Blocks and the candidate.
+    for (lead, script) in [(0xda9, "grow_gap"), (0x430, "grow_unjoinable")] {
         let fixture = Fixture::new(&store, &admin, lead, tool_loop.clone()).await;
         let mut references = fixture.candidates(&admin).await;
         references.insert(0, fixture.chapter_text(1, 2));
@@ -141,11 +173,28 @@ async fn a_block_that_cannot_join_opens_in_its_own_proposal_beside_the_revised_c
             texts(&admin, &fixture.source_run).await,
             texts(&admin, &run_id).await,
         ));
+        if script == "grow_gap" {
+            continue;
+        }
+        let mut references = fixture.candidates(&admin).await;
+        references.insert(0, fixture.chapter_text(1, 2));
+        let run_id = fixture.admit(&store, 3, &grow, references).await;
+        let split = AuthorEditPrimitive::SplitBlock {
+            manuscript_block_id: fixture.block(2).to_owned(),
+            offset: SENTENCES[2].len() as u32,
+            new_manuscript_block_id: uuid::Uuid::now_v7().to_string(),
+        };
+        let edit = fixture.chapter_edit(&store, 2, vec![split]).await;
+        complete_during_edit(&store, &admin, &fixture, &run_id, edit).await;
+        observed.push((
+            "a new Block between",
+            texts(&admin, &fixture.source_run).await,
+            texts(&admin, &run_id).await,
+        ));
     }
     let grown = Fixture::new(&store, &admin, 0x438, tool_loop).await;
     let mut references = grown.candidates(&admin).await;
     references.insert(0, grown.chapter_text(1, 2));
-    let grow = format!("{REVISE} SCRIPT:grow_proposal");
     grown.run(&store, &admin, 2, &grow, references).await;
     let message = format!("{REVISE} SCRIPT:propose_two_candidates");
     let references = grown.candidates(&admin).await[1..].to_vec();
@@ -163,14 +212,19 @@ async fn a_block_that_cannot_join_opens_in_its_own_proposal_beside_the_revised_c
         observed,
         vec![
             (
+                "grow_gap",
+                json!([["none", 2, [candidate]]]),
+                json!([["none", 1, [joined("Wind rose.")]]])
+            ),
+            (
                 "grow_unjoinable",
                 json!([["none", 2, [candidate]]]),
                 json!([["none", 1, [joined("Rain fell.")]]])
             ),
             (
-                "grow_gap",
-                json!([["none", 2, [candidate]]]),
-                json!([["none", 1, [joined("Wind rose.")]]])
+                "a new Block between",
+                json!([["none", 3, [again(&candidate)]]]),
+                json!([["none", 1, [joined("Night came."), joined("Wind rose.")]]])
             ),
             (
                 "two_candidates",

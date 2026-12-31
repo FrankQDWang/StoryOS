@@ -20,7 +20,7 @@ const FREE: ProposalChange<'_> = ProposalChange::Joined(OpenBlockProposalResult:
 #[test]
 fn each_change_of_a_proposal_gets_its_own_reason_and_a_growth_is_one_group() {
     let moved = ProposalChange::Joined(OpenBlockProposalResult::Conflicted {
-        reason: OpenBlockProposalConflict::ChangedHead,
+        reason: OpenBlockProposalConflict::ChangedBlock,
     });
     let held = ProposalChange::Joined(OpenBlockProposalResult::Conflicted {
         reason: OpenBlockProposalConflict::ConflictingReservation,

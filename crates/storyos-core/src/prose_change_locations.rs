@@ -31,7 +31,7 @@ pub struct DeclaredLocation {
     pub block_id: String,
     pub base_revision_id: String,
     pub kind: DeclaredTargetKind,
-    /// The text of the block at its base. `None` for the block of an open suggestion.
+    /// The text of the block that the Run read last (ADR 0173). `None` for the block of an open suggestion.
     pub block_text: Option<String>,
 }
 

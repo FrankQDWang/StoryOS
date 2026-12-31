@@ -22,6 +22,7 @@ fn continuation() -> RequestInputFacts {
         unexecuted_calls: 0,
         context_full_input_only: Vec::new(),
         earlier_turns: false,
+        changed_chapters: false,
         probe: false,
     }
 }
@@ -203,6 +204,42 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 context_items: vec![0, 1, 2],
                 ..value(vec![CURRENT])
             },
+        ),
+        // The sentence of the changed Chapters comes last, and it does not send the current input again.
+        (
+            "changed Chapters with a reference",
+            RequestInputFacts {
+                output_origins: vec![PriorResponse],
+                changed_chapters: true,
+                ..continuation()
+            },
+            value(vec![Item::CallOutput(0), Item::ChangedChapters]),
+        ),
+        (
+            "changed Chapters after a response with no function call",
+            RequestInputFacts {
+                prior_response: PriorResponseCalls::NoFunctionCall,
+                changed_chapters: true,
+                ..continuation()
+            },
+            value(vec![
+                Item::HostSentence(NO_FUNCTION_CALL_INPUT),
+                Item::ChangedChapters,
+            ]),
+        ),
+        (
+            "changed Chapters in a full input",
+            RequestInputFacts {
+                output_origins: vec![EarlierStep],
+                changed_chapters: true,
+                ..full_input()
+            },
+            value(vec![
+                CURRENT,
+                Item::FunctionCall(0),
+                Item::CallOutput(0),
+                Item::ChangedChapters,
+            ]),
         ),
         (
             "no earlier turns and no Context item",

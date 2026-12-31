@@ -26,7 +26,7 @@ pub(super) async fn later_record(
         crate::agent_run_prior_response::PriorKey::Attempt(&staged.prior_model_attempt_id),
     )
     .await?;
-    let results = crate::agent_run_tool_result::RunToolResults::load(client, claim).await?;
+    let results = crate::run_tool_results::RunToolResults::load(client, claim).await?;
     let mut later = later_request_record(
         decision,
         &staged.compaction_id,

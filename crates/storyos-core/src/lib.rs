@@ -336,7 +336,7 @@ pub use model_registration::{
 };
 pub use open_block_proposal::{
     OpenBlockProposal, OpenBlockProposalConflict, OpenBlockProposalRefusal,
-    OpenBlockProposalResult, open_block_proposal,
+    OpenBlockProposalResult, edit_candidate, open_block_proposal,
 };
 pub use passage_cut::{
     PASSAGE_CHARACTER_LIMIT, PASSAGE_CUT_REVISION, Passage, PassageBlock, cut_passages,
@@ -897,10 +897,15 @@ pub use prose_change_locations::{
 mod open_candidate;
 pub use open_candidate::{OpenCandidate, open_suggestion_mark};
 mod request_targets;
-pub use request_targets::{listed_target, with_current_chapter};
+pub use request_targets::{follow_heads, listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
     GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
+};
+mod read_text;
+pub use read_text::{
+    NumberedHead, changed_chapters, changed_chapters_sentence, compared_revisions, latest_reads,
+    read_texts,
 };
 mod proposal_changes;
 pub use proposal_changes::{
