@@ -5,8 +5,10 @@
 .text-blocks :where(p, ul, ol, blockquote) { margin: 0; }
 .text-blocks > * + *, .text-blocks blockquote > * + * { margin-top: 0.6em; }
 .text-blocks ul, .text-blocks ol { padding-left: 1.4em; }
-/* The steps of a Run are a list too, and the points of a list in a list are hollow. */
+/* The steps of a Run are a list too, and a Work Note in it has the points of an answer. */
 .text-blocks > ul { list-style-type: disc; }
+.text-blocks :is(ul, ol) ul { list-style-type: circle; }
+.text-blocks :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
 .text-blocks li + li { margin-top: .45em; }
 .text-blocks blockquote {
   padding-left: 0.8em; border-left: 3px solid var(--line-strong); color: var(--muted);
