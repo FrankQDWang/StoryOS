@@ -205,17 +205,23 @@ class WayAroundTests(unittest.TestCase):
         standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
                    "| Text | `--ink` | `{ink}` | Titles |\n| Shadow | `--shadow-low` | `{shadow}` | Composer |\n\n" \
                    "## Common parts\n"
-        two = {"ink": "light-dark(#fff, #000)", "shadow": "0 1px 2px light-dark(rgba(0, 0, 0, .1), rgba(0, 0, 0, .2))"}
+        two = {"ink": "light-dark(#fff, #000)",
+               "shadow": "0 1px 2px light-dark(rgba(0, 0, 0, .1), rgba(0, 0, 0, .2)), inset 0 1px light-dark(#fff, #000)"}
         for name, value in (("ink", "#23221e"), ("ink", "white"), ("ink", "light-dark(#23221e)"),
-                            ("ink", "light-dark(#23221e, )"), ("shadow", "0 1px 2px rgba(0, 0, 0, .1)"),
-                            ("shadow", f"{two['shadow']}, 0 0 0 1px #0002")):
+                            ("ink", "light-dark(#23221e, )"), ("ink", "var(--muted)"),
+                            ("ink", "light-dark(var(--muted), #000)"), ("ink", "light-dark(#fff, #000) #000"),
+                            ("ink", "light-dark(#fff, #000), light-dark(#fff, #000)"),
+                            ("shadow", "0 1px 2px rgba(0, 0, 0, .1)"), ("shadow", "0 1px 2px var(--ink)"),
+                            ("shadow", f"{two['shadow']}, 0 0 0 1px #0002"), ("shadow", f"0 1px 2px, {two['shadow']}"),
+                            ("shadow", f"{two['shadow']} light-dark(#fff, #000)")):
             with self.subTest(value=value):
                 now = {**two, name: value}
                 failures = guard.check_base(f":root {{ --ink: {now['ink']}; --shadow-low: {now['shadow']}; }}\n",
                                             standard.format(**now))
                 variable = {"ink": "--ink", "shadow": "--shadow-low"}[name]
                 self.assertEqual([failure.split(". ")[0] for failure in failures],
-                                 [f"apps/web/src/ui-base.css:1: `{variable}: {value}` has a colour with only one value"])
+                                 [f"apps/web/src/ui-base.css:1: `{variable}: {value}` does not have two values for each "
+                                  "colour"])
                 self.assertRegex(failures[0], REMEDY)
         self.assertEqual(guard.check_base(f":root {{ --ink: {two['ink']}; --shadow-low: {two['shadow']}; }}\n",
                                           standard.format(**two)), [])
@@ -223,9 +229,12 @@ class WayAroundTests(unittest.TestCase):
     def test_another_file_that_asks_which_colours_show_fails(self):
         for name, text in (("area.css", "@media (prefers-color-scheme: dark) { .row { margin: 0; } }\n"),
                            ("area.css", ".row { color-scheme: dark; }\n"),
-                           ("part.ts", 'const dark = matchMedia("(prefers-color-scheme: dark)").matches;\n')):
+                           ("part.ts", 'const dark = matchMedia("(prefers-color-scheme: dark)").matches;\n'),
+                           ("index.html", '<meta name="color-scheme" content="light dark">\n')):
             with self.subTest(text=text):
                 self.assertEqual(found({name: text}), [f"{name}:1: `color-scheme` is only for ui-base.css"])
+        self.assertEqual(found({"area.css": 'html[data-colours="dark"] .row { margin: 0; }\n'}),
+                         ["area.css:1: `data-colours` is only for ui-base.css"])
         self.assertEqual(css("color: light-dark(var(--ink), var(--muted))"),
                          [raw("color: light-dark(var(--ink), var(--muted))", "colour")])
         self.assertEqual(found({"ui-base.css": "html { color-scheme: light dark; }\n",

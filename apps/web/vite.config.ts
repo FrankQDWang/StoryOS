@@ -6,11 +6,8 @@ import { defineConfig, type Plugin, type UserConfig } from "vite";
 const webRoot = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(webRoot, "../..");
 
-/**
- * The script of colours.ts blocks the first frame of the page (index.html). Vite takes each module script out of the
- * page and loads one bundle, which is too late, so the build gives colours.ts its own file and puts its script back. It
- * is the first script, because module scripts run in their order and the bundle needs more time to load.
- */
+// Vite puts each module script of a page into one bundle, which is too late for the first frame. So colours.ts has a file
+// of its own, and its script is the first one, because module scripts run in their order.
 const coloursBeforeTheFirstFrame: Plugin = {
   name: "storyos-colours",
   transformIndexHtml: {

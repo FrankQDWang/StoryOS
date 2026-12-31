@@ -8,16 +8,18 @@ export type Colours = "system" | "light" | "dark";
 const KEY = "colours";
 const watchers = new Set<() => void>();
 
+/** A value that is no choice, and no value, are the colours of the system. */
+const choiceOf = (value: string | null | undefined): Colours => value === "light" || value === "dark" ? value : "system";
+
 /** The choice of this page. Its one place is the attribute of the root element that ui-base.css reads. */
 export function chosenColours(): Colours {
-  const { colours } = document.documentElement.dataset;
-  return colours === "light" || colours === "dark" ? colours : "system";
+  return choiceOf(document.documentElement.dataset.colours);
 }
 
-/** Shows the colours of `value`. A value that is no choice, and no value, are the colours of the system. */
 function show(value: string | null): void {
-  if (value === "light" || value === "dark") document.documentElement.dataset.colours = value;
-  else delete document.documentElement.dataset.colours;
+  const colours = choiceOf(value);
+  if (colours === "system") delete document.documentElement.dataset.colours;
+  else document.documentElement.dataset.colours = colours;
   for (const watcher of watchers) watcher();
 }
 

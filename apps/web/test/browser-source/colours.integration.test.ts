@@ -1,13 +1,15 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { AppearanceSection } from "../../src/appearance-section.tsx";
 import { chooseColours } from "../../src/colours.ts";
 import { updateSystemColours } from "../support/browser-command-client.ts";
+import { shownColours as shown } from "../support/shown-colours.ts";
 
 // The section 外观 and the colours of the page (docs/design/ui-standards.md, "Settings card"). A test tells which of the
-// two sets shows, and it reads no colour value. production-build.test.ts tests the first frame.
+// two sets shows, and it reads no colour value. first-frame.integration.test.ts of the exact dist tests the first frame.
 
 /** A document gets the values of the page. */
 async function addBaseStyles(to: Document) {
@@ -15,16 +17,6 @@ async function addBaseStyles(to: Document) {
   const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
   to.head.append(styles);
   await loaded;
-}
-
-/** The set of the colours that a page shows now. */
-function shown(page: Document = document): "light" | "dark" {
-  const probe = page.createElement("i");
-  probe.style.color = "light-dark(white, black)";
-  page.body.append(probe);
-  const { color } = getComputedStyle(probe);
-  probe.remove();
-  return color === "rgb(0, 0, 0)" ? "dark" : "light";
 }
 
 /** Loads a page in another tab of this browser (an iframe), with its own colours.ts. */
@@ -44,8 +36,8 @@ async function openTab({ refusesStorage = false } = {}) {
   return tab;
 }
 
-const choice = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[data-colours-choice]")]
-  .find((button) => button.textContent === label)!;
+const choice = (label: string) => page.getByRole("group", { name: "颜色", exact: true })
+  .getByRole("button", { name: label, exact: true }).element() as HTMLButtonElement;
 const pressed = () => [...document.querySelectorAll('[data-colours-choice][aria-pressed="true"]')]
   .map((button) => button.textContent);
 

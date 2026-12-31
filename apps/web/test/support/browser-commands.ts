@@ -47,6 +47,7 @@ import { verifyProductionStage7Journey } from "./production-stage7-journey-comma
 import { verifyProductionAuthorVoiceJourney } from "./production-author-voice-journey-command.ts";
 import { verifyProductionStage11Journey } from "./production-stage11-journey-command.ts";
 import { verifyProductionHistoryRequests } from "./production-history-requests-command.ts";
+import { verifyProductionFirstFrame } from "./production-first-frame-command.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 
 const CLIENT_SESSION_COOKIE = "storyos_session";
@@ -268,6 +269,8 @@ export const storyOSBrowserCommands = {
         await verifyProductionStage11Journey(context.context);
       } else if (request.scenario === "history_requests") {
         await verifyProductionHistoryRequests(context.context);
+      } else if (request.scenario === "first_frame") {
+        await verifyProductionFirstFrame(context.context);
       } else if (request.scenario === "effort_journey") {
         await verifyProductionEffortJourney(context.context);
       } else if (request.scenario === "chapter_switch_load" || request.scenario === "chapter_switch_load_outcome") {

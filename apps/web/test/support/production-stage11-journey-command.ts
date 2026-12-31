@@ -180,7 +180,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await restored(firstRun.runId, [ADVICE]);
     await assertNoIntent(page);
 
-    // 2. The navigation has its four items. The list of the section "人物" has the name, a part of the name keeps it,
+    // 2. The navigation has its five items. The list of the section "人物" has the name, a part of the name keeps it,
     // and other characters give no name.
     await openSection("characters");
     await expect(page.locator("[data-settings-item]")).toHaveText(["项目指令", "记忆", "人物", "正文", "外观"]);
