@@ -2224,7 +2224,7 @@ const newProjectCall = (title: string, cryptoImpl: Crypto): CreateCall => ({
     prospective_project_id: uuidV7(cryptoImpl),
     create_project_input: {
       title,
-      first_chapter: { volume_title: "第一卷", chapter_title: "第一章" },
+      first_chapter: { volume_title: "第一卷", chapter_title: "第1章" },
       client_contract_revision:
         RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION,

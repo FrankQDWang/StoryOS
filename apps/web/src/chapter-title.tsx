@@ -1,5 +1,6 @@
 import { type MouseEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
+import { isOnlyNumber } from "./chapter-number.ts";
 import { useItemRename } from "./item-rename.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
 import { sentenceOf, type TreeItemActs } from "./tree-item-acts.ts";
@@ -22,13 +23,13 @@ export interface ChapterTitles {
   openField: RefObject<OpenTitleField | undefined>;
 }
 
-/** The character of the title at a click, or its end for a click of the keyboard. */
-function caretOf({ detail, clientX, clientY, currentTarget }: MouseEvent<HTMLElement>): number {
+/** The character of the title at a click, or undefined for a click of the keyboard and for one after the title. */
+function caretOf({ detail, clientX, clientY, currentTarget }: MouseEvent<HTMLElement>): number | undefined {
   const text = currentTarget.firstChild;
   const at = detail === 0 ? null : document.caretPositionFromPoint?.(clientX, clientY)
     ?? document.caretRangeFromPoint?.(clientX, clientY);
   const [node, offset] = at == null ? [] : "offsetNode" in at ? [at.offsetNode, at.offset] : [at.startContainer, at.startOffset];
-  return node === text && offset !== undefined ? offset : currentTarget.textContent.length;
+  return node === text ? offset : undefined;
 }
 
 /**
@@ -50,6 +51,8 @@ export function ChapterTitle({ chapterId, title, acts, focusText, openField }: C
   const rename = useItemRename({ item: "chapter", target: chapterId, title, acts, focusText,
     above: { ref, typed: given?.typed, onTyped: setTyped } });
   const { editing, failure } = rename;
+  /** A title that is only a number shows the place for a name after it. */
+  const nameless = isOnlyNumber(title);
   const latest = useRef(rename);
   latest.current = rename;
   useLayoutEffect(() => {
@@ -85,9 +88,11 @@ export function ChapterTitle({ chapterId, title, acts, focusText, openField }: C
       : <button type="button" aria-description="重命名" onClick={(event) => {
         if (acts.changes.refuses()) return;
         const at = caretOf(event);
-        caret.current = [at, at];
-        rename.begin();
-      }}>{title}</button>}</h2>
+        const typed = nameless && at === undefined ? `${title} ` : undefined;
+        const caretAt = at ?? (typed ?? title).length;
+        caret.current = [caretAt, caretAt];
+        rename.begin(typed);
+      }}>{title}{nameless ? <span className="chapter-name-place" aria-hidden="true"> 章节名</span> : null}</button>}</h2>
     {rename.form}
   </div>;
 }
