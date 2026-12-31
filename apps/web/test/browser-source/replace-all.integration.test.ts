@@ -271,7 +271,8 @@ it("waits for the open of the next Chapter after a delete of the open one, and k
   await click(`[data-chapter-menu="${CHAPTER}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
-  await expect.poll(() => [workspace.shown().title, server.isHeld(DELETE), all()?.disabled]).toEqual(["Chapter B", true, true]);
+  await expect.poll(() => [workspace.shown().title, server.isHeld(DELETE), all()?.disabled, status()])
+    .toEqual(["Chapter B", true, true, "1 章，2 处"]);
   server.release(DELETE);
   await workspace.opened("Chapter B");
   await rests(workspace);

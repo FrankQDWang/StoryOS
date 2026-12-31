@@ -102,12 +102,14 @@ export interface ManuscriptSearch {
  * then the search. When the author comes back to the matches (the focus in the field, the pointer over the box or the
  * drawer, or the open of the drawer) after a save, the search reads them again one time.
  */
-export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, saved, onSelectMatch, onChapterPointer,
+export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, isDeleted = () => false, currentChapterId, saved, onSelectMatch, onChapterPointer,
   replace, timers }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   chapterTitles: ReadonlyMap<string, string>;
+  /** The author deleted the Chapter, so its matches leave the list before the next read. */
+  isDeleted?: (chapterId: string) => boolean;
   currentChapterId: string | undefined;
   /** The Server revision of each part of the manuscript that the page knows now, by its name. A new one is a save. */
   saved: Readonly<Record<string, string | undefined>>;
@@ -230,7 +232,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     }, () => { if (mine === latest.current) stale.current = true; });
   };
   const answered = open && outcome?.kind === "ready" ? outcome : undefined;
-  const replacing = useReplaceAll({ replace, items: answered?.page.items ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
+  const replacing = useReplaceAll({ replace,
+    items: answered?.page.items.filter((item) => !isDeleted(item.chapter_id)) ?? NO_MATCHES, complete: answered?.page.completeness !== "truncated",
     query: answered?.query, current: answered !== undefined && answered.query === text.trim(), readAgain, searchField: input,
     onPress: () => { setDrawerOpen(false); } });
   // The matches in the order of the list: the group of the open Chapter first, then the order of the answer.

@@ -436,6 +436,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
     chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
       [chapter.chapter_id, chapter.title]))),
+    isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
     currentChapterId: seenChapterId, saved: { tree: tree?.tree_revision,
       ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, text: String(textChanges) }, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
