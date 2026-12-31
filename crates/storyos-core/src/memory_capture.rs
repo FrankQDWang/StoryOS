@@ -180,6 +180,7 @@ pub fn assemble_memory_capture_context(
             skill_requirements: None,
             skill_catalog: None,
             memory_revision: None,
+            changed_chapters: Vec::new(),
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.clone(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

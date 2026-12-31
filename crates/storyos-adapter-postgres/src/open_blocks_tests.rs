@@ -90,17 +90,19 @@ async fn a_block_of_a_chapter_that_the_run_did_not_get_is_refused_with_unread_bl
 }
 
 /// Criterion 2: the text of a Block of Fog is the one that the Run last got. When the author changes
-/// the Block after the read, the call gives `changed_head`. When the Run reads Fog again after the
-/// change, the call opens on the Head.
+/// the Block after the read, the call gives `changed_head`, also when the Run then reads only the other
+/// Block. When the Run reads Fog again after the change, the call opens on the Head.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_changed_head() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut results = Vec::new();
-    for (lead, suffix, prefix, reads) in
-        [("d78", 0xd790, "d7b", "2"), ("d7c", 0xd7d0, "d7e", "2;2")]
-    {
+    for (lead, suffix, prefix, reads) in [
+        ("d78", 0xd790, "d7b", "2"),
+        ("a51", 0xa520, "a53", "2;2:2-2"),
+        ("d7c", 0xd7d0, "d7e", "2;2"),
+    ] {
         let fixture = Fixture::new(&store, &admin, lead, suffix).await;
         let fog = fixture.blocks(&admin, &fixture.fog).await;
         let message = format!(
@@ -152,20 +154,14 @@ async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_cha
     }
 
     let changed = "it names a paragraph whose text changed after this Run read it";
-    assert_eq!(
-        (
-            results[0].0.clone(),
-            results[0].1.clone(),
-            results[1].0.clone(),
-            results[1].1.clone()
-        ),
-        (
-            vec![refused(1, "changed_head", changed)],
-            vec![],
-            vec![opened(2)],
-            vec![results[1].2.clone()]
-        )
-    );
+    let expected = [
+        (vec![refused(1, "changed_head", changed)], vec![]),
+        (vec![refused(2, "changed_head", changed)], vec![]),
+        (vec![opened(2)], vec![results[2].2.clone()]),
+    ];
+    for ((calls, operations, _), expected) in results.into_iter().zip(expected) {
+        assert_eq!((calls, operations), expected);
+    }
 }
 
 /// Criterion 4: a Block that a suggestion of another Run took after the request read it gives

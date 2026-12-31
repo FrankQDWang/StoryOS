@@ -20,6 +20,7 @@ impl CreateRequest {
                 .map(|item| item.full_input_only)
                 .collect(),
             earlier_turns: self.earlier_turns.is_some(),
+            changed_chapters: !self.changed_chapters.is_empty(),
             probe: matches!(self.purpose, CreatePurpose::ToolQualification(_)),
         })
     }

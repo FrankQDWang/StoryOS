@@ -404,17 +404,17 @@ fn the_result_of_search_manuscript_has_the_manuscript_search_class() {
     );
 }
 
-fn shown(title: &str) -> ShownChapter {
+fn shown(title: &str, blocks: &[&str]) -> ShownChapter {
     ShownChapter {
         chapter_id: format!("chapter-{title}"),
         revision_id: format!("revision-{title}"),
         open_candidates: None,
-        read_blocks: None,
+        read_blocks: Some(blocks.iter().map(|block| (*block).to_owned()).collect()),
     }
 }
 
 /// ADR 0117: the result names, once each and in result order, the Chapters of the Blocks that
-/// it shows. A Chapter whose Blocks the item limit cuts off is not in the list.
+/// it shows, with these Blocks. A Chapter whose Blocks the item limit cuts off is not in the list.
 #[test]
 fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
     let chapters = [
@@ -442,9 +442,12 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
             shown_by(&chapters, "Wei", None),
         ),
         (
-            vec![shown("Harbor"), shown("Fog")],
-            vec![shown("Harbor")],
-            vec![shown("Fog")],
+            vec![
+                shown("Harbor", &["Harbor-1", "Harbor-2"]),
+                shown("Fog", &["Fog-1"])
+            ],
+            vec![shown("Harbor", &["Harbor-1"])],
+            vec![shown("Fog", &["Fog-1"])],
             vec![]
         )
     );

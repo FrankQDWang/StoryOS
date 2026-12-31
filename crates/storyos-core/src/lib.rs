@@ -903,6 +903,10 @@ mod open_set;
 pub use open_set::{
     GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
 };
+mod read_text;
+pub use read_text::{
+    NumberedHead, changed_chapters, changed_chapters_sentence, compared_revisions, read_texts,
+};
 mod proposal_changes;
 pub use proposal_changes::{
     ProposalChange, ReplacedState, SuggestionState, growing_proposal, proposal_change_refusals,

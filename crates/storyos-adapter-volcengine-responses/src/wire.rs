@@ -571,6 +571,9 @@ pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
             RequestInputItem::UnexecutedCallOutput(position) => {
                 output(&request.unexecuted_call_ids[position], &unexecuted_output)
             }
+            RequestInputItem::ChangedChapters => message(storyos_core::changed_chapters_sentence(
+                &request.changed_chapters,
+            )),
         })
         .collect()
 }

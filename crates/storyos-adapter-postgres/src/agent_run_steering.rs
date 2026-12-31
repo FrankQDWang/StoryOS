@@ -291,6 +291,7 @@ pub(crate) async fn advance(
             memory_revision: requirement.memory_revision,
             selection_references: input.references.as_deref(),
             tool_results: (!candidates.is_empty()).then_some(candidates.as_slice()),
+            shown_chapters: &results.shown_chapters(),
             run_facts: RunFacts::Stored,
         },
         &assistance.processing_destination_identity,

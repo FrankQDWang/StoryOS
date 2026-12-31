@@ -341,7 +341,8 @@ fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
 }
 
 /// ADR 0117: the result names, once each and in rank order, the Chapters of the passages that it
-/// shows, with their revisions. A passage that the item limit cuts off adds no Chapter.
+/// shows, with their revisions and these Blocks. A passage that the item limit cuts off adds no
+/// Chapter.
 #[test]
 fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
     let fills = "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap());
@@ -350,11 +351,11 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
         chapter("二", &["林雪。"]),
         chapter("三", &[&fills]),
     ];
-    let shown = |title: &str| ShownChapter {
+    let shown = |title: &str, blocks: &[&str]| ShownChapter {
         chapter_id: format!("chapter-{title}"),
         revision_id: format!("revision-{title}"),
         open_candidates: None,
-        read_blocks: None,
+        read_blocks: Some(blocks.iter().map(|block| (*block).to_owned()).collect()),
     };
     let result = |ranked: &[PassagePlace]| {
         admit_passage_ranking(&chapters, ranked, &terms(&[]), None, "call-1").shown_chapters
@@ -366,6 +367,10 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
             result(&[place(2, 0), place(1, 0)]),
             result(&[]),
         ),
-        (vec![shown("二"), shown("一")], vec![shown("三")], vec![])
+        (
+            vec![shown("二", &["b1"]), shown("一", &["b2", "b1"])],
+            vec![shown("三", &["b1"])],
+            vec![]
+        )
     );
 }

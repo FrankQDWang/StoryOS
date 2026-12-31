@@ -2,10 +2,18 @@
 //! each Block of the last Chapter Revision that the Run got of each Chapter. The Run got a Chapter
 //! Revision from the Working text of a request or from the result of a manuscript Host Tool.
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{DeclaredLocation, GotChapterBlocks, GotChapters, OpenCandidate, ShownChapter};
+use std::collections::BTreeSet;
+
+use storyos_application::{
+    ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError, ProjectScope,
+};
+use storyos_core::{
+    CurrentPassageAssemblyRecord, DeclaredLocation, GotChapterBlocks, GotChapters, NumberedHead,
+    OpenCandidate, ShownChapter,
+};
 
 use crate::agent_run_work::complete_unavailable;
+use crate::listed_chapters::WorkingChapters;
 
 /// Keeps on the Model Attempt of the call `tool_call_id` the Chapters that its result `shown`
 /// shows, with their revisions. The record is a fact of the call, and it does not depend on the
@@ -64,9 +72,56 @@ pub(crate) async fn open_set(
             candidates: got.open_candidates,
         });
     }
-    let (chapters, revisions): (Vec<&str>, Vec<&str>) = (got.revisions.iter())
-        .map(|(chapter, revision)| (chapter.as_str(), revision.as_str()))
-        .unzip();
+    let read: BTreeSet<(&str, &str)> = (got.shown.iter())
+        .map(|shown| (shown.chapter_id.as_str(), shown.revision_id.as_str()))
+        .collect();
+    let texts = (revision_blocks(client, &claim.project_scope, &read).await)
+        .map_err(complete_unavailable)?;
+    let blocks = storyos_core::read_texts(&got.revisions, &got.shown, &texts);
+    Ok(OpenSet {
+        locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),
+        candidates: got.open_candidates,
+    })
+}
+
+/// The numbers of the Chapters whose text the results `shown` of the Run show and that is not the
+/// text now (`storyos_core::changed_chapters`). The open Chapter and each Chapter of the Working text
+/// of `record` are not in it. An unchanged manuscript costs no read.
+pub(crate) async fn changed_chapters(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    working: &WorkingChapters,
+    record: &CurrentPassageAssemblyRecord,
+    shown: &[ShownChapter],
+) -> Result<Vec<usize>, CreateAgentRunError> {
+    let sent = storyos_core::request_chapters(record);
+    let open = record.operation_requirement.chapter_id.as_ref();
+    let heads: Vec<NumberedHead> = (working.chapters.iter().enumerate())
+        .map(|(index, chapter)| NumberedHead {
+            number: index + 1,
+            chapter_id: chapter.entry.chapter_id.clone(),
+            revision_id: chapter.head_revision_id.clone(),
+        })
+        .filter(|head| Some(&head.chapter_id) != open)
+        .filter(|head| sent.iter().all(|sent| sent.chapter_id != head.chapter_id))
+        .collect();
+    let compared = storyos_core::compared_revisions(shown, &heads);
+    if compared.is_empty() {
+        return Ok(Vec::new());
+    }
+    let texts = (revision_blocks(client, scope, &compared).await)
+        .map_err(crate::create_agent_run::agent_run_database_error)?;
+    Ok(storyos_core::changed_chapters(shown, &heads, &texts))
+}
+
+/// The Blocks of each Chapter Revision of `revisions`, in the order of the Chapters. A Revision with
+/// no member row is not in the result.
+async fn revision_blocks(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    revisions: &BTreeSet<(&str, &str)>,
+) -> Result<Vec<GotChapterBlocks>, tokio_postgres::Error> {
+    let (chapters, revisions): (Vec<&str>, Vec<&str>) = revisions.iter().copied().unzip();
     let rows = client
         .query(
             "SELECT revision.manuscript_object_id::text, revision.revision_id::text,
@@ -91,32 +146,26 @@ pub(crate) async fn open_set(
                 AND membership.block_ids IS NOT NULL
               ORDER BY revision.manuscript_object_id",
             &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
                 &chapters,
                 &revisions,
             ],
         )
-        .await
-        .map_err(complete_unavailable)?;
-    let blocks: Vec<GotChapterBlocks> = (rows.iter())
-        .map(|row| {
-            let ids: Vec<String> = row.get(/*idx*/ 2);
-            let stored: String = row.get(/*idx*/ 3);
-            let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
-            GotChapterBlocks {
-                chapter_id: row.get(/*idx*/ 0),
-                revision_id: row.get(/*idx*/ 1),
-                blocks: (blocks.into_iter())
-                    .map(|block| (block.manuscript_block_id, block.text))
-                    .collect(),
-            }
-        })
-        .collect();
-    Ok(OpenSet {
-        locations: storyos_core::open_set(&request, &blocks, &got.open_candidates),
-        candidates: got.open_candidates,
-    })
+        .await?;
+    let blocks = rows.iter().map(|row| {
+        let ids: Vec<String> = row.get(/*idx*/ 2);
+        let stored: String = row.get(/*idx*/ 3);
+        let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
+        GotChapterBlocks {
+            chapter_id: row.get(/*idx*/ 0),
+            revision_id: row.get(/*idx*/ 1),
+            blocks: (blocks.into_iter())
+                .map(|block| (block.manuscript_block_id, block.text))
+                .collect(),
+        }
+    });
+    Ok(blocks.collect())
 }
 
 /// The stored facts of the Run that gave the model Chapter text before the response of its active
@@ -191,3 +240,7 @@ async fn got_facts(
 #[cfg(test)]
 #[path = "open_blocks_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "changed_chapters_tests.rs"]
+mod changed_chapters_tests;

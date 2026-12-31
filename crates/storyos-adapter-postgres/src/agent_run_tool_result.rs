@@ -41,6 +41,8 @@ struct StoredToolCall {
     skill: Option<storyos_core::SkillPackageReference>,
     /// The path that a `read_skill_resource` call names.
     resource_path: Option<String>,
+    /// The Chapters that the result shows (ADR 0117).
+    shown_chapters: Vec<storyos_core::ShownChapter>,
 }
 
 /// Opens the continuation RunStep after the last ToolCall of the active Decision resolved: binds
@@ -190,6 +192,7 @@ pub(crate) async fn open_next_step(
             memory_revision: requirement.memory_revision,
             selection_references: references.as_deref(),
             tool_results: Some(&candidates),
+            shown_chapters: &results.shown_chapters(),
             run_facts: RunFacts::Stored,
         },
         &requirement.destination_identity,
@@ -232,6 +235,13 @@ impl RunToolResults {
         claim: &ClaimedAgentRun,
     ) -> Result<Self, CompleteAgentRunError> {
         stored_tool_calls(client, claim).await.map(Self)
+    }
+
+    /// The Chapters that the results of the Run show, oldest first.
+    pub(crate) fn shown_chapters(&self) -> Vec<storyos_core::ShownChapter> {
+        (self.0.iter())
+            .flat_map(|call| call.shown_chapters.iter().cloned())
+            .collect()
     }
 
     /// One `tool_result` Context Candidate for each ToolCall of a decision request. The Core
@@ -320,8 +330,12 @@ async fn stored_tool_calls(
                                AND record.install_state = 'installed'
                                AND record.stub_tool_call_ids ? call.tool_call_id::text),
                     entry.skill_name, entry.package_digest,
-                    CASE WHEN call.tool_spec_revision = $5 THEN call.arguments ->> 'path' END
+                    CASE WHEN call.tool_spec_revision = $5 THEN call.arguments ->> 'path' END,
+                    (attempt.payload -> 'shown_chapters' -> (call.tool_call_id::text))::text
                FROM storyos.tool_calls AS call
+               LEFT JOIN storyos.model_attempts AS attempt
+                 ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
+                    (call.owner_user_id, call.project_id, call.model_attempt_id)
                -- The pinned catalog entry of the Skill that a `load_skill` or a
                -- `read_skill_resource` call names.
                LEFT JOIN storyos.agent_run_skill_catalog_entries AS entry
@@ -373,6 +387,9 @@ async fn stored_tool_calls(
                     }
                 }),
                 resource_path: row.get(/*idx*/ 15),
+                shown_chapters: (row.get::<_, Option<&str>>(/*idx*/ 16))
+                    .map_or(Ok(Vec::new()), serde_json::from_str)
+                    .map_err(complete_unavailable)?,
             })
         })
         .collect()

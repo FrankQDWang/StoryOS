@@ -124,8 +124,8 @@ pub struct ReadableChapter {
     pub blocks: Vec<ReadableBlock>,
 }
 
-/// A Chapter and the Chapter Revision whose Block text one manuscript tool result shows. The
-/// Host takes the base of a change of that Chapter from the last one that the Run got (ADR 0117).
+/// A Chapter and the Chapter Revision whose Block text one manuscript tool result shows. The Host
+/// compares the last text that the Run read of a Block with the text now (ADR 0173).
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ShownChapter {
     pub chapter_id: String,
@@ -133,7 +133,7 @@ pub struct ShownChapter {
     /// The open suggestions that the text shows. `None`: the text does not tell them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_candidates: Option<Vec<OpenCandidate>>,
-    /// The Blocks whose suggestions the text tells. `None`: each Block of the Chapter.
+    /// The Blocks that the text shows. `None`: each Block of the Chapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_blocks: Option<Vec<String>>,
 }
@@ -148,20 +148,25 @@ impl ShownChapter {
         }
     }
 
-    /// The Chapters of `chapters` with the indexes `indexes`, once each, in the order of their
-    /// first index.
-    pub(crate) fn each_once(
-        indexes: impl IntoIterator<Item = usize>,
+    /// The Chapters of the Blocks `blocks`, once each, in the order of their first Block. A Block is
+    /// the index of its Chapter and its identity. Each Chapter has the Blocks that the text shows.
+    pub(crate) fn each_once<'a>(
+        blocks: impl IntoIterator<Item = (usize, &'a str)>,
         chapter: impl Fn(usize) -> Self,
     ) -> Vec<Self> {
-        let mut shown: Vec<Self> = Vec::new();
-        for index in indexes {
-            let next = chapter(index);
-            if !shown.contains(&next) {
-                shown.push(next);
+        let mut shown: Vec<(usize, Self)> = Vec::new();
+        for (index, block_id) in blocks {
+            let known = shown.iter().position(|(known, _)| *known == index);
+            let position = known.unwrap_or(shown.len());
+            if known.is_none() {
+                shown.push((index, chapter(index)));
+            }
+            let read = shown[position].1.read_blocks.get_or_insert_default();
+            if !read.iter().any(|read| read == block_id) {
+                read.push(block_id.to_owned());
             }
         }
-        shown
+        shown.into_iter().map(|(_, chapter)| chapter).collect()
     }
 }
 

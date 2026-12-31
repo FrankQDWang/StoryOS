@@ -24,6 +24,8 @@ pub(crate) struct PassageContextInput<'a> {
     pub memory_revision: Option<u64>,
     /// The resolved ToolCalls of a `tool_result_continuation`, in item order.
     pub tool_results: Option<&'a [storyos_core::ToolResultCandidate<'a>]>,
+    /// The Chapters that the results of the Run show, oldest first.
+    pub shown_chapters: &'a [storyos_core::ShownChapter],
     pub run_facts: RunFacts<'a>,
 }
 
@@ -223,6 +225,14 @@ pub(crate) async fn assemble(
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
+    record.operation_requirement.changed_chapters = crate::open_blocks::changed_chapters(
+        client,
+        scope,
+        working,
+        &record,
+        command.shown_chapters,
+    )
+    .await?;
     Ok(record)
 }
 

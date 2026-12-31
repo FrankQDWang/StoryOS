@@ -88,7 +88,8 @@ impl Fixture {
     }
 
     /// The Author Edit of the head of `chapter_id`, which is the Current Chapter of the Project, with
-    /// one unit of `primitives`. `sequence` is the local intent sequence of the Editor Session, from 3.
+    /// one unit of `primitives`. Its selection is the range of a first replacement, or the start.
+    /// `sequence` is the local intent sequence of the Editor Session, from 3.
     pub(crate) async fn edit(
         &self,
         store: &PostgresProjectReader,
@@ -97,6 +98,10 @@ impl Fixture {
         chapter_id: &str,
         primitives: Vec<AuthorEditPrimitive>,
     ) -> AuthorAction {
+        let (from, to) = match primitives.first() {
+            Some(AuthorEditPrimitive::ReplaceBlockSelection { from, to, .. }) => (*from, *to),
+            _ => (0, 0),
+        };
         let edit = NamedEdit {
             editor_session_id: &self.session,
             chapter_id,
@@ -111,8 +116,8 @@ impl Fixture {
                 normalized_primitives: primitives,
                 selection_snapshot: SelectionSnapshot {
                     coordinate_profile: UTF16_COORDINATE_PROFILE.to_owned(),
-                    from: 0,
-                    to: 0,
+                    from,
+                    to,
                 },
             }];
         })

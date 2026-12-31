@@ -190,6 +190,9 @@ pub struct CreateRequest {
     /// executed no call of the last RunStep. The request gives each of them the output
     /// `RunStepPlace::unexecuted_call_output`.
     pub unexecuted_call_ids: Vec<String>,
+    /// The numbers of the Chapters that the Run read and whose text changed after it (ADR 0173).
+    /// The current input digest does not count them.
+    pub changed_chapters: Vec<usize>,
 }
 
 /// One native function call of the Run and its projected output. The request keeps the native

@@ -421,6 +421,48 @@ fn a_continuation_sends_each_output_with_its_call_id_after_the_original_calls() 
     );
 }
 
+// ADR 0173: the sentence of the changed Chapters is the last message, and it is the only addition.
+#[test]
+fn the_sentence_of_the_changed_chapters_is_the_only_addition_to_a_request() {
+    let DestinationRequest::Create(request) = crate::tests::create(
+        crate::tests::route("http://127.0.0.1:9"),
+        RequestAttempt::New,
+    ) else {
+        unreachable!("create() makes a Create request")
+    };
+    let bounds = request.route.bounds.unwrap();
+    let full = CreateRequest {
+        tool_outputs: vec![storyos_application::ToolOutput {
+            call_id: "call-1".to_owned(),
+            name: "read_chapter".to_owned(),
+            arguments: r#"{"chapter":2}"#.to_owned(),
+            output: r#"<tool_result source="call-1" state="ok">Rain.</tool_result>"#.to_owned(),
+            origin: ToolOutputOrigin::PriorResponse,
+        }],
+        ..request
+    };
+    let continuation = CreateRequest {
+        previous_response_reference: Some("resp-1".to_owned()),
+        ..full.clone()
+    };
+    for request in [full, continuation] {
+        let body = |changed_chapters: Vec<usize>| -> serde_json::Value {
+            let request = CreateRequest {
+                changed_chapters,
+                ..request.clone()
+            };
+            serde_json::from_str(&create_body(&request, "model-1", bounds)).unwrap()
+        };
+        let mut expected = body(Vec::new());
+        let sentence = storyos_core::changed_chapters_sentence(&[2]);
+        (expected["input"].as_array_mut().unwrap()).push(serde_json::json!(
+            {"role": "user", "content": [{"type": "input_text", "text": sentence}]}
+        ));
+
+        assert_eq!(body(vec![2]), expected);
+    }
+}
+
 // ADR 0085: a replaced input has the exact label before the current input.
 #[test]
 fn an_incremental_continuation_with_a_changed_input_sends_the_current_input_before_the_outputs() {

@@ -1,0 +1,136 @@
+//! The sentence of a request for a Chapter that the Run read and that the author changed after it
+//! (ADR 0173), with real PostgreSQL and the fake model of the tool loop profile.
+
+use serde_json::{Value, json};
+use storyos_application::{ChapterId, DeleteChapterInput};
+use storyos_core::{AuthorEditPrimitive, ManuscriptBlockKind};
+
+use crate::shared_tests::agent_run_read_chapter::read_head;
+use crate::shared_tests::agent_run_steering::AuthorAction;
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
+use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::open_blocks::Fixture;
+use crate::shared_tests::update_structure::tree;
+
+/// For each request of the Run: its sentence, and whether it sent the current input.
+async fn requests(admin: &crate::statement_cache::Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_agg(jsonb_build_array(wire ->> 'changed_chapters', wire ? 'context')
+                          ORDER BY decision_position)::text
+           FROM storyos.model_attempts,
+                LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+          WHERE run_id = $1::text::uuid",
+        &[&run_id],
+    )
+    .await
+}
+
+/// `text` in the place of the first three characters of the Block. The Chapter list gives the length of
+/// Fog, so an edit that changes the length sends the current input again (ADR 0085).
+fn replace(block: &str, text: &str) -> AuthorEditPrimitive {
+    AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: block.to_owned(),
+        from: 0,
+        to: 3,
+        text: text.to_owned(),
+    }
+}
+
+/// The Run reads Fog, which is Chapter 2, in its first response, and then Chapter 1, its open Chapter.
+/// The author changes Fog during the second request. Each later request has the sentence until the
+/// Run reads Fog again, and the sentence does not send the current input again.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::with(&store, &admin, "a32", 0xa330, &["Rain."]).await;
+    let (a, fog) = (&fixture.chapter_a, &fixture.fog);
+    let blocks = fixture.blocks(&admin, fog).await;
+    let mut observed = Vec::new();
+    for (row, prefix, suffix, sequence, reads) in [
+        ("no change", "a42", 0xa340, 0, "2;1;1"),
+        ("the shown text", "a43", 0xa343, 3, "2;1;1"),
+        ("a new read", "a44", 0xa346, 4, "2;1;2;1"),
+        (
+            "a paragraph that the read did not show",
+            "a45",
+            0xa349,
+            5,
+            "2:1-1;1",
+        ),
+        ("the kind and the place", "a46", 0xa34c, 6, "2;1"),
+        ("a deletion of the Chapter", "a47", 0xa350, 0, "2;1"),
+    ] {
+        let message = format!("SCRIPT:read_chapter {reads}");
+        let run_id = fixture.run(&store, prefix, &message).await;
+        let edit = async |primitives| {
+            (fixture.open(&store, &admin, suffix, (a, fog))).await;
+            let edit = (sequence, suffix + 1);
+            (fixture.edit(&store, &admin, edit, fog, primitives)).await
+        };
+        let action = match row {
+            "no change" => AuthorAction::Sequence(Vec::new()),
+            "the shown text" => edit(vec![replace(&blocks[0], "Mud")]).await,
+            "a new read" => edit(vec![replace(&blocks[0], "Ice")]).await,
+            "a paragraph that the read did not show" => {
+                edit(vec![replace(&blocks[1], "Mud")]).await
+            }
+            "the kind and the place" => {
+                edit(vec![
+                    AuthorEditPrimitive::RetypeBlock {
+                        manuscript_block_id: blocks[0].clone(),
+                        block_kind: ManuscriptBlockKind::Heading,
+                    },
+                    AuthorEditPrimitive::MoveBlock {
+                        manuscript_block_id: blocks[1].clone(),
+                        to_index: 0,
+                    },
+                ])
+                .await
+            }
+            _ => {
+                let input = DeleteChapterInput {
+                    chapter_id: ChapterId::new(fog.as_str()),
+                    expected_tree_revision: tree(&store, &fixture.scope).await.tree_revision,
+                };
+                let deletion = named_call(&store, &fixture.scope, "a350", &DELETE_CHAPTER, input);
+                AuthorAction::DeleteChapter(Box::new(deletion.await))
+            }
+        };
+        let before = read_head(&admin, fog).await.revision_id;
+        (fixture.complete_during(&store, &admin, &run_id, 2, action)).await;
+        if sequence > 0 {
+            // A refused Author Edit changes nothing, and the row then proves nothing.
+            assert_ne!(before, read_head(&admin, fog).await.revision_id, "{row}");
+            (fixture.open(&store, &admin, suffix + 2, (fog, a))).await;
+        }
+        observed.push(json!([row, requests(&admin, &run_id).await]));
+    }
+
+    let first = json!([null, true]);
+    let same = json!([null, false]);
+    let changed = json!([
+        "The text of Chapter 2 changed after you read it in this work: read the Chapter again before \
+         you use that text.",
+        false
+    ]);
+    assert_eq!(
+        json!(observed),
+        json!([
+            ["no change", [first, same, same, same]],
+            ["the shown text", [first, same, changed, changed]],
+            ["a new read", [first, same, changed, same, same]],
+            [
+                "a paragraph that the read did not show",
+                [first, same, same]
+            ],
+            ["the kind and the place", [first, same, same]],
+            // The Chapter list tells the deletion, so the request sends the current input again.
+            ["a deletion of the Chapter", [first, same, first]],
+        ])
+    );
+}

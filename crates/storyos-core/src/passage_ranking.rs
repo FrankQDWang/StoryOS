@@ -352,7 +352,10 @@ pub fn admit_passage_ranking(
     };
     let (mut result, kept) = bounded_result(&parts, header, more, call_id);
     result.shown_chapters = crate::ShownChapter::each_once(
-        ranked[..kept].iter().map(|place| place.chapter),
+        ranked[..kept].iter().flat_map(|place| {
+            let blocks = &chapters[place.chapter].passages[place.passage].blocks;
+            (blocks.iter()).map(|block| (place.chapter, block.block_id.as_str()))
+        }),
         |chapter| crate::ShownChapter {
             chapter_id: chapters[chapter].chapter_id.clone(),
             revision_id: chapters[chapter].revision_id.clone(),
