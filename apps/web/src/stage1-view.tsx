@@ -645,8 +645,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           </div>
         </>
       )}
+      more={<ManuscriptMore controls={shownControls} />}
       editor={<>
-        <ManuscriptMore controls={shownControls} />
         <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
           titles={{ acts: { changes, memory, onUpdated: readTree }, focusText, openField: props.openField }}
           treeOpen={treeOpen}
@@ -2192,8 +2192,8 @@ function EmptyProjectReadyView({
           </div>
         </>
       )}
+      more={<ManuscriptMore controls={arriving?.controls ?? undo.controls} />}
       editor={<>
-        <ManuscriptMore controls={arriving?.controls ?? undo.controls} />
         {readOnly || arriving !== undefined ? <div className="manuscript-notice">
           {arriving === undefined ? null : <TitleFailure chapterId={arriving.chapterId} acts={titles.acts} />}
           {readOnly ? <ReadOnlyLine projectId={project.project.project_id} /> : null}

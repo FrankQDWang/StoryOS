@@ -28,6 +28,7 @@ export function removeAddressParameter(name: "conversation" | "chapter"): void {
 export function WritingWorkspace({
   columns: { open, show, toggle, toggleFocusMode },
   tree,
+  more,
   editor,
   drawer,
   assistant,
@@ -42,6 +43,8 @@ export function WritingWorkspace({
    */
   onConversationOpener?: (open: ConversationOpener | undefined) => void;
   tree: ReactNode;
+  /** The `ManuscriptMore` of the shown editor. */
+  more: ReactNode;
   editor: ReactNode;
   /** The open `ManuscriptDrawer`. */
   drawer?: ReactNode;
@@ -93,7 +96,10 @@ export function WritingWorkspace({
       <aside id="manuscript-tree-panel" className="tree-panel">
         <div className="tree-body" hidden={!open.tree}><ShowTree value={showTree}>{tree}</ShowTree></div>
       </aside>
-      <FocusModeButton ref={focusModeButton} on={focusMode} onToggle={toggleFocusMode} />
+      <div className="manuscript-symbols">
+        <FocusModeButton ref={focusModeButton} on={focusMode} onToggle={toggleFocusMode} />
+        {more}
+      </div>
       <section className="editor-panel">{editor}</section>
       {drawer}
       <WritingAssistantPanel

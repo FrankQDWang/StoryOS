@@ -89,7 +89,7 @@ afterEach(async () => {
 });
 
 function Workspace(props: Pick<ComponentProps<typeof WritingWorkspace>, "assistant" | "onConversationOpener">) {
-  return createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: null, editor: null, ...props });
+  return createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: null, more: null, editor: null, ...props });
 }
 
 /** Opens the panel on a fake Server that holds `runs`, the oldest first. */

@@ -54,7 +54,7 @@ export function FocusModeButton({ on, onToggle, ref }: { on: boolean; onToggle: 
     addEventListener("keydown", key, true);
     return () => { removeEventListener("keydown", key, true); };
   }, []);
-  return <SymbolButton ref={ref} className="symbol-button focus-mode-toggle" data-focus-mode-toggle=""
+  return <SymbolButton ref={ref} className="symbol-button" data-focus-mode-toggle=""
     name={on ? "退出专注模式" : "专注模式"}
     // A press keeps the caret and the selection in the text. A field of the two columns ends before its column goes away.
     onMouseDown={(event) => { event.preventDefault(); }}

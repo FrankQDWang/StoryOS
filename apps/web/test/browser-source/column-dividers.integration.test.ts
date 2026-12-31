@@ -38,7 +38,7 @@ async function unmount() {
   [mounted, host] = [undefined, undefined];
 }
 
-const Workspace = () => createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: createElement("nav"),
+const Workspace = () => createElement(WritingWorkspace, { columns: useWorkspaceColumns(), tree: createElement("nav"), more: null,
   editor: createElement("p") });
 
 async function showWorkspace(windowWidth: number) {

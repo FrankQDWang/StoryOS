@@ -372,7 +372,7 @@ it("opens from the keyboard with the caret at the end, and stays the heading of 
   const named = () => browser.getByRole("heading", { name: TITLE, exact: true }).elements().length;
   expect([named(), browser.getByRole("button", { name: TITLE, exact: true }).elements().includes(control()!)]).toEqual([1, true]);
   // From the control before it.
-  element<HTMLButtonElement>(".manuscript-more")!.focus();
+  element<HTMLButtonElement>("[data-manuscript-more]")!.focus();
   await userEvent.keyboard("{Tab}");
   expect(document.activeElement).toBe(control());
   await userEvent.keyboard("{Enter}");
