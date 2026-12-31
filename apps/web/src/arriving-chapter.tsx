@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { type AuthorQueue, isCommand, isDecision, shownWith } from "./author-queue.ts";
+import { type AuthorQueue, isCommand, isDecision, shownTitle, shownWith } from "./author-queue.ts";
 import type { ArrivingView } from "./block-proposal-display.tsx";
 import type { ChapterCopies } from "./chapter-copies.ts";
 import { COMMAND_TRIES } from "./command-tries.ts";
@@ -13,7 +13,7 @@ import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
 import type { HistoryControls } from "./manuscript-more.tsx";
 import type { WorkEnd } from "./shown-work.ts";
 import type { MadeEnd, UnsavedTexts } from "./text-owner.ts";
-import { type CreateAct, isCreate, type Tree } from "./tree-acts.ts";
+import { type CreateAct, hasChapter, isCreate } from "./tree-acts.ts";
 
 export type CreateChapterAct = Extract<CreateAct, { kind: "create-chapter" }>;
 
@@ -34,6 +34,8 @@ export interface ArrivalPress {
   readonly copies?: ChapterCopies;
   /** The press is ⌘Z, whose result opens it. */
   readonly ofUndo?: boolean;
+  /** The Chapter whose delete shows it. */
+  readonly left?: string | undefined;
 }
 export function pressNewChapter(act: CreateChapterAct, toField: boolean): ArrivalPress {
   const start: EditorSelection | undefined = toField ? undefined : { anchor: 1, head: 1 };
@@ -54,6 +56,7 @@ export interface ArrivingChapter extends ArrivalSink {
   /** True for a Chapter that the author selected, and false for a new one. */
   readonly selected: boolean;
   readonly ofUndo: boolean;
+  readonly left: string | undefined;
   /** What its editor gives, and the caret for its next editor. */
   readonly controls: { current: HistoryControls | null };
   readonly keptCaret: { current: KeptCaret | undefined };
@@ -74,8 +77,8 @@ export interface ArrivingChapter extends ArrivalSink {
   version(): number;
 }
 
-function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories,
-  decides: () => boolean): ArrivingChapter {
+function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo = false, left }: ArrivalPress, texts: UnsavedTexts, histories: ChapterHistories,
+  decides: () => boolean, overDeleted: boolean): ArrivingChapter {
   const history = histories.of(chapterId);
   let failedOpens = 0;
   let base = blocks;
@@ -113,7 +116,7 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
   };
   follows();
   return {
-    chapterId, title, history: history.edits, start, selected: copies !== undefined, ofUndo, controls, keptCaret,
+    chapterId, title, history: history.edits, start, selected: copies !== undefined, ofUndo, left, controls, keptCaret,
     accepts: () => takes && failure === undefined,
     canAcceptInput: () => false,
     capture(edit, _origin, mark) {
@@ -135,7 +138,8 @@ function createArrivingChapter({ chapterId, title, start, blocks, copies, ofUndo
       failure = error instanceof Error ? error.message : "Manuscript editor failed";
       changed();
     },
-    blocks: () => composed ?? text(),
+    // The text of a deleted Chapter does not show below another title.
+    blocks: () => composed ?? text() ?? (overDeleted ? [] : undefined),
     textKey: () => `arriving:${chapterId}:${String(baseCount)}`,
     hasInput: () => composing || hasLetters() || decides(),
     composing: () => composing,
@@ -170,8 +174,6 @@ export const decisionsOn = (queue: AuthorQueue, id: string | undefined) =>
   queue.snapshot().entries.filter(isDecision).filter(({ act, phase }) => act.chapterId === id && phase === "waits");
 const createOf = (entries: ReturnType<AuthorQueue["snapshot"]>["entries"], id: string) =>
   entries.some((entry) => isCommand(entry) && isCreate(entry.act) && entry.act.target === id);
-const hasChapter = (tree: Tree | undefined, id: string) =>
-  tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === id)) === true;
 
 /** The Arriving Chapter of the page. One for the two views of a Project, because a command can change the view during the wait. */
 export interface Arrivals {
@@ -210,9 +212,10 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
   const endOf = (chapter: ArrivingChapter): MadeEnd => {
     if (left.current?.chapter === chapter) return left.current.end;
     const { confirmed: tree, entries: open } = queue.snapshot();
-    const wasThere = applied.current === chapter.chapterId || hasChapter(tree, chapter.chapterId);
     if (tree !== undefined && hasChapter(shownWith(tree, open), chapter.chapterId)) return "left";
-    return wasThere || chapter.selected || createOf(open, chapter.chapterId) ? "deleted" : "refused";
+    // The author deleted it, and the Server still takes its letters.
+    if (hasChapter(tree, chapter.chapterId)) return "waits";
+    return applied.current === chapter.chapterId || chapter.selected || createOf(open, chapter.chapterId) ? "deleted" : "refused";
   };
   useLayoutEffect(() => {
     if (shown === undefined) return undefined;
@@ -229,7 +232,8 @@ export function useArrivals({ queue, texts, histories, openChapterId, part, edit
     opens: wanted && hasChapter(confirmed, given.chapterId) && !createOf(entries, given.chapterId),
     show(next) {
       if (texts === undefined) return;
-      now.current = createArrivingChapter(next, texts, histories, () => decisionsOn(queue, next.chapterId).length > 0);
+      now.current = createArrivingChapter(next, texts, histories, () => decisionsOn(queue, next.chapterId).length > 0,
+        next.left !== undefined || openChapterId !== undefined && shownTitle(queue.snapshot(), openChapterId) === undefined);
       setPress({ chapter: now.current, part });
     },
     leave(end = "left") {
@@ -250,6 +254,6 @@ export const saveStateWith = <State extends string>(chapter: ArrivingChapter | u
 export function arrivingView(chapter: ArrivingChapter, earlier: readonly ManuscriptParagraph[] = []): ArrivingView {
   const blocks = chapter.blocks();
   return blocks === undefined ? { key: "earlier", blocks: earlier }
-    : { key: chapter.textKey(), blocks, editable: chapter.accepts(), input: chapter, initialSelection: chapter.start,
+    : { key: chapter.textKey(), blocks, left: chapter.left, editable: chapter.accepts(), input: chapter, initialSelection: chapter.start,
       keptCaret: chapter.keptCaret, controls: chapter.controls, history: chapter.history };
 }

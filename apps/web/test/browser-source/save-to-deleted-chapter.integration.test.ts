@@ -403,36 +403,6 @@ async function ends(workspace: Workspace) {
   server.release(`GET ${P}`);
 }
 
-it("closes no key of a save that never went out when this tab deletes the only Chapter, and keeps its text in the list", async () => {
-  const workspace = await openTab(CHAPTER_C, true);
-  const { server } = workspace;
-  await deletes(server);
-  workspace.stopIdle();
-  await workspace.typeAtEnd("!");
-  await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual(["Gamma!", false]);
-  workspace.stopIdle(false);
-  await ends(workspace);
-  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
-  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
-  await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => [workspace.shown().body, workspace.saveState(), server.texts[CHAPTER_C]?.body])
-    .toEqual(["Gamma", "saved", "Gamma"]);
-  await expect.poll(() => [page(workspace).kept, server.closes]).toEqual([["Gamma!"], []]);
-});
-
-it.each(["the only Chapter", "one of three"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {
-  const workspace = await openTab(CHAPTER_C, item !== "one of three");
-  const { server } = workspace;
-  await deletes(server);
-  await workspace.typeAtEnd("!");
-  await ends(workspace);
-  if (item === "one of three") return goesOn(workspace, "Chapter B", "Beta", ["Gamma!"]);
-  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
-  makeFirst(server);
-  await workspace.reload(true);
-  await goesOn(workspace, "First", "", ["Gamma!"]);
-});
-
 /** The author makes the Chapter "New", and the command that opens it waits. */
 async function opensNew(server: Server) {
   await makesNew();

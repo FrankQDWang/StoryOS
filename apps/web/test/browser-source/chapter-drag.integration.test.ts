@@ -322,6 +322,50 @@ it.each<[string, (page: Page) => Promise<unknown>, string[], number]>([
   expect([tree(), served(page), commands(page).length]).toEqual([after, after, moves]);
 });
 
+// At the confirm of the delete, the page shows the next Chapter, and its open waits for the answer (ADR 0168).
+it.each<[string, string, string[]]>([
+  ["another Chapter", CHAPTER_C, ["A: B", "B: C D E", "C: "]],
+  ["the Chapter that shows now", CHAPTER_B, ["A: C", "B: B D E", "C: "]],
+])("sends a drag of %s directly after the delete of the open Chapter, and ⌘Z takes each one back", async (_name, dragged, after) => {
+  const remove = `DELETE ${P}/chapters/${CHAPTER}`;
+  const page = await start((server) => { server.sessionBases = true; server.hold(remove); });
+  await page.copy(CHAPTER_B);
+  await menu(CHAPTER, "delete");
+  await click("[data-confirm-delete-chapter]");
+  await drop(dragged, D, 0.2);
+  const now = () => [page.shown().title, page.shown().body, tree()];
+  expect([now(), commands(page)]).toEqual([["Chapter B", "Beta", after], []]);
+  await expect.poll(() => page.server.isHeld(remove)).toBe(true);
+  page.server.release(remove);
+  await page.opened("Chapter B");
+  await quiet();
+  expect([now(), served(page), commands(page)]).toEqual([["Chapter B", "Beta", after], after, [patch(dragged)]]);
+  await undo();
+  await quiet();
+  expect([tree(), served(page)]).toEqual([["A: B C", "B: D E", "C: "], ["A: B C", "B: D E", "C: "]]);
+  await undo();
+  await expect.poll(() => [tree(), served(page)]).toEqual([FIRST, FIRST]);
+});
+it("keeps a drag from directly after a delete that the Server refuses, and shows the open Chapter again", async () => {
+  const remove = `DELETE ${P}/chapters/${CHAPTER}`;
+  const page = await start((server) => {
+    Object.assign(server, { sessionBases: true, deleteChapter: false });
+    server.routes.set(remove, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404));
+    server.hold(remove);
+  });
+  await page.copy(CHAPTER_B);
+  await menu(CHAPTER, "delete");
+  await click("[data-confirm-delete-chapter]");
+  await drop(CHAPTER_B, D, 0.2);
+  expect([page.shown().title, tree()]).toEqual(["Chapter B", ["A: C", "B: B D E", "C: "]]);
+  await expect.poll(() => page.server.isHeld(remove)).toBe(true);
+  page.server.release(remove);
+  const after = ["A: A C", "B: B D E", "C: "];
+  await expect.poll(() => [tree(), served(page)], { timeout: 8_000 }).toEqual([after, after]);
+  await quiet();
+  expect([page.shown().title, page.shown().alert]).toEqual(["Chapter A", "无法删除章节。"]);
+});
+
 it("drags a new Chapter whose create waits, and a Chapter to a place beside it", async () => {
   const create = `POST ${P}/volumes/${VOLUME}/chapters`;
   const page = await start((server) => { server.hold(create); });

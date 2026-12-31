@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { type AuthorAct, dropOf, kindOf, type Tree, usesItemOf } from "../../src/tree-acts.ts";
+import { type AuthorAct, dropOf, kindOf, nextAfterDelete, type Tree, usesItemOf } from "../../src/tree-acts.ts";
 
 // The kinds of the queue (ADR 0164): what the page shows, and what it sends.
 
@@ -151,5 +151,9 @@ describe("the kinds of the queue (ADR 0164)", () => {
   it("shows a Volume with Chapters during its delete, because the Server refuses the delete", () => {
     const act: AuthorAct = { kind: "delete", item: "volume", target: "A" };
     expect(outline(kindOf(act).apply(TREE, act))).toBe(`${A} ${B}`);
+  });
+
+  it("opens no Chapter after the delete of one that the tree does not have", () => {
+    expect([nextAfterDelete(TREE, "a1", TREE), nextAfterDelete(TREE, "x", TREE)]).toEqual(["a2", undefined]);
   });
 });

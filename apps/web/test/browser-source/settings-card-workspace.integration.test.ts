@@ -24,7 +24,6 @@ const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = conversationFixture.conversation_id;
 const INSTRUCTION = `${P}/instruction`;
 const SOURCE = "a[data-memory-entry-origin]";
-const BUSY_CHAPTER = "现在不能打开这个章节，请等当前的章节操作完成。";
 let startAddress = "";
 beforeEach(() => {
   startAddress = location.href;
@@ -140,6 +139,28 @@ it.each([
       .toEqual({ editor: false, focus, text, unexpected: [] });
   });
 
+it("shows the Chapter of a source at the click during the delete of another one", async () => {
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, [chapterSource(CHAPTER_B)]);
+    server.deleteChapter = true;
+    server.hold(remove);
+  });
+  await workspace.copy(CHAPTER_B);
+  await beginTreeAction(document, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
+  click(`[data-delete-chapter="${CHAPTER_C}"]`);
+  await expect.poll(() => document.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)).not.toBeNull();
+  click(`[data-confirm-delete-chapter="${CHAPTER_C}"]`);
+  await expect.poll(() => workspace.server.isHeld(remove)).toBe(true);
+  await openCard();
+  await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
+  click(SOURCE);
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", body: "Beta" });
+  expect(workspace.server.isHeld(remove)).toBe(true);
+  workspace.server.release(remove);
+  await workspace.opened("Chapter B");
+});
+
 // The workspace refuses a source that it cannot open now. 离开 then drops nothing: the card, the text that is not
 // saved, and the focus stay, and the card shows the sentence.
 it.each([
@@ -153,7 +174,7 @@ it.each([
       await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
         .toBe(RUN);
     } },
-  { name: "a Chapter during a delete", source: chapterSource(CHAPTER_B), sentence: BUSY_CHAPTER,
+  { name: "a Chapter during its delete", source: chapterSource(CHAPTER_C), sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE,
     prepare: (server: Server) => {
       server.deleteChapter = true;
       server.hold(`DELETE ${P}/chapters/${CHAPTER_C}`);

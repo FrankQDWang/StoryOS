@@ -117,6 +117,34 @@ it("shows the last place at the click, before the Server answers the switch", as
   expect([early, seen(page)]).toEqual([{ ...left, inText: true }, scrolled]);
 });
 
+it("keeps the last place of the next Chapter, which the page did not open, through the delete of the open one", async () => {
+  const page = await start((server) => { server.deleteChapter = true; });
+  await opens(page, CHAPTER_B, "Chapter B");
+  const left = await writesAt(page);
+  await opens(page, CHAPTER, "Chapter A");
+  // The copies of the page go with a reload.
+  await page.reload();
+  await page.opened("Chapter A");
+  const place = () => (JSON.parse(localStorage.getItem(KEY)!) as Record<string, unknown>)[CHAPTER_B];
+  const kept = place();
+  const remove = `DELETE ${P}/chapters/${CHAPTER}`;
+  for (const name of [READ_B, remove]) page.server.hold(name);
+  for (const control of ["chapter-menu", "delete-chapter", "confirm-delete-chapter"]) await click(`[data-${control}="${CHAPTER}"]`);
+  await expect.poll(() => page.server.isHeld(READ_B)).toBe(true);
+  expect(page.shown().title).toBe("Chapter B");
+  // The author clicks into the text, which is not there yet.
+  await userEvent.click(page.editor(), { position: { x: 60, y: 5 }, force: true });
+  expect(inText(page)).toBe(true);
+  page.server.release(READ_B);
+  await expect.poll(() => paragraphs(page).length).toBe(COUNT);
+  await frames(3);
+  expect([view(page), place()]).toEqual([left.view, kept]);
+  page.server.release(remove);
+  await page.opened("Chapter B");
+  await frames(3);
+  expect([view(page), place()]).toEqual([left.view, kept]);
+});
+
 const COPIES = {
   "a copy and no open suggestion": { copy: true, takes: true },
   "a copy and an open suggestion": { copy: true, takes: false },

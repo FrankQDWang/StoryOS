@@ -246,6 +246,62 @@ it.each(["letters", "a composition"])("keeps the field with its %s over the open
   expect([page.server.texts[CHAPTER_B]!.title, commands(page)]).toEqual([typed.replace("的", "1的"), [patch(CHAPTER_B)]]);
 });
 
+// The next Chapter shows at the confirm of the delete, and its open waits for the answer (ADR 0168).
+const deletesOpen = async (prepare: (server: Server) => void = () => {}) => {
+  const remove = `DELETE ${P}/chapters/${CHAPTER}`;
+  const page = await start((server) => { server.hold(remove); prepare(server); });
+  await page.copy(CHAPTER_B);
+  await click(`[data-chapter-menu="${CHAPTER}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(() => page.shown().title).toBe("Chapter B");
+  await expect.poll(() => page.server.isHeld(remove)).toBe(true);
+  await clickAt(0);
+  await userEvent.keyboard("新的{ArrowLeft}");
+  return { page, answers: () => { page.server.release(remove); } };
+};
+it.each(["letters", "a composition", "a saved title"])("keeps %s of the title of the next Chapter over the answer of a delete and its open", async (kind) => {
+  const { page, answers } = await deletesOpen();
+  if (kind === "a composition") await applyImeComposition({ text: "zhong", selectionStart: 5, selectionEnd: 5 });
+  if (kind === "a saved title") {
+    await userEvent.keyboard("1{Enter}");
+    expect([row(CHAPTER_B), field(), inText(page), commands(page)]).toEqual(["新1的Chapter B", null, true, []]);
+  }
+  answers();
+  if (kind === "a composition") {
+    await frames(20);
+    expect([field()!.value, document.activeElement === field()]).toEqual(["新zhong的Chapter B", true]);
+    await applyTrustedInput({ operation: "insert_text", text: "1" });
+  }
+  await expect.poll(() => ["arriving" in page.ready(), page.shown().editable]).toEqual([false, true]);
+  await frames(5);
+  if (kind !== "a saved title") {
+    const typed = kind === "letters" ? "新的Chapter B" : "新1的Chapter B";
+    expect([field()?.value, document.activeElement === field(), field()?.selectionStart, commands(page)]).toEqual([typed, true, typed.indexOf("的"), []]);
+    await userEvent.keyboard(kind === "letters" ? "1{Enter}" : "{Enter}");
+  }
+  await quiet();
+  await expect.poll(() => inText(page)).toBe(true);
+  expect([heading().textContent, row(CHAPTER_B), page.server.texts[CHAPTER_B]!.title, commands(page)])
+    .toEqual(["新1的Chapter B", "新1的Chapter B", "新1的Chapter B", [patch(CHAPTER_B)]]);
+});
+it("stays in the next Chapter with its open title when the delete fails", async () => {
+  const { page, answers } = await deletesOpen((server) => {
+    server.deleteChapter = false;
+    server.routes.set(`DELETE ${P}/chapters/${CHAPTER}`, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404));
+  });
+  answers();
+  await expect.poll(() => row(), { timeout: 8_000 }).toBe(TITLE);
+  await expect.poll(() => ["arriving" in page.ready(), page.shown().editable]).toEqual([false, true]);
+  await quiet();
+  expect([heading().textContent, field()?.value, document.activeElement === field(), page.shown().alert, commands(page)])
+    .toEqual(["新的Chapter B", "新的Chapter B", true, "无法删除章节。", []]);
+  await userEvent.keyboard("{Enter}");
+  await quiet();
+  expect([row(), row(CHAPTER_B), page.server.texts[CHAPTER]!.title, page.server.texts[CHAPTER_B]!.title, page.shown().alert])
+    .toEqual([TITLE, "新的Chapter B", TITLE, "新的Chapter B", undefined]);
+});
+
 it("keeps the field of the first Chapter of a Project over its open", async () => {
   const create = `POST ${P}/volumes/${VOLUME}/chapters`;
   const page = await openEmpty((server) => { server.hold(create); });
