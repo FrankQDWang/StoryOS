@@ -258,11 +258,11 @@ const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown, target?: s
   "the paragraph menu": [async () => {
     await userEvent.hover(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
     await click("[data-paragraph-handle]");
-  }, () => { nativeClick("[data-paragraph-menu] [role^=menuitem]"); }, "[data-paragraph-menu] [role^=menuitem]"],
+  }, () => { nativeClick("[data-paragraph-menu] button"); }, "[data-paragraph-menu] button"],
   "the card of a selection": [async () => {
     await userEvent.tripleClick(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
-    await expect.poll(() => element("[data-selection-kind=heading]")).not.toBeNull();
-  }, () => { nativeClick("[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"); }, "[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"],
+    await expect.poll(() => element("[data-paragraph-action=heading]")).not.toBeNull();
+  }, () => { nativeClick("[data-paragraph-action=heading], [data-paragraph-action=flush], [data-selection-card-send]"); }, "[data-paragraph-action=heading], [data-paragraph-action=flush], [data-selection-card-send]"],
   "接受": [nothing, () => { nativeClick("[data-proposal-accept]"); }, "[data-proposal-accept]"],
   "拒绝": [nothing, () => { nativeClick("[data-proposal-reject]"); }, "[data-proposal-reject]"],
   "撤回": [nothing, () => { nativeClick("[data-proposal-withdraw]"); }, "[data-proposal-withdraw]"],

@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, asksToStay, authorWaits, openWorkspace } from "./chapter-arrival-harness.ts";
-import { ONE, ROUTES, SECOND, THIRD, THIRD_PART, click, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ONE, ROUTES, SECOND, THIRD, THIRD_PART, click, element, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { editInOtherTab, openSecondTab } from "./other-page-lock.ts";
 import { BLOCK, CHAPTER, PROJECT } from "./scenario.ts";
 
@@ -180,7 +180,8 @@ const paragraphs = () => [...document.querySelectorAll<HTMLElement>("[data-manus
 const choose = async (action: string) => {
   const box = paragraphs()[0]!.getBoundingClientRect();
   paragraphs()[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20, clientY: box.top + 6 }));
-  await click("[data-paragraph-handle]");
+  // The card stays open after a change of the first line.
+  if (element("[data-paragraph-menu]") === null) await click("[data-paragraph-handle]");
   await click(`[data-paragraph-action="${action}"]`);
 };
 const [B, S, T] = ["Base", "Second", "Third"].map((name) => [name, undefined] as const) as [Line, Line, Line];
@@ -214,7 +215,7 @@ const INPUTS: Record<string, readonly [act: () => Promise<unknown>, after: reado
   "a first line at Backspace, and a letter": [() => userEvent.keyboard("{Home}{Backspace}n"), [B, ["nSecond", "flush"], T]],
   "删除段落 of the first paragraph": [() => choose("delete"), [S, T]],
   "顶格 of the first paragraph and 删除段落": [async () => {
-    await choose("first-line");
+    await choose("flush");
     await choose("delete");
     // The first Block takes the place and the look of the next one.
   }, [["Second", "indented"], T]],

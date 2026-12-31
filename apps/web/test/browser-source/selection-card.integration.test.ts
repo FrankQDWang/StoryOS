@@ -78,20 +78,24 @@ async function select(editor: HTMLElement, start: Text, from: number, end: Text,
 }
 
 
-/** The rows of the card: the pressed kind, the kinds, the count, and the other rows. */
+/** 正文 and 小标题. */
+const KINDS = '[data-paragraph-action="paragraph"], [data-paragraph-action="heading"]';
+/** The rows of the card: the kinds, `*` for the pressed one, the acts, the count, and the other rows. */
 function rows() {
   const shown = card()!;
   return {
-    kinds: [...shown.querySelectorAll("[data-selection-kind]")].map((kind) =>
-      `${kind.getAttribute("aria-label")}${kind.getAttribute("aria-pressed") === "true" ? "*" : ""}`),
+    kinds: [...shown.querySelectorAll<HTMLButtonElement>(KINDS)].map((kind) =>
+      `${kind.getAttribute("aria-label")}${kind.getAttribute("aria-pressed") === "true" ? "*" : ""}${kind.disabled ? " off" : ""}`),
+    acts: [...shown.querySelectorAll<HTMLButtonElement>(".text-card-acts button")].map((act) =>
+      `${act.textContent}${act.disabled ? " off" : ""}`),
     count: shown.querySelector("[data-selection-count]")!.textContent,
-    add: shown.querySelector("[data-add-selection-reference]") !== null,
-    skills: shown.querySelectorAll("[data-selection-skill]").length,
+    add: shown.querySelector("[data-add-selection-reference]:enabled") !== null,
+    skills: shown.querySelectorAll("[data-selection-skill]:enabled").length,
     field: shown.querySelector('input[name="selection-card-message"]') !== null,
   };
 }
 
-it("shows 正文 and 小标题 only for a selection in one Block whose kind the author may change", async () => {
+it("shows the controls of the paragraph only for a selection in one paragraph, disabled at an open candidate", async () => {
   composerPort();
   const { editor } = await showEditor(blocks({ heading: "第一节" }, "渡口的雾。", "船还没来。"),
     { proposals: [candidateOf(BLOCK_IDS[2]!, "船终于来了。")] });
@@ -112,11 +116,11 @@ it("shows 正文 and 小标题 only for a selection in one Block whose kind the 
   seen.inCandidate = rows();
   const all = { add: true, skills: 3, field: true };
   expect(seen).toEqual({
-    paragraph: { kinds: ["正文*", "小标题"], count: "3 字", ...all },
-    heading: { kinds: ["正文", "小标题*"], count: "2 字", ...all },
-    headingAndParagraph: { kinds: [], count: "4 字", ...all },
-    withCandidate: { kinds: [], count: "2 字", ...all },
-    inCandidate: { kinds: [], count: "4 字", ...all },
+    paragraph: { kinds: ["正文*", "小标题"], acts: ["上移", "下移 off", "删除段落"], count: "3 字", ...all },
+    heading: { kinds: ["正文", "小标题*"], acts: ["上移 off", "下移", "删除段落"], count: "2 字", ...all },
+    headingAndParagraph: { kinds: [], acts: [], count: "4 字", ...all },
+    withCandidate: { kinds: ["正文* off", "小标题 off"], acts: ["上移 off", "下移 off", "删除段落 off"], count: "2 字", ...all },
+    inCandidate: { kinds: [], acts: [], count: "4 字", ...all },
   });
 });
 
@@ -139,12 +143,27 @@ it("changes the kind of the Block by the present edit, and keeps the selection, 
   composerPort();
   const { editor } = await showEditor(blocks("渡口的雾。", "船还没来。"));
   await select(editor, textOf(editor, 1), 0, textOf(editor, 1), 2);
-  await userEvent.click(card()!.querySelector('[data-selection-kind="heading"]')!);
+  await userEvent.click(card()!.querySelector('[data-paragraph-action="heading"]')!);
   await expect.poll(() => editor.querySelector("h1")?.textContent).toBe("船还没来。");
   await expect.poll(() => rows().kinds).toEqual(["正文", "小标题*"]);
-  await userEvent.click(card()!.querySelector('[data-selection-kind="heading"]')!);
+  await userEvent.click(card()!.querySelector('[data-paragraph-action="heading"]')!);
   expect({ heading: editor.querySelector("h1")?.textContent, focus: document.activeElement === editor,
     selected: document.getSelection()!.toString() }).toEqual({ heading: "船还没来。", focus: true, selected: "船还" });
+});
+
+it("moves or removes the paragraph of the selection by the present edit, and the card closes", async () => {
+  composerPort();
+  const { editor } = await showEditor(blocks("渡口的雾。", "船还没来。", "江水。"));
+  const texts = () => [...editor.querySelectorAll(":scope > p")].map((block) => block.textContent);
+  const press = async (index: number, action: string) => {
+    await select(editor, textOf(editor, index), 0, textOf(editor, index), 2);
+    await userEvent.click(card()!.querySelector(`[data-paragraph-action="${action}"]`)!);
+    await frames(2);
+    return { card: card(), focus: document.activeElement === editor, texts: texts() };
+  };
+  const closed = { card: null, focus: true };
+  expect([await press(1, "up"), await press(0, "delete")]).toEqual([
+    { ...closed, texts: ["船还没来。", "渡口的雾。", "江水。"] }, { ...closed, texts: ["渡口的雾。", "江水。"] }]);
 });
 
 it("shows no card while the pointer is down, and shows it at the end of the press", async () => {
@@ -278,7 +297,7 @@ it.each([[1440, 860], [1000, 700]])("keeps the card in a window of %i × %i px w
     const { editor } = await showEditor(blocks(LINE.repeat(6), LINE), { height: `${height}px` });
     await select(editor, textOf(editor, 1), 0, textOf(editor, 1), 4);
     const box = card()!.getBoundingClientRect();
-    const list = card()!.querySelector<HTMLElement>(".selection-card-skill-list")!;
+    const list = card()!.querySelector<HTMLElement>(".text-card-skill-list")!;
     // The list has its own limit: four rows and a half, so that a cut row shows that more follow.
     expect({ inside: box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
       scrolls: list.scrollHeight > list.clientHeight, limit: list.clientHeight <= 135,
@@ -322,12 +341,13 @@ it("keeps the card closed after 添加到对话, also at a scroll or a new size 
   expect({ card: card(), references: draftEntries(SCOPE).length }).toEqual({ card: null, references: 1 });
 });
 
-it("offers no Skill and no 添加到对话 while the draft of the composer cannot hold the references", async () => {
+it("disables each Skill and 添加到对话 while the draft of the composer cannot hold the references", async () => {
   composerPort();
   fillDraft();
   const { editor } = await showEditor(blocks(LINE));
   await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
-  expect(rows()).toEqual({ kinds: ["正文*", "小标题"], count: "4 字", add: false, skills: 0, field: true });
+  expect({ ...rows(), rows: card()!.querySelectorAll("[data-selection-skill]").length }).toEqual({ kinds: ["正文*", "小标题"],
+    acts: ["上移 off", "下移 off", "删除段落"], count: "4 字", add: false, skills: 0, rows: 3, field: true });
 });
 
 it("keeps the whole card in the window over a selection that fills the window", async () => {
@@ -346,7 +366,7 @@ it("places the card again at a scroll of the editor and a new window size, not a
   composerPort({ skills: skillsOf(20) });
   const { editor, panel } = await showEditor(blocks(LINE.repeat(3), LINE), { height: "100vh" });
   await select(editor, textOf(editor, 1), 0, textOf(editor, 1), 4);
-  const list = card()!.querySelector<HTMLElement>(".selection-card-skill-list")!;
+  const list = card()!.querySelector<HTMLElement>(".text-card-skill-list")!;
   // The first answer of the observer of the editor size comes after the first frames.
   await frames(3);
   const reads = vi.spyOn(panel, "getBoundingClientRect");
@@ -399,7 +419,7 @@ it("goes from the selection into the card at Tab, before the controls of an open
   const tabbed = card()?.contains(document.activeElement) === true ? document.activeElement!.textContent : undefined;
   await userEvent.tab({ shift: true });
   expect({ tabbed, back: document.activeElement === editor, card: card() !== null })
-    .toEqual({ tabbed: "添加到对话", back: true, card: true });
+    .toEqual({ tabbed: "下移", back: true, card: true });
 });
 
 it("keeps the card at Esc during an input-method composition in the field", async () => {
@@ -429,9 +449,9 @@ it("has the look of the standard: symbol buttons, rows, the field, and its words
     return `${box.width}x${box.height}`;
   };
   const start = (row: Element) => row.querySelector(".menu-label")!.getBoundingClientRect().left;
-  const box = getComputedStyle(card()!.querySelector(".selection-card-field")!);
+  const box = getComputedStyle(card()!.querySelector(".text-card-field")!);
   expect({
-    kind: size('[data-selection-kind="paragraph"]'), send: size("[data-selection-card-send]"),
+    kind: size('[data-paragraph-action="paragraph"]'), send: size("[data-selection-card-send]"),
     labels: new Set([card()!.querySelector("[data-add-selection-reference]")!,
       ...card()!.querySelectorAll("[data-selection-skill]")].map(start)).size,
     placeholder: field().placeholder, label: field().getAttribute("aria-label"),

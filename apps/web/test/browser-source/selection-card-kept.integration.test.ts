@@ -59,7 +59,7 @@ it.each([
   await userEvent.keyboard("些");
   expect(field()!.value).toBe("短些一点");
   // The selection is on the same text, so the kind of its paragraph changes.
-  await userEvent.click(element("[data-selection-kind=heading]")!);
+  await userEvent.click(element("[data-paragraph-action=heading]")!);
   await expect.poll(() => element("[data-manuscript-editor] h1")?.textContent).toBe("Second");
 });
 
