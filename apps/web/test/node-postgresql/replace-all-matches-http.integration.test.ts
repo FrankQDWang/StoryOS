@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { authorEditInput, authorUndoInput, createStory, problemOf, serverForFile, settleOnce, type CommandInput, type TestServer }
+import { authorEditInput, authorUndoInput, createStory, problemOf, serverForFile, setCurrentChapterInput, settleOnce, type CommandInput, type TestServer }
   from "../support/http-harness.ts";
 
 // The Profile Probe of a command that writes a Revision for each changed Chapter with one Author Action (ADR 0169).
@@ -15,9 +15,16 @@ test("replaceAllMatches changes each Chapter, and one Author Undo gives each tex
   const { editor_session: { editor_session_id: editorSessionId } } = await story.openEditorSession();
   const chapters = async () => Promise.all(story.chapterIds.map(async (chapterId) =>
     (await client.getChapter({ ...call, chapterId })).chapter.current_revision));
-  for (const [index, text] of ["林舟看林舟。", "林舟走了。", "雨停了。"].entries()) {
-    const saved = await story.send("applyAuthorEdit", authorEditInput(story, { chapterId: story.chapterIds[index]!, editorSessionId,
-      sequence: index + 1, head: (await chapters())[index]!, from: 0, to: 0, text }));
+  const [first, second, third] = story.chapterIds as [string, string, string];
+  let expectedCurrentChapterId = first;
+  // The first Chapter is the open one at the end.
+  for (const [index, [chapterId, text]] of ([[third, "雨停了。"], [second, "林舟走了。"], [first, "林舟看林舟。"]] as const).entries()) {
+    const head = (await client.getChapter({ ...call, chapterId })).chapter.current_revision;
+    await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId, { chapterId, expectedCurrentChapterId,
+      expectedTargetRevisionId: head.revision_id }));
+    expectedCurrentChapterId = chapterId;
+    const saved = await story.send("applyAuthorEdit", authorEditInput(story, { chapterId, editorSessionId, sequence: index + 1, head,
+      from: 0, to: 0, text }));
     assert.equal(saved.response.effect.kind, "authoritative_applied");
   }
   /** The text, the count, and the export that the author gets. */
