@@ -1,5 +1,6 @@
 /* The places of a replacement in the drawer over the manuscript (docs/design/ui-standards.md, "Workspace"). */
-.replacement-list { flex: 1; min-height: 0; margin-bottom: 8px; padding: 6px 12px 4px; overflow: auto; outline: 0; color: var(--ink); font-size: var(--text-13); line-height: 20px; scrollbar-width: thin; }
+.replacement-list { flex: 1; min-height: 0; margin-bottom: 8px; padding: 6px 12px 0; overflow: auto; outline: 0; color: var(--ink); font-size: var(--text-13); line-height: 20px; scrollbar-width: thin; }
+.replacement-list > :last-child { margin-bottom: 4px; }
 .replacement-list h3 { margin: 14px 14px 4px; font: 600 var(--text-13) var(--font-ui); line-height: 20px; }
 .replacement-list h3 > small { margin-left: 8px; color: var(--muted); font-size: var(--text-12); font-weight: 400; }
 .replacement-place { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-radius: var(--radius-8); }
