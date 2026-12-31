@@ -383,6 +383,50 @@ it.each([
     expect([one("[data-character-file] h3")?.textContent, inText(), file()[0]![2]]).toEqual(["林舟", true, "fields"]);
   });
 
+it.each([
+  { number: 7, values: ["林舟", "他怕火。"], other: "5" },
+  { number: 5, values: ["他怕火。"], other: "7" },
+])("keeps the file of the character when the part $number becomes an entry of another type",
+  async ({ number, values, other }) => {
+    const read = LIN.map((entry): MemoryEntryInspect => entry.memory_entry_id !== idOf(number) ? entry
+      : { ...part(number, "渡口的旧事"), entry_type: "other", version: "2" });
+    await openCard({ reads: [listed(LIN), listed(read)],
+      updates: { [number]: [updated({ kind: "conflicted", reason: "entry_changed" })] } });
+    await change(number, "他怕火。");
+    save();
+    await expect.poll(fields).toEqual({ labels: values.length === 2 ? ["名字", "档案"] : ["档案"], values, save: false,
+      notice: "这份档案现在是一条记忆，不能在这里编辑。", current: `渡口的旧事内容${number}。` });
+    expect([one("[data-character-file] h3")?.textContent, chosenName(), names(), inText(),
+      [...place().querySelectorAll("[data-character-file] .character-part")].map((item) =>
+        item.querySelector("form") === null ? item.getAttribute("data-character-entry") : String(number))])
+      .toEqual(["林舟", "林舟", ["林舟", "青石"], true, ["7", "5"]]);
+    one("[data-memory-edit-cancel]")!.click();
+    await expect.poll(fields).toBeNull();
+    expect([chosenName(), file().map((row) => row[0])]).toEqual(["林舟", [other]]);
+  });
+
+it("gives the focus of the card to the fields of the section that shows, and not to fields in a hidden section",
+  async () => {
+    const note: MemoryEntryInspect = { ...part(1, "语气"), entry_type: "other" };
+    await openCard({ reads: [listed([note, ...LIN])] });
+    item("memory").click();
+    await expect.poll(shownPanel).toBe("memory");
+    // Open fields with no change ask nothing, so they stay in the hidden section.
+    click("[data-memory-section] [data-memory-edit]");
+    await expect.poll(() => document.querySelector("[data-memory-section] [data-memory-edit-text]")).not.toBeNull();
+    item("characters").click();
+    await expect.poll(shownPanel).toBe("characters");
+    press(7, "edit");
+    await expect.poll(inText).toBe(true);
+    // The browser closes the dialog after a second Esc, and the card shows again.
+    const dialog = document.querySelector("[data-project-settings]")!.closest("dialog")!;
+    let shownAgain = false;
+    dialog.addEventListener("close", () => { shownAgain = true; });
+    dialog.close();
+    await expect.poll(() => [shownAgain, cardShown()]).toEqual([true, true]);
+    expect(inText()).toBe(true);
+  });
+
 it("keeps a new name of the other part in the fields of a later part after entry_changed", async () => {
   const named = LIN.slice(0, 2).map((entry) => ({ ...entry, title: "沈渡", version: "2" }));
   const card = await openCard({ reads: [listed(LIN), listed([...named, LIN[2]!])],

@@ -102,9 +102,11 @@ export function useEntryDraft({
   // After `entry_changed`, the first read that gives a new version of the entry is the present entry.
   const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
     : undefined;
+  const own = listed !== undefined && lost(listed) === undefined ? listed : undefined;
   if (editing?.waitsRead !== undefined && memory.shownRead >= editing.waitsRead && listed !== undefined) {
-    setDraft({ ...editing, waitsRead: undefined, title: editing.named ? editing.title : listed.title,
-      base: { title: listed.title, text: listed.text, version: listed.version },
+    // The title of an entry that is in another section now is not a name of this section, so the base stays.
+    setDraft({ ...editing, waitsRead: undefined, title: editing.named || own === undefined ? editing.title : own.title,
+      base: own === undefined ? editing.base : { title: own.title, text: own.text, version: own.version },
       present: { title: listed.title, text: listed.text } });
   }
   // A read with no such entry, or with the entry in another section, disables 保存; the fields stay.
@@ -119,7 +121,7 @@ export function useEntryDraft({
     if (editing === undefined) return;
     setDraft(undefined);
     setFocusEdit({ memoryEntryId: editing.memoryEntryId });
-    onShow(editing.memoryEntryId, listed?.title ?? editing.base.title);
+    onShow(editing.memoryEntryId, own?.title ?? editing.base.title);
   };
   const save = () => {
     if (editing === undefined || !canSave) return;
