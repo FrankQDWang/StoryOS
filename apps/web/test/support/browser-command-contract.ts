@@ -6,6 +6,7 @@ export const storyOSBrowserCommandNames = {
   imeComposition: "storyosImeComposition",
   projectReceipts: "storyosProjectReceipts",
   reducedMotion: "storyosReducedMotion",
+  systemColours: "storyosSystemColours",
   trustedInput: "storyosTrustedInput",
   productionHost: "storyosProductionHost",
   settleWorkerOnce: "storyosSettleWorkerOnce",
@@ -52,6 +53,8 @@ export type ClipboardPermissionResult = Readonly<{ kind: "clipboard_permission_u
 /** The `prefers-reduced-motion` value of the page. */
 export type ReducedMotionRequest = Readonly<{ reducedMotion: "reduce" | "no-preference" }>;
 export type ReducedMotionResult = Readonly<{ kind: "reduced_motion_updated" }>;
+export type SystemColoursRequest = Readonly<{ colours: "light" | "dark" }>;
+export type SystemColoursResult = Readonly<{ kind: "system_colours_updated" }>;
 export type TestProgressRequest = Readonly<{ step: "start" | "end"; id: string; name: string }>;
 export type TestProgressResult = Readonly<{ kind: "test_progress_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
@@ -227,6 +230,12 @@ export function parseReducedMotionRequest(value: unknown): ReducedMotionRequest 
   return { reducedMotion };
 }
 
+export function parseSystemColoursRequest(value: unknown): SystemColoursRequest {
+  const colours = property(exactObject(value, ["colours"], "system colours request"), "colours");
+  if (colours !== "light" && colours !== "dark") throw new TypeError("system colours value is unsupported");
+  return { colours };
+}
+
 export function parseClientSessionCookieRequest(value: unknown): ClientSessionCookieRequest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("Client Session cookie request must be an object");
@@ -273,6 +282,10 @@ export function parseClipboardPermissionResult(value: unknown): ClipboardPermiss
 
 export function parseReducedMotionResult(value: unknown): ReducedMotionResult {
   return parseResult(value, "reduced_motion_updated", "reduced motion");
+}
+
+export function parseSystemColoursResult(value: unknown): SystemColoursResult {
+  return parseResult(value, "system_colours_updated", "system colours");
 }
 
 export function parseTestProgressRequest(value: unknown): TestProgressRequest {

@@ -1,23 +1,26 @@
 /* The base values of the Web Client (docs/design/ui-standards.md, "Base values"). No other file has a raw colour,
-   radius, text size, shadow, or font family; scripts/verify-web-source-guards.sh refuses one. */
+   radius, text size, shadow, or font family; scripts/verify-web-source-guards.sh refuses one. Each colour has its light
+   value and its dark value here, and no other file asks which one shows. */
 :root {
-  --ink: #23221e;
-  --ink-soft: #3f3d38;
-  --muted: #77756e;
-  --faint: #aaa7a0;
-  --line: #ece9e5;
-  --line-strong: #dfdcd7;
-  --canvas: #fbfbfa;
-  --tree-panel: #f7f6f5;
-  --assistant-panel: #f9f8f7;
-  --surface: #ffffff;
-  --fill: #f0eeea;
-  --fill-strong: #e9e6e1;
-  --mark: #f1e6c8;
-  --selection: #e6ddcf;
-  --accent: #c6623f;
-  --accent-hover: #b55635;
-  --scrim: rgba(35, 34, 30, .2);
+  --ink: light-dark(#23221e, #e4e1da);
+  --ink-soft: light-dark(#3f3d38, #c9c5bc);
+  --muted: light-dark(#77756e, #9a968d);
+  --faint: light-dark(#aaa7a0, #6f6c65);
+  --line: light-dark(#ece9e5, #302e2b);
+  --line-strong: light-dark(#dfdcd7, #3f3d38);
+  --canvas: light-dark(#fbfbfa, #1e1d1b);
+  --tree-panel: light-dark(#f7f6f5, #191816);
+  --assistant-panel: light-dark(#f9f8f7, #191816);
+  --surface: light-dark(#ffffff, #282623);
+  --fill: light-dark(#f0eeea, #302e2a);
+  --fill-strong: light-dark(#e9e6e1, #3b3934);
+  --pressed: light-dark(#ffffff, #3b3934);
+  --mark: light-dark(#f1e6c8, #5c4c22);
+  --selection: light-dark(#e6ddcf, #4d463a);
+  --accent: light-dark(#c6623f, #cf6d49);
+  --accent-hover: light-dark(#b55635, #dd7d59);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --scrim: light-dark(rgba(35, 34, 30, .2), rgba(0, 0, 0, .45));
 
   --radius-4: 4px;
   --radius-6: 6px;
@@ -42,10 +45,15 @@
   --font-ui: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
   --font-serif: "Noto Serif SC", "Songti SC", serif;
 
-  --shadow-low: 0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05);
-  --shadow-menu: 0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11);
-  --shadow-card: 0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18);
+  --shadow-low: 0 1px 2px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 3px 10px light-dark(rgba(54, 51, 46, .05), rgba(0, 0, 0, .2));
+  --shadow-menu: 0 0 0 1px light-dark(rgba(54, 51, 46, .09), rgba(255, 255, 255, .08)), 0 2px 5px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 10px 28px light-dark(rgba(54, 51, 46, .11), rgba(0, 0, 0, .35));
+  --shadow-card: 0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5));
 }
+
+/* The colours of the system, or the ones that the author chose (colours.ts). */
+html { color-scheme: light dark; }
+html[data-colours="light"] { color-scheme: light; }
+html[data-colours="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 

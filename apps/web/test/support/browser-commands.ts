@@ -7,6 +7,7 @@ import {
   parseClientSessionCookieRequest,
   parseClipboardPermissionRequest,
   parseReducedMotionRequest,
+  parseSystemColoursRequest,
   parseFrameRequestsRequest,
   parseImeCompositionRequest,
   parseProjectReceiptsRequest,
@@ -398,6 +399,12 @@ export const storyOSBrowserCommands = {
     async (context, value) => {
       await context.page.emulateMedia(parseReducedMotionRequest(value));
       return { kind: "reduced_motion_updated" } as const;
+    },
+  ),
+  [storyOSBrowserCommandNames.systemColours]: defineBrowserCommand<[request: unknown]>(
+    async (context, value) => {
+      await context.page.emulateMedia({ colorScheme: parseSystemColoursRequest(value).colours });
+      return { kind: "system_colours_updated" } as const;
     },
   ),
   [storyOSBrowserCommandNames.clientSessionCookie]: defineBrowserCommand<[request: unknown]>(

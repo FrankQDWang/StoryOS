@@ -16,24 +16,28 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 ## Base values
 
-The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 13 colours (text, line, surface, mark, and accent). The four others are states of them: `--fill-strong`, `--selection`, `--accent-hover`, and `--scrim`.
+The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 13 colours (text, line, surface, mark, and accent). The six others are states of them: `--fill-strong`, `--pressed`, `--selection`, `--accent-hover`, `--on-accent`, and `--scrim`.
 
-| Group | Variable | Value | Use |
-| --- | --- | --- | --- |
-| Text | `--ink` | `#23221e` | Titles, manuscript text, selected item |
-| | `--ink-soft` | `#3f3d38` | Answers, menu rows, buttons |
-| | `--muted` | `#77756e` | Explanations, times, states, group headings, Chapter names |
-| | `--faint` | `#aaa7a0` | Placeholder, disabled, completed, empty checkbox |
-| Line | `--line` | `#ece9e5` | Between columns and rows |
-| | `--line-strong` | `#dfdcd7` | Border of the composer, a field, or a card part |
-| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fbfbfa`, `#f7f6f5`, `#f9f8f7` | The three columns |
-| | `--surface` | `#ffffff` | Menu, card, composer |
-| | `--fill` | `#f0eeea` | Hover, selected row, candidate, author message, field and button of a card |
-| | `--fill-strong` | `#e9e6e1` | Hover of a filled button |
-| Mark | `--mark` | `#f1e6c8` | Search match, landing mark |
-| | `--selection` | `#e6ddcf` | Selected text in the manuscript, the pair of a change mark |
-| Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | The send button and the main button of the export card, and nothing else |
-| Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | Behind a card or a drawer |
+Each colour has a light value and a dark value, and `ui-base.css` gives the two in one `light-dark()`. The property `color-scheme` of the page tells which one shows: the one of the system, or the choice of the author ("Settings card"). No other file asks which one shows, so a surface with the correct variables is correct in the two. There is no third set of colours. The first frame of a page load has the correct colours.
+
+| Group | Variable | Light | Dark | Use |
+| --- | --- | --- | --- | --- |
+| Text | `--ink` | `#23221e` | `#e4e1da` | Titles, manuscript text, selected item |
+| | `--ink-soft` | `#3f3d38` | `#c9c5bc` | Answers, menu rows, buttons |
+| | `--muted` | `#77756e` | `#9a968d` | Explanations, times, states, group headings, Chapter names |
+| | `--faint` | `#aaa7a0` | `#6f6c65` | Placeholder, disabled, completed, empty checkbox |
+| Line | `--line` | `#ece9e5` | `#302e2b` | Between columns and rows |
+| | `--line-strong` | `#dfdcd7` | `#3f3d38` | Border of the composer, a field, or a card part |
+| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fbfbfa`, `#f7f6f5`, `#f9f8f7` | `#1e1d1b`, `#191816`, `#191816` | The three columns |
+| | `--surface` | `#ffffff` | `#282623` | Menu, card, composer |
+| | `--fill` | `#f0eeea` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
+| | `--fill-strong` | `#e9e6e1` | `#3b3934` | Hover of a filled button |
+| | `--pressed` | `#ffffff` | `#3b3934` | The pressed button of a choice |
+| Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
+| | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
+| Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | `#cf6d49`, `#dd7d59` | The send button and the main button of the export card, and nothing else |
+| | `--on-accent` | `#ffffff` | `#ffffff` | Text and symbols on `--accent` |
+| Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | `rgba(0, 0, 0, .45)` | Behind a card or a drawer |
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -55,9 +59,9 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
 | Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
 | | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
-| Shadow | `--shadow-low` | `0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05)` | Composer, the box of the search, the pressed button of a choice |
-| | `--shadow-menu` | `0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11)` | Menu and small card |
-| | `--shadow-card` | `0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18)` | Card over the workspace, the drawer over the manuscript |
+| Shadow | `--shadow-low` | `0 1px 2px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 3px 10px light-dark(rgba(54, 51, 46, .05), rgba(0, 0, 0, .2))` | Composer, the box of the search, the pressed button of a choice |
+| | `--shadow-menu` | `0 0 0 1px light-dark(rgba(54, 51, 46, .09), rgba(255, 255, 255, .08)), 0 2px 5px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 10px 28px light-dark(rgba(54, 51, 46, .11), rgba(0, 0, 0, .35))` | Menu and small card |
+| | `--shadow-card` | `0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5))` | Card over the workspace, the drawer over the manuscript |
 
 - The two tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
 - An earlier text size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
@@ -98,7 +102,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ### Choice
 
-- A choice of two or more values is a group of buttons on `--fill`, with 2 px free around them and radius 8 (`--radius-8`). A button is 28 px high, with 14 px free at each side and radius 6 (`--radius-6`), and its text has `--ink-soft`. The pressed button has `--surface`, `--ink`, and `--shadow-low`, also at hover (`settings.css`).
+- A choice of two or more values is a group of buttons on `--fill`, with 2 px free around them and radius 8 (`--radius-8`). A button is 28 px high, with 14 px free at each side and radius 6 (`--radius-6`), and its text has `--ink-soft`. The pressed button has `--pressed`, `--ink`, and `--shadow-low`, also at hover (`settings.css`).
 
 ### Scroll
 
@@ -242,9 +246,10 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ## Settings card
 
-- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文. At the right is the section.
+- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文, 外观. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - The section 正文 has the row 段落首行 with a choice ("Choice") of 空两格 and 顶格. A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
+- The section 外观, with the symbol of a moon, has the row 颜色 with the sentence 用于这个浏览器里的所有作品。 and a choice ("Choice") of 跟随系统, 浅色, and 深色. With 跟随系统, the first choice, the page has the colours of the system and changes with it at once. A press shows at the click, in each open tab of the browser. The choice is a value of the browser, as the column widths are: it changes nothing in the Project, so it works in a tab that does not edit, and the home page has it too. When the browser refuses its storage or the kept value is damaged, the page has the colours of the system, and a choice holds until the reload.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence. When a failure changes what the open card shows, a focus that does not show now goes where an open of the card puts it, and a focus that still shows stays.
 
