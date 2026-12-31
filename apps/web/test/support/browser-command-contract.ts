@@ -148,6 +148,13 @@ export function parseImeCompositionRequest(value: unknown): ImeCompositionReques
   return { ...replacement, selectionEnd, selectionStart, text };
 }
 
+/** True for `right: true`. Each other value of `right` is not in the contract. */
+function rightOf(value: object): boolean {
+  if (!("right" in value)) return false;
+  if (value.right !== true) throw new TypeError("trusted input right must be true");
+  return true;
+}
+
 export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("trusted input request must be an object");
@@ -161,7 +168,7 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
     };
   }
   if (operation === "pointer_down") {
-    const right = "right" in value;
+    const right = rightOf(value);
     const request = exactObject(value, ["operation", ...right ? ["right"] : [], "selector"], "trusted input request");
     return { operation, selector: boundedText(property(request, "selector"), "trusted input selector"), ...right ? { right } : {} };
   }
@@ -172,7 +179,7 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
     return { operation, selector: boundedText(property(request, "selector"), "trusted input selector"), x, y };
   }
   if (operation === "pointer_up") {
-    const right = "right" in value;
+    const right = rightOf(value);
     exactObject(value, ["operation", ...right ? ["right"] : []], "trusted input request");
     return { operation, ...right ? { right } : {} };
   }
