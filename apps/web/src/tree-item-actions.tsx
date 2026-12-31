@@ -6,7 +6,7 @@ import { SymbolButton } from "./symbol-button.tsx";
 import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveToVolumeSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import type { Tree } from "./tree-acts.ts";
 import { focusIsFree } from "./tree-change.ts";
-import { type ItemAct, sendItemAct, type TreeItemActs } from "./tree-item-acts.ts";
+import { type ItemAct, sendItemAct, sentenceOf, type TreeItemActs } from "./tree-item-acts.ts";
 
 const MENU_WIDTH = 172;
 
@@ -88,7 +88,7 @@ export function TreeItemActions({
   const [pendingRemoval, setPendingRemoval] = useState(false);
   const send = (act: ItemAct) => {
     if (changes.refuses()) return;
-    rename.close();
+    rename.leaves();
     sendItemAct(acts, act);
   };
   const move = (side: "before" | "after", of: string) => { send({ kind: "move", item: kind, target: itemId, side, of }); };
@@ -123,7 +123,7 @@ export function TreeItemActions({
       ]}
       deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,
         data: data(`delete-${kind}`), onChoose: () => setPendingRemoval(true) }} />}
-    {rename.failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{rename.failure.sentence}</p>}
+    {rename.failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{sentenceOf(rename.failure)}</p>}
     {onRemove !== undefined ? (
       pendingRemoval ? (
         <>

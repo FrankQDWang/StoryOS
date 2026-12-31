@@ -926,7 +926,7 @@ export function arrivalServer() {
       treeRevision += 1;
       return jsonResponse({ receipt: { ...createChapterFixture.receipt, author_action_sequence },
         effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
-        order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
+        order: String(chaptersOf(undefined).findIndex((chapter) => chapter.chapter_id === created) + 1), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `POST ${P}/volumes` && server.undoEdits) {
       const { title, volume_id: id, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
@@ -1121,7 +1121,7 @@ export function arrivalServer() {
       return jsonResponse(reply);
     }
     const updated = Object.keys(texts).find((id) => name === `PATCH ${P}/chapters/${id}`);
-    if (updated !== undefined && (updated === CHAPTER_B || server.undoEdits && !server.routes.has(name))) {
+    if (updated !== undefined && !server.routes.has(name) && (updated === CHAPTER_B || server.undoEdits)) {
       const input = (JSON.parse(String(init?.body)) as {
         update_chapter_input: { title: string; order: string; volume_id?: string } })
         .update_chapter_input;

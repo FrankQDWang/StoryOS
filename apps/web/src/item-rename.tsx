@@ -37,7 +37,8 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
   const close = () => { memory.fail(target, undefined); setBegun(undefined); };
   const submit = (typed: string, byKey = false) => {
     const after = typed.trim();
-    if (!after || changes.refuses()) return;
+    // The queue takes no act before the page has the tree, so the field keeps its letters until then.
+    if (!after || changes.refuses() || changes.tree === undefined && after !== title) return;
     if (byKey) focus.closesByKey();
     close();
     sendItemAct(acts, { kind: "rename", item, target, before: title, after }, { title: typed, above: above !== undefined });
@@ -66,7 +67,9 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
       ? <label><input {...field} autoFocus={failure?.focus ?? true} onFocus={failure?.title === undefined ? focus.selectsTitle : undefined} /></label>
       : <textarea {...field} ref={above.ref} rows={1} onPaste={pastesOneLine} onInput={(event) => { above.onTyped(oneLine(event)); }} />}
   </form>;
-  return { editing, form, failure, close, submit,
+  return { editing, form, failure, submit,
+    /** Closes a field of the author, and keeps a title that a failed rename gave back. */
+    leaves: () => { setBegun(undefined); },
     begin: () => { memory.fail(target, undefined); setBegun({}); } };
 }
 

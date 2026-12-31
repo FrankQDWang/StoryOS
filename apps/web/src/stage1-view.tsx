@@ -2133,6 +2133,7 @@ function EmptyProjectReadyView({
               waitingStore.current = waits ? { chapterId, contents: true, press } : undefined;
               if (press !== undefined && !waits) arrivals.show(press);
             }}
+            focusText={titles.focusText}
             onVolumeUpdated={() => {}}
             onRemoveChapter={(target) => { remove("chapter", target); }}
             onRemoveVolume={(target) => { remove("volume", target); }}

@@ -9,14 +9,17 @@ import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-cha
  * A failed act of an item. A failed rename gives the typed text back to its field (ADR 0123). `above`: the field above the
  * text sent it. That field takes the failure back while it shows the Chapter, and else the row of the tree has it.
  */
-export interface ItemFailure { sentence: string; title?: string; above?: boolean; focus: boolean; lost?: SentRequest | undefined }
+export interface ItemFailure { sentence: string; title?: string; above?: boolean; focus: boolean; lost?: SentRequest | undefined;
+  /** The sentence of a later move that failed. The title that waits in its field stays. */
+  move?: string | undefined }
+export const sentenceOf = ({ move, sentence }: ItemFailure): string => move ?? sentence;
 /**
  * What the page keeps for each item of the tree, by its id, because a move to another Volume makes the row again: the
  * failure that shows, the last act of each kind, and the item whose ⋯ had the focus when its row went.
  */
 export interface TreeItemMemory {
   failures: ReadonlyMap<string, ItemFailure>;
-  fail: (itemId: string, failure: ItemFailure | undefined) => void;
+  fail: (itemId: string, next: ItemFailure | undefined | ((now: ItemFailure | undefined) => ItemFailure | undefined)) => void;
   /** A later act of a kind that ends with no sentence makes the sentence of an earlier one false. */
   last: Map<string, object>;
   focused: { current: string | undefined };
@@ -31,8 +34,9 @@ export function useTreeItemMemory(tree: Tree | undefined): TreeItemMemory {
   if (tree !== undefined && [...failures.keys()].some((id) => !items.has(id))) {
     setFailures(new Map([...failures].filter(([id]) => items.has(id))));
   }
-  return { failures, last, focused, fail: (itemId, failure) => {
+  return { failures, last, focused, fail: (itemId, change) => {
     setFailures((now) => {
+      const failure = typeof change === "function" ? change(now.get(itemId)) : change;
       if (failure === undefined && !now.has(itemId)) return now;
       const next = new Map(now);
       if (failure === undefined) next.delete(itemId);
@@ -64,11 +68,15 @@ export function sendItemAct({ changes, memory, onUpdated }: TreeItemActs, act: I
   const failure = memory.failures.get(target);
   // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
   const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
-  memory.fail(target, undefined);
+  // A move keeps a title that waits in its field after a failed rename.
+  const waits = (now: ItemFailure | undefined) => kindOfAct === "move" && now?.title !== undefined ? now : undefined;
+  memory.fail(target, (now) => waits(now) && { ...now!, move: undefined });
   if (changes.add(act, (end) => {
     if (end.kind === "applied") onUpdated();
     else if ("treeRead" in end && memory.last.get(slot) === own) {
-      memory.fail(target, { ...typed, sentence: failureSentence(kindOfAct, item, end.kind), focus: focusIsFree(), lost: end.lost });
+      const sentence = failureSentence(kindOfAct, item, end.kind);
+      const focus = focusIsFree();
+      memory.fail(target, (now) => waits(now) ? { ...now!, move: sentence } : { ...typed, sentence, focus, lost: end.lost });
     }
   }, lost)) memory.last.set(slot, own);
 }

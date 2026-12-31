@@ -2,14 +2,16 @@ import { type MouseEvent, type RefObject, useLayoutEffect, useRef, useState } fr
 
 import { useItemRename } from "./item-rename.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
-import type { TreeItemActs } from "./tree-item-acts.ts";
+import { sentenceOf, type TreeItemActs } from "./tree-item-acts.ts";
 
 /** The open field of the title above the text. `taken`: the next view has it, with its letters. */
-export interface OpenTitleField { chapterId: string; field: HTMLTextAreaElement; composing: boolean; taken: boolean }
-/** Resolves when no IME composition is open in the field. The page starts a view again only then. */
+export interface OpenTitleField { chapterId: string; field: HTMLTextAreaElement; composing: boolean; taken: boolean;
+  /** What waits for the end of its composition. */
+  waits: (() => void)[] }
+/** Resolves when no IME composition is open in the field, or the field went away. The page starts a view again only then. */
 export const titleComposed = (open: OpenTitleField | undefined): Promise<void> => new Promise((resolve) => {
   if (open?.composing !== true) resolve();
-  else open.field.addEventListener("compositionend", () => { resolve(); }, { once: true });
+  else open.waits.push(resolve);
 });
 
 export interface ChapterTitles {
@@ -54,9 +56,13 @@ export function ChapterTitle({ chapterId, title, acts, focusText, openField }: C
     const field = ref.current;
     if (!editing || field === null) return undefined;
     setTyped(field.value);
-    const open: OpenTitleField = openField.current = { chapterId, field, composing: false, taken: false };
+    const open: OpenTitleField = openField.current = { chapterId, field, composing: false, taken: false, waits: [] };
+    const composed = () => {
+      open.composing = false;
+      for (const goesOn of open.waits.splice(0)) goesOn();
+    };
     field.addEventListener("compositionstart", () => { open.composing = true; });
-    field.addEventListener("compositionend", () => { open.composing = false; });
+    field.addEventListener("compositionend", composed);
     const at = caret.current ?? (failure?.focus === true ? [field.value.length, field.value.length] as const : undefined);
     caret.current = undefined;
     if (at !== undefined) {
@@ -65,6 +71,8 @@ export function ChapterTitle({ chapterId, title, acts, focusText, openField }: C
     }
     return () => {
       if (openField.current === open) openField.current = undefined;
+      // The browser can send no end of a composition of a field that goes away.
+      composed();
       // The page shows another Chapter, and the author is still in the field: the title is saved as at a blur.
       if (!latest.current.editing || open.taken || document.activeElement !== field) return;
       const { value } = field;
@@ -87,5 +95,5 @@ export function ChapterTitle({ chapterId, title, acts, focusText, openField }: C
 /** The sentence of a rename from the title above the text that failed. It has the place of the sentences above the manuscript. */
 export function TitleFailure({ chapterId, acts }: Pick<ChapterTitles, "acts"> & { chapterId: string }) {
   const failure = acts.memory.failures.get(chapterId);
-  return failure?.above !== true ? null : <p role="alert" data-rename-heading-error="">{failure.sentence}</p>;
+  return failure?.above !== true ? null : <p role="alert" data-rename-heading-error="">{sentenceOf(failure)}</p>;
 }

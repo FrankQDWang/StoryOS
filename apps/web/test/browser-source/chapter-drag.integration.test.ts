@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { page as browser, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -188,17 +188,25 @@ it("opens a closed Volume after 500 ms on its row, and closes it again after Esc
   const page = await start();
   await closeVolume(VOLUME_B);
   expect(tree()).toEqual(CLOSED);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  const after = async (time: number) => {
+    vi.advanceTimersByTime(time);
+    await frames(2);
+    return tree();
+  };
   // Not from a pointer that goes over the row.
   await down(CHAPTER_B);
   await over(VOLUME_B, 0.5);
   await over(VOLUME_C, 0.5);
-  await new Promise((resolve) => { setTimeout(resolve, 600); });
-  expect(tree()).toEqual(CLOSED);
+  expect(await after(600)).toEqual(CLOSED);
+  // A move on the row does not start the time again.
   await over(VOLUME_B, 0.4);
-  const from = performance.now();
+  expect(await after(300)).toEqual(CLOSED);
   await over(VOLUME_B, 0.6);
-  await expect.poll(tree).toEqual(FIRST);
-  expect(performance.now() - from).toBeGreaterThan(400);
+  expect(await after(199)).toEqual(CLOSED);
+  expect(await after(1)).toEqual(FIRST);
+  vi.useRealTimers();
   await userEvent.keyboard("{Escape}");
   await up();
   expect(tree()).toEqual(CLOSED);

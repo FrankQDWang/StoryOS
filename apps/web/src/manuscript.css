@@ -36,7 +36,7 @@
 /* The sentence above the manuscript has the free place above the title, so the title stays when it comes or goes. */
 .manuscript-notice { flex: none; min-height: 91px; padding-top: 28px; padding-bottom: 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .manuscript-notice > p { margin: 0; }
-.manuscript-notice + :is(h2, .chapter-title), .manuscript-notice + .chapter-title > h2 { margin-top: 0; }
+.manuscript-notice + .chapter-title > h2 { margin-top: 0; }
 .read-only-line button { margin-left: 10px; border: 0; border-bottom: 1px solid var(--line-strong); background: transparent; padding: 0; color: var(--muted); cursor: pointer; font: inherit; }
 .read-only-line button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
 .read-only-line button:disabled { color: var(--faint); cursor: default; }
