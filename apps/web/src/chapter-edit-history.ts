@@ -11,9 +11,9 @@ import { ownerOf, positionOf, type Place, type Selected } from "./kept-caret.ts"
 import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
-import { isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
+import { type ActEnd, isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
 import type { TreeChange } from "./tree-acts.ts";
-import type { DecidedChange } from "./undone-decision.ts";
+import type { AppliedReplacement, DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -72,6 +72,8 @@ export interface ServerAct {
   readonly opens?: string | undefined;
   /** 全部替换 (`UndoEntry.ofReplace`). */
   readonly ofReplace?: boolean | undefined;
+  /** What it changed in the Chapters that the page did not show. */
+  readonly replaced?: AppliedReplacement | undefined;
   /** The Chapter that the command deleted. */
   readonly deleted?: string | undefined;
   /** The names of a decision (`decisionNames`). */
@@ -108,8 +110,9 @@ export class ServerActs {
     if (this.of(act.action) === undefined) this.#acts = [...this.#acts, act];
   }
   /** Adds an applied command of the tree. */
-  addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
+  addCommand({ act, place, back }: QueueEntry, { action, replaced }: Extract<ActEnd, { kind: "applied" }>, leaves: ServerAct["leaves"], opens?: string): void {
     if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace",
+      replaced: act.kind === "replace" && replaced?.kind === "authoritative_applied" ? { ...act, count: Number(replaced.replaced_count) } : undefined,
       deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }

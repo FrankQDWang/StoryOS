@@ -1,4 +1,4 @@
-import type { CreateChapterPlacement, GetManuscriptTreeResponse }
+import type { CreateChapterPlacement, GetManuscriptTreeResponse, SearchManuscriptResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { TreeRequest } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
@@ -22,8 +22,10 @@ export type AuthorAct =
   | { kind: "create-chapter"; target: string; firstBlockId: string; volumeId: string;
     placement?: CreateChapterPlacement | undefined; title: string }
   | { kind: "create-volume"; target: string; title: string }
-  /** Each `search` of the manuscript becomes `replacement`. `text` is its change of the Chapter `target`, which the page shows. */
-  | { kind: "replace"; target: string; search: string; replacement: string; text: NonNullable<DecidedChange["text"]> };
+  /** Each `search` of the manuscript becomes `replacement`. `text` is its change of the Chapter `target`, which the page shows.
+   * `matches` are the ones of the list of the search that it can change. */
+  | { kind: "replace"; target: string; search: string; replacement: string; text: NonNullable<DecidedChange["text"]>;
+    matches: readonly SearchManuscriptResponse["items"][number][] };
 
 export type ReplaceAct = Extract<AuthorAct, { kind: "replace" }>;
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;

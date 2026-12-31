@@ -2,6 +2,7 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import { type Entry, isDecision, isReplace, isUndo, type UndoEntry, undosOf } from "./author-queue.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
+import type { ReplaceAct } from "./tree-acts.ts";
 import { heldByAcceptance, isNotInDocument, withHeld } from "./proposal-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -51,6 +52,35 @@ export function beforeChange(blocks: Blocks, { text }: DecidedChange): Manuscrip
 export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean): NonNullable<DecidedChange["text"]> {
   const before = blocks.filter((block) => block.text.includes(search) && !keeps(block.manuscript_block_id));
   return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
+}
+
+/** An applied 全部替换: the matches of the list of the search that it could change, and `count` is the number of the changed ones. */
+export interface AppliedReplacement extends Pick<ReplaceAct, "search" | "replacement" | "matches"> { readonly count: number }
+
+/**
+ * The change of 全部替换 in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the page does not know
+ * it: the new words do not stand at each place of the list, or the Chapter has them also at another place, and the list does
+ * not have each changed match. Then they can be a match that the list does not have.
+ */
+export function replacedAt(blocks: Blocks, { search, replacement, matches, count }: AppliedReplacement, chapterId: string): DecidedChange | undefined {
+  const own = matches.filter((match) => match.chapter_id === chapterId);
+  const [before, after]: [ManuscriptParagraph[], ManuscriptParagraph[]] = [[], []];
+  let found = 0;
+  for (const block of blocks) {
+    // Each match moves the later ones of its paragraph.
+    const places = own.filter((match) => match.manuscript_block_id === block.manuscript_block_id)
+      .map(({ start }, index) => Number(start) + index * (replacement.length - search.length));
+    const { text } = block;
+    if (!places.every((at) => at + replacement.length <= text.length && text.startsWith(replacement, at))) return undefined;
+    for (let at = 0; matches.length !== count && at + replacement.length <= text.length; at += 1) {
+      if (text.startsWith(replacement, at) && !places.includes(at)) return undefined;
+    }
+    if (places.length === 0) continue;
+    found += places.length;
+    after.push(block);
+    before.push({ ...block, text: places.reduceRight((now, at) => now.slice(0, at) + search + now.slice(at + replacement.length), text) });
+  }
+  return found === own.length ? { cards: [], text: { before, after } } : undefined;
 }
 
 /**

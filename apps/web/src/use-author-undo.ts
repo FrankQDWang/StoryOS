@@ -16,7 +16,7 @@ import type { ShownWork } from "./shown-work.ts";
 import type { UndoPresses } from "./undo-presses.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, closedAfter, type FreePlaces, runUndo, type UndoEnd } from "./undo-run.ts";
 import { leavesOf } from "./tree-acts.ts";
-import { beforeChange, changeOf, type DecidedChange, textWith } from "./undone-decision.ts";
+import { beforeChange, changeOf, type DecidedChange, replacedAt, textWith } from "./undone-decision.ts";
 import { undoneCard, unrejectedCard } from "./waiting-cards.ts";
 import { getEditorSession } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -174,10 +174,10 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
     }
     return entry !== undefined && entry.place === place ? { entry } : act && { act };
   };
-  /** The change of the decision `act`, when the page can show the text from before it. */
-  const known = ({ action }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
-    const change = history.decisions.get(String(action));
-    if (change === undefined) return undefined;
+  /** The change of the decision or of the 全部替换 `act`, when the page can show the text from before it. */
+  const known = ({ action, replaced }: ServerAct, { history, writing, chapterId }: Page): DecidedChange | undefined => {
+    const own = history.decisions.get(String(action));
+    if (own === undefined && replaced === undefined) return undefined;
     const { entries } = latest.current.queue.snapshot();
     const text = entries.reduce<ReturnType<typeof beforeChange>>((shown, undo) => {
       if (isReplace(undo)) return shown && [...textWith(shown, "", [undo], chapterId, undefined)];
@@ -186,7 +186,10 @@ export function useAuthorUndo(view: UndoView): AuthorUndo & { asks: (action: str
       // The Undo of a command of the tree and the step of a candidate change no text of the Chapter.
       return shown && earlier !== undefined ? beforeChange(shown, earlier) : undo.step?.candidate === false ? undefined : shown;
     }, editorParagraphs(writing.snapshot().projection.blocks));
-    return text === undefined || beforeChange(text, change) === undefined ? undefined : change;
+    if (text === undefined) return undefined;
+    // The page did not show this Chapter at the press of 全部替换.
+    if (own === undefined) return replacedAt(text, replaced!, chapterId);
+    return beforeChange(text, own) === undefined ? undefined : own;
   };
 
   /**

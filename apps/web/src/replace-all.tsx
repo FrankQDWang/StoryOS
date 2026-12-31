@@ -16,8 +16,8 @@ export interface ReplaceAll {
   acts: ServerActs;
   /** A Chapter opens, so the page does not know the text that the press changes. */
   waits: boolean;
-  /** `began` runs when the act is in the queue. `ended` gets no end for an act that did not start. */
-  press: (search: string, replacement: string, began: () => void, ended: (end: ActEnd | undefined) => void) => void;
+  /** `matches` are the ones of the list that the act can change. `began` runs when the act is in the queue. `ended` gets no end for an act that did not start. */
+  press: (search: string, replacement: string, matches: readonly Match[], began: () => void, ended: (end: ActEnd | undefined) => void) => void;
   /** Does one ⌘Z. */
   undo: (pressed: Element | null) => void;
 }
@@ -84,9 +84,10 @@ export function useReplaceAll({ replace, items, complete, query, current, readAg
     if (replace === undefined || query === undefined || pressed.current) return;
     onPress();
     pressed.current = true;
-    const count = complete ? items.filter((match) => !stays(match)).length : undefined;
+    const changes = items.filter((match) => !stays(match));
+    const count = complete ? changes.length : undefined;
     let place: number | undefined;
-    replace.press(query, text, () => {
+    replace.press(query, text, changes, () => {
       pressed.current = false;
       place = replace.queue.snapshot().entries.at(-1)!.place;
       setMade({ place, since: replace.acts.last, before: items, count, read: false });
