@@ -205,6 +205,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     backToToggle.current = true;
     setOpen(false); setText(""); setOutcome(undefined); setActive(undefined);
     replacing.closes();
+    columns.searchCloses();
   };
   const start = () => {
     // The box is in the tree, which opens before the field takes the focus.
@@ -233,7 +234,11 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   }, []);
   useLayoutEffect(() => {
     if (open) input.current?.focus();
-    else if (backToToggle.current) toggle.current?.focus();
+    else if (backToToggle.current) {
+      toggle.current?.focus();
+      // In the focus mode, the tree went away with its search.
+      if (document.activeElement !== toggle.current) document.querySelector<HTMLElement>("[data-focus-mode-toggle]")?.focus();
+    }
     backToToggle.current = false;
   }, [open]);
 

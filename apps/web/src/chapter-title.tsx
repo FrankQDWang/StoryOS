@@ -3,6 +3,7 @@ import { type MouseEvent, type RefObject, useLayoutEffect, useRef, useState } fr
 import { isOnlyNumber } from "./chapter-number.ts";
 import { useItemRename } from "./item-rename.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
+import { textPlaceAt } from "./point-text.ts";
 import { sentenceOf, type TreeItemActs } from "./tree-item-acts.ts";
 
 /** The open field of the title above the text. `taken`: the next view has it, with its letters. */
@@ -25,11 +26,8 @@ export interface ChapterTitles {
 
 /** The character of the title at a click, or undefined for a click of the keyboard and for one after the title. */
 function caretOf({ detail, clientX, clientY, currentTarget }: MouseEvent<HTMLElement>): number | undefined {
-  const text = currentTarget.firstChild;
-  const at = detail === 0 ? null : document.caretPositionFromPoint?.(clientX, clientY)
-    ?? document.caretRangeFromPoint?.(clientX, clientY);
-  const [node, offset] = at == null ? [] : "offsetNode" in at ? [at.offsetNode, at.offset] : [at.startContainer, at.startOffset];
-  return node === text ? offset : undefined;
+  const at = detail === 0 ? undefined : textPlaceAt(clientX, clientY);
+  return at?.node === currentTarget.firstChild ? at?.offset : undefined;
 }
 
 /**

@@ -13,6 +13,10 @@
   background: var(--canvas);
 }
 
+/* The focus mode: a column that does not show has the width 0, and it takes no focus. */
+.workspace[data-away~="tree"] > :is(.tree-panel, .tree-toggle),
+.workspace[data-away~="assistant"] > :is(.agent-panel, .assistant-toggle) { visibility: hidden; }
+
 .tree-panel,
 .agent-panel,
 .editor-panel {

@@ -115,7 +115,7 @@ import { TreeSentence } from "./tree-sentence.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText, useSaveWait } from "./save-state-line.tsx";
-import { useWorkspaceColumns } from "./workspace-columns.ts";
+import { useWorkspaceColumns, type WorkspaceColumns } from "./workspace-columns.ts";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
@@ -158,6 +158,7 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   waitingStore: { current: WaitingSelection | undefined };
   /** The open field of the title above the text. */
   openField: ChapterTitles["openField"];
+  columns: WorkspaceColumns;
   /** Sends the text that waits, with no idle wait (⌘S). */
   sendNow: () => void;
   /** The pauses before the next open of a new Chapter that failed. */
@@ -337,7 +338,7 @@ type ShownSentence = { text: string; untilAct: boolean };
  * assistant panel stay on the screen, and only the editor part starts again with the new Chapter or base (#1876).
  */
 function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { editorKey: string }) {
-  const { state, baseUrl, fetchImpl, cryptoImpl, name, histories, caretStore } = props;
+  const { state, baseUrl, fetchImpl, cryptoImpl, name, histories, caretStore, columns } = props;
   const arriving = props.arrivals.shown;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
@@ -466,7 +467,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) };
   // The open Chapter can also be one that the author deleted a moment before.
   const textUnknown = arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined;
-  const columns = useWorkspaceColumns();
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, columns,
     onDrawer: () => { replacements.host.closes(); },
     isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
@@ -2078,6 +2078,7 @@ function EmptyProjectReadyView({
   arrivals,
   waitingStore,
   openField,
+  columns,
   sendNow,
   settingsControl,
   paragraphFirstLine,
@@ -2090,6 +2091,7 @@ function EmptyProjectReadyView({
   arrivals: Arrivals;
   waitingStore: { current: WaitingSelection | undefined };
   openField: ChapterTitles["openField"];
+  columns: WorkspaceColumns;
   sendNow: () => void;
   settingsControl: SettingsControl;
   searchTimers: PageTimers | undefined;
@@ -2114,7 +2116,6 @@ function EmptyProjectReadyView({
     onChange: () => { setTextsView(texts.snapshot()); } }), [texts]);
   const arriving = arrivals.shown;
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
-  const columns = useWorkspaceColumns();
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl, columns,
     chapterTitles: new Map(), currentChapterId: undefined, saved: {}, timers: searchTimers });
@@ -2489,6 +2490,8 @@ function Stage1View({
     if (next.kind === "empty-project-ready" && waitingStore.current?.press === undefined) waitingStore.current = undefined;
     setCurrent(next);
   };
+  // They stay while the Project opens its first Chapter again, or loses its last one.
+  const columns = useWorkspaceColumns(openScope?.project_id);
   const { edits, view: projectEdit } = useProjectEdit({ current, endUndos: () => { histories.presses.end(); authorQueue.dropUndos(); },
     show: (next) => { void shows(next, { anew: true }); }, rests: () => arrivalRests(),
     open: (projectId) => openControlledProject({ baseUrl, projectId, fetchImpl, cryptoImpl }) });
@@ -2686,6 +2689,7 @@ function Stage1View({
         caretStore={caretStore}
         waitingStore={waitingStore}
         openField={openField}
+        columns={columns}
         sendNow={sendNow}
         openPauses={openPauses}
         opensWithLetters={opensWithLetters}
@@ -2722,6 +2726,7 @@ function Stage1View({
         arrivals={arrivals}
         waitingStore={waitingStore}
         openField={openField}
+        columns={columns}
         sendNow={sendNow}
       />
     </ReadOnlyTab>;

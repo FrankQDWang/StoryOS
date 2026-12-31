@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { ColumnDividers } from "./column-dividers.tsx";
+import { FocusModeButton } from "./focus-mode.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
@@ -25,7 +26,7 @@ export function removeAddressParameter(name: "conversation" | "chapter"): void {
 }
 
 export function WritingWorkspace({
-  columns: { open, show, toggle },
+  columns: { open, show, toggle, toggleFocusMode },
   tree,
   editor,
   drawer,
@@ -74,8 +75,16 @@ export function WritingWorkspace({
     if (requestedConversation === undefined || holdAddressConversation) return;
     removeAddressParameter("conversation");
   }, [holdAddressConversation]);
+  const focusModeButton = useRef<HTMLButtonElement>(null);
+  const focusMode = open.focusMode === true;
+  /** The columns that do not show, with no rail. */
+  const away = !focusMode ? undefined : (["tree", "assistant"] as const).filter((side) => !open[side]).join(" ");
+  // The focus of a column that goes away comes to the button of the focus mode.
+  useLayoutEffect(() => {
+    if (document.activeElement?.checkVisibility({ visibilityProperty: true }) === false) focusModeButton.current?.focus();
+  }, [away]);
   return (
-    <section ref={setWorkspace} className="workspace" data-writing-workspace="">
+    <section ref={setWorkspace} className="workspace" data-writing-workspace="" data-away={away}>
       <ColumnDividers workspace={workspace} open={open} />
       <SymbolButton className="symbol-button tree-toggle" data-tree-toggle="" aria-controls="manuscript-tree-panel"
         aria-expanded={open.tree} name={open.tree ? "收起目录" : "展开目录"} onClick={() => { toggle("tree"); }}>
@@ -84,6 +93,7 @@ export function WritingWorkspace({
       <aside id="manuscript-tree-panel" className="tree-panel">
         <div className="tree-body" hidden={!open.tree}><ShowTree value={showTree}>{tree}</ShowTree></div>
       </aside>
+      <FocusModeButton ref={focusModeButton} on={focusMode} onToggle={toggleFocusMode} />
       <section className="editor-panel">{editor}</section>
       {drawer}
       <WritingAssistantPanel

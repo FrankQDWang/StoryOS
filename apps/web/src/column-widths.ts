@@ -17,8 +17,9 @@ export interface Column {
 const TREE_MIN = 200;
 const TREE_MAX = 360;
 const ASSISTANT_MIN = 320;
-/** A column that is not open. */
-const RAIL: Column = { value: 44, min: 44, max: 44 };
+/** A column that is not open: a rail, or nothing in the focus mode. */
+const closedColumn = ({ focusMode }: OpenColumns): Column => focusMode === true ? { value: 0, min: 0, max: 0 }
+  : { value: 44, min: 44, max: 44 };
 const MANUSCRIPT_MIN = 480;
 const MANUSCRIPT_MIN_COLLAPSED = 560;
 const KEY = "column_widths";
@@ -36,19 +37,20 @@ const treeMax = (width: number, assistant: number, open: OpenColumns) =>
   Math.max(TREE_MIN, Math.min(TREE_MAX, width - assistant - (open.assistant ? MANUSCRIPT_MIN : MANUSCRIPT_MIN_COLLAPSED)));
 
 /**
- * The two columns in a workspace of `width`. The manuscript keeps 480 px, or 560 px beside the rail of the assistant.
+ * The two columns in a workspace of `width`. The manuscript keeps 480 px, or 560 px with the assistant closed.
  * When the window becomes smaller, the assistant gives its width first, then the tree, down to their limits.
  */
 export function columnLayout(kept: KeptWidths, width: number, open: OpenColumns): Record<Side, Column> {
   const standard = standardWidths(width);
-  const wanted = open.tree ? kept.tree ?? standard.tree : RAIL.value;
+  const closed = closedColumn(open);
+  const wanted = open.tree ? kept.tree ?? standard.tree : closed.value;
   const assistant = open.assistant
-    ? clamp(kept.assistant ?? standard.assistant, ASSISTANT_MIN, assistantMax(width, wanted)) : RAIL.value;
+    ? clamp(kept.assistant ?? standard.assistant, ASSISTANT_MIN, assistantMax(width, wanted)) : closed.value;
   const max = treeMax(width, assistant, open);
-  const tree = open.tree ? clamp(wanted, TREE_MIN, max) : RAIL.value;
+  const tree = open.tree ? clamp(wanted, TREE_MIN, max) : closed.value;
   return {
-    tree: open.tree ? { value: tree, min: TREE_MIN, max } : RAIL,
-    assistant: open.assistant ? { value: assistant, min: ASSISTANT_MIN, max: assistantMax(width, tree) } : RAIL,
+    tree: open.tree ? { value: tree, min: TREE_MIN, max } : closed,
+    assistant: open.assistant ? { value: assistant, min: ASSISTANT_MIN, max: assistantMax(width, tree) } : closed,
   };
 }
 
@@ -67,7 +69,7 @@ export function changedWidths(kept: KeptWidths, width: number, open: OpenColumns
   if (value === undefined) delete next[side];
   else next[side] = target;
   const other: Side = side === "tree" ? "assistant" : "tree";
-  // A rail shows no width of its column, so that one keeps its kept width.
+  // A closed column shows no width of its own, so that one keeps its kept width.
   if (open[other] && layout[other].value !== (kept[other] ?? standard[other])) {
     next[other] = layout[other].value;
   }
