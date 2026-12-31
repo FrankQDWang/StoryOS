@@ -26,6 +26,32 @@ pub fn with_current_chapter(
     std::iter::once(current).chain(others).collect()
 }
 
+/// The passage targets of a later RunStep (ADR 0173). Each target of `named` has the Chapter Head
+/// of `heads`, with the Blocks that are still in it. The open Chapter `current` has each of its open
+/// Blocks. A target with no Block goes out, and when none stays, the open Chapter is the target.
+pub fn follow_heads(
+    named: &[PassageContextTarget],
+    current: PassageContextTarget,
+    heads: &[PassageContextTarget],
+) -> Vec<PassageContextTarget> {
+    let followed: Vec<PassageContextTarget> = (named.iter())
+        .filter_map(|target| {
+            if target.chapter_id == current.chapter_id {
+                return Some(current.clone());
+            }
+            let mut head = (heads.iter())
+                .find(|head| head.chapter_id == target.chapter_id)?
+                .clone();
+            (head.manuscript_block_ids).retain(|id| target.manuscript_block_ids.contains(id));
+            (!head.manuscript_block_ids.is_empty()).then_some(head)
+        })
+        .collect();
+    match followed.is_empty() {
+        true => vec![current],
+        false => followed,
+    }
+}
+
 #[cfg(test)]
 #[path = "request_targets_tests.rs"]
 mod tests;

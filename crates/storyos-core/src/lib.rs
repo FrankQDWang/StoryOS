@@ -898,7 +898,7 @@ pub use prose_change_locations::{
 mod open_candidate;
 pub use open_candidate::{OpenCandidate, open_suggestion_mark};
 mod request_targets;
-pub use request_targets::{listed_target, with_current_chapter};
+pub use request_targets::{follow_heads, listed_target, with_current_chapter};
 mod open_set;
 pub use open_set::{
     GotChapterBlocks, GotChapters, LastGot, in_open_set_order, last_got, open_set, request_chapters,
