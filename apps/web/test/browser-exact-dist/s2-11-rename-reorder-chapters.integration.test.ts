@@ -1,7 +1,8 @@
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
+import { page as browser } from "vitest/browser";
 
-import { updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
 import { manuscriptBody, MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
 import {
   closeApplicationFrame,
@@ -12,9 +13,10 @@ import {
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
+const chapterTitlesOf = (root: Element) => [...root.querySelectorAll("[data-chapter-title]")].map((node) => node.textContent?.trim() ?? "");
 function chapterTitles(root: Element | null | undefined): string[] {
-  return [...(root?.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) [data-chapter-title]') ?? [])]
-    .map((node) => node.textContent?.trim() ?? "");
+  const tree = root?.querySelector('nav[aria-label="稿件目录"]:not([aria-busy])');
+  return tree == null ? [] : chapterTitlesOf(tree);
 }
 
 async function openNamedProject(root: Element, title: string): Promise<void> {
@@ -115,4 +117,50 @@ it("the author renames and reorders Chapters from the canonical tree and they su
   expect(first?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter B");
   expect(second?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter C");
   expect(orderedRoot.querySelector("h2")?.textContent).toBe("Chapter B");
+});
+
+it("the author drags a Chapter into another Volume and changes the title above the text, and the two survive a reload", async () => {
+  // The pointer needs the two Volumes in view.
+  await browser.viewport(1200, 800);
+  const created = await openApplicationFrame("StoryOS exact-dist create for a Chapter drag");
+  created.style.cssText = "width:1200px;height:800px;border:0";
+  await openEmptyProject(created, "Chapter Drag Novel");
+  const page = created.contentDocument!;
+  await submitVolumeForm(created, "Volume A");
+  for (const title of ["Chapter A", "Chapter B", "Chapter C"]) {
+    await submitChapterForm(created, title);
+    await expect.poll(() => chapterTitles(page.querySelector("#app")).at(-1)).toBe(title);
+  }
+  await submitVolumeForm(created, "Volume B");
+  /** The titles of the Chapters of each Volume, when no command waits. */
+  const outline = (root: ParentNode) => [...root.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) li[data-volume-id]')]
+    .map((volume) => chapterTitlesOf(volume));
+  await expect.poll(() => outline(page)).toEqual([["Chapter A", "Chapter B", "Chapter C"], []]);
+  const drags = async (title: string, to: () => Element, part: number) => {
+    const chapter = [...page.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((item) => item.textContent === title)!;
+    await applyTrustedInput({ operation: "pointer_down", selector: `[data-chapter-title][data-chapter-id="${chapter.dataset.chapterId}"]` });
+    const box = to().getBoundingClientRect();
+    await applyTrustedInput({ operation: "pointer_move", selector: 'nav[aria-label="稿件目录"]', x: box.left + 100, y: box.top + box.height * part });
+    expect(page.querySelector(".chapter-drag-card")?.textContent).toBe(title);
+    await applyTrustedInput({ operation: "pointer_up" });
+  };
+  const volumeB = () => page.querySelectorAll("li[data-volume-id]")[1]!;
+  await drags("Chapter A", () => volumeB().querySelector(".volume-row")!, 0.5);
+  await drags("Chapter C", () => volumeB().querySelector("li[data-chapter-id]")!, 0.2);
+  await expect.poll(() => outline(page)).toEqual([["Chapter B"], ["Chapter C", "Chapter A"]]);
+  expect(page.querySelector(".editor-panel h2")?.textContent).toBe("Chapter C");
+
+  page.querySelector<HTMLButtonElement>(".editor-panel h2 button")!.click();
+  await expect.poll(() => page.activeElement?.matches('textarea[name="chapter-title"]')).toBe(true);
+  await applyTrustedInput({ operation: "insert_text", text: " 渡口" });
+  await applyTrustedInput({ operation: "enter" });
+  const after = [["Chapter B"], ["Chapter C 渡口", "Chapter A"]];
+  await expect.poll(() => outline(page)).toEqual(after);
+  await destroyApplicationFrame(created);
+
+  const reopened = await openApplicationFrame("StoryOS exact-dist dragged Chapter library");
+  const root = reopened.contentDocument!.querySelector("#app")!;
+  await openNamedProject(root, "Chapter Drag Novel");
+  await expect.poll(() => outline(root)).toEqual(after);
+  expect(root.querySelector(".editor-panel h2")?.textContent).toBe("Chapter C 渡口");
 });

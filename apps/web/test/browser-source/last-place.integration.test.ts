@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, CHAPTER_C, JUMP, P, PROPOSAL, READ_B, READ_C, LOCATION, RUN, SWITCH, VOLUME, openProposals, openWorkspace,
   refusedSave, searchMatch, seedRun, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, click, suggest } from "./decision-page.ts";
@@ -338,7 +339,7 @@ it.each(["no key", "a key"])("goes to no last place before the candidate of a pr
     .toEqual({ early: [true, true, true], inText: true, candidate: key === "a key" ? "xFirst new." : "First new.", shows: true, sent: 0 });
 });
 
-it("leaves the view of a new Chapter at its open when the author typed more than one screen", async () => {
+it.each(["", " during a drag in the tree"])("leaves the view of a new Chapter at its open%s when the author typed more than one screen", async (drag) => {
   const page = await start((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true }); });
   const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
   page.server.hold(CREATE);
@@ -350,10 +351,20 @@ it("leaves the view of a new Chapter at its open when the author typed more than
   await userEvent.keyboard("行{Enter}".repeat(40));
   await frames(3);
   const before = panel().scrollTop;
+  if (drag !== "") {
+    await applyTrustedInput({ operation: "pointer_down", selector: `button[data-chapter-title][data-chapter-id="${CHAPTER_C}"]` });
+    onTestFinished(async () => { await applyTrustedInput({ operation: "pointer_up" }); });
+    const { left, top } = row(page, CHAPTER_B).getBoundingClientRect();
+    await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: left + 20, y: top + 4 });
+  }
   page.server.release(CREATE);
   await page.opened("New");
   await expect.poll(page.saveState, { timeout: 5_000 }).toBe("saved");
   await frames(5);
+  if (drag !== "") {
+    expect([panel().scrollTop, document.querySelector(".chapter-drag-card")?.textContent]).toEqual([before, "Chapter C"]);
+    await userEvent.keyboard("{Escape}");
+  }
   expect([before > 300, panel().scrollTop, inText(page)]).toEqual([true, before, true]);
 });
 

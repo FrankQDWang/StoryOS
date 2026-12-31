@@ -52,7 +52,8 @@ async function showContents(unexpected: string[]) {
       // The delete question sends nothing, so no change of the tree starts.
       const changes = { tree, shown: tree, waits: () => false, refuses: () => false, creates: () => [],
         add: () => false, take: () => false, readFailed: () => {} };
-      root.render(createElement(ManuscriptTree, { projectId: PROJECT, tree, changes, onSelectChapter: () => {},
+      const memory = { failures: new Map(), fail: () => {}, last: new Map(), focused: { current: undefined } };
+      root.render(createElement(ManuscriptTree, { projectId: PROJECT, tree, changes, memory, onSelectChapter: () => {},
         onVolumeUpdated: () => {}, onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
     });
   });
