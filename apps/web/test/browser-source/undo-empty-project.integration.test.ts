@@ -419,7 +419,7 @@ it.each(["an Undo", "the next command of the tree"])("ends the sentence of a ref
   await createVolume("Later");
   await rests();
   const [volume] = workspace.server.laterVolumes;
-  // The fake has no route of this delete, so its answer does not come.
+  // The answer of this delete does not come.
   workspace.server.routes.set(`DELETE ${P}/volumes/${volume!.id}`, () => { throw new TypeError("Failed to fetch"); });
   await click(`[data-create-chapter-menu="${volume!.id}"]`);
   await click('[data-menu-row="delete"]');

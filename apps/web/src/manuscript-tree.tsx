@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ActFailure, SentRequest } from "./author-queue.ts";
@@ -8,9 +8,10 @@ import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { uuidV7 } from "./client-identity.ts";
-import { type CreateAct, kindOf } from "./tree-acts.ts";
+import { type CreateAct, kindOf, type Place } from "./tree-acts.ts";
 import type { ArrivingChapter } from "./arriving-chapter.tsx";
 import { TreeItemActions, useTreeItemMemory } from "./tree-item-actions.tsx";
+import { LastDelete, RecentlyDeleted } from "./recently-deleted.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
@@ -81,6 +82,7 @@ export function ManuscriptTree({
   const [forms, setForms] = useState<readonly CreateForm[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
   // A form stays open while a command waits (#2308). No form opens when the view changes between the Project with no
   // Chapter and the workspace at the end of a command: that view has another tree, so the form would go away.
   const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
@@ -153,6 +155,12 @@ export function ManuscriptTree({
         : placement?.kind === side && placement.chapter_id === chapterId;
     }).map(formOf);
   const lastVolume = tree.volumes.at(-1);
+  /** The button of a restore goes away at its press, so the row of the item takes the focus. */
+  const restore = (place: Place, options?: FocusOptions) => {
+    flushSync(() => { changes.add({ kind: "restore", ...place }, () => {}); });
+    nav.current?.querySelector<HTMLElement>(place.item === "chapter" ? `button[data-chapter-id="${place.target}"]`
+      : `[data-volume-expand="${place.target}"]`)?.focus(options);
+  };
   return (
     <>
     {/* The plus symbol stands in the top row, and its menu acts on the state of the tree. */}
@@ -175,7 +183,7 @@ export function ManuscriptTree({
             onChoose: () => open({ kind: "create-volume" }) },
         ] }]} /> : null}
     </>, plusSlot)}
-    <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
+    <nav ref={nav} aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
       <ul className="tree-list soft-edge">
         {tree.volumes.map((volume, volumeIndex) => {
           const expanded = !closed.has(volume.volume_id);
@@ -249,8 +257,12 @@ export function ManuscriptTree({
         {/* Also the form of a Chapter whose Volume another browser deleted. */}
         {forms.filter(({ place }) => place.kind === "create-volume"
           || !tree.volumes.some((volume) => volume.volume_id === place.volumeId)).map(formOf)}
+        {/* The tree does not scroll, so the next 恢复 stays under the pointer. */}
+        <RecentlyDeleted chapters={tree.deleted?.chapters ?? []}
+          onRestore={(target) => { restore({ item: "chapter", target }, { preventScroll: true }); }} />
       </ul>
     </nav>
+    <LastDelete tree={tree} place={changes.lastDelete} hidden={hidden} onUndo={restore} />
     </>
   );
 }

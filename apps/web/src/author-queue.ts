@@ -8,7 +8,7 @@ import { nextPlace } from "./press-order.ts";
 import type { DecisionAct } from "./proposal-decision.ts";
 import type { WorkEnd } from "./shown-work.ts";
 import type { TextHold } from "./text-owner.ts";
-import { type AuthorAct, isCreate, kindOf, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
+import { type AuthorAct, isCreate, kindOf, type Place, titleOf, type Tree, type TreeChange, usesItemOf } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 
@@ -165,6 +165,8 @@ export interface QueueState {
   entries: readonly Entry[];
   /** True from a press until the last entry and the steps of the view around it ended. An Author Undo alone does not count. */
   runs: boolean;
+  /** The last delete of the author, until their next command of the tree or their open of another Chapter. */
+  lastDelete?: Place | undefined;
 }
 /** The title of a Chapter in the tree that the page shows, or undefined when that tree does not have it. */
 export const shownTitle = ({ confirmed, entries }: Pick<QueueState, "confirmed" | "entries">, chapterId: string): string | undefined =>
@@ -190,6 +192,8 @@ export interface AuthorQueue {
    * answer: it goes again with its key. False when the page shows the result of the act already.
    */
   add: (act: AuthorAct, ended: (end: ActEnd) => void, lost?: SentRequest) => boolean;
+  /** The author opened another Chapter. */
+  forgetsDelete: () => void;
   /** `view` shows the page now. Gives the end of it. */
   around: (view: QueueView) => () => void;
   /** The number of the last tree read that started. */
@@ -224,7 +228,7 @@ export interface AuthorQueue {
   dropUndos: (since?: number) => void;
 }
 /** The part of the queue for decisions and Author Undos. */
-export type DecisionQueue = Omit<AuthorQueue, "add" | "around" | "started" | "take">;
+export type DecisionQueue = Omit<AuthorQueue, "add" | "forgetsDelete" | "around" | "started" | "take">;
 
 export function createAuthorQueue({ press = () => undefined, started, read, send, newKey }: {
   /** The text of the page at the press of a command of the tree. */
@@ -453,8 +457,14 @@ export function createAuthorQueue({ press = () => undefined, started, read, send
       // A command that ⌘Z took back is not under this act.
       const needed = lost !== undefined ? [] : entries.filter((entry) => isCommand(entry) && needs(act, entry.act)
         && !undosOf(entries).some(({ of }) => of === entry.key)).map((entry) => entry.key);
+      state = { ...state, lastDelete: act.kind === "delete" ? { item: act.item, target: act.target } : undefined };
       enter({ act, key, place: nextPlace(), needs: needed, request: lost?.request, text: press(), back: kind.undone(shown, act) });
       return true;
+    },
+    forgetsDelete: () => {
+      if (state.lastDelete === undefined) return;
+      state = { ...state, lastDelete: undefined };
+      tell();
     },
     around: (next) => {
       view = next;

@@ -174,7 +174,7 @@ interface ProjectEditorHandle {
   showPlace: (place: JumpPlace) => void;
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
-  showRecovery: (sentence: string) => void;
+  showRecovery: (sentence: string | undefined) => void;
   /** An act of the author ends the sentence of an Author Undo, and an Undo whose command did not go out. */
   endUndo: (counted: boolean) => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
@@ -286,6 +286,9 @@ const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
 };
 const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGES);
 
+/** The sentence of a delete or a restore that did not apply. */
+const notApplied = (verb: "删除" | "恢复", item: TreeItem, { kind }: ActEnd): string => kind === "historical"
+  ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : `无法${verb}${item === "chapter" ? "章节" : "卷"}。`;
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
   tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string) => `无法撤销：最近的修改在《${title}》里，请先到那一章撤销。`;
@@ -348,10 +351,19 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const decided = new Set([...histories.decided(), ...entries.filter(isDecision).filter(({ phase }) => phase !== "back")
     .flatMap(({ act }) => (act.operationIds === "*" ? act.proposal.operations.map((item) => item.operation_id) : act.operationIds)
       .map((id) => `${act.target.proposalId}:${id}`))]);
-  const steps: QueueView["steps"] = (act, go) =>
-    act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go();
+  const steps: QueueView["steps"] = async (act, go) => {
+    if (act.kind === "delete" && editor.current !== undefined) return editor.current.deleteSteps(act, go);
+    const end = await go();
+    if (act.kind !== "restore") return;
+    if (end.kind === "applied") void readTree();
+    else editor.current?.showRecovery(notApplied("恢复", act.item, end));
+  };
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
-    begins: () => { actBegins({}); },
+    begins: (act) => {
+      actBegins({});
+      // The sentence of an earlier restore ends at the press of the next one.
+      if (act.kind === "restore") editor.current?.showRecovery(undefined);
+    },
     applied: (entry, action, open) => {
       const leaves = leavesOf(entry.act, currentChapterId);
       histories.acts.addCommand(entry, action, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
@@ -571,6 +583,9 @@ function ProjectEditorView({
   const deleteWaits = (entries = authorQueue.snapshot().entries) => deleteRunsRef.current
     || entries.some((entry) => isCommand(entry) && entry.act.kind === "delete");
   const structureRuns = () => structureInFlightRef.current || deleteWaits();
+  // The Server does not have the Chapter before the answer of its restore.
+  const restoreWaits = (chapterId: string) => authorQueue.snapshot().entries.some((entry) =>
+    isCommand(entry) && entry.act.kind === "restore" && entry.act.target === chapterId);
   // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen.
   const undoOpensRef = useRef<object>(undefined);
   useEffect(() => () => { undoOpensRef.current = undefined; }, []);
@@ -1012,7 +1027,10 @@ function ProjectEditorView({
     if (!waited) {
       endUntilAct();
       // A press takes nothing back in a Chapter that the author opens after it.
-      if (chapterId !== selectedChapterIdRef.current && histories.presses.end()) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      if (chapterId !== selectedChapterIdRef.current) {
+        authorQueue.forgetsDelete();
+        if (histories.presses.end()) showUntilAct(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      }
     }
     // A selection waits until the reopen after an Author Undo, or after a change of the lock, ended.
     if (undoOpensRef.current !== undefined || readOnlyPart === editsProject(projectId)) {
@@ -1022,7 +1040,7 @@ function ProjectEditorView({
     if (shown?.chapterId === chapterId) return waitFor({ chapterId, contents }, chapterId);
     // The save of its letters needs its Editor Session, so a later choice waits for that. So does one during an Undo.
     if (shown?.hasInput() === true || shown?.ofUndo === true) return waitFor({ chapterId, contents, place, press }, undefined);
-    if (press === undefined && deleteWaits()) return waitFor({ chapterId, contents, place }, undefined);
+    if (press === undefined && (deleteWaits() || restoreWaits(chapterId))) return waitFor({ chapterId, contents, place }, undefined);
     arrivals.leave();
     if (press !== undefined) {
       waitingStore.current = undefined;
@@ -1384,7 +1402,7 @@ function ProjectEditorView({
         if (settled !== null && act.target === currentChapterId) keepsCopy(settled);
         const end = await go();
         if (end.kind !== "applied") {
-          setSwitchRecovery(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : `无法删除${noun}。`);
+          setSwitchRecovery(notApplied("删除", act.item, end));
           return;
         }
         keepUntilAct();
@@ -1393,6 +1411,8 @@ function ProjectEditorView({
         // A deletion moves only the bases on its Chapter, so another editor part stays. It opens again when a switch moved its
         // base or has no known result, and when the delete has no Author Action, which only the Editor Session then has.
         if (act.target === currentChapterId || end.action === null || movedRef.current || resultUnknownRef.current) catchUpWaitsRef.current = true;
+        // The open after it reads the tree too. The read gives the count and the time to 最近删除.
+        else void onUndoTree();
         // The next command of the queue finds the new part.
         if (writing === undefined) await shows(await reopen(undefined, open));
       });
@@ -1877,10 +1897,7 @@ function EmptyProjectReadyView({
   const steps: QueueView["steps"] = async (act, go) => {
     const end = await go();
     if (end.kind === "applied") await onApplied();
-    else if (act.kind === "delete") {
-      undo.tell(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-        : act.item === "chapter" ? "无法删除章节。" : "无法删除卷。");
-    }
+    else if (act.kind === "delete" || act.kind === "restore") undo.tell(notApplied(act.kind === "delete" ? "删除" : "恢复", act.item, end));
   };
   const ownChanges = useTreeChanges(authorQueue, { steps,
     applied: (entry, action) => { acts.addCommand(entry, action, leavesEmptyProject(entry.act)); } }, openedTree);

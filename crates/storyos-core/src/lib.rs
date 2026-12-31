@@ -62,6 +62,7 @@ mod request_input;
 mod research_destination;
 mod research_source;
 mod research_synthesis;
+mod restore_manuscript_object;
 mod retrieve_original_result;
 mod run_result;
 mod run_work_phase;
@@ -402,6 +403,12 @@ pub use research_source::{
 pub use research_synthesis::{
     CitableSource, CitableSources, Citation, CitedSource, ClaimCandidate, ResearchClaim,
     ResearchSynthesis, SynthesisRefusal, citable_sources_tag, validate_research_synthesis,
+};
+pub use restore_manuscript_object::{
+    RestoreCurrent, RestoreManuscriptObject, RestoreManuscriptObjectApplied,
+    RestoreManuscriptObjectConflict, RestoreManuscriptObjectNoEffect,
+    RestoreManuscriptObjectRefusal, RestoreManuscriptObjectResult, RestoreTarget,
+    restore_manuscript_object,
 };
 pub use retrieve_original_result::{
     OriginalResultKeepReason, OriginalResultRetrievalDecision, OriginalResultRetrievalFacts,

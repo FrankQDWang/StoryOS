@@ -39,6 +39,7 @@ mod release1_readable_export_query;
 mod release1_reject_proposal_operations;
 mod release1_research_artifact;
 mod release1_research_source;
+mod release1_restore_manuscript_object;
 mod release1_route_catalog;
 mod release1_run_plan;
 mod release1_run_timeline;
@@ -192,8 +193,9 @@ pub use release1_manuscript_statistics::{
     ManuscriptTotals,
 };
 pub use release1_manuscript_tree::{
-    GET_MANUSCRIPT_TREE_METHOD, GET_MANUSCRIPT_TREE_PATH, GET_MANUSCRIPT_TREE_RESPONSE_SCHEMA_ID,
-    GetManuscriptTreeResponse, ManuscriptChapterNode, ManuscriptVolumeNode,
+    DeletedChapterNode, DeletedManuscriptNodes, DeletedVolumeNode, GET_MANUSCRIPT_TREE_METHOD,
+    GET_MANUSCRIPT_TREE_PATH, GET_MANUSCRIPT_TREE_RESPONSE_SCHEMA_ID, GetManuscriptTreeResponse,
+    ManuscriptChapterNode, ManuscriptVolumeNode,
 };
 pub use release1_memory_entries::{
     DELETE_MEMORY_ENTRY_DIGEST_PROFILE, DELETE_MEMORY_ENTRY_METHOD, DELETE_MEMORY_ENTRY_PATH,
@@ -292,6 +294,14 @@ pub use release1_research_artifact::{
 pub use release1_research_source::{
     SourceGapInspect, SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind,
     UnknownResearchCallInspect,
+};
+pub use release1_restore_manuscript_object::{
+    RESTORE_MANUSCRIPT_OBJECT_DIGEST_PROFILE, RESTORE_MANUSCRIPT_OBJECT_METHOD,
+    RESTORE_MANUSCRIPT_OBJECT_PATH, RESTORE_MANUSCRIPT_OBJECT_REQUEST_SCHEMA_ID,
+    RESTORE_MANUSCRIPT_OBJECT_RESPONSE_SCHEMA_ID, RestoreManuscriptObjectConflictReason,
+    RestoreManuscriptObjectEffect, RestoreManuscriptObjectNoEffectReason,
+    RestoreManuscriptObjectRefusalReason, RestoreManuscriptObjectRequest,
+    RestoreManuscriptObjectResponse,
 };
 pub use release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
 pub use release1_run_timeline::RunTimelineItemInspect;

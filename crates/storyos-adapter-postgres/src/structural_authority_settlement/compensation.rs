@@ -3,7 +3,6 @@
 use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
-use uuid::Uuid;
 
 mod frontier;
 use frontier::load_structure_frontier;
@@ -11,7 +10,8 @@ pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
     StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences, TreeObject,
-    persist_structure_commit, rebind_sessions, rename_object,
+    insert_chapter_removal, insert_volume_removal, persist_structure_commit, rebind_sessions,
+    rename_object, take_removal_away,
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
@@ -198,88 +198,64 @@ async fn persist_structure_removal(
     command: &UndoRequest,
     frontier: &ObservedStructureFrontier,
 ) -> Result<(), ProjectCommandError> {
-    let decision_id = Uuid::now_v7().to_string();
-    let changed = match &frontier.identity {
+    let scope = &command.project_scope;
+    // The Undo of a restore gives the removal its first Receipt back, so its time stays the time of the
+    // deletion. The Undo of a creation is itself the removal.
+    let receipt = |restored: &Option<String>| {
+        restored
+            .clone()
+            .unwrap_or_else(|| command.ids.receipt_id.clone())
+    };
+    let tree_revision = frontier.prior_manuscript_tree_revision;
+    match &frontier.identity {
         // Update Volume or Update Chapter Compensation restores title and Canonical Sibling Order.
         // It must not write a removal decision.
         ObservedStructureIdentity::VolumeUpdate { .. }
-        | ObservedStructureIdentity::ChapterUpdate { .. } => return Ok(()),
+        | ObservedStructureIdentity::ChapterUpdate { .. } => Ok(()),
         ObservedStructureIdentity::ChapterDelete { chapter_id, .. } => {
-            client
-                .execute(
-                    "DELETE FROM storyos.chapter_removal_decisions
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND chapter_id = $3::text::uuid",
-                    &[
-                        &command.project_scope.owner_user_id.as_ref(),
-                        &command.project_scope.project_id.as_ref(),
-                        &chapter_id,
-                    ],
-                )
-                .await
+            take_removal_away(client, scope, TreeObject::Chapter, chapter_id).await
         }
         ObservedStructureIdentity::VolumeDelete { volume_id } => {
-            client
-                .execute(
-                    "DELETE FROM storyos.volume_removal_decisions
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND volume_id = $3::text::uuid",
-                    &[
-                        &command.project_scope.owner_user_id.as_ref(),
-                        &command.project_scope.project_id.as_ref(),
-                        &volume_id,
-                    ],
-                )
-                .await
+            take_removal_away(client, scope, TreeObject::Volume, volume_id).await
         }
-        ObservedStructureIdentity::Volume { volume_id } => {
-            client
-                .execute(
-                    "INSERT INTO storyos.volume_removal_decisions
-                       (owner_user_id, project_id, volume_removal_decision_id, receipt_id,
-                        volume_id, tree_revision)
-                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                             $5::text::uuid, $6::text::bigint)",
-                    &[
-                        &command.project_scope.owner_user_id.as_ref(),
-                        &command.project_scope.project_id.as_ref(),
-                        &decision_id,
-                        &command.ids.receipt_id,
-                        &volume_id,
-                        &frontier.prior_manuscript_tree_revision.to_string(),
-                    ],
-                )
-                .await
+        ObservedStructureIdentity::Volume {
+            volume_id,
+            removal_receipt_id,
+        } => {
+            let receipt_id = receipt(removal_receipt_id);
+            insert_volume_removal(client, scope, volume_id, &receipt_id, tree_revision).await
         }
         ObservedStructureIdentity::Chapter {
             chapter_id,
             volume_id,
+            removal_receipt_id,
+            volume_removal_receipt_id,
             ..
         } => {
-            client
-                .execute(
-                    "INSERT INTO storyos.chapter_removal_decisions
-                       (owner_user_id, project_id, chapter_removal_decision_id, receipt_id,
-                        chapter_id, volume_id, tree_revision)
-                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                             $5::text::uuid, $6::text::uuid, $7::text::bigint)",
-                    &[
-                        &command.project_scope.owner_user_id.as_ref(),
-                        &command.project_scope.project_id.as_ref(),
-                        &decision_id,
-                        &command.ids.receipt_id,
-                        &chapter_id,
-                        &volume_id,
-                        &frontier.prior_manuscript_tree_revision.to_string(),
-                    ],
-                )
-                .await
+            let removal = (chapter_id.as_str(), volume_id.as_deref());
+            let receipt_id = receipt(removal_receipt_id);
+            let (chapter, volume) = tokio::join!(
+                biased;
+                insert_chapter_removal(client, scope, removal, &receipt_id, tree_revision),
+                async {
+                    match volume_id.as_deref().zip(volume_removal_receipt_id.as_deref()) {
+                        Some((volume_id, receipt_id)) => {
+                            insert_volume_removal(
+                                client,
+                                scope,
+                                volume_id,
+                                receipt_id,
+                                tree_revision,
+                            )
+                            .await
+                        }
+                        None => Ok(()),
+                    }
+                },
+            );
+            chapter.and(volume)
         }
-    };
-    one_row(
-        changed,
-        "the removal decision of the tree row did not change",
-    )
+    }
 }
 
 /// Restores the prior title and the prior place of an updated Volume or Chapter.
@@ -317,7 +293,7 @@ fn compensation_commit_binding(frontier: &ObservedStructureFrontier) -> Structur
         prior_manuscript_tree_revision: frontier.resulting_manuscript_tree_revision,
         resulting_manuscript_tree_revision: frontier.prior_manuscript_tree_revision,
         identity: match &frontier.identity {
-            ObservedStructureIdentity::Volume { volume_id }
+            ObservedStructureIdentity::Volume { volume_id, .. }
             | ObservedStructureIdentity::VolumeDelete { volume_id }
             | ObservedStructureIdentity::VolumeUpdate { volume_id, .. } => {
                 StructureAffectedIdentity::Volume { volume_id }

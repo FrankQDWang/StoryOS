@@ -65,6 +65,7 @@ activity_kinds! {
     CurrentChapterSet => ("current_chapter_set", "storyos.event.current-chapter-set.v1"),
     ChapterDeleted => ("chapter_deleted", "storyos.event.chapter-deleted.v1"),
     VolumeDeleted => ("volume_deleted", "storyos.event.volume-deleted.v1"),
+    ManuscriptObjectRestored => ("manuscript_object_restored", "storyos.event.manuscript-object-restored.v1"),
     HumanReadableManuscriptExportSettled => ("human_readable_manuscript_export_settled", "storyos.event.human-readable-manuscript-export-settled.v1"),
     ProjectExportSettled => ("project_export_settled", "storyos.event.project-export-settled.v1"),
     AgentRunCreated => ("agent_run_created", "storyos.event.agent-run-created.v1"),

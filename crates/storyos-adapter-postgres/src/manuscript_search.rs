@@ -78,7 +78,8 @@ pub(crate) enum LiveChapterReadExtent<'a> {
     CurrentChapter { chapter_id: &'a ChapterId },
 }
 
-pub(crate) const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_object_id::text,
+/// The Blocks of each Chapter, also of a removed one. A reader adds its condition.
+pub(crate) const CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_object_id::text,
                     chapter.manuscript_object_id::text,
                     convert_from(payload.canonical_bytes, 'UTF8'),
                     COALESCE(
@@ -119,8 +120,10 @@ pub(crate) const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.ma
                 AND chapter.project_id = $2::text::uuid
                 AND chapter.object_kind = 'chapter'
                 AND volume.object_kind = 'volume'
-                AND chapter.parent_volume_id IS NOT NULL
-                AND NOT EXISTS (
+                AND chapter.parent_volume_id IS NOT NULL";
+
+/// The condition of a live Chapter for `CHAPTER_BLOCKS_SELECT_FROM_WHERE`.
+pub(crate) const LIVE_CHAPTERS: &str = "AND NOT EXISTS (
                   SELECT 1 FROM storyos.chapter_removal_decisions AS removal
                    WHERE removal.owner_user_id = chapter.owner_user_id
                      AND removal.project_id = chapter.project_id
@@ -159,7 +162,7 @@ pub(crate) async fn read_live_chapter_blocks(
     let rows = match extent {
         LiveChapterReadExtent::AllChapters => {
             let sql = format!(
-                "{LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE}\n              ORDER BY volume.tree_order, chapter.tree_order"
+                "{CHAPTER_BLOCKS_SELECT_FROM_WHERE} {LIVE_CHAPTERS}\n              ORDER BY volume.tree_order, chapter.tree_order"
             );
             client
                 .query(
@@ -170,7 +173,7 @@ pub(crate) async fn read_live_chapter_blocks(
         }
         LiveChapterReadExtent::CurrentChapter { chapter_id } => {
             let sql = format!(
-                "{LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE}\n                AND chapter.manuscript_object_id = $3::text::uuid\n              ORDER BY volume.tree_order, chapter.tree_order"
+                "{CHAPTER_BLOCKS_SELECT_FROM_WHERE} {LIVE_CHAPTERS}\n                AND chapter.manuscript_object_id = $3::text::uuid\n              ORDER BY volume.tree_order, chapter.tree_order"
             );
             client
                 .query(

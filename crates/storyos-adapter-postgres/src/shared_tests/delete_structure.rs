@@ -2,12 +2,14 @@
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::command_sequence_structure::{
-    DELETE_CHAPTER, DELETE_VOLUME, delete_chapter, delete_volume, named_call,
+    DELETE_CHAPTER, DELETE_VOLUME, RESTORE_MANUSCRIPT_OBJECT, delete_chapter, delete_volume,
+    named_call, restore_manuscript_object,
 };
 use crate::statement_cache::Client;
 use storyos_application::{
     ChapterId, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
-    DeleteVolumeSettlement, ProjectScope, VolumeId,
+    DeleteVolumeSettlement, ProjectScope, RestoreManuscriptObjectInput,
+    RestoreManuscriptObjectSettlement, VolumeId,
 };
 
 /// Settles one Delete Volume whose ids derive from the four hex digits `suffix`.
@@ -40,6 +42,22 @@ pub(crate) async fn settle_delete_chapter(
     };
     let call = named_call(store, scope, suffix, &DELETE_CHAPTER, input).await;
     delete_chapter(store, &call).await.unwrap()
+}
+
+/// Settles one restore whose ids derive from the four hex digits `suffix`.
+pub(crate) async fn settle_restore(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    suffix: &str,
+    manuscript_object_id: &str,
+    expected_tree_revision: u64,
+) -> RestoreManuscriptObjectSettlement {
+    let input = RestoreManuscriptObjectInput {
+        manuscript_object_id: manuscript_object_id.to_owned(),
+        expected_tree_revision,
+    };
+    let call = named_call(store, scope, suffix, &RESTORE_MANUSCRIPT_OBJECT, input).await;
+    restore_manuscript_object(store, &call).await.unwrap()
 }
 
 /// Deletes `chapter_id` at the tree revision that the Project has now.

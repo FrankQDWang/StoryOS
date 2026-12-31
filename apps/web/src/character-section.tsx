@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import type { MemoryEntryInspect, MemoryEntryIntentInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  DeleteFoot, EMPTY_SENTENCE, EntryDelete, EntryText, Flag, FootStatus, OriginLine, ReadFailed, SOURCE_SENTENCE,
+  DeleteFoot, DeleteFootStatus, EMPTY_SENTENCE, EntryDelete, EntryText, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE,
   useRowFocus,
 } from "./memory-section.tsx";
 import type { MemoryEntries } from "./memory-entries.ts";
@@ -183,7 +183,7 @@ function CharacterFrame({ place, memory, children }: {
       data-character-section="" ref={place}>
       <h2 id="character-heading">人物</h2>
       <p className="settings-hint" data-character-source="">{SOURCE_SENTENCE}</p>
-      <FootStatus memory={memory} section="characters" />
+      <DeleteFootStatus memory={memory} section="characters" />
       {children}
     </section>
   );

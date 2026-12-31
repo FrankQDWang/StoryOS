@@ -3,7 +3,8 @@
 
 use storyos_application::{
     ChapterId, CreateChapterInput, CreateVolumeInput, DeleteChapterInput, DeleteVolumeInput,
-    GetManuscriptTree, ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId,
+    GetManuscriptTree, ProjectScope, RestoreManuscriptObjectInput, UpdateChapterInput,
+    UpdateVolumeInput, VolumeId,
 };
 use storyos_core::{CreateChapterPlacement, ReceiptResult, TransitionOutcome};
 
@@ -16,8 +17,8 @@ use crate::shared_tests::command_sequence_proposal_decision::{
     REJECT_PROPOSAL_OPERATIONS, reject_proposal_operations_call, select_a_later_operation_first,
 };
 use crate::shared_tests::command_sequence_structure::{
-    CREATE_CHAPTER, CREATE_VOLUME, DELETE_CHAPTER, DELETE_VOLUME, UPDATE_CHAPTER, UPDATE_VOLUME,
-    new_volume,
+    CREATE_CHAPTER, CREATE_VOLUME, DELETE_CHAPTER, DELETE_VOLUME, RESTORE_MANUSCRIPT_OBJECT,
+    UPDATE_CHAPTER, UPDATE_VOLUME, new_volume,
 };
 use crate::shared_tests::command_sequence_support::{applied, issued, seed_project, stores};
 use crate::shared_tests::command_sequence_undo::edit_in_chapter_of;
@@ -210,6 +211,15 @@ async fn waits_of_each_kind(
         DELETE_VOLUME,
         DeleteVolumeInput { volume_id: empty }
     );
+    settle!(
+        tree,
+        "restore a Chapter with its Volume",
+        restore_manuscript_object,
+        RESTORE_MANUSCRIPT_OBJECT,
+        RestoreManuscriptObjectInput {
+            manuscript_object_id: second
+        }
+    );
     tree.waits
 }
 
@@ -236,6 +246,7 @@ async fn each_kind_of_tree_command_on_a_warm_connection_has_a_fixed_number_of_wa
             ("delete a Chapter", 3),
             ("delete the open Chapter of two Editor Sessions", 3),
             ("delete a Volume", 3),
+            ("restore a Chapter with its Volume", 3),
         ]
     );
 }

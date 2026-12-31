@@ -1,4 +1,4 @@
-use storyos_application::GetManuscriptTree;
+use storyos_application::{DeletedManuscript, GetManuscriptTree};
 
 use super::*;
 
@@ -69,5 +69,32 @@ pub(super) async fn get_manuscript_tree(
         author_undo_frontier_sequence: tree
             .author_undo_frontier_sequence
             .map(|sequence| sequence.to_string()),
+        deleted: contract_deleted(tree.deleted),
     }))
+}
+
+/// The deleted Chapters and Volumes. A Project with none has no such part.
+fn contract_deleted(deleted: DeletedManuscript) -> Option<contracts::DeletedManuscriptNodes> {
+    if deleted == DeletedManuscript::default() {
+        return None;
+    }
+    Some(contracts::DeletedManuscriptNodes {
+        chapters: (deleted.chapters.into_iter())
+            .map(|chapter| contracts::DeletedChapterNode {
+                chapter_id: chapter.chapter_id.as_ref().to_owned(),
+                volume_id: chapter.volume_id.as_ref().to_owned(),
+                title: chapter.title,
+                character_count: chapter.character_count.to_string(),
+                deleted_at: chapter.deleted_at,
+                next_chapter_id: chapter.next_chapter_id.map(|next| next.as_ref().to_owned()),
+            })
+            .collect(),
+        volumes: (deleted.volumes.into_iter())
+            .map(|volume| contracts::DeletedVolumeNode {
+                volume_id: volume.volume_id.as_ref().to_owned(),
+                title: volume.title,
+                next_volume_id: volume.next_volume_id.map(|next| next.as_ref().to_owned()),
+            })
+            .collect(),
+    })
 }

@@ -1,5 +1,5 @@
-//! The live Chapters of the Project for the context of a Run: the character count of each one, and
-//! the text of only the Chapters that the Run names.
+//! The Chapters of the Project with the character count of each one: the live ones for the context of
+//! a Run, with the text of only the Chapters that the Run names, and the removed ones.
 
 use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
 use storyos_core::{
@@ -9,7 +9,7 @@ use storyos_core::{
 
 use crate::create_agent_run::agent_run_database_error;
 use crate::manuscript_block::{blocks_from_stored_payload, load_or_upgrade_blocks};
-use crate::manuscript_search::LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE;
+use crate::manuscript_search::{CHAPTER_BLOCKS_SELECT_FROM_WHERE, LIVE_CHAPTERS};
 use crate::open_candidates::{self, ReservedBlocks};
 use crate::statement_cache::{Client, GenericClient};
 
@@ -113,14 +113,38 @@ impl WorkingChapters {
 
 /// Reads each live Chapter in manuscript order, with the text of each Chapter of `texts_of`, or of
 /// every Chapter with `None`.
+pub(crate) async fn read_listed_chapters(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+    texts_of: Option<&[&str]>,
+) -> Result<Vec<ListedChapter>, ProjectReadError> {
+    read_chapters(client, scope, LIVE_CHAPTERS, texts_of).await
+}
+
+/// Reads each removed Chapter with its character count and with no text.
+pub(crate) async fn read_removed_chapters(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+) -> Result<Vec<ListedChapter>, ProjectReadError> {
+    let removed = "AND EXISTS (
+                  SELECT 1 FROM storyos.chapter_removal_decisions AS removal
+                   WHERE removal.owner_user_id = chapter.owner_user_id
+                     AND removal.project_id = chapter.project_id
+                     AND removal.chapter_id = chapter.manuscript_object_id
+                )";
+    read_chapters(client, scope, removed, Some(&[])).await
+}
+
+/// Reads each Chapter of `condition`.
 ///
 /// The database counts the characters of the two forms that the store writes: a versioned payload
 /// whose Blocks are the members of the Revision, and the raw text of one Block. The count is the
 /// count of `count_stored_texts`. For each other form the statement gives the text, and the reader
 /// counts it. Each `OFFSET 0` makes the database decode and parse a text one time and not three.
-pub(crate) async fn read_listed_chapters(
+async fn read_chapters(
     client: &impl GenericClient,
     scope: &ProjectScope,
+    condition: &str,
     texts_of: Option<&[&str]>,
 ) -> Result<Vec<ListedChapter>, ProjectReadError> {
     #[cfg(test)]
@@ -130,7 +154,7 @@ pub(crate) async fn read_listed_chapters(
                 counted.characters,
                 CASE WHEN named.text OR counted.characters IS NULL THEN live.stored END,
                 CASE WHEN named.text OR counted.characters IS NULL THEN live.member_ids END
-           FROM ({LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE} OFFSET 0
+           FROM ({CHAPTER_BLOCKS_SELECT_FROM_WHERE} {condition} OFFSET 0
                 ) AS live(volume_id, chapter_id, stored, member_ids, volume_title, title,
                           revision_id, volume_order, chapter_order)
           CROSS JOIN LATERAL (

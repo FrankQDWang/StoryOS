@@ -156,6 +156,8 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     if (interruption === "edit-before-reply") {
       await type(EDITED);
       reply();
+      // The browser reads the body of the reply in its own time.
+      await expect.poll(() => sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`)).toBeNull();
       await settle();
     }
     // The resend waits for its answer.

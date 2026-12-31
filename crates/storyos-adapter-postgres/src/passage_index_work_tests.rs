@@ -24,7 +24,7 @@ use crate::shared_tests::agent_run_steering::cancellation;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::titled_chapter;
 use crate::shared_tests::command_sequence_support::undo_named;
-use crate::shared_tests::delete_structure::settle_delete_chapter;
+use crate::shared_tests::delete_structure::{settle_delete_chapter, settle_restore};
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::model_gateway::NoEmbeddings;
 use crate::shared_tests::passage_index_work::During;
@@ -179,7 +179,15 @@ async fn each_change_of_a_chapter_marks_its_work_in_the_transaction_of_the_chang
     )
     .await;
     assert!(matches!(restored.outcome, TransitionOutcome::Applied(_)));
-    let marked = vec![row(&one, 1, 4), row(&two, 2, 3)];
+    assert_eq!(
+        work(&admin, &scope).await,
+        vec![row(&one, 1, 4), row(&two, 2, 3)]
+    );
+    let deleted = settle_delete_chapter(&store, &scope, "f329", &two, tree + 1).await;
+    assert!(matches!(deleted.outcome, TransitionOutcome::Applied(_)));
+    let restored = settle_restore(&store, &scope, "f32a", &two, tree + 2).await;
+    assert!(matches!(restored.outcome, TransitionOutcome::Applied(_)));
+    let marked = vec![row(&one, 1, 4), row(&two, 2, 5)];
     assert_eq!(work(&admin, &scope).await, marked);
 
     // The binding stays after the deployment loses its embedding configuration or gets another

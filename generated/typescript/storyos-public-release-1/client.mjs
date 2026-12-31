@@ -23,6 +23,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   createChapter: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", requestSchema: "storyos.command.create-chapter.request.v1" }),
   updateChapter: Object.freeze({ method: "PATCH", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}", requestSchema: "storyos.command.update-chapter.request.v1" }),
   deleteChapter: Object.freeze({ method: "DELETE", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}", requestSchema: "storyos.command.delete-chapter.request.v1" }),
+  restoreManuscriptObject: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/objects/{manuscript_object_id}/restorations", requestSchema: "storyos.command.restore-manuscript-object.request.v1" }),
   setCurrentChapter: Object.freeze({ method: "PUT", routeTemplate: "/api/v1/projects/{project_id}/current-chapter", requestSchema: "storyos.command.set-current-chapter.request.v1" }),
   applyAuthorEdit: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edits", requestSchema: "storyos.command.apply-author-edit.request.v2" }),
   acceptProposal: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", requestSchema: "storyos.command.accept-proposal.request.v1" }),
@@ -405,6 +406,23 @@ export async function deleteChapter({ projectId, chapterId, request, idempotency
   if (typeof idempotencyKey !== "string") throw new TypeError("deleteChapter requires an idempotency key");
   const commandHeaders = { "idempotency-key": idempotencyKey };
   return commandJson({ ...options, method: "DELETE", path: `/api/v1/projects/${encodeURIComponent(projectId)}/chapters/${encodeURIComponent(chapterId)}`, body: request, commandHeaders });
+}
+
+export async function digestRestoreManuscriptObject(request, cryptoImpl = globalThis.crypto) {
+  if (!request || typeof request !== "object") throw new TypeError("digestRestoreManuscriptObject requires request");
+  const canonical = canonicalJson(request);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return { algorithm: "sha256", profile: "storyos.command.restoreManuscriptObject.jcs.v1", value_hex_lowercase: [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export async function restoreManuscriptObject({ projectId, manuscriptObjectId, request, idempotencyKey, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("restoreManuscriptObject requires projectId");
+  if (typeof manuscriptObjectId !== "string" || manuscriptObjectId.length === 0) throw new TypeError("restoreManuscriptObject requires manuscriptObjectId");
+  if (!request || typeof request !== "object") throw new TypeError("restoreManuscriptObject requires request");
+  if (typeof idempotencyKey !== "string") throw new TypeError("restoreManuscriptObject requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/objects/${encodeURIComponent(manuscriptObjectId)}/restorations`, body: request, commandHeaders });
 }
 
 export async function digestSetCurrentChapter(request, cryptoImpl = globalThis.crypto) {

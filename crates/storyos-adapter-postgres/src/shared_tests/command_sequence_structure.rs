@@ -9,8 +9,9 @@ use storyos_application::{ChapterId, EditorSessionId, VolumeId};
 use storyos_application::{
     CreateChapterInput, CreateChapterSettlement, CreateStructureError, CreateVolumeInput,
     CreateVolumeSettlement, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
-    DeleteVolumeSettlement, ProjectCommandError, ProjectScope, SetCurrentChapterInput,
-    UpdateChapterInput, UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
+    DeleteVolumeSettlement, ProjectCommandError, ProjectScope, RestoreManuscriptObjectInput,
+    RestoreManuscriptObjectSettlement, SetCurrentChapterInput, UpdateChapterInput,
+    UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{CreateChapterPlacement, ReasonCode, ReceiptResult, TransitionOutcome};
@@ -55,6 +56,15 @@ pub(crate) async fn delete_chapter(
     call: &CommandCall<DeleteChapterInput>,
 ) -> Result<DeleteChapterSettlement, ProjectCommandError> {
     store.delete_chapter(&call.envelope, &call.input).await
+}
+
+pub(crate) async fn restore_manuscript_object(
+    store: &PostgresProjectReader,
+    call: &CommandCall<RestoreManuscriptObjectInput>,
+) -> Result<RestoreManuscriptObjectSettlement, ProjectCommandError> {
+    store
+        .restore_manuscript_object(&call.envelope, &call.input)
+        .await
 }
 
 pub(crate) const CREATE_VOLUME: Route = Route {
@@ -104,6 +114,13 @@ pub(crate) const DELETE_CHAPTER: Route = Route {
     method: storyos_contracts::DELETE_CHAPTER_METHOD,
     path: storyos_contracts::DELETE_CHAPTER_PATH,
     schema: storyos_contracts::DELETE_CHAPTER_REQUEST_SCHEMA_ID,
+};
+
+pub(crate) const RESTORE_MANUSCRIPT_OBJECT: Route = Route {
+    kind: CommandKind::RestoreManuscriptObject,
+    method: storyos_contracts::RESTORE_MANUSCRIPT_OBJECT_METHOD,
+    path: storyos_contracts::RESTORE_MANUSCRIPT_OBJECT_PATH,
+    schema: storyos_contracts::RESTORE_MANUSCRIPT_OBJECT_REQUEST_SCHEMA_ID,
 };
 
 pub(crate) async fn new_volume(
@@ -418,4 +435,34 @@ pub(crate) async fn delete_chapter_call(
         expected_tree_revision: 3,
     };
     issued(store, &scope, base + 9, &DELETE_CHAPTER, input).await
+}
+
+/// One applicable restore of the one Chapter of a new Project.
+pub(crate) async fn restore_manuscript_object_call(
+    store: &PostgresProjectReader,
+    base: u16,
+) -> CommandCall<RestoreManuscriptObjectInput> {
+    let deleted = delete_chapter_call(store, base).await;
+    delete_chapter(store, &deleted).await.unwrap();
+    let input = RestoreManuscriptObjectInput {
+        manuscript_object_id: deleted.input.chapter_id.as_ref().to_owned(),
+        expected_tree_revision: 4,
+    };
+    let scope = &deleted.envelope.project_scope;
+    issued(store, scope, base + 8, &RESTORE_MANUSCRIPT_OBJECT, input).await
+}
+
+/// One applicable restore of the one empty Volume of a new Project.
+pub(crate) async fn restore_volume_call(
+    store: &PostgresProjectReader,
+    base: u16,
+) -> CommandCall<RestoreManuscriptObjectInput> {
+    let deleted = delete_volume_call(store, base).await;
+    delete_volume(store, &deleted).await.unwrap();
+    let input = RestoreManuscriptObjectInput {
+        manuscript_object_id: deleted.input.volume_id.as_ref().to_owned(),
+        expected_tree_revision: 3,
+    };
+    let scope = &deleted.envelope.project_scope;
+    issued(store, scope, base + 8, &RESTORE_MANUSCRIPT_OBJECT, input).await
 }

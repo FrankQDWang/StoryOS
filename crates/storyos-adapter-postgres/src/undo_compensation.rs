@@ -160,6 +160,7 @@ pub(crate) enum StructureCommand {
     CreateChapter,
     UpdateChapter,
     DeleteChapter,
+    RestoreManuscriptObject,
 }
 
 /// The Author Undo Disposition of a Forward command kind: one compensation family or a Barrier.
@@ -190,6 +191,9 @@ impl ForwardCommand {
             CommandKind::CreateChapter => Self::Structure(StructureCommand::CreateChapter),
             CommandKind::UpdateChapter => Self::Structure(StructureCommand::UpdateChapter),
             CommandKind::DeleteChapter => Self::Structure(StructureCommand::DeleteChapter),
+            CommandKind::RestoreManuscriptObject => {
+                Self::Structure(StructureCommand::RestoreManuscriptObject)
+            }
             CommandKind::SetCurrentChapter => Self::SetCurrentChapter,
             CommandKind::WithdrawProposal => Self::WithdrawProposal,
             CommandKind::RejectProposalOperations => Self::RejectProposalOperations,
@@ -222,6 +226,9 @@ impl ForwardCommand {
             Self::Structure(StructureCommand::CreateChapter) => CommandKind::CreateChapter,
             Self::Structure(StructureCommand::UpdateChapter) => CommandKind::UpdateChapter,
             Self::Structure(StructureCommand::DeleteChapter) => CommandKind::DeleteChapter,
+            Self::Structure(StructureCommand::RestoreManuscriptObject) => {
+                CommandKind::RestoreManuscriptObject
+            }
             Self::SetCurrentChapter => CommandKind::SetCurrentChapter,
             Self::WithdrawProposal => CommandKind::WithdrawProposal,
             Self::RejectProposalOperations => CommandKind::RejectProposalOperations,

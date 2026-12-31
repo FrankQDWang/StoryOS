@@ -175,7 +175,6 @@ async function open(end: End = "applied",
   let commanded = false;
   let readsAfter = 0;
   // The client read the body of a tree read after a command.
-  const readAnswered = held();
   const keys: string[] = [];
   const stored = new Map<string, object>();
   const base = openedChapterRoute(scenario, "3", [], () => undefined);
@@ -207,12 +206,9 @@ async function open(end: End = "applied",
       if (commanded) readsAfter += 1;
       if (commanded && options.holdTree === true) { options.holdTree = false; treeGate.arrive(); await treeGate.wait; }
       if (commanded && options.failTree === true) throw new TypeError("Failed to fetch");
-      const response = jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1", correlation_id: READ_ID,
+      return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1", correlation_id: READ_ID,
         project_scope: scope, tree_revision: String(revision),
         snapshot: { snapshot_id: READ_ID, project_scope: scope }, volumes: read });
-      if (!commanded) return response;
-      const text = response.text.bind(response);
-      return Object.assign(response, { text: async () => { const body = await text(); readAnswered.arrive(); return body; } });
     }
     const command = commandOf(method, path, volumes);
     if (command !== undefined) {
@@ -291,14 +287,12 @@ async function open(end: End = "applied",
     /** The number of commands that the page started, each one time. */
     intents: () => intents.size,
     readsAfter: () => readsAfter,
-    /** Waits until the client got the answer of the last tree read. */
-    treeRead: () => readAnswered.reached,
     /** The schema and the idempotency key of each command. */
     keys: () => keys,
     /** The titles of the Volumes and the Chapters of the Server. */
     items: () => volumes.flatMap((volume) => [volume.title, ...volume.chapters.map((chapter) => chapter.title)]),
     /** Each Volume of the tree with the titles of its Chapters. */
-    outline: () => [...tree().querySelectorAll(":scope > ul > li")].map((volume) => [
+    outline: () => [...tree().querySelectorAll(":scope > ul > li:not([data-recently-deleted])")].map((volume) => [
       title(volume.querySelector(":scope > .volume-row") ?? volume),
       [...volume.querySelectorAll(":scope > ul > li")].map(title),
     ]),
@@ -315,17 +309,10 @@ const title = (row: Element) => row.querySelector("[data-chapter-title], [data-v
 const click = (root: ParentNode, selector: string) => root.querySelector<HTMLButtonElement>(selector)!.click();
 /** The outline after the tree read: another tab renamed the Chapter C. */
 const read = (outline: unknown[]) => JSON.parse(JSON.stringify(outline).replaceAll('"C"', '"C2"')) as unknown[];
-/** A delete reads no tree after its answer (#2676). */
-const isDelete = (name: string) => name.startsWith("a delete");
-/** The page after a command and `name` behind it. The tree read of the first command ends after a delete, so the queue drops it. */
-const settles = async (name: string, page: Opened, outline: unknown[]) => {
+/** The page after a command and one more command behind it. */
+const settles = async (page: Opened, outline: unknown[]) => {
   await expect.poll(() => page.commands()).toBe(2);
-  if (!isDelete(name)) return expect.poll(() => page.outline()).toEqual(read(outline));
-  await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
-  page.treeGate.release();
-  await page.treeRead();
-  for (let frame = 0; frame < 5; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
-  expect(page.outline()).toEqual(outline);
+  await expect.poll(() => page.outline()).toEqual(read(outline));
 };
 
 async function menu(page: Opened, row: string, action: string) {
@@ -399,9 +386,10 @@ const BEFORE = [["Volume A", ["A", "B", "C"]], ["Volume B", []]];
 const action = (name: string) => ACTIONS.find((row) => row.name === name)!;
 
 describe("a change of the manuscript tree at the click (ADR 0123)", () => {
-  it.each(ACTIONS.filter(({ name }) => !isDelete(name)))("shows $name at the click, before the answer of its command, and after the tree read",
-    async ({ act, outline }) => {
+  it.each(ACTIONS)("shows $name at the click, before the answer of its command, and after the tree read",
+    async ({ name, act, outline }) => {
       const page = await open("applied", { holdTree: true });
+      const editor = page.root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
       await act(page);
       await page.gate.reached;
       const clicked = page.outline();
@@ -411,20 +399,10 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       page.treeGate.release();
       await expect.poll(() => page.outline()).toEqual(read(outline));
       expect({ clicked, answered, commands: page.commands() }).toEqual({ clicked: outline, answered: outline, commands: 1 });
-    });
-
-  it.each(ACTIONS.filter(({ name }) => isDelete(name)))("shows $name at the click and after its answer, with the same editor and no read of the tree",
-    async ({ name, act, outline }) => {
-      const page = await open();
-      const editor = page.root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-      await act(page);
-      await page.gate.reached;
-      const clicked = page.outline();
-      page.gate.release();
-      await expect.poll(() => page.commands()).toBe(1);
-      await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
-      expect({ clicked, answered: page.outline(), editor: page.root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) === editor, sent: page.sent })
-        .toEqual({ clicked: outline, answered: outline, editor: true, sent: [...REQUESTS[name]!, `GET ${API}/manuscript/statistics`] });
+      // A delete of another Chapter or of a Volume does not open the Project again (#2676).
+      if (!name.startsWith("a delete")) return;
+      expect(page.root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)).toBe(editor);
+      expect(page.sent.filter((entry) => entry !== `GET ${API}/manuscript/statistics`)).toEqual(REQUESTS[name]);
     });
 
   // #2594: the heading above the manuscript and the tab title have the name that the tree shows.
@@ -652,7 +630,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       expect([page.commands(), page.intents()]).toEqual([2, 2]);
     });
 
-  it.each(ACTIONS.filter(({ name }) => !isDelete(name)))("sends the requests of $name", async ({ name, act }) => {
+  it.each(ACTIONS)("sends the requests of $name", async ({ name, act }) => {
     const page = await open();
     page.gate.release();
     await act(page);
@@ -880,8 +858,8 @@ describe("a create form while another change of the tree waits (#2308)", () => {
 
 describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
   // On `main` before #2676, the second command sent nothing and showed no sentence.
-  it.each(ACTIONS)("shows $name at the press during another command, and sends it after that command", async ({ name, act, outline }) => {
-    const page = await open("applied", { holdTree: isDelete(name) });
+  it.each(ACTIONS)("shows $name at the press during another command, and sends it after that command", async ({ act, outline }) => {
+    const page = await open();
     const renamed = (rows: unknown[]) => JSON.parse(JSON.stringify(rows).replace('"A"', '"A1"')) as unknown[];
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
     await type(page, "A1");
@@ -889,7 +867,7 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     await act(page);
     const atPress = { outline: page.outline(), commands: page.commands() };
     page.gate.release();
-    await settles(name, page, renamed(outline));
+    await settles(page, renamed(outline));
     const sent = flow(page).filter((entry) => entry.length > 1);
     expect({ atPress, sentences: page.sentences(), revisions: sent.map((entry) => entry.split(" ").at(-1)) })
       .toEqual({ atPress: { outline: renamed(outline), commands: 0 }, sentences: [], revisions: ["3", "4"] });
@@ -926,14 +904,14 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
       await menu(page, NEW_VOLUME_ROW, '[data-chapter-placement="append"]'); await type(page, "Next");
     }, outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["Next"]]], refused: NO_VOLUME },
   ];
-  it.each(ON_NEW)("shows $name at the press before the answer of the create, and sends it after that answer", async ({ name, create, act, outline }) => {
-    const page = await open("applied", { holdTree: isDelete(name) });
+  it.each(ON_NEW)("shows $name at the press before the answer of the create, and sends it after that answer", async ({ create, act, outline }) => {
+    const page = await open();
     await action(`a create of a ${create}`).act(page);
     await page.gate.reached;
     await act(page);
     const atPress = { outline: page.outline(), commands: page.commands() };
     page.gate.release();
-    await settles(name, page, outline);
+    await settles(page, outline);
     expect({ atPress, sentences: page.sentences() }).toEqual({ atPress: { outline, commands: 0 }, sentences: [] });
   });
   it.each(ON_NEW.filter(({ name }) => name.startsWith("a delete")))("opens nothing after $name and the answer of its create", async ({ create, act }) => {
@@ -958,6 +936,8 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     await expect.poll(() => page.tree().getAttribute("aria-busy")).toBeNull();
     expect({ sentences: page.sentences(), outline: page.outline(), commands: page.commands() })
       .toEqual({ ...refused, commands: 1 });
+    // An item that the Server never had is not in 最近删除 and has no 撤销.
+    expect(page.root.querySelector("[data-recently-deleted], [data-last-delete]")).toBeNull();
   });
 
   it("creates a Chapter at the end of its Volume at an Enter after the Chapter above it was refused", async () => {
@@ -1122,8 +1102,6 @@ const REQUESTS: Record<string, string[]> = {
   "a create before a Chapter": created({ title: "New", identity: NEW_IDS, placement: { kind: "before", chapter_id: CHAPTER_B } }),
   "a create after a Chapter": created({ title: "New", identity: NEW_IDS, placement: { kind: "after", chapter_id: CHAPTER_B } }),
   "a create of a Volume": [...sentCommand("POST", "volumes", "create-volume", { title: "New", volume_id: "new" }), TREE_READ],
-  "a delete of a Chapter": [...sentCommand("DELETE", `chapters/${CHAPTER_B}`,
-    "delete-chapter", {})],
-  "a delete of a Volume": [...sentCommand("DELETE", `volumes/${VOLUME_B}`,
-    "delete-volume", {})],
+  "a delete of a Chapter": [...sentCommand("DELETE", `chapters/${CHAPTER_B}`, "delete-chapter", {}), TREE_READ],
+  "a delete of a Volume": [...sentCommand("DELETE", `volumes/${VOLUME_B}`, "delete-volume", {}), TREE_READ],
 };

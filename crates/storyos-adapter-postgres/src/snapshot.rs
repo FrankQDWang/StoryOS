@@ -553,6 +553,17 @@ fn payload_aggregate(
             kind: "volume".to_owned(),
             id: field("volume_id")?,
         },
+        // The restore of a Chapter also has its Volume.
+        ProjectActivityKind::ManuscriptObjectRestored => match field("chapter_id") {
+            Ok(id) => ActivityAggregateRef {
+                kind: "chapter".to_owned(),
+                id,
+            },
+            Err(_) => ActivityAggregateRef {
+                kind: "volume".to_owned(),
+                id: field("volume_id")?,
+            },
+        },
         ProjectActivityKind::ProjectCreated
         | ProjectActivityKind::ProjectUpdated
         | ProjectActivityKind::ProjectAssistanceUpdated

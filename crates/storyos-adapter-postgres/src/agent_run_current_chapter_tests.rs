@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AcceptProposalInput, AgentRunDecisionInspect, ChapterId, DeleteChapterInput,
+    RestoreManuscriptObjectInput,
 };
 use storyos_core::{AuthorEditPrimitive, DeploymentDestination, SelectionReference, TextPoint};
 
@@ -17,11 +18,15 @@ use crate::shared_tests::agent_run_steering::{
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::ACCEPT_PROPOSAL;
-use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
-use crate::shared_tests::command_sequence_support::issued;
+use crate::shared_tests::command_sequence_structure::{
+    DELETE_CHAPTER, RESTORE_MANUSCRIPT_OBJECT, named_call,
+};
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_support::{applied, issued};
+use crate::shared_tests::delete_structure::settle_restore;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::update_structure::tree;
 
 /// The Host refuses the first call of RunStep 0, so its `finish` call does not count, and the Run
 /// has a next RunStep that reads the edit (ADR 0111).
@@ -530,6 +535,7 @@ async fn a_removed_chapter_a_chapter_over_the_item_limit_an_invalid_range_and_th
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let mut expected = Vec::new();
+    let mut removed = None;
     for (lead, run_prefix, change) in [
         (0x7d8, "7da", "removed"),
         (0x9b0, "9b2", "over_limit"),
@@ -626,7 +632,37 @@ async fn a_removed_chapter_a_chapter_over_the_item_limit_an_invalid_range_and_th
             ),
             _ => (change, refused(), json!([[0, [admitted]]])),
         });
+        if change == "removed" {
+            removed = Some(fixture);
+        }
     }
-
     assert_eq!(observed, expected);
+
+    // The author restores the removed Chapter. During the next Run they delete it and restore it again, and
+    // the next RunStep of that Run reads it.
+    let fixture = removed.unwrap();
+    let scope = &fixture.scope;
+    let revision = tree(&store, scope).await.tree_revision;
+    let chapter_id = fixture.chapter_id.as_str();
+    let restored = settle_restore(&store, scope, "7dd1", chapter_id, revision).await;
+    applied(&restored);
+    let deletion = DeleteChapterInput {
+        chapter_id: ChapterId::new(chapter_id),
+        expected_tree_revision: revision + 1,
+    };
+    let deletion = named_call(&store, scope, "7dd2", &DELETE_CHAPTER, deletion).await;
+    let restore = RestoreManuscriptObjectInput {
+        manuscript_object_id: chapter_id.to_owned(),
+        expected_tree_revision: revision + 2,
+    };
+    let restore = named_call(&store, scope, "7dd3", &RESTORE_MANUSCRIPT_OBJECT, restore).await;
+    let action = AuthorAction::Sequence(vec![
+        AuthorAction::DeleteChapter(Box::new(deletion)),
+        AuthorAction::Restore(Box::new(restore)),
+    ]);
+    let references = vec![fixture.chapter_text(1, 2)];
+    let run_id = run_with_edit(&store, &admin, &fixture, "7db", MESSAGE, references, action).await;
+    assert_eq!(outcome(&store, &fixture, &run_id).await, completed());
+    let references = step_references(&admin, &run_id).await;
+    assert_eq!(references[1][1], references[0][1]);
 }

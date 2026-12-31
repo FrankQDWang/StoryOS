@@ -10,6 +10,8 @@ import createRunFixture from "../../../../generated/golden-wire/storyos-public-r
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
+import deleteVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-volume.json";
+import restoreFixture from "../../../../generated/golden-wire/storyos-public-release-1/restore-manuscript-object.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
@@ -55,6 +57,8 @@ export const RUN_START = `POST ${P}/agent-runs`;
 export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
+/** The restore of a deleted Chapter or Volume. */
+export const restoreOf = (id: string) => `POST ${P}/manuscript/objects/${id}/restorations`;
 export type Text = { revision: string; title: string; body: string;
   blocks?: { manuscript_block_id: string; text: string; first_line?: FirstLine; block_kind?: "paragraph" | "heading" }[];
   firstLine?: FirstLine };
@@ -122,7 +126,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
- * `deleteAsAction` is that removal as an Author Action of `undoEdits`. A close of the key of a save with no answer
+ * `deleteAsAction` is that removal as an Author Action of `undoEdits`. The tree read gives the removed Chapters and Volumes, and a
+ * restore puts one back before the first Chapter that was after it. `deletedAt` has the time of each delete. A close of the key of a save with no answer
  * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0159). While `hidesOutcomes` is true, no
  * answer to a repeat of an applied save arrives.
  */
@@ -136,6 +141,19 @@ export function arrivalServer() {
   };
   /** The removed Chapters with their last text, the latest one last. */
   const removed = new Map<string, Text>();
+  /** The ids after each removed Chapter or Volume, the latest one last. */
+  const removals = new Map<string, readonly string[]>();
+  const removedVolumes: { id: string; title: string }[] = [];
+  const removal = (id: string, after: readonly string[]) => {
+    removals.delete(id);
+    removals.set(id, after);
+    server.deletedAt[id] ??= new Date().toISOString();
+  };
+  /** The place in `ids` of a removed item that comes back. */
+  const placeOf = (id: string, ids: readonly string[]) => {
+    const next = ids.findIndex((each) => removals.get(id)!.includes(each));
+    return next < 0 ? ids.length : next;
+  };
   let current = CHAPTER;
   let treeRevision = 3;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
@@ -180,6 +198,7 @@ export function arrivalServer() {
     compensates: true,
     /** The Volumes after Volume A. */
     laterVolumes: [] as { id: string; title: string }[],
+    deletedAt: {} as Record<string, string>,
     /** The later Volume of each Chapter that is not in the first one. */
     volumeOf: {} as Record<string, string>,
     /**
@@ -298,7 +317,7 @@ export function arrivalServer() {
     /** Another tab does a command of the tree that the tree of this fake does not show. */
     treeElsewhere() { treeRevision += 1; server.act("tree"); },
     /** Another tab takes the latest action of the tree back. */
-    undoElsewhere() { actions.pop()!.back!(); },
+    undoElsewhere() { actions.pop()!.back!(); treeRevision += 1; },
     /** The base of the Editor Session `id` moves to its Chapter now, as at a command of that Session. */
     moveBase(id: string) {
       const base = bases.get(id);
@@ -306,10 +325,13 @@ export function arrivalServer() {
       bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position });
     },
     deleteElsewhere(chapterId: string) {
+      // A repeat of the same delete changes nothing.
+      if (texts[chapterId] === undefined) return;
       const order = Object.keys(texts);
       const at = order.indexOf(chapterId);
       removed.delete(chapterId);
       removed.set(chapterId, texts[chapterId]!);
+      removal(chapterId, order.slice(at + 1));
       Reflect.deleteProperty(texts, chapterId);
       if (current === chapterId) current = order[at + 1] ?? order[at - 1] ?? Object.keys(texts)[0]!;
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
@@ -506,6 +528,13 @@ export function arrivalServer() {
     }
     if (name === `GET ${P}/manuscript/tree`) {
       if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
+      const next = (id: string) => removals.get(id)![0];
+      const gone = [...removals.keys()].reverse();
+      const chapters = gone.filter((id) => removed.has(id) && texts[id] === undefined).map((id) => ({ chapter_id: id,
+        volume_id: server.volumeOf[id] ?? VOLUME, title: removed.get(id)!.title, character_count: String(removed.get(id)!.body.replaceAll("\n", "").length),
+        deleted_at: server.deletedAt[id]!, ...next(id) === undefined ? {} : { next_chapter_id: next(id) } }));
+      const volumes = gone.flatMap((id) => removedVolumes.filter((volume) => volume.id === id)).map(({ id, title }) => ({ volume_id: id, title,
+        ...next(id) === undefined ? {} : { next_volume_id: next(id) } }));
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
@@ -513,7 +542,7 @@ export function arrivalServer() {
           ? { author_undo_frontier_sequence: actions.at(-1)!.sequence } : {},
         volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: chaptersOf(undefined) },
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
-          chapters: chaptersOf(id) }))] });
+          chapters: chaptersOf(id) }))], ...chapters.length + volumes.length === 0 ? {} : { deleted: { chapters, volumes } } });
     }
     if (name === AUTHOR_EDITS) {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
@@ -900,6 +929,60 @@ export function arrivalServer() {
       treeRevision += 1;
       return jsonResponse({ ...updateVolumeFixture, receipt: { ...updateVolumeFixture.receipt, author_action_sequence },
         effect: { ...updateVolumeFixture.effect, volume_id: VOLUME, title, order: "1", tree_revision: String(treeRevision) } });
+    }
+    const expectedTree = () => (Object.values(JSON.parse(String(init?.body)) as object) as { expected_tree_revision?: string }[])
+      .find((input) => input.expected_tree_revision !== undefined)!.expected_tree_revision;
+    const volumeAt = server.laterVolumes.findIndex(({ id }) => name === `DELETE ${P}/volumes/${id}`);
+    if (volumeAt >= 0 && server.deleteChapter && !server.routes.has(name)) {
+      if (expectedTree() !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+      const volume = server.laterVolumes[volumeAt]!;
+      const author_action_sequence = treeAction(() => {
+        removedVolumes.splice(removedVolumes.indexOf(volume), 1);
+        server.laterVolumes.splice(volumeAt, 0, volume);
+      });
+      removal(volume.id, server.laterVolumes.slice(volumeAt + 1).map(({ id }) => id));
+      server.laterVolumes.splice(volumeAt, 1);
+      removedVolumes.push(volume);
+      treeRevision += 1;
+      return jsonResponse({ ...deleteVolumeFixture, project: { ...deleteVolumeFixture.project, open: open() },
+        receipt: { ...deleteVolumeFixture.receipt, author_action_sequence },
+        effect: { ...deleteVolumeFixture.effect, volume_id: volume.id, tree_revision: String(treeRevision) } });
+    }
+    const restored = [...removals.keys()].find((id) => name === restoreOf(id));
+    if (restored !== undefined && server.refuse.has(name)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (restored !== undefined) {
+      const unchanged = (kind: "conflicted" | "no_effect", reason: string) => jsonResponse({ ...restoreFixture,
+        project: { ...restoreFixture.project, open: open() }, effect: { kind, reason },
+        receipt: { ...restoreFixture.receipt, result: kind, author_action_sequence: null } });
+      const isChapter = removed.has(restored);
+      const volumeId = isChapter ? server.volumeOf[restored] ?? VOLUME : restored;
+      const volume = removedVolumes.find(({ id }) => id === volumeId);
+      if (isChapter ? texts[restored] !== undefined : volume === undefined) return unchanged("no_effect", "not_removed");
+      if (expectedTree() !== String(treeRevision)) return unchanged("conflicted", "stale_tree_revision");
+      const [prior, wasEmpty] = [current, open().kind === "empty"];
+      const author_action_sequence = treeAction(() => {
+        if (isChapter) Reflect.deleteProperty(texts, restored);
+        if (current === restored) current = prior;
+        if (volume === undefined) return;
+        server.laterVolumes.splice(server.laterVolumes.indexOf(volume), 1);
+        removedVolumes.push(volume);
+      });
+      if (volume !== undefined) {
+        removedVolumes.splice(removedVolumes.indexOf(volume), 1);
+        server.laterVolumes.splice(placeOf(volumeId, server.laterVolumes.map(({ id }) => id)), 0, volume);
+      }
+      if (isChapter) {
+        const entries = Object.entries(texts);
+        entries.splice(placeOf(restored, entries.map(([id]) => id)), 0, [restored, removed.get(restored)!]);
+        order(entries);
+        if (wasEmpty) current = restored;
+      }
+      treeRevision += 1;
+      return jsonResponse({ ...restoreFixture, project: { ...restoreFixture.project, open: open() },
+        receipt: { ...restoreFixture.receipt, author_action_sequence },
+        effect: { ...restoreFixture.effect, manuscript_object_id: restored, volume_id: volumeId, tree_revision: String(treeRevision) } });
     }
     const deleted = Object.keys(texts).find((id) => name === `DELETE ${P}/chapters/${id}`);
     if (deleted !== undefined && server.deleteChapter) {

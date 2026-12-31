@@ -2,7 +2,7 @@ use storyos_core::{READABLE_EXPORT_UNAVAILABLE_MARKER, render_readable_manuscrip
 
 use super::*;
 use crate::{
-    CanonicalSnapshot, ChapterId, ChapterNode, VolumeId, VolumeNode,
+    CanonicalSnapshot, ChapterId, ChapterNode, DeletedManuscript, VolumeId, VolumeNode,
     manuscript_search::{ManuscriptSearchBlockFact, ManuscriptSearchChapterFact},
 };
 
@@ -24,6 +24,7 @@ fn tree(chapters: Vec<(&str, &str)>) -> CanonicalManuscriptTree {
         snapshot: snapshot(),
         tree_revision: 2,
         author_undo_frontier_sequence: None,
+        deleted: DeletedManuscript::default(),
         volumes: vec![VolumeNode {
             volume_id: VolumeId::new("volume-a"),
             title: "Volume A".to_owned(),

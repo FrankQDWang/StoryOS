@@ -12,6 +12,7 @@ import {
   appRoot,
   applicationWindow,
   closeApplicationFrame,
+  nextFrameLoad,
   openApplicationFrame,
   openProjectWithChapters,
 } from "../support/exact-dist-frame.ts";
@@ -131,4 +132,32 @@ it("the author confirms Chapter removal, keeps the next current Chapter, then op
   }, { timeout: 15_000 }).toBe(true);
   const editor = frame.contentDocument?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
   expect(editor === null || editor === undefined ? undefined : manuscriptBody(editor)).toBe(undefined);
+
+  // After a new load, 最近删除 has the three Chapters, and 恢复 gives the first one back with its text.
+  const loads = nextFrameLoad(frame);
+  applicationWindow(frame).location.reload();
+  await loads;
+  const page = () => frame.contentDocument!;
+  await expect.poll(() => page().querySelector("[data-recently-deleted-expand]")?.textContent, { timeout: 15_000 })
+    .toBe("最近删除 · 3");
+  page().querySelector<HTMLButtonElement>("[data-recently-deleted-expand]")!.click();
+  const listed = () => [...page().querySelectorAll("[data-deleted-chapter]")].map((row) =>
+    [row.querySelector("span")?.textContent, row.querySelector("small")?.textContent]);
+  await expect.poll(listed).toEqual([["Chapter C", "0 字 · 刚刚"], ["Chapter B", "0 字 · 刚刚"], ["Chapter A", "5 字 · 刚刚"]]);
+  const restore = (index: number) => page().querySelectorAll<HTMLButtonElement>("[data-restore-chapter]")[index]!.click();
+  const shown = () => {
+    const root = page().querySelector("#app");
+    const own = root?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
+    return { titles: chapterTitles(root), open: root?.querySelector("h2")?.textContent, text: own ? manuscriptBody(own) : undefined,
+      editable: own ? manuscriptIsEditable(own) : false, list: root?.querySelector("[data-recently-deleted-expand]")?.textContent };
+  };
+  restore(2);
+  await expect.poll(shown, { timeout: 15_000 })
+    .toEqual({ titles: ["Chapter A"], open: "Chapter A", text: "Alpha", editable: true, list: "最近删除 · 2" });
+  // The next one comes back at its place after A, and A stays open.
+  page().querySelector<HTMLButtonElement>("[data-recently-deleted-expand]")!.click();
+  await expect.poll(() => listed().length).toBe(2);
+  restore(0);
+  await expect.poll(shown, { timeout: 15_000 })
+    .toEqual({ titles: ["Chapter A", "Chapter C"], open: "Chapter A", text: "Alpha", editable: true, list: "最近删除 · 1" });
 });

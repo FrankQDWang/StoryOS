@@ -62,6 +62,7 @@ mod request_checks;
 mod request_origin;
 mod request_span;
 mod research_source;
+mod restore_manuscript_object;
 mod run_watch;
 mod selection_references;
 mod session_bootstrap;
@@ -130,6 +131,7 @@ use readable_export::{
 use reject_proposal_operations::reject_proposal_operations;
 use request_origin::{RequestOriginPolicy, TupleOrigin, request_origin};
 use research_source::get_research_artifact;
+use restore_manuscript_object::restore_manuscript_object;
 use run_watch::watch_agent_run;
 use set_current_chapter::set_current_chapter;
 use snapshot::{activity_stream, get_snapshot, snapshot_method_not_allowed};
@@ -518,6 +520,13 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::CREATE_CHAPTER_METHOD),
                 create_chapter,
+            ),
+        )
+        .route(
+            contracts::RESTORE_MANUSCRIPT_OBJECT_PATH,
+            routing::on(
+                method_filter(contracts::RESTORE_MANUSCRIPT_OBJECT_METHOD),
+                restore_manuscript_object,
             ),
         )
         .route(

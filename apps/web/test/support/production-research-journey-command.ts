@@ -208,7 +208,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     // The dispatch claim commits before the exchange, so the held call has a dispatched ToolCall.
     await expect.poll(() => mcp.calls().length).toBe(3);
     await page.locator("[data-cancel-agent-run]").click();
-    await expect(page.getByRole("status")).toHaveText("任务已取消。");
+    await expect(page.locator("[data-writing-assistant]").getByRole("status")).toHaveText("任务已取消。");
     const uncertain = `可能已联网搜索，但没有收到结果：${HELD_QUERY}`;
     const uncertainLines = page.locator("[data-assistant-current-run] [data-assistant-unknown-calls] li");
     await expect(uncertainLines).toHaveText([uncertain]);

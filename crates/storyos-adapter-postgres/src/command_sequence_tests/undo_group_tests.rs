@@ -13,7 +13,8 @@ use crate::PostgresProjectReader;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{
-    delete_chapter_call, delete_volume_call, update_chapter_call, update_volume_call,
+    delete_chapter_call, delete_volume_call, restore_manuscript_object_call, restore_volume_call,
+    update_chapter_call, update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{settlement_rows, stores};
 use crate::shared_tests::command_sequence_undo::{Case, undo_call};
@@ -143,7 +144,7 @@ async fn each_failed_or_skipped_statement_of_an_undo_gives_its_own_error_and_wri
                 Skipped(
                     "INSERT",
                     "chapter_removal_decisions",
-                    "the removal decision of the tree row did not change",
+                    "the removal of the Chapter has no row",
                 ),
                 Skipped(
                     "INSERT",
@@ -163,7 +164,7 @@ async fn each_failed_or_skipped_statement_of_an_undo_gives_its_own_error_and_wri
             &[Skipped(
                 "INSERT",
                 "volume_removal_decisions",
-                "the removal decision of the tree row did not change",
+                "the removal of the Volume has no row",
             )],
         ),
     ];
@@ -181,7 +182,7 @@ async fn each_failed_or_skipped_statement_of_an_undo_gives_its_own_error_and_wri
     }
 }
 
-/// The Undo of a rename and of a deletion, as the test above. The title goes before the order, and
+/// The Undo of a rename, of a deletion, and of a restore, as the test above. The title goes before the order, and
 /// the read of the live siblings after the read of the commit.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -217,6 +218,12 @@ async fn each_failed_or_skipped_statement_of_the_undo_of_a_rename_or_a_deletion_
         [Skipped("DELETE", "volume_removal_decisions", decision)]);
     check!(delete_chapter delete_chapter_call(0x17f0)
         [Skipped("DELETE", "chapter_removal_decisions", decision)]);
+    let chapter = "the removal of the Chapter has no row";
+    check!(restore_manuscript_object restore_manuscript_object_call(0x5ef0)
+        [Skipped("INSERT", "chapter_removal_decisions", chapter)]);
+    let volume = "the removal of the Volume has no row";
+    check!(restore_manuscript_object restore_volume_call(0x5fa0)
+        [Skipped("INSERT", "volume_removal_decisions", volume)]);
 }
 
 /// Each fault gives its error and no row, and then the same request settles.

@@ -8,13 +8,14 @@ use storyos_core::{
     DeleteChapterRefusal, DeleteMemoryEntryConflict, DeleteMemoryEntryNoEffect,
     DeleteVolumeConflict, DeleteVolumeNoEffect, DeleteVolumeRefusal, PauseAgentRunConflict,
     PauseAgentRunNoEffect, ReasonCode, RejectProposalOperationsConflict,
-    RejectProposalOperationsRefusal, SetCurrentChapterConflict, SetCurrentChapterNoEffect,
-    SetCurrentChapterRefusal, SteerAgentRunConflict, SteerAgentRunNoEffect, UpdateChapterConflict,
-    UpdateChapterNoEffect, UpdateChapterRefusal, UpdateProjectAssistanceConflict,
-    UpdateProjectAssistanceNoEffect, UpdateProjectConflict, UpdateProjectInstructionConflict,
-    UpdateProjectInstructionNoEffect, UpdateProjectNoEffect, UpdateVolumeConflict,
-    UpdateVolumeNoEffect, UpdateVolumeRefusal, WithdrawProposalConflict, WithdrawProposalNoEffect,
-    WithdrawProposalRefusal,
+    RejectProposalOperationsRefusal, RestoreManuscriptObjectConflict,
+    RestoreManuscriptObjectNoEffect, RestoreManuscriptObjectRefusal, SetCurrentChapterConflict,
+    SetCurrentChapterNoEffect, SetCurrentChapterRefusal, SteerAgentRunConflict,
+    SteerAgentRunNoEffect, UpdateChapterConflict, UpdateChapterNoEffect, UpdateChapterRefusal,
+    UpdateProjectAssistanceConflict, UpdateProjectAssistanceNoEffect, UpdateProjectConflict,
+    UpdateProjectInstructionConflict, UpdateProjectInstructionNoEffect, UpdateProjectNoEffect,
+    UpdateVolumeConflict, UpdateVolumeNoEffect, UpdateVolumeRefusal, WithdrawProposalConflict,
+    WithdrawProposalNoEffect, WithdrawProposalRefusal,
 };
 
 use storyos_core::{
@@ -144,6 +145,22 @@ fn every_chapter_reason_maps_to_its_public_reason() {
     assert_maps(vec![(
         DeleteChapterRefusal::InvalidChapterJoin,
         contracts::DeleteChapterRefusalReason::InvalidChapterJoin,
+    )]);
+}
+
+#[test]
+fn every_restore_reason_maps_to_its_public_reason() {
+    assert_maps(vec![(
+        RestoreManuscriptObjectNoEffect::NotRemoved,
+        contracts::RestoreManuscriptObjectNoEffectReason::NotRemoved,
+    )]);
+    assert_maps(vec![(
+        RestoreManuscriptObjectConflict::StaleTreeRevision,
+        contracts::RestoreManuscriptObjectConflictReason::StaleTreeRevision,
+    )]);
+    assert_maps(vec![(
+        RestoreManuscriptObjectRefusal::InvalidObjectJoin,
+        contracts::RestoreManuscriptObjectRefusalReason::InvalidObjectJoin,
     )]);
 }
 

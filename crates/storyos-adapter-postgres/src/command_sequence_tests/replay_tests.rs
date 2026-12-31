@@ -2,9 +2,9 @@ use super::sequence_rows::SEQUENCE_KINDS;
 use storyos_application::{
     AcceptProposalInput, CreateChapterInput, CreateVolumeInput, DeleteChapterInput,
     DeleteMemoryEntryInput, DeleteVolumeInput, RejectProposalOperationsInput,
-    SetCurrentChapterInput, UpdateChapterInput, UpdateMemoryEntryInput,
-    UpdateProjectAssistanceInput, UpdateProjectInput, UpdateProjectInstructionInput,
-    UpdateVolumeInput, WithdrawProposalInput,
+    RestoreManuscriptObjectInput, SetCurrentChapterInput, UpdateChapterInput,
+    UpdateMemoryEntryInput, UpdateProjectAssistanceInput, UpdateProjectInput,
+    UpdateProjectInstructionInput, UpdateVolumeInput, WithdrawProposalInput,
 };
 use storyos_application::{
     CancelAgentRunInput, ChapterId, EditorSessionId, PauseAgentRunInput, VolumeId,
@@ -38,9 +38,10 @@ use crate::shared_tests::command_sequence_steer_agent_run::{
     STEER_AGENT_RUN, steer_agent_run, steering,
 };
 use crate::shared_tests::command_sequence_structure::{
-    CREATE_CHAPTER, CREATE_VOLUME, DELETE_CHAPTER, DELETE_VOLUME, SET_CURRENT_CHAPTER,
-    UPDATE_CHAPTER, UPDATE_VOLUME, create_chapter, create_volume, delete_chapter, delete_volume,
-    new_chapter, new_volume, update_chapter, update_volume,
+    CREATE_CHAPTER, CREATE_VOLUME, DELETE_CHAPTER, DELETE_VOLUME, RESTORE_MANUSCRIPT_OBJECT,
+    SET_CURRENT_CHAPTER, UPDATE_CHAPTER, UPDATE_VOLUME, create_chapter, create_volume,
+    delete_chapter, delete_volume, new_chapter, new_volume, restore_manuscript_object,
+    restore_manuscript_object_call, update_chapter, update_volume,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, SequenceError, issued, replayed_outcome, seed_project, stores, two_chapter_writer,
@@ -516,6 +517,27 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         }
     }
 
+    let call = restore_manuscript_object_call(&store, /*base*/ 0x5ea0).await;
+    let (scope, chapter) = (
+        &call.envelope.project_scope,
+        &call.input.manuscript_object_id,
+    );
+    for (suffix, object_id, expected_tree_revision) in [
+        (0x5eab, chapter.as_str(), 3),
+        (0x5eac, chapter, 4),
+        // A live Chapter is the goal of the command, also at the earlier tree revision.
+        (0x5ead, chapter, 4),
+        (0x5eae, MISSING_VOLUME, 5),
+    ] {
+        let input = RestoreManuscriptObjectInput {
+            manuscript_object_id: object_id.to_owned(),
+            expected_tree_revision,
+        };
+        let call = issued(&store, scope, suffix, &RESTORE_MANUSCRIPT_OBJECT, input).await;
+        let outcome = replayed_outcome(&store, &admin, &call, restore_manuscript_object).await;
+        observed.push((RESTORE_MANUSCRIPT_OBJECT.kind, outcome));
+    }
+
     // Receipt, Author Action, Activity, Commit, and Snapshot rows of each outcome.
     let structural_applied = ("authoritative_applied", [1, 1, 1, 1, 1]);
     let chapter_selection_applied = ("authoritative_applied", [1, 1, 1, 0, 1]);
@@ -599,6 +621,10 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::AcceptProposal, structural_applied),
             (CommandKind::AcceptProposal, refused),
             (CommandKind::AcceptProposal, structural_applied),
+            (CommandKind::RestoreManuscriptObject, conflicted),
+            (CommandKind::RestoreManuscriptObject, structural_applied),
+            (CommandKind::RestoreManuscriptObject, no_effect),
+            (CommandKind::RestoreManuscriptObject, refused),
         ]
     );
     // The cases have one block of each command of the common list, in its order.

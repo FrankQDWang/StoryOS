@@ -9,16 +9,15 @@ use storyos_core::{
     VolumeRemovalLifecycle, delete_volume as classify_delete_volume,
 };
 use tokio_postgres::{Row, types::ToSql};
-use uuid::Uuid;
 
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
-    StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
+    StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
-use crate::structural_authority_settlement::StructureTransitionSequences;
+use crate::structural_authority_settlement::{StructureTransitionSequences, insert_volume_removal};
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
 
 impl PostgresProjectReader {
@@ -135,7 +134,7 @@ impl ProjectCommand for DeleteVolumeInput {
         _plan: (),
         applied: DeleteVolumeApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let tree_revision = applied.tree_revision.to_string();
+        let tree_revision = applied.tree_revision;
         Ok(CommandWrite::with_rows(
             StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
@@ -150,25 +149,14 @@ impl ProjectCommand for DeleteVolumeInput {
             },
             move |input: &Self, client, envelope| {
                 Box::pin(async move {
-                    let scope = &envelope.project_scope;
-                    let inserted = client
-                        .execute(
-                            "INSERT INTO storyos.volume_removal_decisions
-                               (owner_user_id, project_id, volume_removal_decision_id, receipt_id,
-                                volume_id, tree_revision)
-                             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                                     $5::text::uuid, $6::text::bigint)",
-                            &[
-                                &scope.owner_user_id.as_ref(),
-                                &scope.project_id.as_ref(),
-                                &Uuid::now_v7().to_string(),
-                                &envelope.ids.receipt_id,
-                                &input.volume_id.as_ref(),
-                                &tree_revision,
-                            ],
-                        )
-                        .await;
-                    one_row(inserted, "the removal of the Volume has no row")
+                    insert_volume_removal(
+                        client,
+                        &envelope.project_scope,
+                        input.volume_id.as_ref(),
+                        &envelope.ids.receipt_id,
+                        tree_revision,
+                    )
+                    .await
                 })
             },
         ))

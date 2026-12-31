@@ -7,7 +7,7 @@ import { afterAll, test } from "vitest";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateEditorSessionResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { bootProtectedWebClient } from "../../src/boot.ts";
-import { BINDING, USER_A, addVolume, createProject, createStory, deleteMemoryEntryInput, drainLeftoverWork,
+import { BINDING, USER_A, addVolume, createProject, createStory, deleteChapterInput, deleteMemoryEntryInput, drainLeftoverWork,
   freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce, updateMemoryEntryInput,
 } from "../support/http-harness.ts";
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
@@ -383,6 +383,18 @@ const COMMANDS: CommandRows = {
         command_schema: "storyos.command.delete-chapter.request.v1",
         delete_chapter_input: { expected_tree_revision: await project.treeRevision(), ...project.binding() },
       }, path: { chapterId: project.chapterIds[0] ?? "" } } };
+    },
+    expected: { effect: { kind: "authoritative_applied" } },
+  },
+  restoreManuscriptObject: {
+    arrange: async () => {
+      const project = await createStory(server, { title: "Smoke Chapter Restore Novel" });
+      const manuscriptObjectId = project.chapterIds[0] ?? "";
+      await project.send("deleteChapter", deleteChapterInput(project, manuscriptObjectId, await project.treeRevision()));
+      return { project, input: { request: {
+        command_schema: "storyos.command.restore-manuscript-object.request.v1",
+        restore_manuscript_object_input: { expected_tree_revision: await project.treeRevision(), ...project.binding() },
+      }, path: { manuscriptObjectId } } };
     },
     expected: { effect: { kind: "authoritative_applied" } },
   },
