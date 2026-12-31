@@ -511,6 +511,27 @@ it("shows a Chapter that the author clicks during the open of a deleted one", as
   expect([drawn(), list()]).toEqual([["Chapter A: Base"], []]);
 });
 
+it("keeps a click with an open composition until the end of a delete that waits for that one", async () => {
+  const page = await open();
+  await page.copy(CHAPTER_B);
+  const editor = page.editor();
+  editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  page.server.hold(DELETE(CHAPTER_C));
+  // A click ends a composition, so each press here is a call of the control.
+  for (const row of [`[data-chapter-menu="${CHAPTER_C}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) {
+    await expect.poll(() => element(row)).not.toBeNull();
+    element(row)!.click();
+  }
+  page.button(CHAPTER_B).click();
+  await frames(5);
+  expect([seen(page), page.shown().alert]).toEqual(["Chapter A: Base", undefined]);
+  editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  await held(page, DELETE(CHAPTER_C));
+  page.server.release(DELETE(CHAPTER_C));
+  await saved(page, "Chapter B", "Beta");
+  expect(rows()).toEqual(["Chapter A", "Chapter B"]);
+});
+
 it("takes a delete of a Volume during the open of a Chapter", async () => {
   const page = await open((server) => { server.laterVolumes.push({ id: VOLUMES[0]!, title: "Empty" }); });
   await page.copy(CHAPTER_B);

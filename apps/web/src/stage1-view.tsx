@@ -1090,8 +1090,10 @@ function ProjectEditorView({
     if (shown?.chapterId === chapterId) return waitFor({ chapterId, contents }, chapterId);
     // The save of its letters needs its Editor Session, so a later choice waits for that. So does one during an Undo.
     if (shown?.hasInput() === true || shown?.ofUndo === true) return waitFor({ chapterId, contents, place, press }, undefined);
-    // A click during a delete shows its Chapter at once. The open waits for the delete.
-    if (press === undefined && (deleteWaits() && (!contents || place !== undefined) || restoreWaits(chapterId))) {
+    // A click during a delete shows its Chapter at once, when the page can, and the open waits for the delete. Each other selection waits.
+    const showsAtOnce = contents && place === undefined && state.editor.kind === "editor-ready"
+      && (structureInFlightRef.current ? newestRef.current !== undefined : writing?.hasIncompleteInput() === false);
+    if (press === undefined && (deleteWaits() && !showsAtOnce || restoreWaits(chapterId))) {
       return waitFor({ chapterId, contents, place }, undefined);
     }
     arrivals.leave();
@@ -1658,7 +1660,8 @@ function ProjectEditorView({
           arriving={arriving && { ...arrivingView(arriving, editorBlocks),
             ...shownText === undefined ? {} : { chapterId: shownText.chapterId, revisionId: copies.get(shownText.chapterId)?.revisionId,
               suggestions: copies.suggestions(shownText.chapterId) },
-            ...shownText?.selected === true ? { lastPlace: lastPlaceIn(shownText.chapterId),
+            // An editor with no paragraph has no place to keep.
+            ...shownText?.selected === true ? { lastPlace: shownText.blocks()?.length === 0 ? undefined : lastPlaceIn(shownText.chapterId),
               place: place?.chapterId === shownText.chapterId ? place : undefined } : {} }}
           historyControls={historyControls}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
