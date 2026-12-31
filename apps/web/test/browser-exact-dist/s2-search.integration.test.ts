@@ -95,8 +95,9 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   await expect.poll(() => at('[data-menu-row="undo"]')).not.toBeNull();
   at<HTMLButtonElement>('[data-menu-row="undo"]')?.click();
   await expect.poll(text, { timeout: 10_000 }).toBe(TOKEN_B);
-  // With a replacement, a row shows the match and the text that takes its place.
-  typeSearch(at<HTMLInputElement>('[name="manuscript-replacement"]')!, "");
+  // With 替换为 open, a row shows what the replacement does. The end of the search closes it.
+  at<HTMLButtonElement>("[data-search-close]")?.click();
+  await expect.poll(() => at("[data-replace-row]")).toBeNull();
 
   const manuscriptHit = await search(frame, TOKEN_A);
   expect(manuscriptHit.getAttribute("data-search-count")).toBe("1");
