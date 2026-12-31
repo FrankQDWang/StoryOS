@@ -13,7 +13,7 @@ use storyos_contracts::{
 };
 use storyos_core::{
     EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision, SuggestedPair,
-    last_choices, replacement_card_state,
+    last_choices, replacement_card_state, search_choices,
 };
 
 use crate::create_agent_run::earlier_turns::TurnsBefore;
@@ -69,13 +69,17 @@ pub(crate) struct StoredSuggestion {
 }
 
 impl StoredSuggestion {
-    /// The replacement of the text that the author searches, which has no doubt and no decision.
-    pub(crate) fn of_search(pair: storyos_core::ReplacementPair) -> Self {
+    /// The replacement of the text that the author searches, which has no doubt and no decision. `choices`
+    /// are the ones of the author for its places.
+    pub(crate) fn of_search(
+        pair: storyos_core::ReplacementPair,
+        choices: Vec<RecordedChoice>,
+    ) -> Self {
         Self {
             suggestion: storyos_core::ReplacementSuggestion::of_search(pair),
             decisions: CardDecisions {
                 state: ReplacementCardState::Waiting,
-                choices: Vec::new(),
+                choices,
             },
             newest_version: true,
         }
@@ -148,7 +152,7 @@ impl crate::PostgresProjectReader {
                     .await
                     .map_err(|error| ProjectReadError::unavailable(std::io::Error::other(error)))?
             }
-            ReplacementSource::Search(pair) => transaction
+            ReplacementSource::Search { pair, .. } => transaction
                 .query_opt(
                     "SELECT 1 FROM storyos.projects
                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
@@ -156,11 +160,11 @@ impl crate::PostgresProjectReader {
                 )
                 .await
                 .map_err(read_error)?
-                .map(|_| StoredSuggestion::of_search(pair.clone())),
+                .map(|_| StoredSuggestion::of_search(pair.clone(), Vec::new())),
         };
         let Some(StoredSuggestion {
             suggestion,
-            decisions: CardDecisions { state, choices },
+            decisions: CardDecisions { state, mut choices },
             ..
         }) = stored
         else {
@@ -174,10 +178,20 @@ impl crate::PostgresProjectReader {
             earlier_blocks(&transaction, scope, &suggestion.revision_ids),
         );
         let chapters: Vec<_> = chapters?.into_iter().map(readable_chapter).collect();
+        let mut earlier = earlier.map_err(read_error)?;
+        if let ReplacementSource::Search { pair, choices: of } = source {
+            choices = search_choices(pair, of, |id| {
+                (chapters.iter().flat_map(|chapter| &chapter.blocks))
+                    .find(|block| block.block_id == id)
+                    .map(|block| block.text.as_str())
+            });
+            // The author saw each of these paragraphs with an earlier text or with this one.
+            earlier.extend(of.iter().map(|choice| choice.block_id.clone()));
+        }
         let manuscript = PlacesManuscript {
             chapters: &chapters,
             held_block_ids: &held.map_err(read_error)?,
-            earlier_block_ids: &earlier.map_err(read_error)?,
+            earlier_block_ids: &earlier,
         };
         let page = replacement_places_page(&suggestion, state, &choices, &manuscript);
         transaction.commit().await.map_err(read_error)?;

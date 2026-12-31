@@ -75,10 +75,13 @@ pub(crate) async fn replacement(
 ) -> CommandCall<ReplaceAllMatchesInput> {
     let input = ReplaceAllMatchesInput {
         editor_session_id: EditorSessionId::new(session),
-        source: ReplacementSource::Search(storyos_core::ReplacementPair {
-            text: text.to_owned(),
-            replacement: replacement.to_owned(),
-        }),
+        source: ReplacementSource::Search {
+            pair: storyos_core::ReplacementPair {
+                text: text.to_owned(),
+                replacement: replacement.to_owned(),
+            },
+            choices: Vec::new(),
+        },
     };
     issued(store, scope, suffix, &REPLACE_ALL_MATCHES, input).await
 }

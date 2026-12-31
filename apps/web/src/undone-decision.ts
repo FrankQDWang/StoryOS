@@ -52,10 +52,18 @@ export function beforeChange(blocks: Blocks, { text }: DecidedChange): Manuscrip
 /** A change that shows in no text and in no card of a candidate: 不换 on a replacement of the assistant. */
 export const NO_CHANGE: DecidedChange = { cards: [] };
 
-/** The change of `search` to `replacement` in each of `blocks`, apart from the ones that `keeps` names. */
-export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean): NonNullable<DecidedChange["text"]> {
-  const before = blocks.filter((block) => block.text.includes(search) && !keeps(block.manuscript_block_id));
-  return { before, after: before.map((block) => ({ ...block, text: block.text.split(search).join(replacement) })) };
+/** The change of `search` to `replacement` in each of `blocks`, apart from the ones that `keeps` names and from the matches that `stays` names. */
+export function replacedText(blocks: Blocks, search: string, replacement: string, keeps: (blockId: string) => boolean,
+  stays: (block: ManuscriptParagraph) => (at: number) => boolean): NonNullable<DecidedChange["text"]> {
+  const [before, after]: [ManuscriptParagraph[], ManuscriptParagraph[]] = [[], []];
+  for (const block of blocks) {
+    const [first, ...rest] = block.text.split(search);
+    const kept = stays(block);
+    if (keeps(block.manuscript_block_id) || rest.every((_part, at) => kept(at))) continue;
+    before.push(block);
+    after.push({ ...block, text: rest.reduce((text, part, at) => `${text}${kept(at) ? search : replacement}${part}`, first!) });
+  }
+  return { before, after };
 }
 
 /** An applied replacement. `matches` are the ones of the list of the page that the Server changed, and `hasEach` tells that it changed no other one. */
@@ -73,7 +81,8 @@ export const appliedReplacement = ({ source, pairs, matches }: ReplaceAct,
 /**
  * The change of a replacement in the Chapter `chapterId` with the text `blocks` from after it. `undefined` when the text does not prove
  * it: the new words do not stand at each place of the list, or the list does not have each changed match and new words
- * stand also at another place. Empty new words stand at each place, so they prove nothing about a match.
+ * stand also at another place. A short name inside the full name that a match became is at the place of this match. Empty new words
+ * stand at each place, so they prove nothing about a match.
  */
 export function replacedAt(blocks: Blocks, { pairs, matches, hasEach }: AppliedReplacement, chapterId: string): DecidedChange | undefined {
   const own = matches.filter((match) => match.chapterId === chapterId);
@@ -92,7 +101,8 @@ export function replacedAt(blocks: Blocks, { pairs, matches, hasEach }: AppliedR
     });
     if (!places.every(({ at, replacement }) => text.startsWith(replacement, at))) return undefined;
     for (let at = 0; !hasEach && at < text.length; at += 1) {
-      if (pairs.some(({ replacement }) => text.startsWith(replacement, at)) && !places.some((place) => place.at === at)) return undefined;
+      const isWritten = (end: number) => places.some((place) => place.at <= at && end <= place.at + place.replacement.length);
+      if (pairs.some(({ replacement }) => text.startsWith(replacement, at) && !isWritten(at + replacement.length))) return undefined;
     }
     if (places.length === 0) continue;
     found += places.length;

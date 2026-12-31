@@ -5,10 +5,12 @@ import { useManuscriptSearch } from "../../src/manuscript-search.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay, searchMatch } from "./chapter-arrival-harness.ts";
-import { ONE, ROUTES, SECOND, THIRD, cards, click, element, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, REPLACE, SEARCH, SWITCH, UNDO, asksToStay } from "./chapter-arrival-harness.ts";
+import { ONE, ROUTES, cards, click, element, lostAnswer, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
+import { PLACES } from "./replacement-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
+import { named, rows, TEXT } from "./search-manuscript-page.ts";
 import { body, count, eachFrame, end, opens, redo, rename, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
 // 全部替换 of the search (issue 2653). The paragraph `BLOCK` of Chapter A has the open suggestion of `start`.
@@ -17,24 +19,7 @@ useDecisionPage();
 vi.mock("../../src/manuscript-search.tsx", { spy: true });
 
 const DELETE = `DELETE ${P}/chapters/${CHAPTER}`;
-const TEXT = "Base\n林舟来了\nThird";
 const CHANGED = "Base\n林晚来了\nThird";
-/** Chapter A has a match in its second paragraph, and Chapter B two matches. The search reads the texts of the Server. */
-const named = (first = "Base", second = "林舟来了", other = "林舟和林舟") => (server: Server) => {
-  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: `${first}\n${second}\nThird`, blocks: [[BLOCK, first], [SECOND, second],
-    [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-  server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: other };
-  const open = (chapterId: string, blockId: string) => chapterId === CHAPTER && blockId === BLOCK && server.lists[CHAPTER] !== undefined;
-  Object.defineProperty(server, "search", { get: () => {
-    const query = server.searchQueries.at(-1)!;
-    return Object.entries(server.texts).flatMap(([id, { blocks, body: text }]) => (blocks ?? [{ manuscript_block_id: BLOCK, text }])
-      .flatMap((block) => [...block.text.matchAll(new RegExp(query, "g"))].map(({ index }) => searchMatch(id, block.manuscript_block_id,
-        index, index + query.length, { before_text: block.text.slice(0, index), after_text: block.text.slice(index + query.length),
-          open_suggestion: open(id, block.manuscript_block_id) }))));
-  } });
-};
-/** The matches of the open drawer. */
-const rows = () => [...document.querySelectorAll("[data-search-text]")].map((row) => row.textContent);
 const matches = () => Number(element("[data-search-outcome]")?.dataset.searchCount);
 const status = () => element("[data-search-status]")?.textContent;
 const drawer = () => element("[data-manuscript-drawer]");
@@ -69,10 +54,10 @@ it("shows the new words at each match before the act, and has its keys", async (
   await userEvent.keyboard("远{Enter}");
   // The paragraph with an open suggestion does not change.
   expect([all()!.disabled, rows()]).toEqual([false, ["林舟", "林舟林舟远来了", "林舟林舟远和林舟", "林舟和林舟林舟远"]]);
-  expect([...document.querySelectorAll("[data-search-text] del, [data-search-text] mark")].slice(0, 3).map((part) => part.localName))
+  expect([...document.querySelectorAll(".replacement-sentence del, .replacement-sentence mark")].slice(0, 3).map((part) => part.localName))
     .toEqual(["mark", "del", "mark"]);
   expect([drawer()?.querySelector("h2")?.textContent, drawer()?.querySelector("footer")?.textContent])
-    .toEqual(["林舟 → 林舟远", "2 章，4 处全部替换"]);
+    .toEqual(["林舟 → 林舟远", "要换 3 处，1 处不动全部替换"]);
   await userEvent.keyboard("{Tab}{Tab}");
   expect(document.activeElement).toBe(all());
   await userEvent.click(field());
@@ -133,7 +118,8 @@ it("changes the letters of a composition that is open at the press", async () =>
 });
 
 it("gives the count of the Server when the list does not have each match", async () => {
-  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; });
+  // Without the places, the page does not know the number.
+  const workspace = await start(ONE, (server) => { named()(server); server.searchCompleteness = "truncated"; server.routes.set(PLACES, lostAnswer); });
   await writes(workspace);
   workspace.server.hold(REPLACE);
   await press();
@@ -466,30 +452,33 @@ const restsB = (workspace: Workspace) => expect.poll(() => [workspace.saveState(
 const UNDOING = "正在撤销…";
 /**
  * What ⌘Z in Chapter B shows at the press, after 全部替换 in Chapter A. The list of the search has one match of Chapter A first.
- * With `list`, it has only that number of matches, and Chapter C has two more.
+ * With `list`, it has only that number of matches, and Chapter C has two more. The page then has the matches of the read of the
+ * places, and with `unread` this read fails.
  */
-const ELSEWHERE: Record<string, { text?: string; words?: string; list?: number; late?: string; after: string; waits?: true }> = {
+const ELSEWHERE: Record<string, { text?: string; words?: string; list?: number; unread?: true; late?: string; after: string; waits?: true }> = {
   "longer words with the old ones in them": { words: "小林舟", after: "小林舟和小林舟" },
   "the new words from before the act beside a match": { text: "林晚和林舟", after: "林晚和林晚" },
   "no match": { text: "一条河", after: "一条河" },
-  "no match, and a list with a part of the matches": { text: "一条河", list: 1, after: "一条河" },
-  "each match of the Chapter in a list with a part of them": { list: 3, after: "林晚和林晚" },
-  "a match that the list does not have": { list: 2, after: "林晚和林晚", waits: true },
+  "no match, and a list with a part of the matches": { text: "一条河", list: 1, unread: true, after: "一条河" },
+  "each match of the Chapter in a list with a part of them": { list: 3, unread: true, after: "林晚和林晚" },
+  "a match that the list does not have": { list: 2, unread: true, after: "林晚和林晚", waits: true },
+  "a match that only the read of the places has": { list: 2, after: "林晚和林晚" },
   "a letter before the matches that the list does not have": { late: "在林舟和林舟", after: "在林晚和林晚", waits: true },
   "no match and no new words": { text: "一条河", words: "", after: "一条河" },
-  "no match and no new words, and a list with a part of the matches": { text: "一条河", words: "", list: 1, after: "一条河", waits: true },
+  "no match and no new words, and a list with a part of the matches": { text: "一条河", words: "", list: 1, unread: true, after: "一条河", waits: true },
   "no new words": { words: "", after: "和", waits: true },
-  "no new words, and a match that the list does not have": { text: "林舟林舟", words: "", list: 2, after: "", waits: true },
+  "no new words, and a match that the list does not have": { text: "林舟林舟", words: "", list: 2, unread: true, after: "", waits: true },
   "no new words, and a letter that the list does not have": { late: "在林舟和林舟", words: "", after: "在和", waits: true },
 };
 it.each(Object.entries(ELSEWHERE))("shows at ⌘Z in another Chapter the text from before the act: %s",
-  async (_name, { text = "林舟和林舟", words = "林晚", list, late, after, waits }) => {
+  async (_name, { text = "林舟和林舟", words = "林晚", list, unread, late, after, waits }) => {
     const [before, shows, footer] = [late ?? text, waits ? after : text, waits ? UNDOING : ""];
     const workspace = await start(ONE, (server) => {
       named("Base", "林舟来了", text)(server);
       if (list === undefined) return;
       server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "林舟见林舟" };
       cut(server, list);
+      if (unread === true) server.routes.set(PLACES, lostAnswer);
     });
     const { server } = workspace;
     await writes(workspace, words);

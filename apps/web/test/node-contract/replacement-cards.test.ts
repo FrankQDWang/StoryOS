@@ -4,6 +4,7 @@ import type { Entry } from "../../src/author-queue.ts";
 import type { AuthorAct } from "../../src/tree-acts.ts";
 import { closedReplacements } from "../../src/replacement-card.tsx";
 import { createReplacementCards } from "../../src/replacement-cards.ts";
+import { appliedReplacement, replacedAt } from "../../src/undone-decision.ts";
 import { afterReplace, type PlaceRow, placeRows, reasonOf, replacedPlaces, replacementCounts, type ReplacementPlaces, type Side, waitingLine, withChoice } from "../../src/replacement-view.ts";
 
 // The card of a replacement that the assistant suggests (ADR 0170): its counts, and what it shows at each press.
@@ -61,6 +62,31 @@ describe("the change of the open Chapter at the press", () => {
   };
   it("changes only the places that change, and no paragraph with an open suggestion", () => {
     expect([texts(""), texts("a")]).toEqual([[["a", "b"], ["林晚林晚", "小晚小舟小舟"]], [["b"], ["小晚小舟小舟"]]]);
+  });
+});
+
+describe("the text of a Chapter from before a press that the page did not show there", () => {
+  /** The text after a press of `pairs` in `text`, and the text that the page shows at ⌘Z. `other` adds words that the list does not have. */
+  const undone = (pairs: readonly (readonly [string, string])[], text: string, other = "") => {
+    const source = { kind: "suggestion" as const, tool_call_id: "call" };
+    const own = pairs.map(([old, replacement]) => ({ text: old, replacement }));
+    const longest = own.map((pair) => pair.text).sort((left, right) => right.length - left.length);
+    const matches = [...text.matchAll(new RegExp(longest.join("|"), "g"))].map(({ 0: old, index }) =>
+      ({ chapterId: "one", blockId: "a", start: index, pair: own.findIndex((pair) => pair.text === old) }));
+    const after = matches.reduceRight((now, { start, pair }) => `${now.slice(0, start)}${own[pair]!.replacement}${now.slice(start + own[pair]!.text.length)}`, text) + other;
+    const applied = appliedReplacement({ kind: "replace", target: "two", source, pairs: own, matches, text: { before: [], after: [] } },
+      { kind: "authoritative_applied", author_action_sequence: "1", project_activity_position: "1", replaced_count: String(matches.length), kept_block_ids: [] });
+    return [after, replacedAt([{ manuscript_block_id: "a", block_kind: "paragraph", text: after }], applied, "one")?.text?.before.map((block) => block.text)];
+  };
+  it.each<[string, string, string]>([["end", "温砚秋", "温砚冬"], ["start", "砚秋白", "砚冬白"], ["middle", "温砚秋白", "温砚冬白"]])(
+    "has a full name with its short name at the %s", (_where, full, name) => {
+      const [pairs, text] = [[[full, name], ["砚秋", "砚冬"]] as const, `${full}和砚秋，${full}。`];
+      expect(undone(pairs, text)).toEqual([`${name}和砚冬，${name}。`, [text]]);
+      // The new short name stands at one more place, which the page cannot explain.
+      expect(undone(pairs, text, "砚冬来了。")).toEqual([`${name}和砚冬，${name}。砚冬来了。`, undefined]);
+    });
+  it("does not take new words that start in a replaced name and end behind it as a part of it", () => {
+    expect(undone([["甲", "温砚"], ["乙", "砚冬"]], "甲冬")).toEqual(["温砚冬", undefined]);
   });
 });
 
@@ -178,13 +204,27 @@ describe("a card at each press", () => {
   it("has no 撤销 after a refusal, and none after a later act of the author", async () => {
     const own = await open();
     own.cards.refuse("call", own.press(REFUSE));
-    expect([own.shown().places!.state, own.shown().undoes]).toEqual(["refused", false]);
+    expect([own.shown().places!.state, own.shown().undoes, own.shown().refused]).toEqual(["refused", false, [2, 2]]);
 
     const other = await open();
     other.cards.replace("call", other.press(REPLACE));
     other.answer("applied");
     other.letter();
     expect(other.shown().undoes).toBe(false);
+  });
+
+  it("keeps the counts of the press on a refused card, and not after its ⌘Z", async () => {
+    const own = await open();
+    const [first] = placeRows(PLACES) as [PlaceRow];
+    own.cards.choose("call", first, false, (ended) => { ended(true); });
+    own.cards.refuse("call", own.press(REFUSE));
+    own.answer("applied");
+    expect(own.shown().refused).toEqual([1, 2]);
+    own.reads.at(-1)!.resolve({ ...PLACES, state: "refused", chapters: [] });
+    await settled();
+    expect([own.shown().places!.state, own.shown().refused]).toEqual(["refused", [1, 2]]);
+    own.undo(1);
+    expect([own.shown().places!.state, own.shown().refused]).toEqual(["waiting", undefined]);
   });
 
   it("puts a place on the other side at the press, and reads again when the Server does not have it", async () => {
@@ -221,7 +261,7 @@ describe("a card at each press", () => {
     own.answer("applied");
     ends[1]!(true);
     expect(own.reads).toHaveLength(2);
-    const now = withChoice(PLACES, second, "change");
+    const now = withChoice(PLACES, { blockId: second.block.manuscript_block_id, digest: second.block.text_digest, at: second.at, change: true });
     own.reads[1]!.resolve(now);
     await settled();
     expect(own.shown()).toEqual({ places: now, waits: false, undoes: false });

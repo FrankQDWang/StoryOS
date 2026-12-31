@@ -122,8 +122,26 @@ pub enum ReplacementStateInspect {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReplacementPlacesSource {
-    Suggestion { tool_call_id: String },
-    Search { text: String, replacement: String },
+    Suggestion {
+        tool_call_id: String,
+    },
+    // Each match changes, apart from the ones that `choices` keep.
+    Search {
+        text: String,
+        replacement: String,
+        choices: Vec<ReplacementSearchChoice>,
+    },
+}
+
+// One place of a search on the side that the author chose, as `chooseReplacementPlace` names a place. The
+// Server does not store it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ReplacementSearchChoice {
+    pub manuscript_block_id: String,
+    pub text_digest: String,
+    pub place: u32,
+    pub change: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

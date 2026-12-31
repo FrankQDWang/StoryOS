@@ -17,9 +17,9 @@ export function typeSearch(field: HTMLInputElement, text: string): void {
   field.dispatchEvent(new view.Event("input", { bubbles: true }));
 }
 
-/** Opens 逐处查看, if it is not open, and gives the matches in the order of the drawer. */
+/** Opens 逐处查看, if it is not open, and gives the matches in the order of the drawer, also in the form with 换 and 不换. */
 export async function showMatches(root: ParentNode): Promise<HTMLElement[]> {
-  const rows = () => [...root.querySelectorAll<HTMLElement>("[data-search-match]")];
+  const rows = () => [...root.querySelectorAll<HTMLElement>("[data-search-match], [data-manuscript-drawer=tree] [data-replacement-place]")];
   if (rows().length === 0) {
     await expect.poll(() => root.querySelector("[data-search-each]")).not.toBeNull();
     root.querySelector<HTMLElement>("[data-search-each]")!.click();

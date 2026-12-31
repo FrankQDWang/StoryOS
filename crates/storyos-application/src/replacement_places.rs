@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use storyos_core::{
     PairMatch, PlaceReason, PlaceSide, ReadableBlock, ReadableChapter, RecordedChoice,
-    ReplacementCardState, ReplacementPair, ReplacementRule, ReplacementSuggestion,
+    ReplacementCardState, ReplacementPair, ReplacementRule, ReplacementSuggestion, SearchChoice,
     block_text_digest, sentence_of,
 };
 
@@ -14,8 +14,11 @@ use storyos_core::{
 pub enum ReplacementSource {
     /// The suggestion of one `propose_replacement` call.
     Suggestion { tool_call_id: String },
-    /// Each match of the text that the author searches changes.
-    Search(ReplacementPair),
+    /// Each match of the text that the author searches changes, apart from the ones that the author keeps.
+    Search {
+        pair: ReplacementPair,
+        choices: Vec<SearchChoice>,
+    },
 }
 
 /// Why a place is where it is.

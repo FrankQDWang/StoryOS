@@ -751,7 +751,9 @@ export type ReplacementPairInspect = { text: string, replacement: string, };
 
 export type ReplacementStateInspect = "waiting" | "refused" | "replaced" | "partly_replaced";
 
-export type ReplacementPlacesSource = { "kind": "suggestion", tool_call_id: string, } | { "kind": "search", text: string, replacement: string, };
+export type ReplacementSearchChoice = { manuscript_block_id: string, text_digest: string, place: number, change: boolean, };
+
+export type ReplacementPlacesSource = { "kind": "suggestion", tool_call_id: string, } | { "kind": "search", text: string, replacement: string, choices: Array<ReplacementSearchChoice>, };
 
 export type ReadReplacementPlacesRequest = { schema_id: string, source: ReplacementPlacesSource, };
 
