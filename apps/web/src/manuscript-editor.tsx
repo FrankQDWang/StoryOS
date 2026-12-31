@@ -131,8 +131,10 @@ export interface ManuscriptEditorProps {
    * stays through each change of `editable`, so a composition that ends while the editor is read-only ends in the sink.
    */
   arrival?: ArrivalSink | undefined;
-  /** ⌘Z of an arrival: takes a decision back that is later than the place `after`. False when there is none. */
-  takesBack?: ((after: number, pressed: Element | null) => boolean) | undefined;
+  /** Does a press of an arrival for an act that is later than `step`, the place of the next step of its text. False when there is none. */
+  takesPress?: ((move: HistoryMove, step: number | undefined, pressed: Element | null) => boolean) | undefined;
+  /** ⇧⌘Z of an arrival has such an act. */
+  canRedo?: boolean | undefined;
   /**
    * The selection that the editor takes, with the focus, when it starts, as the one of a source link. It takes them only
    * by the rule of chapter-open-focus.ts.
@@ -207,7 +209,7 @@ export function ManuscriptEditor({
   onWithdrawProposal,
   onCopyProposal,
   referenceSource,
-  arrival, takesBack,
+  arrival, takesPress: takesArrivalPress, canRedo = false,
   initialSelection,
   keptCaret,
   lastPlace,
@@ -484,7 +486,7 @@ export function ManuscriptEditor({
     can: (move) => {
       if (editor === null || editorStoppedRef.current?.() === true) return false;
       if (takesPress()) return undo!.can(move);
-      return move === "undo" ? presses?.takesUndo === true : (presses?.count ?? 0) > 0 || history?.next("redo") !== undefined;
+      return move === "undo" ? presses?.takesUndo === true : (presses?.count ?? 0) > 0 || canRedo || history?.next("redo") !== undefined;
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => {
@@ -538,7 +540,7 @@ export function ManuscriptEditor({
       return;
     }
     const step = move === "undo" ? history?.latest() : history?.next(move);
-    if (move === "undo" && !repeat && !composingRef.current && (presses?.count ?? 0) === 0 && takesBack?.(step?.place ?? 0, pressed) === true) return;
+    if (!repeat && !composingRef.current && (presses?.count ?? 0) === 0 && takesArrivalPress?.(move, step?.place, pressed) === true) return;
     // An Arriving Chapter takes its own steps, and it has no Author Undo (ADR 0168). A press that counts goes before them.
     if ((arrival !== undefined || undo === undefined) && !composingRef.current && step !== undefined && (presses?.count ?? 0) === 0
       && applyStep(editor, move, step, pressed) === "moved") history!.took(move, step);

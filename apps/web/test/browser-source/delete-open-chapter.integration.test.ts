@@ -6,7 +6,7 @@ import { jsonResponse, CHAPTER } from "./scenario.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals, openWorkspace, restoreOf } from "./chapter-arrival-harness.ts";
 import { ONE, ROUTES, click, element, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { eachFrame, frameOfUndo, start, undo } from "./undo-decision-page.ts";
+import { eachFrame, frameOfUndo, redo, start, undo } from "./undo-decision-page.ts";
 
 // At the confirm of the delete of the Chapter that shows, the page shows the next one, as at a click on it (ADR 0123, ADR 0168).
 useDecisionPage();
@@ -256,6 +256,67 @@ it.each(["the answer", "the reads after the answer"])("shows the deleted Chapter
     rows: ["Chapter A", "Chapter B", "Chapter C"] });
 });
 
+it.each(["the answer", "the reads after the answer"])("takes ⌘Z of the delete away at ⇧⌘Z before %s, and no Undo goes", async (step) => {
+  const page = await open();
+  await page.copy(CHAPTER_B);
+  await deletes(page, CHAPTER);
+  await held(page, DELETE(CHAPTER));
+  if (step !== "the answer") {
+    page.server.hold(`GET ${P}`);
+    page.server.release(DELETE(CHAPTER));
+    await held(page, `GET ${P}`);
+  }
+  const back = await frameOfUndo(() => seen(page));
+  const again = await frameOfUndo(() => [seen(page), rows()], redo);
+  const drawn = eachFrame(() => seen(page));
+  for (const name of [DELETE(CHAPTER), `GET ${P}`]) page.server.release(name);
+  await saved(page, "Chapter B", "Beta");
+  await quiet();
+  expect({ back, again, drawn: drawn(), undos: page.server.requests.filter((name) => name === UNDO), rows: rows() }).toEqual({ back: "Chapter A: Base",
+    again: ["Chapter B: Beta", ["Chapter B", "Chapter C"]], drawn: ["Chapter B: Beta"], undos: [], rows: ["Chapter B", "Chapter C"] });
+});
+
+it("takes a ⌘Z that waits away at ⇧⌘Z, and then the one of the delete", async () => {
+  const page = await open();
+  await page.copy(CHAPTER_B);
+  await page.typeAtEnd("!");
+  await deletes(page, CHAPTER);
+  await held(page, DELETE(CHAPTER));
+  const steps = [];
+  for (const press of [undo, undo, redo, redo]) {
+    await press();
+    await frames(1);
+    steps.push(seen(page));
+  }
+  page.server.release(DELETE(CHAPTER));
+  await saved(page, "Chapter B", "Beta");
+  await quiet();
+  expect(page.server.requests.includes(UNDO)).toBe(false);
+  expect(steps).toEqual(["Chapter A: Base!", "Chapter A: Base!", "Chapter A: Base!", "Chapter B: Beta"]);
+});
+
+it("does not take an earlier act back as the delete at ⌘Z when the page has no Author Action of the delete", async () => {
+  const page = await open();
+  await page.copy(CHAPTER_B);
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(() => page.server.answered.includes(`POST ${P}/volumes`)).toBe(true);
+  await quiet();
+  // The answer is lost, and the read of the tree shows the delete.
+  page.server.deleteChapter = false;
+  page.server.routes.set(DELETE(CHAPTER), () => { page.server.deleteElsewhere(CHAPTER); throw new TypeError("Failed to fetch"); });
+  page.server.hold(`GET ${P}`);
+  await confirms(CHAPTER);
+  await expect.poll(() => page.server.requests.filter((name) => name === DELETE(CHAPTER)).length, { timeout: 10_000 }).toBe(3);
+  await held(page, `GET ${P}`);
+  await frames(5);
+  const atPress = await frameOfUndo(() => [seen(page), rows()]);
+  page.server.release(`GET ${P}`);
+  await quiet();
+  expect(atPress).toEqual(["Chapter B: Beta", ["Chapter B", "Chapter C"]]);
+});
+
 it("takes a letter in the next Chapter back first at ⌘Z, and then the delete", async () => {
   const page = await open();
   await page.copy(CHAPTER_B);
@@ -392,4 +453,120 @@ it("shows the next Chapter at the confirm of the delete of a new Chapter that wa
   page.server.release(DELETE(id));
   await saved(page, "Chapter C", "Gamma");
   expect(page.server.requests.filter((name) => name === SWITCH || name === AUTHOR_EDITS)).toEqual([SWITCH]);
+});
+
+it.each(["", "!"])("takes a delete of a Chapter during its open, and saves its letters first: %s", async (letter) => {
+  const page = await open();
+  for (const chapter of [CHAPTER_B, CHAPTER_C]) await page.copy(chapter);
+  page.server.hold(SWITCH);
+  await userEvent.click(page.button(CHAPTER_B));
+  await held(page, SWITCH);
+  if (letter !== "") await page.typeAtEnd(letter);
+  expect(await deletes(page, CHAPTER_B)).toBe("Chapter C: Gamma");
+  const drawn = eachFrame(() => [seen(page), page.shown().alert ?? ""]);
+  await frames(5);
+  expect(page.server.requests.includes(DELETE(CHAPTER_B))).toBe(false);
+  page.server.release(SWITCH);
+  await held(page, DELETE(CHAPTER_B));
+  expect(page.server.texts[CHAPTER_B]!.body).toBe(`Beta${letter}`);
+  page.server.release(DELETE(CHAPTER_B));
+  await saved(page, "Chapter C", "Gamma");
+  await quiet();
+  expect({ drawn: drawn(), list: list(), rows: rows() }).toEqual({ drawn: [["Chapter C: Gamma", ""]], list: [], rows: ["Chapter A", "Chapter C"] });
+});
+
+it("shows the next Chapter after a delete whose open fails", async () => {
+  const page = await open();
+  for (const chapter of [CHAPTER_B, CHAPTER_C]) await page.copy(chapter);
+  page.server.routes.set(SWITCH, () => { page.server.routes.delete(SWITCH); return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404); });
+  page.server.hold(SWITCH);
+  await userEvent.click(page.button(CHAPTER_B));
+  await held(page, SWITCH);
+  await deletes(page, CHAPTER_B);
+  const drawn = eachFrame(() => [seen(page), page.shown().alert ?? ""]);
+  page.server.release(SWITCH);
+  await held(page, DELETE(CHAPTER_B));
+  page.server.release(DELETE(CHAPTER_B));
+  await saved(page, "Chapter C", "Gamma");
+  await quiet();
+  expect([drawn(), rows()]).toEqual([[["Chapter C: Gamma", ""]], ["Chapter A", "Chapter C"]]);
+});
+
+it("shows a Chapter that the author clicks during the open of a deleted one", async () => {
+  const page = await open();
+  for (const chapter of [CHAPTER_B, CHAPTER_C]) await page.copy(chapter);
+  page.server.hold(SWITCH);
+  await userEvent.click(page.button(CHAPTER_B));
+  await held(page, SWITCH);
+  await page.typeAtEnd("!");
+  await deletes(page, CHAPTER_B);
+  await userEvent.click(page.button(CHAPTER));
+  const drawn = eachFrame(() => seen(page));
+  page.server.release(SWITCH);
+  await held(page, DELETE(CHAPTER_B));
+  expect(page.server.texts[CHAPTER_B]!.body).toBe("Beta!");
+  page.server.release(DELETE(CHAPTER_B));
+  await saved(page, "Chapter A", "Base");
+  await quiet();
+  expect([drawn(), list()]).toEqual([["Chapter A: Base"], []]);
+});
+
+it("takes a delete of a Volume during the open of a Chapter", async () => {
+  const page = await open((server) => { server.laterVolumes.push({ id: VOLUMES[0]!, title: "Empty" }); });
+  await page.copy(CHAPTER_B);
+  page.server.hold(SWITCH);
+  await userEvent.click(page.button(CHAPTER_B));
+  await held(page, SWITCH);
+  await click(`[data-create-chapter-menu="${VOLUMES[0]!}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-volume]");
+  await frames(1);
+  expect([lastDelete(), page.shown().alert]).toEqual(["已删除“Empty”。撤销", undefined]);
+  page.server.release(SWITCH);
+  await saved(page, "Chapter B", "Beta");
+  await expect.poll(() => page.server.answered.includes(`DELETE ${P}/volumes/${VOLUMES[0]!}`)).toBe(true);
+});
+
+it("keeps 本地恢复内容 on the page when the only Chapter goes", async () => {
+  const page = await open(onlyC);
+  page.server.editRefusal = "invalid_selection";
+  await page.typeAtEnd("?");
+  await expect.poll(list).toHaveLength(1);
+  page.server.editRefusal = undefined;
+  await quiet();
+  const texts = list();
+  await deletes(page, CHAPTER_C);
+  const visible = () => [element(".no-chapter-line") !== null, [...document.querySelectorAll("[data-local-recovery-text]")].filter((item) => item.checkVisibility()).length];
+  expect(visible()).toEqual([true, 1]);
+  page.server.release(DELETE(CHAPTER_C));
+  await expect.poll(() => page.root.dataset.bootState).toBe("empty-project-ready");
+  await expect.poll(visible).toEqual([true, 1]);
+  expect(list()).toEqual(texts);
+});
+
+it("shows the next Chapter at the end of a composition in a new Chapter that the author deleted", async () => {
+  const page = await open();
+  await page.copy(CHAPTER_C);
+  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+  page.server.hold(create);
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(() => seen(page)).toBe("New: ");
+  const id = [...document.querySelectorAll<HTMLElement>("[data-chapter-title]")].at(-1)!.dataset.chapterId!;
+  await userEvent.keyboard("n");
+  page.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  for (const row of [`[data-chapter-menu="${id}"]`, '[data-menu-row="delete"]', "[data-confirm-delete-chapter]"]) {
+    await expect.poll(() => element(row)).not.toBeNull();
+    element(row)!.click();
+  }
+  await frames(3);
+  expect(seen(page)).toBe("New: n");
+  const drawn = eachFrame(() => seen(page));
+  page.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  await expect.poll(() => seen(page)).toBe("Chapter C: Gamma");
+  page.server.release(create);
+  await saved(page, "Chapter C", "Gamma");
+  await quiet();
+  expect(drawn()).toEqual(["New: n", "Chapter C: Gamma"]);
 });
