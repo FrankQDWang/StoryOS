@@ -23,12 +23,14 @@ const JUDGED = new Map<string, Pick<ReplacementPlaceInspect, "side" | "reason">>
   [`${TEXT.split("\n")[1]!}:4`, { side: "keep", reason: { kind: "assistant", text: "说的是船" } }],
   [`${TEXT_B}:3`, { side: "unsure", reason: { kind: "assistant", text: "都说得通" } }]]);
 
+/** A digest of the form of the contract. */
+const digestOf = (text: string) => `sha256:${[...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 7).toString(16).padStart(8, "0").repeat(8)}`;
 const BLOCK_B = "018f0000-0000-7001-8000-0000002744b1";
 type State = ReadReplacementPlacesResponse["state"];
-/** The suggestion of `CALL` at the fake Server, in the state `first`. The digest of a paragraph is its text. */
-export function suggestReplacement(server: Server, { first = "waiting", held = [] }: { first?: State; held?: readonly string[] } = {}) {
-  const blocks = TEXT.split("\n").map((text, at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text }));
-  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: TEXT, blocks };
+/** The suggestion of `CALL` at the fake Server, in the state `first`. `held` are the paragraphs with an open candidate, and `text` is the one of Chapter A. */
+export function suggestReplacement(server: Server, { first = "waiting", held = [], text: own = TEXT }: { first?: State; held?: readonly string[]; text?: string } = {}) {
+  const blocks = own.split("\n").map((text, at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text }));
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: own, blocks };
   server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: TEXT_B, blocks: [{ manuscript_block_id: BLOCK_B, text: TEXT_B }] };
   const choices = new Map<string, boolean>();
   let [state, counts, kept] = [first, first === "replaced" ? ["2", "1"] : [], [] as readonly string[]];
@@ -36,14 +38,14 @@ export function suggestReplacement(server: Server, { first = "waiting", held = [
   const placesOf = (text: string): ReplacementPlaceInspect[] => [...text.matchAll(/林舟|小舟/g)].map(({ 0: old, index: start }) => {
     const pair = PAIRS.findIndex((each) => each.text === old);
     const found = pair === 0 ? { side: "change" as const } : JUDGED.get(`${text}:${start}`) ?? { side: "unsure" as const, reason: { kind: "paragraph_changed" as const } };
-    const chosen = choices.get(`${text}:${start}`);
+    const chosen = choices.get(`${digestOf(text)}:${start}`);
     return { pair, start, end: start + 2, sentence_start: 0, sentence_end: text.length, ...found,
       ...chosen === undefined ? {} : { side: chosen ? "change" as const : "keep" as const }, chosen: chosen !== undefined };
   });
   const page = () => ({ ...placesFixture, state, replaced_counts: counts, pairs: PAIRS,
     chapters: Object.entries(server.texts).map(([id, text]) => ({ chapter_id: id,
       blocks: (text.blocks ?? [{ manuscript_block_id: BLOCK, text: text.body }]).filter((block) => open(block.manuscript_block_id))
-        .map((block) => ({ manuscript_block_id: block.manuscript_block_id, text: block.text, text_digest: block.text,
+        .map((block) => ({ manuscript_block_id: block.manuscript_block_id, text: block.text, text_digest: digestOf(block.text),
           held: id === CHAPTER && held.includes(block.manuscript_block_id) && server.lists[CHAPTER] !== undefined, places: placesOf(block.text) }))
         .filter(({ places }) => places.length > 0) })).filter((chapter) => chapter.blocks.length > 0) });
   server.routes.set(PLACES, () => jsonResponse(page()));
@@ -99,6 +101,8 @@ export const WAITING_LINE = "2 章，要换 3 处。1 处不换，1 处拿不准
 export const DONE = "已替换 3 处。";
 export const drawer = () => element("[data-manuscript-drawer]");
 export const foot = () => drawer()?.querySelector("footer")?.textContent;
+/** The Server takes no choice from now on. */
+export const refuseChoices = ({ routes }: Server) => routes.set(CHOOSE, () => jsonResponse({ ...chooseFixture, effect: { kind: "refused", reason: "suggestion_closed" } }));
 /** The places of the open drawer: the part, the side, and the words. */
 export const places = () => [...document.querySelectorAll<HTMLElement>("[data-replacement-place]")].map((row) =>
   [row.closest<HTMLElement>("[data-replacement-part]")!.dataset.replacementPart, row.dataset.replacementSide, row.querySelector(".replacement-sentence")!.textContent]);

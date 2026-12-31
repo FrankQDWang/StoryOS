@@ -92,8 +92,8 @@ pub struct RecordedChoice {
     pub suggested: PlaceSide,
 }
 
-/// The last choice for each place of `choices`, which come from the oldest. A choice for the same place
-/// in another text of the Block is another choice.
+/// The last choice for each place of `choices`. They come and go from the oldest. A choice for the same
+/// place in another text of the Block is another choice.
 pub fn last_choices(choices: Vec<RecordedChoice>) -> Vec<RecordedChoice> {
     let mut last: Vec<RecordedChoice> = Vec::with_capacity(choices.len());
     for recorded in choices {
@@ -101,10 +101,8 @@ pub fn last_choices(choices: Vec<RecordedChoice>) -> Vec<RecordedChoice> {
             let (a, b) = (&other.choice, &recorded.choice);
             (&a.block_id, &a.text_digest, a.place) == (&b.block_id, &b.text_digest, b.place)
         };
-        match last.iter_mut().find(|other| same(other)) {
-            Some(other) => *other = recorded,
-            None => last.push(recorded),
-        }
+        last.retain(|other| !same(other));
+        last.push(recorded);
     }
     last
 }
@@ -120,7 +118,7 @@ pub struct EarlierReplacement {
 
 impl EarlierReplacement {
     /// One line with the pairs and the decision, and one line for each place that the author moved to
-    /// the other side.
+    /// the other side. Of the choices for one place in two texts of its Block, the last one counts.
     fn text(&self) -> String {
         let pairs: Vec<_> = (self.pairs.iter())
             .map(|pair| [&pair.text, &pair.replacement])
@@ -135,8 +133,15 @@ impl EarlierReplacement {
             line["replaced_matches"] = json!(counts.iter().sum::<u64>());
         }
         let mut text = canonical_json(&line);
-        for moved in &self.choices {
+        for (index, moved) in self.choices.iter().enumerate() {
             let choice = &moved.choice;
+            let place = |of: &RecordedChoice| (of.choice.place.pair, of.number);
+            let later = self.choices[index + 1..].iter().any(|later| {
+                later.choice.block_id == choice.block_id && place(later) == place(moved)
+            });
+            if later {
+                continue;
+            }
             let suggested_change = moved.suggested == PlaceSide::Change;
             let undecided = moved.suggested == PlaceSide::Unsure;
             if choice.change == suggested_change && !undecided {

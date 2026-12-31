@@ -2,19 +2,21 @@
 -- its ToolCall, and each decision is a Domain Receipt that names the call. refuseReplacement is one Author Action.
 -- chooseReplacementPlace puts one place on the other side: it is one Activity and no Author Action.
 -- replaceAllMatches with a suggestion names the call and gives the count of each pair.
--- This migration adds the two kinds to each closed list. It reads each present definition, so it keeps each change of an
+-- The next request of the Conversation has the suggestion and the decision, which the grant scope 9 names (ADR 0051).
+-- This migration adds the two kinds and the scope to each closed list. It reads each present definition, so it keeps each change of an
 -- earlier migration, and it changes no row. A change that does not find its text stops the migration.
 
 SET LOCAL ROLE storyos_owner;
 
--- The read of one card finds its decisions, and not each Receipt of the Project.
-CREATE INDEX domain_receipts_tool_call_idx ON storyos.domain_receipts
-    (owner_user_id, project_id, (result_payload ->> 'tool_call_id'))
- WHERE result_payload ? 'tool_call_id';
+-- The read of one card reads the Receipts of these three kinds, and not each Receipt of the Project. The call is no part
+-- of the index: `->>` is not leakproof, so under the row policy no search of an index can use it.
+CREATE INDEX domain_receipts_replacement_idx ON storyos.domain_receipts (owner_user_id, project_id)
+ WHERE command_kind IN ('replaceAllMatches', 'refuseReplacement', 'chooseReplacementPlace');
 
 DO $migration$
 DECLARE
   definition text;
+  scoped record;
   next_branch constant text := $branch$  ELSIF scoped_command_kind = 'createAgentRun' THEN$branch$;
   decision_branches constant text := $branch$  ELSIF scoped_command_kind = 'refuseReplacement' THEN
     IF (activity_count, action_count, commit_count, revision_envelope_count, payload_count)
@@ -135,6 +137,21 @@ BEGIN
         AND jsonb_typeof(payload -> 'tool_call_id'::text) = 'string'::text
         AND payload - '{kind,tool_call_id}'::text[] = '{}'::jsonb
       ) IS TRUE))$$;
+
+  -- The scope of a grant, and of the request that it covers.
+  FOR scoped IN
+    SELECT conrelid::regclass AS of_table, conname, pg_get_constraintdef(oid) AS of_scope FROM pg_constraint
+     WHERE (conrelid, conname) IN (
+       ('storyos.project_destination_grants'::regclass, 'project_destination_grants_grant_scope_check'),
+       ('storyos.context_assembly_manifests'::regclass, 'context_assembly_manifests_disclosure_grant_scope_check'))
+  LOOP
+    IF cardinality(string_to_array(scoped.of_scope, $$'project_writing_assistance_v8'::text$$)) - 1 <> 1 THEN
+      RAISE EXCEPTION 'migration 0029 did not find the grant scope 8 of % one time', scoped.of_table;
+    END IF;
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I ', scoped.of_table, scoped.conname, scoped.conname)
+        || replace(scoped.of_scope, $$'project_writing_assistance_v8'::text$$,
+                   $$'project_writing_assistance_v8'::text, 'project_writing_assistance_v9'::text$$);
+  END LOOP;
 
   definition := pg_get_functiondef('storyos.require_author_edit_receipt_relation()'::regprocedure);
   IF cardinality(string_to_array(definition, next_branch)) - 1 <> 1 THEN

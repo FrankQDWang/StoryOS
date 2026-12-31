@@ -3,10 +3,10 @@ import { userEvent } from "vitest/browser";
 
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, REPLACE, UNDO } from "./chapter-arrival-harness.ts";
-import { ONE, SCOPE, click, element, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { AUTHOR_EDITS, CHAPTER_B, REPLACE, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, SCOPE, click, element, lostAnswer, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
-import { CHANGED, CHOOSE, DONE, READY, REFUSE, TEXT, WAITING_LINE, controls, drawer, foot, line, places, presses, rows, startCard, suggestReplacement } from "./replacement-page.ts";
+import { CHANGED, CHOOSE, DONE, PLACES, READY, REFUSE, TEXT, WAITING_LINE, controls, drawer, foot, line, places, presses, refuseChoices, rows, startCard, suggestReplacement } from "./replacement-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { body, count, end, opens, rests, serverText, start, undo } from "./undo-decision-page.ts";
 
@@ -103,9 +103,103 @@ it("leaves a paragraph with an open suggestion, and changes it when the author d
   await click("[data-proposal-reject]");
   await rests(workspace);
   await userEvent.hover(element("[data-replacement-card]")!);
-  await expect.poll(controls).toEqual([["逐处查看", true], ["替换剩下的 1 处", true]]);
+  // No suggestion holds the place now, so the sentence gives no reason.
+  const free = ["已替换 2 处。还有 1 处没换。", [["逐处查看", true], ["替换剩下的 1 处", true]]];
+  await expect.poll(() => [line(), controls()]).toEqual(free);
+  // The drawer stays at 不换 of the last place, so the author can put it back.
+  await click("[data-replacement-each]");
+  await presses(0, "不换");
+  await expect.poll(() => [line(), foot(), count(workspace, CHOOSE)]).toEqual(["已替换 2 处。", "要换 0 处，1 处不动全部替换", 1]);
+  expect(controls()).toEqual([["逐处查看", true], ["全部替换", false]]);
+  await presses(0, "换");
+  await expect.poll(() => [line(), foot(), count(workspace, CHOOSE)]).toEqual(["已替换 2 处。还有 1 处没换。", "要换 1 处替换剩下的 1 处", 2]);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => [line(), controls()]).toEqual(free);
   await press();
   await expect.poll(() => [line(), controls(), serverText(workspace)]).toEqual([DONE, DONE_CONTROLS, CHANGED]);
+});
+
+it("leaves a place that is not sure in reach after the author accepts the suggestion of its paragraph", async () => {
+  const [candidate, first] = ["小舟又说，小舟靠岸了。", "小舟说，小舟靠岸了。"];
+  const workspace = await start({ base_text: first, candidate_text: candidate, operations: [{ ...FIRST_PART, base_text: first, candidate_text: candidate }] },
+    (server) => { suggestReplacement(server, { held: [BLOCK], text: `${first}\n林舟来了。\n雨停了。` }); });
+  await expect.poll(controls).toEqual(READY);
+  await press();
+  await expect.poll(line).toBe("已替换 2 处。还有 1 处没换：那一段有待处理的建议，接受或拒绝之后可以再换。");
+  await click("[data-proposal-accept]");
+  await rests(workspace);
+  await userEvent.hover(element("[data-replacement-card]")!);
+  await expect.poll(() => [line(), controls()]).toEqual(["已替换 2 处。2 处拿不准。", [["逐处查看", true], ["全部替换", false]]]);
+  await click("[data-replacement-each]");
+  await presses(0, "换");
+  await expect.poll(() => [line(), count(workspace, CHOOSE)]).toEqual(["已替换 2 处。还有 1 处没换。1 处拿不准。", 1]);
+  await userEvent.keyboard("{Escape}");
+  await press();
+  await expect.poll(() => [line(), serverText(workspace)]).toEqual([DONE, "小晚又说，小舟靠岸了。\n林晚来了。\n雨停了。"]);
+});
+
+it("takes only 不换 back with one ⌘Z after the author opened another Chapter", async () => {
+  const workspace = await startCard();
+  await waits(workspace);
+  await end(2);
+  await userEvent.keyboard("又");
+  await rests(workspace);
+  await refuse();
+  await expect.poll(() => count(workspace, REFUSE)).toBe(1);
+  await rests(workspace);
+  await opens(workspace, "Chapter B");
+  await undo();
+  await expect.poll(line).toBe(WAITING_LINE);
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  expect([count(workspace, UNDO), serverText(workspace), workspace.shown().alert]).toEqual([1, `${TEXT}又`, undefined]);
+});
+
+it("takes only 替换 back with one ⌘Z when the open Chapter has no place", async () => {
+  const workspace = await startCard(undefined, { text: "雨停了。\n天亮了。\n没有人。" });
+  await expect.poll(line).toBe("1 章，要换 1 处。1 处拿不准。");
+  await end(2);
+  await userEvent.keyboard("又");
+  await rests(workspace);
+  await press();
+  await expect.poll(() => workspace.server.texts[CHAPTER_B]!.body).toBe("林晚和小舟。");
+  await rests(workspace);
+  await undo();
+  await expect.poll(() => [line(), workspace.server.texts[CHAPTER_B]!.body]).toEqual(["1 章，要换 1 处。1 处拿不准。", "林舟和小舟。"]);
+  await rests(workspace);
+  expect([count(workspace, UNDO), body(workspace)]).toEqual([1, "雨停了。\n天亮了。\n没有人。又"]);
+});
+
+it("replaces nothing when the Server refuses the choice directly before the press", async () => {
+  const workspace = await startCard();
+  await waits(workspace);
+  workspace.server.hold(CHOOSE);
+  refuseChoices(workspace.server);
+  await click("[data-replacement-each]");
+  await presses(2, "不换");
+  await userEvent.keyboard("{Escape}");
+  await press();
+  // The page shows the act at the press, with the place that stays.
+  await expect.poll(() => [body(workspace), line()]).toEqual([TEXT.replace("小舟说", "小晚说"), "已替换 2 处。"]);
+  workspace.server.release(CHOOSE);
+  await expect.poll(() => workspace.shown().alert).toBe("无法保存这次选择，没有替换。");
+  await waits(workspace);
+  await rests(workspace);
+  expect([count(workspace, REPLACE), serverText(workspace)]).toEqual([0, TEXT]);
+});
+
+it("has no 不换 and no 替换 before it knows the places, and reads again at the next move to the card", async () => {
+  let fails = true;
+  const workspace = await openWorkspace((server) => {
+    suggestReplacement(server);
+    const read = server.routes.get(PLACES)!;
+    server.routes.set(PLACES, (init) => fails ? lostAnswer() : read(init));
+  });
+  await expect.poll(() => count(workspace, PLACES)).toBeGreaterThan(0);
+  await rests(workspace);
+  expect(controls()).toEqual([["逐处查看", true], ["不换", false], ["替换 3 处", false]]);
+  fails = false;
+  await userEvent.hover(element("[data-replacement-card]")!);
+  await waits(workspace);
 });
 
 it("shows the same card after a reload, with no 撤销 (case 14)", async () => {
@@ -138,12 +232,13 @@ it("says that no word is left when the author did the change with the search (ca
 it("shows the card and the drawer in a tab that does not edit, with no act (case 19)", async () => {
   const close = await editInOtherTab(SCOPE.project_id);
   try {
-    const { openWorkspace } = await import("./chapter-arrival-harness.ts");
     await openWorkspace((server) => { suggestReplacement(server); }, { editable: false });
     await expect.poll(() => [line(), controls()]).toEqual([WAITING_LINE, [["逐处查看", true]]]);
     await click("[data-replacement-each]");
     await expect.poll(() => places().length).toBe(4);
-    expect([foot(), drawer()!.querySelectorAll("button:not(:disabled):not(.replacement-sentence):not(.replacement-chapter)").length]).toEqual(["要换 3 处，2 处不动", 1]);
+    // The cross is the only button that is not a place or a Chapter.
+    expect([foot(), [...drawer()!.querySelectorAll("button:not(.replacement-sentence):not(.replacement-chapter)")].map((button) => button.getAttribute("aria-label"))])
+      .toEqual(["要换 3 处，2 处不动", ["关闭"]]);
   } finally { close(); }
 });
 

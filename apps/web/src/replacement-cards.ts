@@ -110,7 +110,10 @@ export function createReplacementCards({ queue, acts, read }: {
   const stopQueue = queue.subscribe(() => {
     const now = busy();
     if (wasBusy && !now) {
-      for (const [id, card] of cards) if (card.made.some((made) => !made.read || gone(made))) readNow(id);
+      // No read is from after the last act, or the Server refused a choice while another act was there.
+      for (const [id, card] of cards) {
+        if (card.places !== undefined && card.known === undefined || card.made.some((made) => !made.read || gone(made))) readNow(id);
+      }
     }
     wasBusy = now;
     if (cards.size > 0) tell();

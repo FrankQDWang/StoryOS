@@ -3,8 +3,8 @@
 use ts_rs::TS;
 
 use super::{
-    Edit, Fixture, Headers, OperationRow, Patch, SCHEMA_ID, SchemaSource, SchemaSources, U64, UUID,
-    raw_schema,
+    Fixture, Headers, OperationRow, Patch, SCHEMA_ID, SchemaSource, SchemaSources, U64, UUID,
+    raw_schema, replacement_rows::raw_source_schema,
 };
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_replace_all_matches::{
@@ -20,7 +20,7 @@ pub(super) const REPLACE_ALL_MATCHES_ROW: OperationRow = OperationRow {
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "replace-all-matches-request",
-            raw_schema::<ReplaceAllMatchesRequest>,
+            raw_source_schema::<ReplaceAllMatchesRequest>,
             "StoryOS Replace All Matches Request",
             REPLACE_ALL_MATCHES_REQUEST,
         ),
@@ -108,30 +108,12 @@ pub(super) const REPLACE_ALL_MATCHES_ROW: OperationRow = OperationRow {
     ),
 };
 
-/// The length limit of the two texts, in the characters of a JSON Schema.
-const TEXT_LENGTH: Edit = Edit::MaxLength(1024);
-
 const REPLACE_ALL_MATCHES_REQUEST: &[Patch] = &[
     Patch(
         UUID,
         &[
             "/$defs/ReplaceAllMatchesInput/properties/correlation_id",
             "/$defs/ReplaceAllMatchesInput/properties/editor_session_id",
-        ],
-    ),
-    Patch(
-        UUID,
-        &["/$defs/ReplacementPlacesSource/oneOf/0/properties/tool_call_id"],
-    ),
-    Patch(
-        Edit::MinLength(1),
-        &["/$defs/ReplacementPlacesSource/oneOf/1/properties/text"],
-    ),
-    Patch(
-        TEXT_LENGTH,
-        &[
-            "/$defs/ReplacementPlacesSource/oneOf/1/properties/replacement",
-            "/$defs/ReplacementPlacesSource/oneOf/1/properties/text",
         ],
     ),
     Patch(SCHEMA_ID, &["/properties/command_schema"]),

@@ -784,3 +784,20 @@ fn operation_row(line: &str, separator: &str) -> OperationRow {
         fields,
     }
 }
+
+/// The read of the places and the command take the same source, so each one has its limits.
+#[test]
+fn the_source_of_a_replacement_has_one_schema() {
+    let sources: Vec<_> = (table_source().schemas.into_iter())
+        .filter_map(|file| {
+            let schema: serde_json::Value = serde_json::from_slice(&file.bytes).unwrap();
+            let source = schema["$defs"]["ReplacementPlacesSource"].clone();
+            source.is_object().then_some(source)
+        })
+        .collect();
+    let [read, command] = sources.as_slice() else {
+        panic!("{} schemas have the source", sources.len());
+    };
+    assert_eq!(read, command);
+    assert_eq!(command["oneOf"][1]["properties"]["text"]["maxLength"], 1024);
+}

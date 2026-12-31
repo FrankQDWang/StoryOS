@@ -8,7 +8,9 @@ use storyos_application::{
     CreateAgentRunError, PlacesManuscript, ProjectReadError, ProjectScope, ReplacementPlacesPage,
     ReplacementSource, RunPlace, replacement_places_page,
 };
-use storyos_contracts::{AgentRunResultInspect, ReplacementPairInspect, ReplacementStateInspect};
+use storyos_contracts::{
+    AgentRunResultInspect, CommandKind, ReplacementPairInspect, ReplacementStateInspect,
+};
 use storyos_core::{
     EarlierReplacement, RecordedChoice, ReplacementCardState, ReplacementDecision, SuggestedPair,
     last_choices, replacement_card_state,
@@ -37,7 +39,9 @@ macro_rules! replacement_decisions {
             $owner,
             " AND receipt.project_id = ",
             $project,
-            " AND receipt.result_payload ->> 'tool_call_id' = ",
+            "
+                 AND receipt.command_kind IN ('replaceAllMatches', 'refuseReplacement', 'chooseReplacementPlace')
+                 AND receipt.result_payload ->> 'tool_call_id' = ",
             $call,
             "
                  AND NOT EXISTS (
@@ -85,6 +89,22 @@ impl StoredSuggestion {
     }
 }
 
+const READ_SUGGESTION_SQL: &str = concat!(
+    "SELECT (attempt.payload -> 'proposed_replacement')::text, ",
+    replacement_decisions!("$1::text::uuid", "$2::text::uuid", "$3::text"),
+    "::text,
+                        NOT EXISTS (SELECT 1 FROM ",
+    crate::agent_run_path::turn_versions!("call.owner_user_id", "call.project_id", "call.run_id"),
+    " AS later WHERE later.run_id > call.run_id)
+                   FROM storyos.tool_calls AS call
+                   JOIN storyos.model_attempts AS attempt
+                     ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
+                        (call.owner_user_id, call.project_id, call.model_attempt_id)
+                  WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
+                    AND call.tool_call_id = $3::text::uuid
+                    AND attempt.payload #>> '{proposed_replacement,tool_call_id}' = $3::text"
+);
+
 /// The suggestion of the ToolCall `tool_call_id`, or `None` when the Project has no such suggestion.
 pub(crate) async fn read_suggestion(
     client: &impl crate::statement_cache::GenericClient,
@@ -93,25 +113,7 @@ pub(crate) async fn read_suggestion(
 ) -> Result<Option<StoredSuggestion>, Box<dyn std::error::Error + Send + Sync>> {
     let row = client
         .query_opt(
-            concat!(
-                "SELECT (attempt.payload -> 'proposed_replacement')::text, ",
-                replacement_decisions!("$1::text::uuid", "$2::text::uuid", "$3::text"),
-                "::text,
-                        NOT EXISTS (SELECT 1 FROM ",
-                crate::agent_run_path::turn_versions!(
-                    "call.owner_user_id",
-                    "call.project_id",
-                    "call.run_id"
-                ),
-                " AS later WHERE later.run_id > call.run_id)
-                   FROM storyos.tool_calls AS call
-                   JOIN storyos.model_attempts AS attempt
-                     ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
-                        (call.owner_user_id, call.project_id, call.model_attempt_id)
-                  WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                    AND call.tool_call_id = $3::text::uuid
-                    AND attempt.payload #>> '{proposed_replacement,tool_call_id}' = $3::text"
-            ),
+            READ_SUGGESTION_SQL,
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -214,13 +216,20 @@ pub(crate) fn decode_decisions(list: &str) -> Result<CardDecisions, serde_json::
     let mut decisions = Vec::new();
     let mut choices = Vec::new();
     for (command_kind, result) in list {
-        match command_kind.as_str() {
-            "chooseReplacementPlace" => choices.push(serde_json::from_value(result)?),
-            "refuseReplacement" => decisions.push(ReplacementDecision::Refused),
-            _ => decisions.push(ReplacementDecision::Replaced {
+        match CommandKind::parse(&command_kind) {
+            Some(CommandKind::ChooseReplacementPlace) => {
+                choices.push(serde_json::from_value(result)?);
+            }
+            Some(CommandKind::RefuseReplacement) => decisions.push(ReplacementDecision::Refused),
+            Some(CommandKind::ReplaceAllMatches) => decisions.push(ReplacementDecision::Replaced {
                 counts: serde_json::from_value(result["pair_counts"].clone())?,
                 kept_block_ids: serde_json::from_value(result["kept_block_ids"].clone())?,
             }),
+            _ => {
+                return Err(serde_json::Error::io(std::io::Error::other(format!(
+                    "no decision about a suggestion: {command_kind}"
+                ))));
+            }
         }
     }
     Ok(CardDecisions {

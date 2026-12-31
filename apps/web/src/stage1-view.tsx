@@ -82,7 +82,7 @@ import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts"
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
 import type { ReplaceAll } from "./replace-all.tsx";
-import { changeOf, type DecidedChange, NO_CHANGE, replacedText, textWith } from "./undone-decision.ts";
+import { changeOf, type DecidedChange, replacedText, textWith } from "./undone-decision.ts";
 import { Replacements } from "./replacement-card.tsx";
 import { replacedPlaces } from "./replacement-view.ts";
 import { useReplacements } from "./use-replacements.tsx";
@@ -424,7 +424,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     },
     applied: (entry, action, open) => {
       const leaves = leavesOf(entry.act, currentChapterId);
-      if (entry.act.kind === "refuse-replacement" && action !== null) histories.of(currentChapterId).decisions.set(action, NO_CHANGE);
       histories.acts.addCommand(entry, action, leaves === true && open?.kind === "current_chapter" ? open.current_chapter_id : leaves,
         entry.act.kind === "delete" ? entry.act.target : currentChapterId);
     } });
@@ -478,7 +477,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     onShowPlace: (place) => { editor.current?.showPlace(place); }, onOpen: search.closeDrawer,
     press: {
       replace: (toolCallId, places, began) => {
-        editor.current?.replaceAll({ kind: "suggestion", tool_call_id: toolCallId }, (shown, keeps) => replacedPlaces(places, shown, keeps), began, () => {});
+        editor.current?.replaceAll({ kind: "suggestion", tool_call_id: toolCallId }, (shown, keeps) => replacedPlaces(places, shown, keeps), began, (end) => {
+          if (end?.kind === "dropped") editor.current?.showRecovery("无法保存这次选择，没有替换。");
+        });
       },
       refuse: (toolCallId, began) => { if (changes.add({ kind: "refuse-replacement", target: toolCallId }, notChosen)) began(); },
       choose: (toolCallId, { chapterId, block, at }, change, ended) => {

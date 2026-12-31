@@ -19,4 +19,5 @@
 /* It has its place from the start, so the sentence does not move at hover. */
 .replacement-keep { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill-strong); color: var(--ink); font-size: var(--text-13); opacity: 0; cursor: pointer; }
 .replacement-place:is(:hover, :focus-within) > .replacement-keep { opacity: 1; }
+.replacement-keep:disabled { color: var(--faint); cursor: default; }
 .replacement-place:is(:hover, :focus-within) > .settings-choice { background: var(--fill-strong); }

@@ -96,7 +96,7 @@ export function useReplacements({ projectId, baseUrl, fetchImpl, queue, acts, sa
       : <button type="button" className="undo-button" data-replacement-press="" disabled={off || counts.change === counts.held}
         onClick={() => { replace(open); }}>{replaceLabel(places.state, counts.change)}</button>}</>}>
     <ReplacementList places={places} titles={chapterTitles} currentChapterId={currentChapterId} at={at.get(open)} focus={list}
-      onChoose={readOnly || off ? undefined : (row, change) => { cards.choose(open, row, change, (ended) => { press.choose(open, row, change, ended); }); }}
+      waits={off} onChoose={readOnly ? undefined : (row, change) => { cards.choose(open, row, change, (ended) => { press.choose(open, row, change, ended); }); }}
       onOpen={(row) => {
         // The place gets the focus, unless the author moves it before the Chapter opens.
         flushSync(() => {

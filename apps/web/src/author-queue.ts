@@ -127,7 +127,7 @@ export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical"
  * Chapter after a delete, when its answer gave it, and `replaced` is the effect of 全部替换. `treeRead` is false
  * when the tree read after the failure failed, so the page does not know the tree. `lost` is the request that got no
  * answer. `tooLarge` is the Chapter that refused 全部替换, and `unsavedIn` is another Chapter
- * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence. `deleted`: a create
+ * whose letters it cannot send. `dropped`: an act that made its item or its place failed, and only that act has a sentence, or a choice before a replacement failed. `deleted`: a create
  * failed, and the author deleted its item already.
  */
 export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpenState; replaced?: ReplaceAllMatchesResponse["effect"] } | { kind: "dropped" | "deleted" }
@@ -135,6 +135,8 @@ export type ActEnd = { kind: "applied"; action: string | null; open?: ProjectOpe
 const APPLIED: ActEnd = { kind: "applied", action: null };
 /** True when `act` was made on the result of `earlier`, so that it ends when `earlier` fails. */
 const needs = (act: AuthorAct, earlier: AuthorAct): boolean => isCreate(earlier) ? usesItemOf(act, earlier)
+  // The Server replaces with the choices that it has, so without one of them it would change a place that stays.
+  : earlier.kind === "choose-place" ? act.kind === "replace" && act.source.kind === "suggestion" && act.source.tool_call_id === earlier.target
   : act.kind === "rename" && earlier.kind === "rename" && act.target === earlier.target;
 
 /** `shown` with the command of `entry`, or with the command that it takes back not made. */
@@ -304,7 +306,7 @@ export function createAuthorQueue({ press = () => undefined, session = () => "",
     const ends = (entry: QueueEntry, each: ActEnd) => {
       results.set(entry, each);
       if (each.kind === "applied") return;
-      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) ? { kind: each.kind, treeRead: each.treeRead }
+      failures.set(entry.key, "treeRead" in each && !isCreate(entry.act) && entry.act.kind !== "choose-place" ? { kind: each.kind, treeRead: each.treeRead }
         : { kind: "dropped" });
     };
     ends(head, result);

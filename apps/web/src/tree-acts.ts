@@ -36,6 +36,8 @@ export type ReplaceAct = Extract<AuthorAct, { kind: "replace" }>;
 export type CreateAct = Extract<AuthorAct, { kind: "create-chapter" | "create-volume" }>;
 /** True for a command on the manuscript tree. The others decide the replacement of words. */
 export const changesTree = (act: AuthorAct): boolean => act.kind !== "replace" && act.kind !== "refuse-replacement" && act.kind !== "choose-place";
+/** True for an act that ⌘Z takes back and that changes no text and no tree. */
+export const changesNoText = (act: AuthorAct): boolean => act.kind === "refuse-replacement";
 export const isCreate = (act: AuthorAct): act is CreateAct => act.kind === "create-chapter" || act.kind === "create-volume";
 /**
  * The Chapter from which the undo of `act` can open another one, or true for each Chapter: the undo of a create or of a

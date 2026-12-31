@@ -12,7 +12,7 @@ import { nextPlace } from "./press-order.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { UndoPresses } from "./undo-presses.ts";
 import { isCommand, openWorks, type QueueEntry, type QueueState, shownTitle, undosOf } from "./author-queue.ts";
-import type { TreeChange } from "./tree-acts.ts";
+import { changesNoText, type TreeChange } from "./tree-acts.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
@@ -72,6 +72,8 @@ export interface ServerAct {
   readonly opens?: string | undefined;
   /** 全部替换 (`UndoEntry.ofReplace`). */
   readonly ofReplace?: boolean | undefined;
+  /** It changed no text and no card of a candidate, so its Undo shows nothing in the manuscript: 不换 on a replacement of the assistant. */
+  readonly noText?: boolean | undefined;
   /** The Chapter that the command deleted. */
   readonly deleted?: string | undefined;
   /** The names of a decision (`decisionNames`). */
@@ -109,7 +111,7 @@ export class ServerActs {
   }
   /** Adds an applied command of the tree. */
   addCommand({ act, place, back }: QueueEntry, action: string | null, leaves: ServerAct["leaves"], opens?: string): void {
-    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace",
+    if (action !== null) this.add({ action: BigInt(action), place, back, leaves, opens, ofReplace: act.kind === "replace", noText: changesNoText(act),
       deleted: act.kind === "delete" ? act.target : undefined });
   }
   of(action: bigint | undefined): ServerAct | undefined { return this.#acts.find((act) => act.action === action); }

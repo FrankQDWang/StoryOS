@@ -10,6 +10,7 @@
               "type": "string"
             },
             "tool_call_id": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -27,9 +28,12 @@
               "type": "string"
             },
             "replacement": {
+              "maxLength": 1024,
               "type": "string"
             },
             "text": {
+              "maxLength": 1024,
+              "minLength": 1,
               "type": "string"
             }
           },

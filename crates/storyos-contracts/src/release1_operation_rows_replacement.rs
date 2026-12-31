@@ -4,7 +4,7 @@ use ts_rs::TS;
 
 use super::{
     Edit, Fixture, Headers, OperationRow, Patch, SCHEMA_ID, SchemaSource, SchemaSources, UUID,
-    raw_schema,
+    apply_patches, raw_schema,
 };
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_replacement_suggestion::{
@@ -25,7 +25,7 @@ pub(super) const READ_REPLACEMENT_PLACES_ROW: OperationRow = OperationRow {
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "replacement-places-request",
-            raw_schema::<ReadReplacementPlacesRequest>,
+            raw_source_schema::<ReadReplacementPlacesRequest>,
             "StoryOS Replacement Places Request",
             READ_REPLACEMENT_PLACES_REQUEST,
         ),
@@ -242,6 +242,33 @@ pub(super) const CHOOSE_REPLACEMENT_PLACE_ROW: OperationRow = OperationRow {
 };
 
 const TEXT_DIGEST: &str = "^sha256:[0-9a-f]{64}$";
+
+/// The limits of the source of a replacement, in each request that has one. The length limit of the two
+/// texts is in the characters of a JSON Schema.
+const REPLACEMENT_SOURCE: &[Patch] = &[
+    Patch(
+        UUID,
+        &["/$defs/ReplacementPlacesSource/oneOf/0/properties/tool_call_id"],
+    ),
+    Patch(
+        Edit::MinLength(1),
+        &["/$defs/ReplacementPlacesSource/oneOf/1/properties/text"],
+    ),
+    Patch(
+        Edit::MaxLength(1024),
+        &[
+            "/$defs/ReplacementPlacesSource/oneOf/1/properties/replacement",
+            "/$defs/ReplacementPlacesSource/oneOf/1/properties/text",
+        ],
+    ),
+];
+
+/// The raw schema of a request that has the source of a replacement.
+pub(super) fn raw_source_schema<T: schemars::JsonSchema>() -> serde_json::Value {
+    let mut schema = raw_schema::<T>();
+    apply_patches(&mut schema, REPLACEMENT_SOURCE);
+    schema
+}
 
 const READ_REPLACEMENT_PLACES_REQUEST: &[Patch] = &[Patch(SCHEMA_ID, &["/properties/schema_id"])];
 

@@ -238,10 +238,12 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
 fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
     let note = json!({
         "type": ["string", "null"],
-        "description": "Write this argument first. At the first call of your work and at the first \
-                        call of each new part of the work: one short sentence for the author, in \
-                        the language of the author, that says what this part of the work does. At \
-                        each other call: null."
+        "description": "Write this argument first. At the first call of your work: one short \
+                        sentence for the author, in the language of the author, that says what \
+                        you will do. After that, only when you have news: one or two short \
+                        sentences that say what you found, decided, or changed, and then what you \
+                        do next. At each other call, and at each call after the first of one \
+                        response: null."
     });
     let declarations: Vec<serde_json::Value> = research_exposure()
         .declarations()

@@ -4,7 +4,7 @@ import type { Entry } from "../../src/author-queue.ts";
 import type { AuthorAct } from "../../src/tree-acts.ts";
 import { closedReplacements } from "../../src/replacement-card.tsx";
 import { createReplacementCards } from "../../src/replacement-cards.ts";
-import { afterReplace, placeRows, reasonOf, replacedPlaces, replacementCounts, type ReplacementPlaces, type Side, waitingLine } from "../../src/replacement-view.ts";
+import { afterReplace, type PlaceRow, placeRows, reasonOf, replacedPlaces, replacementCounts, type ReplacementPlaces, type Side, waitingLine, withChoice } from "../../src/replacement-view.ts";
 
 // The card of a replacement that the assistant suggests (ADR 0170): its counts, and what it shows at each press.
 
@@ -26,7 +26,7 @@ const PLACES: ReplacementPlaces = {
 
 describe("the counts of a replacement", () => {
   it("has the counts of each pair, of each side, and of the Chapters that change", () => {
-    expect(replacementCounts(PLACES)).toEqual({ pairs: [2, 2], change: 4, held: 1, keep: 2, unsure: 1, chapters: 2 });
+    expect(replacementCounts(PLACES)).toEqual({ pairs: [2, 2], change: 4, held: 1, heldBlocks: 1, keep: 2, unsure: 1, chapters: 2 });
   });
   it.each<[string, Partial<ReturnType<typeof replacementCounts>>, string]>([
     ["each part", {}, "2 章，要换 4 处。2 处不换，1 处拿不准。"],
@@ -193,7 +193,7 @@ describe("a card at each press", () => {
     const ends: ((applied: boolean) => void)[] = [];
     cards.choose("call", unsure, true, (ended) => { ends.push(ended); });
     expect([replacementCounts(shown().places!), shown().waits]).toEqual([
-      { pairs: [2, 3], change: 5, held: 1, keep: 2, unsure: 0, chapters: 2 }, false]);
+      { pairs: [2, 3], change: 5, held: 1, heldBlocks: 1, keep: 2, unsure: 0, chapters: 2 }, false]);
     ends[0]!(true);
     expect(reads).toHaveLength(1);
     cards.choose("call", unsure, false, (ended) => { ends.push(ended); });
@@ -202,6 +202,29 @@ describe("a card at each press", () => {
     reads[1]!.resolve(PLACES);
     await settled();
     expect(shown().places).toEqual(PLACES);
+  });
+
+  it("reads again when the Server refuses a choice while a second one waits", async () => {
+    const own = await open();
+    const [first, second] = placeRows(PLACES).filter(({ place }) => place.side === "keep") as [PlaceRow, PlaceRow];
+    const ends: ((applied: boolean) => void)[] = [];
+    const choose = (row: PlaceRow) => { own.cards.choose("call", row, true, (ended) => {
+      ends.push(ended);
+      own.press({ kind: "choose-place", target: "call", chapterId: row.chapterId, blockId: row.block.manuscript_block_id, digest: "", place: row.at, change: true })(() => {});
+    }); };
+    choose(first);
+    choose(second);
+    expect(replacementCounts(own.shown().places!)).toMatchObject({ change: 6, keep: 0 });
+    own.answer("refused");
+    ends[0]!(false);
+    expect(own.reads).toHaveLength(1);
+    own.answer("applied");
+    ends[1]!(true);
+    expect(own.reads).toHaveLength(2);
+    const now = withChoice(PLACES, second, "change");
+    own.reads[1]!.resolve(now);
+    await settled();
+    expect(own.shown()).toEqual({ places: now, waits: false, undoes: false });
   });
 
   it("does not take a read of before a press", async () => {

@@ -117,7 +117,7 @@ The work of one Run of the author as one list in time order, which the Run read 
 _Avoid_: Run event stream, transcript, step list, Agent Trace
 
 **Work Note**:
-One short sentence of the model for the author in the argument `note` of a Tool call of a Run of the author: what the next part of the work does. The model writes it at the first call of the work and at the first call of each new part. It is not an argument of the Tool, and no Tool effect reads it. The Run Timeline gives it before the item of its call, and the Run Preview gives the note of each call of the response that is not stored. While the Run works, the assistant panel shows it as a line between the groups, and it ends the group before it. After the end, it is in the list of the group of its call ([ADR 0144](../adr/0144-let-the-model-write-a-work-note-in-each-tool-call-of-a-run-of-the-author.md)).
+A short text of the model for the author in the argument `note` of a Tool call of a Run of the author. At the first call of the work it says what the model will do. After that it says only news: what the model found, decided, or changed, and what it does next. A response has at most one, at its first call. It is not an argument of the Tool, and no Tool effect reads it. The Run Timeline gives it before the item of its call, and the Run Preview gives the note of each call of the response that is not stored. While the Run works, the assistant panel shows it as a line between the groups, and it ends the group before it. After the end, it is in the list of the group of its call ([ADR 0144](../adr/0144-let-the-model-write-a-work-note-in-each-tool-call-of-a-run-of-the-author.md)).
 _Avoid_: thought, reasoning, commentary, narration
 
 **Run Watch**:

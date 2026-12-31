@@ -54,7 +54,8 @@ fn choice(block_id: &str, start: usize, change: bool, suggested: PlaceSide) -> R
     }
 }
 
-/// The author can put a place back, so only the last choice for each place counts.
+/// The author can put a place back, so only the last choice for each place counts. The last choice of
+/// all is at the end.
 #[test]
 fn the_last_choice_for_each_place_counts() {
     let first = choice("b1", 0, /*change*/ false, PlaceSide::Change);
@@ -64,7 +65,7 @@ fn the_last_choice_for_each_place_counts() {
     other_text.choice.text_digest = "sha256:2".to_owned();
     assert_eq!(
         last_choices(vec![first, other.clone(), other_text.clone(), back.clone()]),
-        [back, other, other_text]
+        [other, other_text, back]
     );
 }
 
@@ -140,12 +141,43 @@ fn the_next_request_gives_the_decision_and_each_moved_place() {
     );
 }
 
+/// The author can choose for a place, edit its paragraph, and choose again, also in the earlier text that
+/// came back. The model gets one line for the place: the last choice, and none when it is the suggested
+/// side.
+#[test]
+fn a_place_with_choices_for_two_texts_has_its_last_one() {
+    let later = |change: bool, suggested| {
+        let mut later = choice("b1", 0, change, suggested);
+        later.choice.text_digest = "sha256:2".to_owned();
+        later
+    };
+    let keep = || choice("b1", 0, /*change*/ false, PlaceSide::Change);
+    let lines = |choices: Vec<RecordedChoice>| {
+        let text = earlier(ReplacementCardState::Waiting, last_choices(choices)).text();
+        text.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let line = |author: &str| {
+        vec![format!(
+            r#"{{"author":"{author}","block_id":"b1","match":1,"text":"小舟"}}"#
+        )]
+    };
+    assert_eq!(
+        [
+            lines(vec![keep(), later(true, PlaceSide::Unsure)]),
+            lines(vec![keep(), later(true, PlaceSide::Unsure), keep()]),
+            lines(vec![keep(), later(true, PlaceSide::Change)]),
+        ],
+        [line("change"), line("keep"), vec![]]
+    );
+}
+
 /// Many moved places: the item keeps complete lines and stays in the limit.
 #[test]
 fn many_moved_places_stay_in_the_item_limit() {
     let choices = (0..1_000)
-        .map(|index| {
-            choice(
+        .map(|index| RecordedChoice {
+            number: u32::try_from(index).unwrap() + 1,
+            ..choice(
                 &"b".repeat(36),
                 index,
                 /*change*/ false,

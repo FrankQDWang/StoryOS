@@ -36,6 +36,8 @@ export interface ReplacementCounts {
   readonly change: number;
   /** The places to change in a paragraph with an open suggestion: a press leaves them. */
   readonly held: number;
+  /** The paragraphs of these places. */
+  readonly heldBlocks: number;
   readonly keep: number;
   readonly unsure: number;
   /** The Chapters with a place to change. */
@@ -44,9 +46,10 @@ export interface ReplacementCounts {
 export function replacementCounts(places: Pick<ReplacementPlaces, "chapters" | "pairs">): ReplacementCounts {
   const rows = placeRows(places);
   const change = rows.filter(({ place }) => place.side === "change");
+  const held = change.filter(({ block }) => block.held);
   const count = (side: Side) => rows.filter(({ place }) => place.side === side).length;
   return { pairs: places.pairs.map((_pair, index) => change.filter(({ place }) => place.pair === index).length),
-    change: change.length, held: change.filter(({ block }) => block.held).length, keep: count("keep"), unsure: count("unsure"),
+    change: change.length, held: held.length, heldBlocks: new Set(held.map(({ block }) => block)).size, keep: count("keep"), unsure: count("unsure"),
     chapters: new Set(change.map(({ chapterId }) => chapterId)).size };
 }
 

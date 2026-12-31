@@ -1,6 +1,6 @@
-//! The Work Note (ADR 0144): one short sentence for the author in the argument `note` of a Tool
-//! call of a Run of the author. It is not an argument of the Tool: the validation of the call
-//! takes it out of the arguments, so no Tool effect and no research server gets it.
+//! The Work Note (ADR 0144): a short text for the author in the argument `note` of a Tool call of a Run of the
+//! author: the start of the work, and then only news. It is not an argument of the Tool: the validation of
+//! the call takes it out of the arguments, so no Tool effect and no research server gets it.
 
 use serde_json::{Value, json};
 
@@ -9,9 +9,10 @@ use crate::IntakeRefusal;
 /// The name of the argument.
 pub const WORK_NOTE: &str = "note";
 
-const DESCRIPTION: &str = "Write this argument first. At the first call of your work and at the \
-first call of each new part of the work: one short sentence for the author, in the language of \
-the author, that says what this part of the work does. At each other call: null.";
+const DESCRIPTION: &str = "Write this argument first. At the first call of your work: one short sentence for the author, in \
+the language of the author, that says what you will do. After that, only when you have news: one \
+or two short sentences that say what you found, decided, or changed, and then what you do next. \
+At each other call, and at each call after the first of one response: null.";
 
 /// The strict JSON Schema of the argument.
 pub(crate) fn declaration() -> Value {

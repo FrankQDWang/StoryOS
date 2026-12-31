@@ -461,3 +461,80 @@ async fn the_next_request_has_the_decision_and_each_moved_place() {
     let next = card.section_of_next("5c7", "好的。", after()).await;
     assert_eq!(next, section("refused"));
 }
+
+/// The read of a card finds its Receipts with the index of the decisions, also for the application role,
+/// whose row policy each read has. A Project with many saves has many Receipts of other commands.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_read_of_a_card_uses_the_index_of_the_decisions() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let mut card = Card::new(["34e", "34f"], 0x3590).await;
+    assert_eq!(card.choose(BOAT, 0, false).await, "applied");
+    let (scope, tool_call_id) = (card.scope.clone(), card.tool_call_id.clone());
+    let transaction = card.admin.transaction().await.unwrap();
+    transaction
+        .batch_execute(&format!(
+            "SET LOCAL session_replication_role = replica;
+             INSERT INTO storyos.domain_receipts
+             SELECT (jsonb_populate_record(NULL::storyos.domain_receipts, to_jsonb(receipt)
+                       || jsonb_build_object('receipt_id', gen_random_uuid(),
+                                             'author_command_admission_id', gen_random_uuid(),
+                                             'command_id', gen_random_uuid(),
+                                             'idempotency_key', gen_random_uuid()))).*
+               FROM (SELECT * FROM storyos.domain_receipts
+                      WHERE project_id = '{}' AND NOT result_payload ? 'tool_call_id'
+                      LIMIT 1) AS receipt, generate_series(1, 5000);
+             ANALYZE storyos.domain_receipts;
+             SET LOCAL ROLE storyos_runtime",
+            scope.project_id.as_ref()
+        ))
+        .await
+        .unwrap();
+    crate::set_scope(&transaction, &scope).await.unwrap();
+    let rows = transaction
+        .query(
+            &format!(
+                "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) {}",
+                super::READ_SUGGESTION_SQL
+            ),
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &tool_call_id,
+            ],
+        )
+        .await
+        .unwrap();
+    let plan: Vec<String> = rows.iter().map(|row| row.get(/*idx*/ 0)).collect();
+    let scans: Vec<_> = (plan.iter())
+        .filter(|line| line.contains(" on domain_receipts "))
+        .map(|line| line.contains("domain_receipts_replacement_idx"))
+        .collect();
+    assert_eq!(scans, [true], "{}", plan.join("\n"));
+    transaction.rollback().await.unwrap();
+}
+
+/// Only the three commands of a card give a decision.
+#[test]
+fn a_receipt_of_another_command_is_no_decision() {
+    let decided = |kind: &str| {
+        let result = json!({"pair_counts": [1], "kept_block_ids": []});
+        super::decode_decisions(&json!([[kind, result]]).to_string())
+            .map(|decisions| format!("{:?}", decisions.state))
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(
+        [
+            decided("replaceAllMatches"),
+            decided("refuseReplacement"),
+            decided("createVolume"),
+            decided("replaceEachMatch"),
+        ],
+        [
+            Ok("Replaced { counts: [1], kept_block_ids: [] }".to_owned()),
+            Ok("Refused".to_owned()),
+            Err("no decision about a suggestion: createVolume".to_owned()),
+            Err("no decision about a suggestion: replaceEachMatch".to_owned()),
+        ]
+    );
+}

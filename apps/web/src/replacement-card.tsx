@@ -65,16 +65,16 @@ export function ReplacementCard({ result, closed }: { result: ReplacementResult;
   const sum = (counts: readonly (number | string)[]) => counts.reduce<number>((total, count) => total + Number(count), 0);
   const replaced = places !== undefined && places.replaced_counts.length > 0 ? places.replaced_counts : result.counts;
   const counts = state === "waiting" && now !== undefined && closed === undefined ? now.pairs : state === "waiting" || state === "refused" ? result.counts : replaced;
-  const none = state === "waiting" && now !== undefined && now.change + now.keep + now.unsure === 0;
-  const rest = now === undefined ? "" : `还有 ${now.change} 处没换：${new Set(places!.chapters.flatMap(({ blocks }) =>
-    blocks.filter((block) => block.held).map((block) => block.manuscript_block_id))).size === 1 ? "那一段" : "那几段"}有待处理的建议，接受或拒绝之后可以再换。`;
+  const none = now !== undefined && now.change + now.keep + now.unsure === 0;
   const allHeld = now !== undefined && now.change > 0 && now.change === now.held;
+  const rest = (now?.change ?? 0) === 0 ? "" : `还有 ${now!.change} 处没换${!allHeld ? "" : `：${now.heldBlocks === 1 ? "那一段" : "那几段"
+    }有待处理的建议，接受或拒绝之后可以再换`}。`;
   const line = closed === "newer_card" && state === "waiting" ? "已换成下面这一版。"
     : state === "refused" ? "没有替换。"
     : state === "waiting" ? closed !== undefined ? "" : none ? "全书已经没有这些词。" : now === undefined ? "" : `${waitingLine(now)}${allHeld ? rest : ""}`
-    : `已替换 ${sum(replaced)} 处。${state === "partly_replaced" && open && (now?.change ?? 0) > 0 ? rest : ""}`;
+    : `已替换 ${sum(replaced)} 处。${state !== "partly_replaced" || !open ? "" : `${rest}${(now?.unsure ?? 0) === 0 ? "" : `${now!.unsure} 处拿不准。`}`}`;
   // The author can change a place only while the card waits or while places stay.
-  const lists = open && host !== undefined && !none && (state === "waiting" || (now?.change ?? 0) > 0);
+  const lists = open && host !== undefined && !none && (state === "waiting" || now !== undefined);
   const closes = host?.closes;
   useEffect(() => lists ? () => { closes?.(id); } : undefined, [closes, id, lists]);
   const change = now?.change ?? sum(result.counts);
@@ -94,7 +94,7 @@ export function ReplacementCard({ result, closed }: { result: ReplacementResult;
         {undoes ? <button type="button" data-replacement-undo=""
           onClick={(event) => { if (event.detail < 2) host.undo(document.activeElement); }}>撤销</button> : null}
         {!lists ? null : <>
-          {state !== "waiting" ? null : <button type="button" data-replacement-refuse="" disabled={waits || host.waits}
+          {state !== "waiting" ? null : <button type="button" data-replacement-refuse="" disabled={waits || host.waits || now === undefined}
             onClick={() => { host.refuse(id); }}>不换</button>}
           <button type="button" className="replacement-press" data-replacement-press="" disabled={off}
             onClick={() => { host.replace(id); }}>{replaceLabel(state, change)}</button></>}</>}

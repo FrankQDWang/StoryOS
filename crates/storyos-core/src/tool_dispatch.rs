@@ -143,6 +143,7 @@ impl GrantScope {
             | Self::ProjectWritingAssistanceV6
             | Self::ProjectWritingAssistanceV7
             | Self::ProjectWritingAssistanceV8
+            | Self::ProjectWritingAssistanceV9
             | Self::ManuscriptEmbeddingV1 => false,
         }
     }

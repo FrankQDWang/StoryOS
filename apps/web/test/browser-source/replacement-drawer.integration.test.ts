@@ -49,12 +49,48 @@ it("follows each choice at its press, and goes back (case 9)", async () => {
   expect(workspace.shown().alert).toBe(undefined);
 });
 
+it("takes 不换 for a place that is not sure, one time, and keeps it after a reload", async () => {
+  const workspace = await opensDrawer();
+  await presses(0, "不换");
+  // The place was at 不换 before, so only the counts move.
+  const titles = () => [...drawer()!.querySelectorAll("h3")].map((title) => title.textContent);
+  expect([titles(), line()]).toEqual([["拿不准 · 0 处先不换，由你来定", "不换 · 2 处", "要换 · 3 处"], "2 章，要换 3 处。2 处不换。"]);
+  await expect.poll(() => count(workspace, CHOOSE)).toBe(1);
+  await presses(0, "不换");
+  await rests(workspace);
+  expect([count(workspace, CHOOSE), workspace.shown().alert]).toEqual([1, undefined]);
+  await workspace.reload();
+  await expect.poll(line).toBe("2 章，要换 3 处。2 处不换。");
+});
+
+it.each(["pointer", "key"])("keeps the focus in the drawer at 不换 of a place that changes, with the %s", async (by) => {
+  const workspace = await startCard();
+  await end(2);
+  await userEvent.keyboard("又");
+  await rests(workspace);
+  const keeps = async () => {
+    if (by === "pointer") return presses(2, "不换");
+    placeButton(2, "不换").focus();
+    await userEvent.keyboard("{Enter}");
+  };
+  await click("[data-replacement-each]");
+  await expect.poll(() => drawer()).not.toBeNull();
+  await keeps();
+  await expect.poll(() => count(workspace, CHOOSE)).toBe(1);
+  expect(document.activeElement).toBe(placeButton(2, "不换"));
+  await undo();
+  await rests(workspace);
+  expect([count(workspace, UNDO), body(workspace)]).toEqual([0, `${TEXT}又`]);
+  await userEvent.keyboard("{Escape}");
+  expect(drawer()).toBeNull();
+});
+
 it("has a disabled 全部替换 when no place changes (case 10)", async () => {
   await opensDrawer();
   await userEvent.click([...drawer()!.querySelectorAll(".replacement-chapter")][1]!);
   for (const at of [2, 3, 4]) await presses(at, "不换");
   await expect.poll(() => [foot(), controls()]).toEqual(["要换 0 处，5 处不动全部替换", [["逐处查看", true], ["不换", true], ["全部替换", false]]]);
-  expect([line(), element<HTMLButtonElement>("[data-replacement-press]:disabled") !== null]).toEqual(["5 处不换。".replace("5 处不换", "4 处不换，1 处拿不准"), true]);
+  expect([line(), element<HTMLButtonElement>("[data-replacement-press]:disabled") !== null]).toEqual(["4 处不换，1 处拿不准。", true]);
 });
 
 it("opens a place in the manuscript, and comes back to it in the list (point 5 of the drawer)", async () => {
