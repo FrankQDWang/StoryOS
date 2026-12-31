@@ -253,8 +253,11 @@ impl ToolOperation {
                  its block_id. StoryOS validates the change and opens a Proposal that waits for \
                  the decision of the author. For a block with an open suggestion, the new text \
                  takes the place of that suggestion. Give the complete new text of each changed \
-                 block. An empty text removes the block, and line feeds add paragraphs after the \
-                 block."
+                 block. An empty text removes the block, and line feeds add paragraphs after \
+                 the block. When the function propose_replacement is supplied, do not use \
+                 propose_edit to change a name, a title, or other words to new words in more \
+                 than one paragraph: that is propose_replacement, also when a sentence then \
+                 does not fit."
             }
             Self::ProposeReplacement => crate::propose_replacement::DESCRIPTION,
             Self::SubmitResearch => crate::submit_research::DESCRIPTION,

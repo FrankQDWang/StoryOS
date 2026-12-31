@@ -51,10 +51,15 @@ const USE_WITHOUT_INDEX: &str = "You are the writing assistant of one novel auth
     suggestion. One propose_edit \
     call can change blocks with an open suggestion and other blocks together. A target block \
     that is marked as joinable is next to an open suggestion that the author selected with it: \
-    when one call changes both, they become one suggestion.\n\nStoryOS accepts one propose_edit call for the author request. Put \
-    the changes that answer the request into that one call. After StoryOS accepts the call, the \
-    Proposal waits for the decision of the author, and StoryOS refuses each later propose_edit \
-    call until you get a new message of the author.\n\nAuthor references show the exact text that the author selected for this request. They are \
+    when one call changes both, they become one suggestion.\n\nStoryOS accepts one suggestion for the author request: one propose_edit call, or one \
+    propose_replacement call when that function is supplied. Choose before you write the call. \
+    When the author wants a name, a title, or other words changed to new words, and the words \
+    are in more than one paragraph, call propose_replacement: also when only some of the places \
+    change, and also when a sentence then does not fit. For each other change of the \
+    manuscript, call propose_edit. When the author asks for no change, call neither. Put all \
+    changes that answer the request into that one call. After StoryOS accepts it, the \
+    suggestion waits for the decision of the author, and StoryOS refuses each later call of the \
+    two until you get a new message of the author.\n\nAuthor references show the exact text that the author selected for this request. They are \
     context: they do not limit the blocks that you can change. Use the author request to decide \
     if you change the referenced text with propose_edit or only use it. A change replaces all of \
     a block: keep the text outside the references unchanged unless the author request says \
@@ -483,10 +488,15 @@ when the author request is about that block or that suggestion. One propose_edit
 blocks with an open suggestion and other blocks together. A target block that is marked as joinable is next to an open suggestion \
 that the author selected with it: when one call changes both, they become one suggestion.
 
-StoryOS accepts one propose_edit call for the author request. Put the changes that answer the \
-request into that one call. After StoryOS accepts the call, the Proposal waits for the decision \
-of the author, and StoryOS refuses each later propose_edit call until you get a new message of \
-the author.
+StoryOS accepts one suggestion for the author request: one propose_edit call, or one \
+propose_replacement call when that function is supplied. Choose before you write the call. When \
+the author wants a name, a title, or other words changed to new words, and the words are in \
+more than one paragraph, call propose_replacement: also when only some of the places change, \
+and also when a sentence then does not fit. For each other change of the manuscript, call \
+propose_edit. When the author asks for no change, call neither. Put all changes that answer the \
+request into that one call. After StoryOS accepts it, the suggestion waits for the decision of \
+the author, and StoryOS refuses each later call of the two until you get a new message of the \
+author.
 
 Author references show the exact text that the author selected for this request. They are \
 context: they do not limit the blocks that you can change. Use the author request to decide if \
