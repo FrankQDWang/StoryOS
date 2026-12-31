@@ -19,7 +19,7 @@ const PROJECTS = [
   ["018f0000-0000-7001-8000-000000199303", "Third Novel"],
 ] as const;
 // The colours of ui-base.css, which `beforeAll` reads from their variables.
-let INK: string, LINE: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
+let INK: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
 // The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
 const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
@@ -32,7 +32,6 @@ beforeAll(async () => {
     await loaded;
   }
   INK = baseColour("--ink");
-  LINE = baseColour("--line");
   LINE_STRONG = baseColour("--line-strong");
   MUTED = baseColour("--muted");
   CANVAS = baseColour("--canvas");
@@ -135,8 +134,8 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     interface: INTERFACE_FONT,
     title: { font: true, colour: INK },
     rows: [true, true, true],
-    list: LINE,
-    between: LINE,
+    list: LINE_STRONG,
+    between: LINE_STRONG,
     create: { beside: true, label: MUTED, input: LINE_STRONG,
       button: { background: INK, colour: CANVAS } },
     unexpected: [],

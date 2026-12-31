@@ -121,7 +121,7 @@ li[data-chapter-id] { position: relative; }
 .tree-search-box { flex: none; margin: 8px 8px 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); }
 .tree-search-box:focus-within { border-color: var(--faint); }
 .tree-search-row { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; }
-.tree-search-box > * + * { border-top: 1px solid var(--line); }
+.tree-search-box > * + * { border-top: 1px solid var(--line-strong); }
 .tree-search-symbol { flex: none; display: grid; margin: 0 8px; color: var(--muted); }
 .tree-search-row:has(> input:focus) .tree-search-symbol { color: var(--ink); }
 .tree-search-row input { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--text-13) var(--font-ui); }
