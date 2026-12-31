@@ -267,7 +267,7 @@ it("takes the act back with ⌘Z directly after a press with Enter, and a held E
   all()!.focus();
   await userEvent.keyboard("{Enter>5}");
   // 撤销 comes with the count of the answer.
-  await expect.poll(() => document.activeElement).toBe(element("[data-replace-undo]") ?? "no 撤销");
+  await expect.poll(() => document.activeElement?.matches("[data-replace-undo]")).toBe(true);
   await userEvent.keyboard("{Enter>5/}");
   await applied(workspace);
   expect([status(), count(workspace, UNDO)]).toEqual(["已替换 3 处。", 0]);
