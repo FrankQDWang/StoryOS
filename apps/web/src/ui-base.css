@@ -8,12 +8,12 @@
   --faint: light-dark(#aaa7a0, #6f6c65);
   --line: light-dark(#ece9e5, #302e2b);
   --line-strong: light-dark(#dfdcd7, #3f3d38);
-  --canvas: light-dark(#fbfbfa, #1e1d1b);
-  --tree-panel: light-dark(#f7f6f5, #191816);
-  --assistant-panel: light-dark(#f9f8f7, #191816);
+  --canvas: light-dark(#fcfbf9, #1e1d1b);
+  --tree-panel: light-dark(#f4f3ef, #191816);
+  --assistant-panel: light-dark(#f4f3ef, #191816);
   --surface: light-dark(#ffffff, #282623);
-  --fill: light-dark(#f0eeea, #302e2a);
-  --fill-strong: light-dark(#e9e6e1, #3b3934);
+  --fill: light-dark(#edebe6, #302e2a);
+  --fill-strong: light-dark(#e4e1db, #3b3934);
   --pressed: light-dark(#ffffff, #4a4740);
   --mark: light-dark(#f1e6c8, #5c4c22);
   --selection: light-dark(#e6ddcf, #4d463a);

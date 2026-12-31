@@ -28,10 +28,10 @@ Each colour has a light value and a dark value, and `ui-base.css` gives the two 
 | | `--faint` | `#aaa7a0` | `#6f6c65` | Placeholder, disabled, completed, empty checkbox |
 | Line | `--line` | `#ece9e5` | `#302e2b` | Between columns and rows |
 | | `--line-strong` | `#dfdcd7` | `#3f3d38` | Border of the composer, a field, or a card part |
-| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fbfbfa`, `#f7f6f5`, `#f9f8f7` | `#1e1d1b`, `#191816`, `#191816` | The three columns |
+| Surface | `--canvas`, `--tree-panel`, `--assistant-panel` | `#fcfbf9`, `#f4f3ef`, `#f4f3ef` | `#1e1d1b`, `#191816`, `#191816` | The three columns |
 | | `--surface` | `#ffffff` | `#282623` | Menu, card, composer |
-| | `--fill` | `#f0eeea` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
-| | `--fill-strong` | `#e9e6e1` | `#3b3934` | Hover of a filled button |
+| | `--fill` | `#edebe6` | `#302e2a` | Hover, selected row, candidate, author message, field and button of a card |
+| | `--fill-strong` | `#e4e1db` | `#3b3934` | Hover of a filled button |
 | | `--pressed` | `#ffffff` | `#4a4740` | The pressed button of a choice |
 | Mark | `--mark` | `#f1e6c8` | `#5c4c22` | Search match, landing mark |
 | | `--selection` | `#e6ddcf` | `#4d463a` | Selected text in the manuscript, the pair of a change mark |
