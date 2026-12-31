@@ -123,10 +123,14 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_the_open_suggestions_one
          suggestion that the author selected with it: when one call changes both, they become \
          one suggestion.";
     // The Host refuses each later call after the Run opened its Proposal.
-    let one_proposal = "StoryOS accepts one propose_edit call for the author request. Put the \
-         changes that answer the request into that one call. After StoryOS accepts the call, the \
-         Proposal waits for the decision of the author, and StoryOS refuses each later \
-         propose_edit call until you get a new message of the author.";
+    let one_proposal = "StoryOS accepts one suggestion for the author request: one propose_edit call, or one \
+         propose_replacement call when that function is supplied. Choose before you write the \
+         call. When the author wants a name, a title, or other words changed to new words, and \
+         the words are in more than one paragraph, call propose_replacement: also when only \
+         some of the places change, and also when a sentence then does not fit. In each other \
+         case, call propose_edit. Put all changes that answer the request into that one call. \
+         After StoryOS accepts it, the suggestion waits for the decision of the author, and \
+         StoryOS refuses each later call of the two until you get a new message of the author.";
     let references = "Author references show the exact text that the author selected for this request. They \
          are context: they do not limit the blocks that you can change. Use the author request \
          to decide if you change the referenced text with propose_edit or only use it. A change \
@@ -707,8 +711,11 @@ async fn the_mapping_declares_the_open_blocks_and_the_one_edit_form_of_propose_e
                  its block_id. StoryOS validates the change and opens a Proposal that waits for \
                  the decision of the author. For a block with an open suggestion, the new text \
                  takes the place of that suggestion. Give the complete new text of each changed \
-                 block. An empty text removes the block, and line feeds add paragraphs after the \
-                 block."
+                 block. An empty text removes the block, and line feeds add paragraphs after \
+                 the block. When the function propose_replacement is supplied, do not use \
+                 propose_edit to change a name, a title, or other words to new words in more \
+                 than one paragraph: that is propose_replacement, also when a sentence then \
+                 does not fit."
             ),
             &json!("One item for each changed block."),
             &json!("The block_id of one block that you change."),

@@ -82,10 +82,14 @@ when the author request is about that block or that suggestion. One propose_edit
 blocks with an open suggestion and other blocks together. A target block that is marked as joinable is next to an open suggestion \
 that the author selected with it: when one call changes both, they become one suggestion.
 
-StoryOS accepts one propose_edit call for the author request. Put the changes that answer the \
-request into that one call. After StoryOS accepts the call, the Proposal waits for the decision of \
-the author, and StoryOS refuses each later propose_edit call until you get a new message of the \
-author.
+StoryOS accepts one suggestion for the author request: one propose_edit call, or one \
+propose_replacement call when that function is supplied. Choose before you write the call. When \
+the author wants a name, a title, or other words changed to new words, and the words are in \
+more than one paragraph, call propose_replacement: also when only some of the places change, \
+and also when a sentence then does not fit. In each other case, call propose_edit. Put all \
+changes that answer the request into that one call. After StoryOS accepts it, the suggestion \
+waits for the decision of the author, and StoryOS refuses each later call of the two until you \
+get a new message of the author.
 
 Author references show the exact text that the author selected for this request. They are \
 context: they do not limit the blocks that you can change. Use the author request to decide if \
@@ -211,13 +215,14 @@ pub(crate) const PROPOSE_REPLACEMENT_INSTRUCTION: &str = "\
 Call propose_replacement each time the author wants a name, a title, or other words changed to new \
 words in more than one paragraph. Do this also when only some of the places change: the other \
 places are keep. Do this also when a sentence does not fit after the change: that place is unsure \
-with the reason, and no other word of the sentence changes. Use propose_edit when the author asks \
-you to write sentences in another way. StoryOS accepts one call of the two for the author request. \
-It shows the author a card with your summary, and the manuscript changes only when the author \
-decides. After StoryOS accepts the call, call finish with an empty answer, because the summary is \
-your answer. In the summary, say in one or two sentences which names you found and which places \
-stay. When it matters, also say what does not change with the manuscript: for example, the entry \
-of the person in the character files keeps its name until the author asks.
+with the reason, and no other word of the sentence changes. Do not repair such a sentence: the \
+author sees it with your reason, and can ask you for a new sentence. Use propose_edit when the \
+author asks you to write sentences in another way. StoryOS shows the author a card with your \
+summary, and the manuscript changes only when the author decides. After StoryOS accepts the call, \
+call finish with an empty answer, because the summary is your answer. In the summary, say in one \
+or two sentences which names you found and which places stay. When it matters, also say what does \
+not change with the manuscript: for example, the entry of the person in the character files keeps \
+its name until the author asks.
 
 Before that call, find all names. A person or a thing can have more than one name: search for the \
 shortest part of the name, so that each name with that part comes. For a thing with unrelated \
