@@ -15,7 +15,6 @@ The author approved these items for all work. Do them without a question:
 
 - Start the chains of each ready ticket of an approved ticket graph. The approval of the graph also releases its execution, unless the author says otherwise.
 - After the merge of a ticket, remove its merged branches. After the last ticket of a chain merges, archive the executor session and remove its worktree.
-- Remove a heavy-run slot when the session of its owner file ended.
 - Do a fix that a triage decision of the author approved.
 - Send a live model request ([Live model requests](#live-model-requests)).
 
@@ -199,11 +198,9 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 
 ### Heavy runs on a shared host
 
-Before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command.
+`make check` and `make check-full` take the one heavy-run slot and release it at the end of the run. For another heavy run, use `scripts/with-slot.sh <name> <command>...`: `make release-package` with its journeys, the full store suite, and more than 20 browser test files. These runs need no slot: `make check-fast`, clippy, the tests of one crate, store tests with a filter, and at most 20 browser test files. An executor does not run the complete `browser-source` project or the full store suite, because `make check-full` runs them.
 
 When `make check-full` fails before an install, fix the cause in a pull request. Its `make check`, with the failed Web files in `TESTS`, is the evidence, so the installed commit can be later than the commit of the whole check. The whole check runs again only when `area=whole`. Run a failed self-test or drill with its script, and put the result in the body.
-
-With more than one chain, each heavy run waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
 ### Development PostgreSQL
 

@@ -2,11 +2,17 @@
 # Run one check tier and print its Check Evidence Line (ADR 0070).
 # usage: scripts/check-evidence.sh <tier> command...
 # scripts/check-lanes.py writes the fields of the changed area and of the second runs to target/check/evidence.
+# Each tier but check-fast runs in the heavy-run slot: the script starts itself again in it, with --in-slot.
 set -u
+in_slot=
+if [ "$1" = --in-slot ]; then
+  in_slot=1
+  shift
+fi
 tier=$1
 shift
-evidence="$(git rev-parse --show-toplevel)/target/check/evidence"
-rm -f "$evidence"
+root=$(git rev-parse --show-toplevel)
+evidence="$root/target/check/evidence"
 dirty() {
   [ -n "$(git status --porcelain --untracked-files=all)" ]
 }
@@ -14,6 +20,14 @@ if [ "$tier" != check-fast ] && dirty; then
   echo "make $tier needs a clean working tree. Commit your changes first, then run it again." >&2
   exit 1
 fi
+if [ "$tier" != check-fast ] && [ -z "$in_slot" ]; then
+  exec "$(dirname -- "$0")/with-slot.sh" "make $tier in $(basename -- "$root")" "$0" --in-slot "$tier" "$@"
+fi
+# The shell runs these after the command, so a signal to the process group releases the slot after the lanes stopped.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+rm -f "$evidence"
 dirty_at_start=0
 dirty && dirty_at_start=1
 commit=$(git rev-parse HEAD)

@@ -3,6 +3,7 @@
 scripts/check-phases.py, and scripts/check-evidence.sh."""
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -221,7 +222,8 @@ class SecondRunTests(unittest.TestCase):
     @staticmethod
     def evidence(root, command):
         return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), "check", "sh", "-c", command], cwd=root,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True,
+                              env={**os.environ, "STORYOS_SLOT_FOLDER": str(root / "target/verify-slots")})
 
     def test_a_commit_during_the_run_gives_no_evidence_line(self):
         root, commit = self.evidence_repository()
