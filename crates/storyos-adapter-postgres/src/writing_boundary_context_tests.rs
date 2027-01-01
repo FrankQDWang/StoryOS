@@ -1,7 +1,7 @@
 //! The requests of a Run at a Writing Boundary, in the body that the real route builds. Test prefix leads
 //! `600`, `605`, `606`, `607`, `61d`, `61e`, `61f`, `644`, `645`, `646`, `647`, `657`, `666`,
 //! `667`, `67a`, `67b`, `67c`, `67d`, `690`, `694`, `695`, `696`, `697`, `6a7`, `6aa`, `6ad`,
-//! `6b0`, `6b1`, `6cb`, `6cc`, `6cd`, `6ce`, `6cf`, `6df`, `6e0`, `701`, `702`.
+//! `6b0`, `6b1`, `6cb`, `6cc`, `6cd`, `6ce`, `6cf`, `6df`, `6e0`, `701`, `702`, `703`, `704`, `713`, `714`.
 
 use std::sync::Mutex;
 
@@ -235,13 +235,22 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
     ];
     write_versions(&admin, &chapter.scope, &versions).await;
     let project = chapter.scope.project_id.as_ref();
-    admin
-        .batch_execute(&format!(
-            "UPDATE storyos.memory_entry_versions SET origin = 'conversation'
-              WHERE project_id = '{project}' AND entry_number = 4"
-        ))
-        .await
-        .unwrap();
+    for (number, columns) in [
+        (1, "text = 'HIDE-FULL'"),
+        (
+            2,
+            "origin = 'conversation', cause = '{\"kind\": \"intent_pass\"}', intent = 'HIDE-INTENT',
+             intent_questions = '[]'",
+        ),
+        (3, "text = 'KEEP-FULL'"),
+        (4, "origin = 'conversation'"),
+    ] {
+        let update = format!(
+            "UPDATE storyos.memory_entry_versions SET {columns}
+              WHERE project_id = '{project}' AND entry_number = {number}"
+        );
+        admin.batch_execute(&update).await.unwrap();
+    }
 
     let halfway = caret(&chapter, 1, "KEEP-PREFIX，");
     let end = caret(&chapter, 4, "旧文");
@@ -264,7 +273,7 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
     // A Whole-Book Review has no start path yet, so its first RunStep gets the scope from the test.
     let review_run = Admission {
         message: TWO_STEPS,
-        insertion_point: halfway,
+        insertion_point: halfway.clone(),
         references: pick(),
         ..Default::default()
     }
@@ -290,6 +299,7 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
         "HIDE-SUGGESTION",
         "HIDE-TITLE",
         "HIDE-MEMORY",
+        "HIDE-INTENT",
         "HIDE-GUESS",
     ] {
         let found = [&boundary, &no_later_text, &review].map(|sent| sent.have(hidden));
@@ -298,6 +308,24 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
             [(false, false), (true, true), (true, true)],
             "{hidden}"
         );
+    }
+    // A search result names an entry by its number, and it has no text of the entry.
+    for (prefixes, call, [hidden, kept]) in [
+        (
+            ["703", "704"],
+            "SCRIPT:read_memory_entry 1,3",
+            ["HIDE-FULL", "KEEP-FULL"],
+        ),
+        (
+            ["713", "714"],
+            "SCRIPT:search_memory FULL",
+            ["id&quot;:1,&quot;matched", "id&quot;:3,&quot;matched"],
+        ),
+    ] {
+        let (limited, _) = run(both, &chapter, prefixes[0], call, halfway.clone(), None).await;
+        let (all, _) = run(both, &chapter, prefixes[1], call, end.clone(), None).await;
+        let found = [&limited, &all].map(|sent| [hidden, kept].map(|text| sent.have(text).0));
+        assert_eq!(found, [[false, true], [true, true]], "{call}");
     }
     // A Subrun gets the brief, the Chapter list, the Memory, and the Project Instruction.
     for (text, expected) in [
