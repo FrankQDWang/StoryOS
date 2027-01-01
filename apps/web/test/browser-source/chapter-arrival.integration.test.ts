@@ -1555,15 +1555,14 @@ const JUMP_STEPS: (string[] | AnyOrder)[] = [[JUMP_READ], { anyOrder: [READ_C, o
   [`GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ]];
 /** The reads of a click on a Chapter whose copy has no fact "no open suggestion". */
 const clickReads = (chapterId: string): AnyOrder => ({ anyOrder: [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)] });
-/** The last read of an open whose assistant panel shows no Conversation (issue 2639). */
+/** The last read of an open (ADR 0175). */
 const LAST_CONVERSATION = `GET ${P}/conversations`;
 /** The reads of `copy(chapterId)`. */
 const copyReads = (chapterId: string) => [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)];
 
 /** Each request before `before`, with no order: the open of the workspace and the `setup` requests of the test. */
 function expectSetup(server: { requests: string[] }, before: number, ...setup: string[]) {
-  const panel = setup.includes(RUN_REQUESTS[0]!) ? [] : [LAST_CONVERSATION];
-  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, ...panel, ...setup].sort());
+  expect(server.requests.slice(0, before).sort()).toEqual([...OPEN_REQUESTS, LAST_CONVERSATION, ...setup].sort());
 }
 
 it("saves the letters of a return to the Current Chapter when the read of the replaced selection answers",

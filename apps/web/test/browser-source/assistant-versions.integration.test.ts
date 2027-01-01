@@ -143,7 +143,10 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
     .map((line) => line.textContent);
   await expect.poll(() => answers(currentTurn())).toEqual([(current as { status: string }).status === "completed"
     ? "Second answer." : "正在处理…"]);
-  return { host, serve, hold, bodies, unexpected, requests: () => [...asked], current: currentTurn, history, row: rowOf,
+  // The panel reads the list one time for each load, before a test serves its own list.
+  const lists = () => asked.filter((name) => name === `GET ${P}/conversations`).length;
+  await expect.poll(lists).toBe(1);
+  return { host, serve, hold, bodies, unexpected, lists, requests: () => [...asked], current: currentTurn, history, row: rowOf,
     answers, render,
     /** A reload: a new root on the host with the same session storage, and the panel again. */
     reload: async () => {
@@ -165,8 +168,11 @@ type Panel = Awaited<ReturnType<typeof openPanel>>;
 const counted = (n: number, m: number) => ({ counter: `${n}/${m}`, named: `第 ${n} 版，共 ${m} 版` });
 const THROUGH = (runId: string) => `GET ${P}/conversations/${CONVERSATION}?through_run_id=${runId}`;
 /** A read of the path of `CONVERSATION` with the rows `rows`, the oldest first. */
-const pathOf = (...rows: object[]) => ({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
-  completeness: "complete", runs: rows });
+const pathOf = (...rows: ReturnType<typeof row>[]) => {
+  const { run_id, conversation_id, status, results, decision } = rows.at(-1)!;
+  return { ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION, completeness: "complete", runs: rows,
+    newest_run: { ...agentRunFixture, project_scope: scope, run_id, conversation_id, status, results, decision } };
+};
 
 it("shows 重新生成 after 复制 only on the last turn, and the counter of a turn with two versions", async () => {
   const panel = await openPanel();
@@ -178,8 +184,8 @@ it("shows 重新生成 after 复制 only on the last turn, and the counter of a 
 
 it("shows the counter with the arrows off, and no 重新生成 and no 从这里分出新对话, while the Run of the last turn works",
   async () => {
-    const panel = await openPanel(answered(SECOND, "", "claimed"));
-    panel.serve(`GET ${P}/agent-runs/${SECOND}/watch`, () => new Promise<Response>(() => {}));
+    const panel = await openPanel(answered(SECOND, "", "claimed"), {
+      first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, () => new Promise<Response>(() => {})) });
 
     await expect.poll(() => panel.row(panel.current())).toEqual({ controls: ["上一版 off", "下一版 off"],
       ...counted(2, 2) });
@@ -274,7 +280,6 @@ it("puts the message and its reference back into the input when the Server refus
   panel.serve(`POST ${P}/agent-runs`, () => problem("run_has_following_turn", 409));
   panel.serve(`GET ${P}/conversations/${CONVERSATION}`, pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
     row(SECOND, "Second question.", "Second answer.", [FIRST, SECOND]), row(LATER, "Later question.", "Later answer.")));
-  panel.serve(`GET ${P}/agent-runs/${LATER}`, answered(LATER, "Later answer."));
   const field = panel.host.querySelector("textarea")!;
 
   await userEvent.type(field, "Next question.");
@@ -296,7 +301,6 @@ it("shows 正在读取结果… from the click of 上一版 until the read, then
   await expect.poll(() => read.state.asked).toBe(true);
   const atClick = { answers: panel.answers(panel.current()), row: panel.row(panel.current()),
     history: panel.answers(panel.history()) };
-  panel.serve(`GET ${P}/agent-runs/${FIRST}`, answered(FIRST, "First answer."));
   read.give(jsonResponse(pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
     row(FIRST, "Second question.", "First answer.", [FIRST, SECOND]))));
   await expect.poll(() => panel.answers(panel.current())).toEqual(["First answer."]);
@@ -313,7 +317,6 @@ it("shows the turns after another version, and follows the Run of the last turn 
   const panel = await openPanel();
   panel.serve(THROUGH(FIRST), pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
     row(FIRST, "Second question.", "First answer.", [FIRST, SECOND]), row(LATER, "Later question.", "Later answer.")));
-  panel.serve(`GET ${P}/agent-runs/${LATER}`, answered(LATER, "Later answer."));
 
   await panel.click(panel.current(), "上一版");
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Later answer."]);
@@ -506,6 +509,7 @@ it.each([
   if (reload !== "page") {
     await panel.reload();
     await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
+    await expect.poll(panel.lists).toBe(2);
   }
   if (read !== undefined) await expect.poll(() => read.state.asked).toBe(true);
   const asked = panel.requests().length;
@@ -777,7 +781,6 @@ it("opens a stored branch with its line, and 原对话 opens the newest path of 
   // turn `LATER` follows `EARLIER` and is not on it.
   panel.serve(`GET ${P}/conversations/${CONVERSATION}`,
     pathOf(row(NEWEST, "Earlier question.", "Newest answer.", [EARLIER, NEWEST])));
-  panel.serve(`GET ${P}/agent-runs/${NEWEST}`, final(NEWEST, "Newest answer."));
 
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")!);
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Newest answer."]);
@@ -800,7 +803,6 @@ it("shows the line at the top of an opened branch whose truncated read does not 
   panel.serve(`GET ${P}/conversations/${BRANCH}`, { ...pathOf({ ...row(LATER, "Later question.", "Later answer."),
     conversation_id: BRANCH }, { ...row(BRANCH_RUN, "Branch question.", "Branch answer."), conversation_id: BRANCH }),
   conversation_id: BRANCH, completeness: "truncated", branched_from: { conversation_id: CONVERSATION, run_id: EARLIER } });
-  panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", BRANCH));
 
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
   const entryOf = `[data-assistant-conversation-entry="${BRANCH}"]`;

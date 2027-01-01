@@ -95,12 +95,10 @@ function fakeServer({ switches = false, empty = false }:
     if (path === `/api/v1/projects/${PROJECT}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (path === `/api/v1/projects/${PROJECT}/conversations/${CONVERSATION}`) {
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
-        runs: [{ ...conversationFixture.runs[0], run_id: RUN, chapter_id: CHAPTER_B }] });
-    }
-    if (path === `/api/v1/projects/${PROJECT}/agent-runs/${RUN}`) {
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: CONVERSATION,
-        status: "completed", results: [], decision: { kind: "advisory",
-          decision_id: "018f0000-0000-7001-8000-000000000893", selected: true, text: "Answer in Chapter B.", continuation: { kind: "absent" } } });
+        runs: [{ ...conversationFixture.runs[0], run_id: RUN, chapter_id: CHAPTER_B }],
+        newest_run: { ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: CONVERSATION,
+          status: "completed", results: [], decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000893",
+            selected: true, text: "Answer in Chapter B.", continuation: { kind: "absent" } } } });
     }
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };

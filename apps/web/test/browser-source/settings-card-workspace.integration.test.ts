@@ -50,10 +50,7 @@ function settingsRoutes(server: Server, entries: MemoryEntryInspect[], saves: Pr
     correlation_id: "018f0000-0000-7001-8000-0000000a2104", project_scope: SCOPE, entries }));
   server.routes.set(`PUT ${INSTRUCTION}`, () => saves.shift()!);
   server.routes.set(`GET ${P}/conversations/${CONVERSATION}`, () => jsonResponse({ ...conversationFixture,
-    project_scope: SCOPE }));
-  const run = conversationFixture.runs[0]!.run_id;
-  server.routes.set(`GET ${P}/agent-runs/${run}`, () => jsonResponse({ ...agentRunFixture, project_scope: SCOPE,
-    run_id: run, conversation_id: CONVERSATION, status: "completed" }));
+    project_scope: SCOPE, newest_run: { ...conversationFixture.newest_run, project_scope: SCOPE } }));
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();

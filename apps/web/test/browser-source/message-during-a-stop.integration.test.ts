@@ -355,10 +355,11 @@ function withOther({ server }: Page) {
   const time = "2026-11-27T09:00:00.000Z";
   server.conversations = [{ conversation_id: OTHER, label: "另一个对话", first_run_created_at: time, newest_run_created_at: time,
     newest_run_status: "completed" }];
+  const newest = { ...server.run!, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed" as const };
   server.routes.set(`GET ${P}/conversations/${OTHER}`, () => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN, author_message: "另一个问题", chapter_id: CHAPTER,
-      status: "completed", created_at: time, decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] }));
-  server.earlierRuns.set(OTHER_RUN, { ...server.run!, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed" });
+      status: "completed", created_at: time, decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }],
+    newest_run: newest }));
 }
 async function openOther() {
   named("历史对话").click();

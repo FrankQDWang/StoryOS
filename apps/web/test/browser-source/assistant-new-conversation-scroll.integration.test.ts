@@ -99,7 +99,9 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
       conversations: [{ conversation_id: A, label: "A first", first_run_created_at: "2026-11-29T09:00:00.000Z",
         newest_run_created_at: "2026-11-29T09:30:00.000Z", newest_run_status: "completed" }] });
     if (route === `GET /conversations/${A}`) return jsonResponse({ ...conversationFixture, project_scope: scope,
-      conversation_id: A, completeness: "complete", runs: known.filter((run) => run.conversationId === A)
+      conversation_id: A, completeness: "complete",
+      newest_run: runRead(known.filter((run) => run.conversationId === A).at(-1)!),
+      runs: known.filter((run) => run.conversationId === A)
         // Each row has the shown data of the Run read of its Run (ADR 0115).
         .map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: "completed",
           created_at: "2026-11-29T09:30:00.000Z", decision: runRead(run).decision,
@@ -336,25 +338,20 @@ it("shows the newest result when the collapsed panel opens again after the resul
   expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
 });
 
-// The Conversation read gives the result of each earlier Run, and only the newest Run gets a Run read (ADR 0115).
-it("shows the newest exchange after the selection of a Conversation, and its result at the bottom after its Run read",
+it("shows each exchange with its result after the selection of a Conversation, at the bottom, with one request",
   async () => {
-    const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [CURRENT_READ] });
+    const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT] });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
     await panel.click("[data-assistant-conversation-history]");
     await expect.poll(() => document.querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null)
       .toBe(true);
     const listed = panel.requests.length;
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
-    await expect.poll(panel.atBottom).toBe(true);
-    const height = panel.view().scrollHeight;
-    panel.release(CURRENT_READ);
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+    await expect.poll(panel.atBottom).toBe(true);
 
-    expect({ grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT),
-      requests: panel.requests.slice(listed) }).toEqual({ grew: true, bottom: true, result: true,
-      requests: [`GET /conversations/${A}`, CURRENT_READ] });
+    expect({ result: panel.visible(RESULT), requests: panel.requests.slice(listed) })
+      .toEqual({ result: true, requests: [`GET /conversations/${A}`] });
   });
 
 // 历史对话 is a menu below its button (#2319), so the conversation keeps its place while the menu is open.

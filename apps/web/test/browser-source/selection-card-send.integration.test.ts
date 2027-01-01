@@ -93,9 +93,9 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
     if (request === `GET ${PREFIX}/conversations/${OTHER}`) return jsonResponse({ ...conversationFixture,
       project_scope: scope, conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN,
         author_message: "另一个问题", chapter_id: CHAPTER, status: "completed", created_at: "2026-11-27T09:30:00.000Z",
-        decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] });
-    if (request === `GET ${PREFIX}/agent-runs/${OTHER_RUN}`) return jsonResponse({ ...agentRunFixture,
-      project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed", decision: { kind: "absent" } });
+        decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }],
+      newest_run: { ...agentRunFixture, project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER,
+        status: "completed", decision: { kind: "absent" } } });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}` && heldRead !== undefined && settled) {
       const first = heldRead;
       heldRead = undefined;
