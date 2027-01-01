@@ -8,8 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    IntakeRefusal, MemoryEntryType, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
-    ToolResultText, ToolSpec,
+    AgentRunKind, IntakeRefusal, MemoryEntryOrigin, MemoryEntryType, TOOL_RESULT_TEXT_MAX_BYTES,
+    ToolIntake, ToolOperation, ToolResultText, ToolSpec, WritingScope,
 };
 
 pub const READ_MEMORY_ENTRY_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -155,6 +155,18 @@ impl MemoryFlagSource {
 }
 
 impl MemoryEntryRead {
+    /// The entry that `reader` with `scope` can read, as `MemoryIndexEntry::for_reader` gives it.
+    pub fn for_reader(self, reader: AgentRunKind, scope: Option<&WritingScope>) -> Option<Self> {
+        let all = reader.uses_all_memory(scope);
+        let origin = MemoryEntryOrigin::parse(&self.origin)?;
+        reader
+            .uses_memory_entry(scope, self.entry_type, origin)
+            .then(|| Self {
+                flag: self.flag.filter(|_| all),
+                ..self
+            })
+    }
+
     /// The result of the settled read: the lines `type`, `title`, `description`, `origin`, and
     /// `changed_at`, an empty line, and then the exact text of the entry. A title and a
     /// description are one line, so each line has one value. An entry with an intent has the

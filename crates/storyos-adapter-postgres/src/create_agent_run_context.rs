@@ -45,7 +45,10 @@ pub(crate) struct StartFacts {
     pub(crate) instruction: Option<storyos_core::BoundInstruction>,
     /// The Skills that the deployment offers. Their Snapshots can be new in the transaction.
     pub(crate) offered: std::sync::Arc<storyos_core::SkillSet>,
-    pub(crate) memory: Vec<storyos_core::MemoryIndexEntry>,
+    pub(crate) memory: Vec<(
+        storyos_core::MemoryEntryOrigin,
+        storyos_core::MemoryIndexEntry,
+    )>,
     pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
     pub(crate) earlier_replacement: Option<storyos_core::EarlierReplacement>,
 }
@@ -196,9 +199,8 @@ pub(crate) async fn assemble(
         RunFacts::Start(facts) => crate::skill_package_snapshot::offered_catalog(&facts.offered),
     };
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
-    let chapters: Vec<_> = (working.chapters.iter())
-        .map(|chapter| chapter.entry.clone())
-        .collect();
+    let writing_scope = record.operation_requirement.writing_scope.as_ref();
+    let chapters = crate::insertion_point::listed_chapters(working, writing_scope);
     storyos_core::assemble_chapter_list(&mut record, &chapters);
     let memory = match (&command.run_facts, command.memory_revision) {
         (RunFacts::Start(facts), _) => facts.memory.clone(),
@@ -212,6 +214,11 @@ pub(crate) async fn assemble(
         .map_err(CreateAgentRunError::Unavailable)?,
         (RunFacts::Stored, None) => Vec::new(),
     };
+    let memory = crate::memory_entries::index_in_scope(
+        memory,
+        storyos_core::AgentRunKind::Author,
+        record.operation_requirement.writing_scope.as_ref(),
+    );
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_turns.clone(),

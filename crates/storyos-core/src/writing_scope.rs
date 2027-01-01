@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChapterListEntry, ManuscriptBlock, TextPoint, utf16_offset_to_byte};
+use crate::{
+    ChapterListEntry, ManuscriptBlock, TextPoint, count_stored_texts, utf16_offset_to_byte,
+};
 
 /// The place in one Chapter Revision where the text of a request of the author goes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -187,6 +189,36 @@ impl WritingScope {
                 }
             }
         }
+    }
+
+    /// The Chapters of `chapters` for the Chapter list of a request with this scope. A Chapter after the
+    /// Insertion Point goes out with its title, and the length of the Chapter of the point counts only
+    /// the text before it. `text` has the Blocks of that Chapter.
+    pub fn listed_chapters(
+        &self,
+        chapters: Vec<ChapterListEntry>,
+        text: &[ManuscriptBlock],
+    ) -> Vec<ChapterListEntry> {
+        (chapters.iter())
+            .filter_map(|chapter| {
+                let prefix = self.chapter_prefix(&chapters, &chapter.chapter_id);
+                let length = match prefix {
+                    ChapterPrefix::Nothing => return None,
+                    ChapterPrefix::Whole | ChapterPrefix::UpTo(InsertionPlace::ChapterEnd) => {
+                        chapter.length
+                    }
+                    ChapterPrefix::UpTo(InsertionPlace::Caret { .. }) => {
+                        let before = permitted_text(prefix, text);
+                        count_stored_texts(before.iter().map(|(_, text)| text.as_str()))
+                            .character_count
+                    }
+                };
+                Some(ChapterListEntry {
+                    length,
+                    ..chapter.clone()
+                })
+            })
+            .collect()
     }
 }
 

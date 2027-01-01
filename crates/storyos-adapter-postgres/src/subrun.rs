@@ -6,13 +6,17 @@
 use crate::statement_cache::Client;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, SubrunWork};
 use storyos_core::{
-    AgentRunKind, AgentRunStatus, CurrentPassageAssemblyRecord, ToolIntake, ToolResultCandidate,
+    AgentRunKind, AgentRunStatus, CurrentPassageAssemblyRecord, GivenPlace, ToolIntake,
+    ToolResultCandidate,
 };
 use uuid::Uuid;
 
-use crate::admitted_proposal_target::active_record;
+use crate::admitted_proposal_target::{active_record, step_scope};
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, resolve};
 use crate::agent_run_work::complete_unavailable;
+use crate::insertion_point;
+use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
+use crate::open_candidates::ReservedBlocks;
 
 /// The columns of the end of the Subrun `subrun`, for `subrun_end`: its status, whether its
 /// request was too long, and its final answer text.
@@ -87,11 +91,9 @@ pub(crate) async fn begin(
             run_id: subrun.get(/*idx*/ 0),
             ..claim.clone()
         };
-        let parent = running_record(client, claim).await?;
-        let own = running_record(client, &subrun_claim).await?;
-        let admitted = (parent.operation_requirement.writing_scope).is_some_and(|scope| {
-            scope.admits_answer(own.operation_requirement.writing_scope.as_ref())
-        });
+        let parent = step_scope(client, claim).await?;
+        let own = step_scope(client, &subrun_claim).await?;
+        let admitted = parent.is_some_and(|scope| scope.admits_answer(own.as_ref()));
         let Some(result) = storyos_core::subrun_result(end, admitted) else {
             return Ok(Some(SubrunWork {
                 subrun_run_id: subrun.get(/*idx*/ 0),
@@ -228,18 +230,30 @@ pub(crate) async fn start(
         .await
         .map_err(complete_unavailable)?;
     let step = running_record(client, parent).await?.operation_requirement;
+    let current = step.chapter_id.as_deref().unwrap_or_default();
+    let working = WorkingChapters {
+        chapters: read_listed_chapters(client, scope, Some(&[current]))
+            .await
+            .map_err(complete_unavailable)?,
+        reserved: ReservedBlocks::default(),
+    };
+    let place = GivenPlace::StepBefore(step.writing_scope.as_ref());
+    let writing_scope =
+        insertion_point::writing_scope(client, scope, &working, working.chapter(current), place)
+            .await
+            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let chapters = insertion_point::listed_chapters(&working, writing_scope.as_ref());
     let memory_pin = step.memory_revision;
     let memory_index = match memory_pin {
         Some(revision) => {
-            crate::memory_entries::read_memory_index(client, scope, revision, AgentRunKind::Subrun)
+            let reader = AgentRunKind::Subrun;
+            let read = crate::memory_entries::read_memory_index(client, scope, revision, reader)
                 .await
-                .map_err(CompleteAgentRunError::Unavailable)?
+                .map_err(CompleteAgentRunError::Unavailable)?;
+            crate::memory_entries::index_in_scope(read, reader, writing_scope.as_ref())
         }
         None => Vec::new(),
     };
-    let chapters = crate::create_agent_run::context::chapter_list_entries(client, scope)
-        .await
-        .map_err(complete_unavailable)?;
     let instruction = crate::create_agent_run::context::bound_instruction(client, scope, &run_id)
         .await
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
@@ -251,7 +265,7 @@ pub(crate) async fn start(
         project_id: scope.project_id.as_ref(),
         destination_identity: &step.destination_identity,
         brief,
-        writing_scope: step.writing_scope.as_ref(),
+        writing_scope: writing_scope.as_ref(),
         instruction: instruction.as_ref(),
         chapters: &chapters,
         memory_pin,

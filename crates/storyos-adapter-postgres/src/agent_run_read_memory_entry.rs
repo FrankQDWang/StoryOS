@@ -8,6 +8,7 @@
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::ToolCallState;
 
+use crate::admitted_proposal_target::step_scope;
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
 
 /// Reads the entry with the number `entry` for the pending call `row`, and settles or refuses
@@ -41,6 +42,8 @@ pub(crate) async fn execute(
     let read = crate::memory_entries::read_current_entry(client, scope, entry, reader)
         .await
         .map_err(CompleteAgentRunError::Unavailable)?;
+    let writing_scope = step_scope(client, claim).await?;
+    let read = read.and_then(|read| read.for_reader(reader, writing_scope.as_ref()));
     let (state, refusal, result) = match read {
         Some(read) => {
             client

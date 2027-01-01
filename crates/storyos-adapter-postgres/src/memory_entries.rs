@@ -9,7 +9,7 @@ use storyos_application::ProjectScope;
 use storyos_core::{
     AgentRunKind, CurrentMemoryEntry, LastMemoryVersion, MemoryAuthorText, MemoryEntryOrigin,
     MemoryEntryRead, MemoryEntryState, MemoryEntryType, MemoryFlagSource, MemoryIndexEntry,
-    MemoryReadFlag, MemorySourceReference, MemoryVersionWrite,
+    MemoryReadFlag, MemorySourceReference, MemoryVersionWrite, WritingScope,
 };
 
 use crate::memory_entry_facts::ENTRY_FACTS;
@@ -24,9 +24,16 @@ pub(crate) fn author_part(
     entry_type: MemoryEntryType,
     origin: &str,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    let origin = MemoryEntryOrigin::parse(origin)
-        .ok_or_else(|| invalid("A Memory Entry origin is invalid"))?;
-    Ok(storyos_core::memory_author_part(entry_type, origin))
+    Ok(storyos_core::memory_author_part(
+        entry_type,
+        entry_origin(origin)?,
+    ))
+}
+
+fn entry_origin(
+    origin: &str,
+) -> Result<MemoryEntryOrigin, Box<dyn std::error::Error + Send + Sync>> {
+    MemoryEntryOrigin::parse(origin).ok_or_else(|| invalid("A Memory Entry origin is invalid"))
 }
 
 fn numeric(value: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
@@ -61,12 +68,13 @@ async fn intents(
 /// `reader`: for each entry, the version with the highest Memory revision that is not above it,
 /// when its state is `current`. The entry is flagged when that version is a flag version
 /// (ADR 0094), and it has its current intent when the reader gets the intents.
+/// Each entry comes with its origin, and `index_in_scope` gives the Index of a request.
 pub(crate) async fn read_memory_index(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     memory_revision: u64,
     reader: AgentRunKind,
-) -> Result<Vec<MemoryIndexEntry>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Vec<(MemoryEntryOrigin, MemoryIndexEntry)>, Box<dyn std::error::Error + Send + Sync>> {
     let memory_revision_text = memory_revision.to_string();
     let entries: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [
         &scope.owner_user_id.as_ref(),
@@ -98,17 +106,30 @@ pub(crate) async fn read_memory_index(
         .map(|row| {
             let entry_type = MemoryEntryType::parse(row.get(1))
                 .ok_or_else(|| invalid("A Memory Entry type is invalid"))?;
-            Ok(MemoryIndexEntry {
+            let origin = entry_origin(row.get(5))?;
+            let entry = MemoryIndexEntry {
                 number: numeric(row.get(0))?,
                 entry_type,
                 title: row.get(2),
                 description: row.get(3),
                 flagged: row.get(4),
-                author_part: author_part(entry_type, row.get(5))?,
+                author_part: storyos_core::memory_author_part(entry_type, origin),
                 author_edited: row.get(7),
                 intent: intents.remove(row.get::<_, &str>(6)),
-            })
+            };
+            Ok((origin, entry))
         })
+        .collect()
+}
+
+/// The entries of `read` in the Index of `reader` with the Writing Scope `scope`.
+pub(crate) fn index_in_scope(
+    read: Vec<(MemoryEntryOrigin, MemoryIndexEntry)>,
+    reader: AgentRunKind,
+    scope: Option<&WritingScope>,
+) -> Vec<MemoryIndexEntry> {
+    (read.into_iter())
+        .filter_map(|(origin, entry)| entry.for_reader(reader, scope, origin))
         .collect()
 }
 

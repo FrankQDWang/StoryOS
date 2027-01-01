@@ -30,8 +30,8 @@ async fn the_runtime_role_cannot_change_a_version_and_each_project_reads_only_it
             1,
             storyos_core::AgentRunKind::Author,
         );
-        let entries = entries.await;
-        entries.unwrap()
+        let entries = entries.await.unwrap().into_iter();
+        entries.map(|(_, entry)| entry).collect::<Vec<_>>()
     };
     let entry = |entry_type, title: &str, description: &str| MemoryIndexEntry {
         number: 1,
