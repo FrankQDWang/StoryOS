@@ -9,7 +9,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 // A steering input that the author sends after a scroll up shows in the panel, as a request does.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -21,6 +21,7 @@ const project = `/api/v1/projects/${PROJECT}`;
 const ROUTES = {
   assistance: `GET ${project}/assistance`,
   skills: `GET ${project}/skills`,
+  conversations: `GET ${project}/conversations`,
   run: `GET ${project}/agent-runs/${RUN}`,
   watch: `GET ${project}/agent-runs/${RUN}/watch`,
   steer: `POST ${project}/agent-runs/${RUN}/steering-inputs`,
@@ -70,6 +71,7 @@ async function openPanel(kept: string | undefined) {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === ROUTES.skills) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === ROUTES.conversations) return jsonResponse(noConversations(scope));
     if (route === ROUTES.run) {
       runReads += 1;
       return jsonResponse(claimedRun());

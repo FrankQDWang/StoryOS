@@ -11,7 +11,7 @@ import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assis
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
@@ -99,6 +99,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     if (method === "GET" && path === `/api/v1/projects/${PROJECT}/skills`) {
       return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     }
+    if (method === "GET" && path === `/api/v1/projects/${PROJECT}/conversations`) return jsonResponse(noConversations(scope));
     if (failing !== undefined && method === "GET" && path === `/api/v1/projects/${PROJECT}/agent-runs/${failing.runId}`) {
       failing.reads += 1;
       failing.answered();

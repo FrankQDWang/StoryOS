@@ -5,7 +5,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c61";
 const ATTEMPT = "018f0000-0000-7001-8000-000000000c62";
@@ -65,6 +65,7 @@ it.each([
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     if (name === `GET ${P}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN,
         decision: { kind: "absent" }, original_result_retrieval: { kind: "absent" },

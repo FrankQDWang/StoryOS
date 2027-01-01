@@ -10,7 +10,7 @@ import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c51";
 const NEXT_RUN = createFixture.effect.run_id;
@@ -75,6 +75,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/conversations`) return jsonResponse(noConversations(scope));
     if (request === `POST ${PREFIX}/agent-run-outcomes/${STOPPED_KEY}/close`) return new Promise<Response>(() => {});
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
       if (steered() && held === "read") return new Promise<Response>(() => {});
