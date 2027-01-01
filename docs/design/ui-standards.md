@@ -340,6 +340,13 @@ These values do not change with the look, the font, or the text size:
 - After a change of the text, the part shows 你改过的 and 刚刚. A change of only the name keeps the origin line and the time. Each of the two changes removes the note of a flag of its part. New facts of later Chapters show below the text of the author, in the same part.
 - The note of a flag ends with 改成对的内容，或删除这一段。. The question card is 这个人物有未保存的修改, and with text not saved in 项目指令 too, 项目指令和这个人物有未保存的修改.
 
+## The load page
+
+- Each page load shows the load page from its first frame: `--canvas` and one drop of ink in the middle of the window, 48 px, with the outline in `--ink` and the ink in `--accent`. No other part shows, and a screen reader gets 正在打开. It is only HTML of `index.html` and CSS.
+- The drop comes in 200 ms. Its ink rises to the level of the button 外观 in 1.2 s, and the wave moves by one period in 1.8 s.
+- The page, also an error page, comes in 200 ms in the place of the drop, and it does not wait for the motion. A later change of the page has no fade.
+- With reduced motion, the drop is still with its ink at the level, and the page shows at once.
+
 ## Other pages
 
 The home page, the page of a deleted Project, the recovery panels, the Subrun drawer, and the question before a Project Deletion use the base values and the common parts. Their content does not change.
