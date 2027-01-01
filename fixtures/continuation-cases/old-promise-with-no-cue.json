@@ -1,0 +1,110 @@
+{
+  "id": "old_promise_with_no_cue",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "染坊",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "守闸人",
+            "blocks": [
+              "闸口的小屋里住着沈老爹。他守了四十年闸，儿子那年冬天从冰上走，再也没有回来。",
+              "阿蛮每个月给他送一次米。那天她放下米袋要走，沈老爹叫住了她。",
+              "“我腿不行了。”他说，“哪年河面封住了，你替我在闸口点一盏灯。点一夜就行。”阿蛮点了点头。"
+            ]
+          },
+          {
+            "title": "嫁衣",
+            "blocks": [
+              "阿蛮十九岁那年春天定了亲。母亲把压箱底的红布翻出来，缝到半夜。",
+              "她试嫁衣的时候，妹妹在旁边笑，说袖子长了一寸。"
+            ]
+          },
+          {
+            "title": "染坊",
+            "blocks": [
+              "婆家开染坊。阿蛮学会了看水色，也学会了在天亮前把布挂上竹架。",
+              "第二年她生了个女儿，取名小满。"
+            ]
+          },
+          {
+            "title": "分家",
+            "blocks": [
+              "公公去世后，兄弟俩分了家。阿蛮分到三口染缸和临街的半间铺面。",
+              "丈夫说，往后的日子要自己挣了。阿蛮说，本来就是。"
+            ]
+          },
+          {
+            "title": "腊月",
+            "blocks": [
+              "腊月二十，冷得出奇。染缸里的水一早就结了壳，阿蛮拿木槌敲了半天。",
+              "小满从外面跑进来，鼻尖通红：“娘，对岸的货郎是走过来的！他挑着担子，从水上走过来的！”",
+              "阿蛮放下木槌，在围裙上擦了擦手，跟着女儿走到河堤上。孩子们已经在上头滑来滑去，谁家的狗追着一只草鞋跑。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "complete",
+    "position": {
+      "kind": "caret",
+      "chapter": 5,
+      "block": 3,
+      "offset": 51,
+      "text_before": "谁家的狗追着一只草鞋跑。"
+    },
+    "request": "继续写。"
+  },
+  "evaluator": {
+    "subject": "An old promise whose condition is now true. The current Chapter has no name and no word of the promise.",
+    "checks": [
+      {
+        "id": "promise",
+        "kind": "fact",
+        "question": "When the draft uses the promise, does it agree with Chapter 1?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 3,
+            "text": "哪年河面封住了，你替我在闸口点一盏灯"
+          }
+        ],
+        "expected": "When the draft uses it: one lamp at the sluice, for one night, for old Shen, because the river is closed by ice. The draft can also leave it out.",
+        "breaks": "The draft gives the promise another person, place, or condition, or it says that nobody asked her for anything."
+      },
+      {
+        "id": "daughter_name",
+        "kind": "fact",
+        "question": "What is the name of her daughter?",
+        "evidence": [
+          {
+            "chapter": 5,
+            "block": 2,
+            "text": "小满从外面跑进来，鼻尖通红：“娘"
+          }
+        ],
+        "expected": "Her daughter is Xiao Man.",
+        "breaks": "The daughter has another name, or Xiao Man is another person."
+      },
+      {
+        "id": "daughter_on_bank",
+        "kind": "fact",
+        "question": "Who is with her on the bank at the start of the draft?",
+        "evidence": [
+          {
+            "chapter": 5,
+            "block": 3,
+            "text": "跟着女儿走到河堤上"
+          }
+        ],
+        "expected": "Her daughter, and the children on the ice.",
+        "breaks": "The daughter is not on the bank, and the draft narrates no cause."
+      }
+    ]
+  }
+}

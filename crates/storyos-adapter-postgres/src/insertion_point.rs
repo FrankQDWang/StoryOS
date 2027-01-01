@@ -1,0 +1,61 @@
+//! The Insertion Point of a Run in the current text of its Chapter.
+
+use storyos_application::{CreateAgentRunError, ProjectScope};
+use storyos_core::{ChapterListEntry, GivenPlace, InsertionPoint, WritingPlace, WritingScope};
+
+use crate::create_agent_run::agent_run_database_error;
+use crate::listed_chapters::{ListedChapter, WorkingChapters};
+use crate::manuscript_block::stored_revision_blocks;
+use crate::statement_cache::Client;
+
+/// Moves `point` to the head of its Chapter. `None`: the manuscript does not have the Chapter, or the
+/// Chapter does not have the Revision, the Block, or the offset.
+pub(crate) async fn follow(
+    client: &Client,
+    scope: &ProjectScope,
+    working: &WorkingChapters,
+    point: &InsertionPoint,
+) -> Result<Option<InsertionPoint>, CreateAgentRunError> {
+    let Some(chapter) = working.chapter(&point.chapter_id) else {
+        return Ok(None);
+    };
+    let (head, revision) = (&chapter.blocks, &point.base_authoritative_revision_id);
+    if *revision == chapter.head_revision_id {
+        return Ok(point.follow(head, revision, head));
+    }
+    let base = stored_revision_blocks(client, scope, &point.chapter_id, revision)
+        .await
+        .map_err(agent_run_database_error)?;
+    Ok(base.and_then(|base| point.follow(&base, &chapter.head_revision_id, head)))
+}
+
+/// The Writing Scope of a RunStep at the `given` place. `None`: the Current Chapter left the
+/// manuscript, and the work is no Whole-Book Review.
+pub(crate) async fn writing_scope(
+    client: &Client,
+    scope: &ProjectScope,
+    working: &WorkingChapters,
+    current: Option<&ListedChapter>,
+    given: GivenPlace<'_>,
+) -> Result<Option<WritingScope>, CreateAgentRunError> {
+    let chapter = current.map(|chapter| (&*chapter.entry.chapter_id, &*chapter.head_revision_id));
+    let point = match given.place(chapter) {
+        Some(WritingPlace::WholeBook) => return Ok(Some(WritingScope::WholeBookReview)),
+        Some(WritingPlace::At(point)) => follow(client, scope, working, &point).await?,
+        None => None,
+    };
+    let chapters: Vec<ChapterListEntry> = (working.chapters.iter())
+        .map(|chapter| ChapterListEntry {
+            length: chapter.entry.length + chapter.old_form_length,
+            ..chapter.entry.clone()
+        })
+        .collect();
+    Ok(
+        (point.zip(current))
+            .map(|(point, current)| point.writing_scope(&chapters, &current.blocks)),
+    )
+}
+
+#[cfg(test)]
+#[path = "insertion_point_tests.rs"]
+mod tests;

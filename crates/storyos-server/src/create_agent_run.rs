@@ -961,7 +961,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::InvalidChapterJoin => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_chapter_join",
-            "The Working Target Chapter is invalid.",
+            "The Working Target Chapter or the insertion point is invalid.",
         ),
         CreateAgentRunRefusal::SkillSelectionUnavailable => problem(
             StatusCode::UNPROCESSABLE_ENTITY,

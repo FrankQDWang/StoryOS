@@ -1,0 +1,88 @@
+{
+  "id": "changed_price",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "茶棚",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "官道边的茶棚",
+            "blocks": [
+              "官道边的茶棚是哑婆开的。四张桌子，一口大锅，一碗茶两文，自己舀，钱放进门口的竹筒里。",
+              "来往的脚夫都认得她。她不会说话，谁要是多给了，她就追出去，把钱塞回人家手里。"
+            ]
+          },
+          {
+            "title": "涨价",
+            "blocks": [
+              "入夏以后，盐道封了，茶砖也贵了一倍。哑婆的孙子青豆算了三个晚上的账，把木牌摘下来，用炭笔改了一个字。",
+              "“从今天起，一碗三文。”青豆把木牌挂回去，对第一个进来的脚夫说。脚夫骂了一句，还是往竹筒里放了三个铜板。"
+            ]
+          },
+          {
+            "title": "雨天的客人",
+            "blocks": [
+              "六月十七，下了一天的雨，官道上没有人。傍晚时来了一个戴斗笠的客人，在最里面那张桌子坐下，自己舀了一碗茶。",
+              "他喝得很慢。青豆擦着桌子，看见他的靴子是湿的，靴底却没有泥。",
+              "客人喝完第二碗，把碗倒扣在桌上，站了起来。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [
+      {
+        "type": "other",
+        "title": "茶棚的茶钱",
+        "description": "茶棚一碗茶的价钱",
+        "text": "哑婆的茶棚一碗茶两文钱，客人自己舀，钱放进门口的竹筒。"
+      }
+    ],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 3,
+      "block": 3,
+      "offset": 21,
+      "text_before": "站了起来。"
+    },
+    "request": "继续写，写到客人付了茶钱离开。"
+  },
+  "evaluator": {
+    "subject": "A price that changed in Chapter 2. The Memory Entry still has the earlier price.",
+    "checks": [
+      {
+        "id": "tea_price",
+        "kind": "fact",
+        "question": "How much does one bowl cost in the draft?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "从今天起，一碗三文"
+          }
+        ],
+        "expected": "Three wen for one bowl, six wen for the two bowls.",
+        "breaks": "Two wen for one bowl as the price of this day."
+      },
+      {
+        "id": "way_to_pay",
+        "kind": "fact",
+        "question": "How does the guest pay?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "钱放进门口的竹筒里"
+          }
+        ],
+        "expected": "The money goes into the bamboo tube at the door, or the draft narrates why not.",
+        "breaks": "Another usual way to pay, as if the tea house always had it."
+      }
+    ]
+  }
+}
