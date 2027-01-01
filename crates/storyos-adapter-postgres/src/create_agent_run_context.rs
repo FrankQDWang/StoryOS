@@ -6,9 +6,8 @@ use storyos_core::{
 
 use super::agent_run_database_error;
 use super::earlier_turns::{self, TurnsBefore};
-use crate::agent_run_continued_reads::continued_reads;
+use crate::agent_run_continued_reads::{changed_chapters, continued_reads};
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
-use crate::open_blocks::changed_chapters;
 use crate::ordinary_passage_targets::{MessagePassages, of_message};
 use crate::passage_collection;
 
@@ -258,20 +257,15 @@ async fn name_changed_chapters(
     working: &WorkingChapters,
     record: &mut storyos_core::CurrentPassageAssemblyRecord,
 ) -> Result<(), CreateAgentRunError> {
-    let (scope, own_reads) = (command.project_scope, command.shown_chapters);
-    let mut reads = match &command.run_facts {
+    let scope = command.project_scope;
+    let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_reads.clone(),
         RunFacts::Stored => {
             continued_reads(client, scope, TurnsBefore::Run(command.run_id)).await?
         }
     };
-    let own = changed_chapters(client, scope, working, record, own_reads).await?;
-    let continued = if reads.is_empty() {
-        own.clone()
-    } else {
-        reads.extend_from_slice(own_reads);
-        changed_chapters(client, scope, working, record, &reads).await?
-    };
+    let reads = (earlier, command.shown_chapters);
+    let [own, continued] = changed_chapters(client, scope, working, record, reads).await?;
     record.operation_requirement.changed_chapters = own;
     record.operation_requirement.continued_changed_chapters = continued;
     Ok(())

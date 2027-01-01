@@ -2,10 +2,11 @@
 //! them. The destination keeps that text in the response, so the request still carries it (ADR 0173).
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::ShownChapter;
+use storyos_core::{CurrentPassageAssemblyRecord, NumberedHead, ShownChapter};
 
 use crate::create_agent_run::earlier_turns::TurnsBefore;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
+use crate::listed_chapters::WorkingChapters;
 
 /// The newest completed Run of the Conversation `$conversation` on the path that ends at `$path_end`,
 /// without the Run `$own`, with its last decision position. A request with no response of its own Run
@@ -183,4 +184,38 @@ pub(crate) async fn continued_reads(
     (rows.iter())
         .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).map_err(agent_run_parse_error))
         .collect()
+}
+
+/// The addresses of the Chapters with a read text that is not the text now
+/// (`storyos_core::changed_chapters`): of the reads `own` of the Run, and of the reads `earlier` and `own`
+/// together. The open Chapter and each Chapter of the Working text of `record` are not in them. An
+/// unchanged manuscript costs no load. The own reads are the end of all reads, so one load has each
+/// Revision that the two comparisons use.
+pub(crate) async fn changed_chapters(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    working: &WorkingChapters,
+    record: &CurrentPassageAssemblyRecord,
+    (mut earlier, own): (Vec<ShownChapter>, &[ShownChapter]),
+) -> Result<[Vec<i64>; 2], CreateAgentRunError> {
+    let sent = storyos_core::request_chapters(record);
+    let open = record.operation_requirement.chapter_id.as_ref();
+    let heads: Vec<NumberedHead> = (working.chapters.iter())
+        .map(|chapter| NumberedHead {
+            address: chapter.entry.address,
+            chapter_id: chapter.entry.chapter_id.clone(),
+            revision_id: chapter.head_revision_id.clone(),
+        })
+        .filter(|head| Some(&head.chapter_id) != open)
+        .filter(|head| sent.iter().all(|sent| sent.chapter_id != head.chapter_id))
+        .collect();
+    earlier.extend_from_slice(own);
+    let all = earlier;
+    let compared = storyos_core::compared_revisions(&all, &heads);
+    if compared.is_empty() {
+        return Ok([Vec::new(), Vec::new()]);
+    }
+    let texts = (crate::open_blocks::revision_blocks(client, scope, &compared).await)
+        .map_err(agent_run_database_error)?;
+    Ok([own, &all].map(|reads| storyos_core::changed_chapters(reads, &heads, &texts)))
 }
