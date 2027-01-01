@@ -45,13 +45,11 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         &arguments,
     );
     let finish = (recorded == 2).then(|| {
-        function_call(
-            ToolOperation::Finish,
-            "",
-            &crate::tool_loop_plan::finish_arguments(request),
-        )
+        crate::tool_loop_plan::finish_items(request, "", &crate::tool_loop_plan::answer(request))
     });
     Some(FakeCreate {
-        items: std::iter::once(call).chain(finish).collect(),
+        items: std::iter::once(call)
+            .chain(finish.into_iter().flatten())
+            .collect(),
     })
 }

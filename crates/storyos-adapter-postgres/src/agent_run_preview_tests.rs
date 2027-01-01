@@ -8,7 +8,7 @@ use storyos_application::{
     ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
     PreDispatchRefusal, PreparedRequest, ProjectScope, ReferenceRetrieval, ReportedBinding,
     RequestAttempt, RequestRoute, ResponseReference, RetrievePurpose, StreamControl,
-    WirePayloadProjection, complete_agent_run,
+    ToolDispatchStore, WirePayloadProjection, complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
@@ -20,7 +20,7 @@ use super::change_tests::{
     complete, next_request, open_a_proposal, projection, provisional, record,
 };
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_finish_rule::{answer_item, finish_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{answer_items, finish_item, text_item};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
@@ -128,15 +128,10 @@ fn plan(name: &'static str) -> Planned {
                 Some(complete),
             )
         }
-        // The `answer` argument grows. Its stream ends in an escape sequence that is not
-        // complete, so the preview shows the text up to the last complete character (ADR 0111).
+        // The text beside `finish` grows. It is the started Work Note until the Run ends (ADR 0174).
         "required" => (
-            vec![NativeStreamItem {
-                arguments: Some(r#"{"answer":"Keep \"the\" voi\"#.to_owned()),
-                state: StreamItemState::Provisional,
-                ..finish_item("call_finish_2")
-            }],
-            Some(vec![finish_item("call_finish_2")]),
+            vec![message("msg_01", "Keep the voi")],
+            Some(answer_items("call_finish_2", "Keep the voice.")),
         ),
         _ => (Vec::new(), None),
     }
@@ -329,9 +324,9 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
         .unwrap();
     let items: serde_json::Value = serde_json::from_str(&items.unwrap()).unwrap();
     let items = super::preview_items(Some(&items));
-    let preview = |note: Option<&str>, answer: Option<&str>, changes: Option<Vec<&str>>| {
+    let preview = |note: Option<&str>, changes: Option<Vec<&str>>| {
         Some(RunPreviewInspect {
-            answer_text: answer.map(str::to_owned),
+            answer_text: None,
             change_texts: changes.map(|texts| texts.into_iter().map(str::to_owned).collect()),
             work_notes: note.map(|note| vec![note.to_owned()]),
         })
@@ -355,16 +350,15 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
                 _ => vec![None; 2],
             })),
             vec![
-                [preview(Some("Before\\ the\u{fffd} cut."), None, None), None],
+                [preview(Some("Before\\ the\u{fffd} cut."), None), None],
                 [
                     preview(
                         Some("Kept\\ the\u{fffd} voice."),
-                        None,
                         Some(vec!["Rain\0 hit\\ the roof.", "Wi"])
                     ),
                     None,
                 ],
-                [preview(None, Some("Keep \"the\" voi"), None), None],
+                [preview(Some("Keep the voi"), None), None],
             ],
             AgentRunStatus::Completed,
             None,
@@ -454,6 +448,8 @@ pub(super) async fn reads_between_the_store_and_the_settlement(
     let writing = read().await;
     record(&store, &claim, (&dispatch, &request), complete(items)).await;
     let stored = read().await;
+    // A Host call has no remote work, so this look runs each call of the Decision.
+    assert!(store.next_tool_call(&claim).await.unwrap().is_none());
     let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
     let settled = store.next_dispatch_work(&claim, adapters).await.unwrap();
     (
@@ -464,7 +460,7 @@ pub(super) async fn reads_between_the_store_and_the_settlement(
 
 /// Issue 2524: the Run Preview gives no answer that the Decision of the same read gives. The
 /// `advisory` of the attempt gives its answer; a Decision of an earlier attempt (for example the
-/// `prose_change` of an earlier Proposal of the Run) and a `tool_request` do not, so the Run
+/// `prose_change` of an earlier Proposal of the Run) does not, so the Run
 /// Preview keeps it. Issue 2530: the change texts go only when their call is resolved, also beside
 /// the `prose_change` of the attempt.
 #[test]
@@ -504,7 +500,7 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
     let both = |resolved| {
         (
             RunStepLimit::Open,
-            vec![edit.clone(), answer_item("call_finish", "Done.")],
+            vec![edit.clone(), finish_item("call_finish")],
             resolved,
         )
     };
@@ -527,10 +523,10 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
         [
             None,
             Some((answer.clone(), None)),
-            Some((answer.clone(), None)),
-            Some((answer.clone(), None)),
-            Some((answer.clone(), changes.clone())),
-            Some((answer, changes)),
+            Some((answer, None)),
+            None,
+            Some((None, changes.clone())),
+            Some((None, changes)),
         ]
     );
 }

@@ -1,5 +1,5 @@
-//! The final answer of a Run at its active RunStep (ADR 0111): the argument `answer` of
-//! the `finish` call that counted, or the text of the `advisory` Decision of a response with no
+//! The final answer of a Run at its active RunStep (ADR 0111): the answer of the `finish` call that
+//! counted, or the text of the `advisory` Decision of a response with no
 //! function call: a text before the last RunStep, or the text of the last RunStep. Each
 //! reader of the final answer reads it from `final_answer_rows` or `counted_finish_rows`, so the
 //! two sources, the selection of one `finish` call, and the blank rule stay in one place.
@@ -18,16 +18,26 @@ macro_rules! blank_answer_pattern {
 }
 pub(crate) use blank_answer_pattern;
 
-/// The row `(model_attempt_id, decision_id, answer, arguments, decision_position, call_position)`
-/// of the `finish` call that counted in the active RunStep of the Run with the alias `$run`. A
-/// `finish` call counts when it settled and no other call of its response was refused (ADR
-/// 0111). When a response has more than one `finish` call, only the first in item order can
-/// count, so each reader gets the same answer. The answer can be blank.
+/// The row `(model_attempt_id, decision_id, answer, answer_is_text, arguments, decision_position,
+/// call_position)` of the `finish` call that counted in the active RunStep of the Run with the
+/// alias `$run`. A `finish` call counts when it settled and no other call of its response was
+/// refused (ADR 0111). When a response has more than one `finish` call, only the first in item
+/// order can count, so each reader gets the same answer. The answer is the argument `answer`, or
+/// for a call with no such argument the text that the first call of its response keeps (ADR 0174).
+/// Then `answer_is_text` is true, and that text is no Work Note. The answer can be blank.
 macro_rules! counted_finish_rows {
     ($run:literal) => {
         concat!(
             "SELECT finish.model_attempt_id, finish.decision_id,
-                    finish.arguments ->> 'answer' AS answer, finish.arguments,
+                    COALESCE(finish.arguments ->> 'answer',
+                             (SELECT first.work_note FROM storyos.tool_calls AS first
+                               WHERE (first.owner_user_id, first.project_id,
+                                      first.model_attempt_id, first.call_position) =
+                                     (finish.owner_user_id, finish.project_id,
+                                      finish.model_attempt_id, 0)),
+                             '') AS answer,
+                    NOT finish.arguments ? 'answer' AS answer_is_text,
+                    finish.arguments,
                     finish.decision_position, finish.call_position
                FROM storyos.tool_calls AS finish
               WHERE (finish.owner_user_id, finish.project_id, finish.run_id) =
@@ -134,9 +144,9 @@ pub(crate) async fn finish_counted(
     Ok(storyos_core::finish_counts(&calls))
 }
 
-/// The row `(decision_id, answer, blank, decision_position, call_position, used)` of the `finish`
-/// call that counted in the active RunStep of the completed Run `run_id`. `used` is the JSON list
-/// of its checked Memory uses (ADR 0131).
+/// The row `(decision_id, answer, blank, decision_position, call_position, used, answer_is_text)` of
+/// the `finish` call that counted in the active RunStep of the completed Run `run_id`. `used` is the
+/// JSON list of its checked Memory uses (ADR 0131).
 pub(crate) async fn counted_answer(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -150,7 +160,7 @@ pub(crate) async fn counted_answer(
                 blank_answer_pattern!(),
                 ", counted.decision_position::bigint, counted.call_position, (",
                 crate::agent_run_memory_uses::memory_use_rows!("run", "counted"),
-                ")
+                "), counted.answer_is_text
                    FROM storyos.agent_runs AS run
                   CROSS JOIN LATERAL (",
                 counted_finish_rows!("run"),
@@ -185,18 +195,22 @@ pub(crate) fn public_decision(
     let Some(row) = counted_answer else {
         return;
     };
-    *decision = match row.get::<_, Option<bool>>(/*idx*/ 2) {
-        Some(false) => AgentRunDecisionInspect::Advisory {
+    *decision = match row.get(/*idx*/ 2) {
+        false => AgentRunDecisionInspect::Advisory {
             decision_id: row.get(/*idx*/ 0),
             selected: true,
             text: row.get(/*idx*/ 1),
             continuation_binding_id,
         },
         // A blank answer.
-        Some(true) | None => AgentRunDecisionInspect::Absent,
+        true => AgentRunDecisionInspect::Absent,
     };
 }
 
 #[cfg(test)]
 #[path = "agent_run_final_answer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_text_answer_tests.rs"]
+mod text_answer_tests;

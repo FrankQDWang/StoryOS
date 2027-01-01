@@ -3,7 +3,7 @@
 //! Assembly, no Destination Attempt, no Outbound Disclosure Event, and no source capture.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{ToolIntake, ToolSpec};
+use storyos_core::{AUTHOR_RESULT_OPERATIONS, FinishFacts, ToolIntake, ToolOperation, ToolSpec};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, resolve};
 
@@ -22,25 +22,22 @@ pub(crate) async fn execute(
         .map_err(|_| damaged("The Host ToolCall is damaged"))?;
     match &intake {
         ToolIntake::SubmitResearch { summary, claims } => {
-            return crate::agent_run_submit_research::execute(client, claim, row, summary, claims)
-                .await;
+            crate::agent_run_submit_research::execute(client, claim, row, summary, claims).await
         }
         ToolIntake::ProposeEdit(edit) => {
-            return crate::agent_run_propose_edit::execute(client, claim, row, edit).await;
+            crate::agent_run_propose_edit::execute(client, claim, row, edit).await
         }
         ToolIntake::ProposeReplacement(proposed) => {
-            return crate::agent_run_propose_replacement::execute(client, claim, row, proposed)
-                .await;
+            crate::agent_run_propose_replacement::execute(client, claim, row, proposed).await
         }
         ToolIntake::ReadToolResult { call_id } => {
-            return crate::agent_run_read_tool_result::execute(client, claim, row, call_id).await;
+            crate::agent_run_read_tool_result::execute(client, claim, row, call_id).await
         }
         ToolIntake::LoadSkill { skill, .. } => {
-            return crate::agent_run_load_skill::execute(client, claim, row, skill).await;
+            crate::agent_run_load_skill::execute(client, claim, row, skill).await
         }
         ToolIntake::ReadSkillResource { skill, path } => {
-            return crate::agent_run_read_skill_resource::execute(client, claim, row, skill, path)
-                .await;
+            crate::agent_run_read_skill_resource::execute(client, claim, row, skill, path).await
         }
         ToolIntake::ReadChapter {
             chapter,
@@ -51,81 +48,101 @@ pub(crate) async fn execute(
                 first: *first_block,
                 last: *last_block,
             };
-            return crate::agent_run_read_chapter::execute(client, claim, row, *chapter, range)
-                .await;
+            crate::agent_run_read_chapter::execute(client, claim, row, *chapter, range).await
         }
         ToolIntake::SearchManuscript {
             query,
             after_block_id,
         } => {
             let after = after_block_id.as_deref();
-            return crate::agent_run_search_manuscript::execute(client, claim, row, query, after)
-                .await;
+            crate::agent_run_search_manuscript::execute(client, claim, row, query, after).await
         }
         ToolIntake::HybridSearchManuscript { .. } => {
-            return crate::agent_run_hybrid_search::execute(client, claim, row).await;
+            crate::agent_run_hybrid_search::execute(client, claim, row).await
         }
         ToolIntake::WriteMemory(write) => {
-            return crate::agent_run_write_memory::execute(client, claim, row, write).await;
+            crate::agent_run_write_memory::execute(client, claim, row, write).await
         }
         ToolIntake::ReadMemoryEntry { entry } => {
-            return crate::agent_run_read_memory_entry::execute(client, claim, row, *entry).await;
+            crate::agent_run_read_memory_entry::execute(client, claim, row, *entry).await
         }
         ToolIntake::SearchMemory { query } => {
-            return crate::agent_run_search_memory::execute(client, claim, row, query).await;
+            crate::agent_run_search_memory::execute(client, claim, row, query).await
         }
         ToolIntake::RecordMemoryObservations(observations) => {
-            return crate::agent_run_record_observations::execute(client, claim, row, observations)
-                .await;
+            crate::agent_run_record_observations::execute(client, claim, row, observations).await
         }
         ToolIntake::ApplyMemoryOperations(operations) => {
-            return crate::memory_consolidation::execute(client, claim, row, operations).await;
+            crate::memory_consolidation::execute(client, claim, row, operations).await
         }
         ToolIntake::RecordCharacterIntent { intent, questions } => {
-            return crate::intent_pass::execute(client, claim, row, intent, questions).await;
+            crate::intent_pass::execute(client, claim, row, intent, questions).await
         }
         // A call that breaks a rule of a plan is refused, and the newest settled call is the plan
         // of the Run (ADR 0103).
         ToolIntake::UpdatePlan { steps } => {
             let (state, refusal, result) = storyos_core::settle_plan_call(steps);
-            return resolve(
+            resolve(
                 client,
                 claim,
                 row,
                 Resolution::host(state, refusal, Some(&result)),
             )
-            .await;
+            .await
         }
         // `next_tool_call` resolves a `start_subrun` call with its Subrun (ADR 0103).
-        ToolIntake::StartSubrun { .. } => {
-            return Err(damaged("The Host ToolCall is damaged"));
-        }
-        ToolIntake::WebSearch { .. } | ToolIntake::WebFetch { .. } | ToolIntake::Finish { .. } => {}
+        ToolIntake::StartSubrun { .. }
+        | ToolIntake::WebSearch { .. }
+        | ToolIntake::WebFetch { .. } => Err(damaged("The Host ToolCall is damaged")),
+        ToolIntake::Finish { answer, .. } => finish(client, claim, row, answer.as_deref()).await,
     }
-    let refused_beside: bool = client
+}
+
+/// Settles the `finish` call `row` with the facts of its response and of its Run. The first call of
+/// a response keeps its text (ADR 0174).
+async fn finish(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    row: &ToolCallRow,
+    answer: Option<&str>,
+) -> Result<(), CompleteAgentRunError> {
+    let facts = client
         .query_one(
-            "SELECT EXISTS (SELECT 1 FROM storyos.tool_calls AS call
-                              JOIN storyos.tool_calls AS sibling
-                                ON (sibling.owner_user_id, sibling.project_id, sibling.run_id,
-                                    sibling.decision_id) =
-                                   (call.owner_user_id, call.project_id, call.run_id,
-                                    call.decision_id)
-                             WHERE call.owner_user_id = $1::text::uuid
-                               AND call.project_id = $2::text::uuid
-                               AND call.tool_call_id = $3::text::uuid
-                               AND sibling.state = 'refused')",
+            "SELECT bool_or(other.decision_id = call.decision_id AND other.state = 'refused'),
+                    bool_or(other.decision_id = call.decision_id AND other.work_note IS NOT NULL),
+                    bool_or(other.state = 'settled' AND other.function_name = ANY($4))
+               FROM storyos.tool_calls AS call
+               JOIN storyos.tool_calls AS other
+                 ON (other.owner_user_id, other.project_id, other.run_id) =
+                    (call.owner_user_id, call.project_id, call.run_id)
+              WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
+                AND call.tool_call_id = $3::text::uuid",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &row.tool_call_id,
+                &AUTHOR_RESULT_OPERATIONS
+                    .map(ToolOperation::function_name)
+                    .as_slice(),
             ],
         )
         .await
-        .map_err(crate::agent_run_work::complete_unavailable)?
-        .get(0);
-    let result = storyos_core::execute_host_tool(&intake, refused_beside)
-        .ok_or_else(|| damaged("The Host ToolCall is damaged"))?;
-    resolve(client, claim, row, Resolution::settled(&result)).await
+        .map_err(crate::agent_run_work::complete_unavailable)?;
+    let (state, refusal, result) = storyos_core::settle_finish_call(
+        answer,
+        FinishFacts {
+            refused_beside: facts.get(/*idx*/ 0),
+            text_beside: facts.get(/*idx*/ 1),
+            author_result: facts.get(/*idx*/ 2),
+        },
+    );
+    resolve(
+        client,
+        claim,
+        row,
+        Resolution::host(state, refusal, Some(&result)),
+    )
+    .await
 }
 
 #[cfg(test)]

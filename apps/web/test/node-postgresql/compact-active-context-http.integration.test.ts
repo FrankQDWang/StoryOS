@@ -114,8 +114,8 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.deepEqual(installedCompaction.loss_facts, ["semantic_preservation_unknown"]);
     // The admission names the mapping of the tool loop Registration (ADR 0091).
     assert.equal(installedCompaction.admission.adapter_mapping, "storyos.host-fake.mapping.v2");
-    // The prior response is the response with the `finish` call of the earlier Run (ADR 0111).
-    assert.deepEqual(installedCompaction.preserved_item_ids, ["fc_finish"]);
+    // The prior response has the answer and the `finish` call of the earlier Run (ADR 0174).
+    assert.deepEqual(installedCompaction.preserved_item_ids, ["msg_answer", "fc_finish"]);
     if (installedCompaction.installed.kind !== "present") throw new Error("expected install");
     // The Run has one RunStep, and the later request is its attempt (ADR 0111).
     const later = await inspectFirstRunStep(started.baseUrl, prepared, happy.run.effect.run_id);

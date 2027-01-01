@@ -247,6 +247,7 @@ pub(super) fn shown(
     );
     let answer = crate::agent_run_results::answer(status, &decision);
     let mut call_results = reads.call_results;
+    let mut work_notes = reads.work_notes;
     if let Some(row) = reads.counted_answer.as_ref() {
         let position = storyos_core::RunCallPosition {
             decision_position: row.get(/*idx*/ 3),
@@ -258,6 +259,12 @@ pub(super) fn shown(
             position,
             row.get(/*idx*/ 5),
         )?);
+        // The text of the response that ended the Run is its answer (ADR 0174).
+        if row.get(/*idx*/ 6) {
+            let step = u64::try_from(position.decision_position)
+                .map_err(crate::create_agent_run::agent_run_parse_error)?;
+            work_notes.retain(|note| note.place.decision_position != step);
+        }
     }
     crate::agent_run_propose_edit::public_decision(
         reads.last_proposed_edit.as_ref(),
@@ -269,7 +276,7 @@ pub(super) fn shown(
         answer,
         call_results,
         skill_uses: reads.skill_uses,
-        work_notes: reads.work_notes,
+        work_notes,
         tool_uses: reads.tool_uses,
         unknown_calls: reads.unknown_calls,
         plan: reads.plan,

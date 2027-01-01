@@ -135,7 +135,7 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
-    /// The Work Note of the response, at its first call (ADR 0172).
+    /// The text of the response, at its first call: a Work Note (ADR 0172), or the final answer.
     pub(crate) work_note: Option<String>,
     /// The search results of a settled `web_search` call, from its Source Snapshots.
     pub(crate) web_sources: Vec<storyos_core::WebSource>,

@@ -20,8 +20,8 @@ const MESSAGE = "Revise this passage: keep the voice. SCRIPT:stream_preview";
 
 /**
  * ADR 0109: the Worker holds a Run after it committed the partial items of its first request. The panel
- * shows the Work Note and the answer text that the model writes and the change text in its live line, and the stored text of the Chapter
- * does not change. After the release, the panel shows the results of the Run as before, and no Run Preview. The
+ * shows the text that the model writes as the Work Note and the change text in its live line, and the stored text of the
+ * Chapter does not change. After the release, the Run ends, and the text is the answer (ADR 0174). The
  * component tests prove the read interval and the texts between requests.
  */
 export async function verifyProductionRunPreviewJourney(context: BrowserContext): Promise<void> {
@@ -64,12 +64,10 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
       await worker.catch(() => undefined);
     });
     const current = page.locator("[data-assistant-current-run]");
-    // The message beside the calls is the started Work Note (ADR 0172). The answer
-    // text of the preview is only the started answer of the `finish` call, the first half of the advice of the fake
-    // (ADR 0111).
-    await expect(current.locator("[data-work-note]")).toHaveText(["I revise the passage and"]);
-    await expect(current.locator(".assistant-run-preview-answer > *"))
-      .toHaveText(["This passage is inspectable Host-fake"]);
+    // The text beside the calls is the started Work Note, also when it becomes the answer: the first half of the advice
+    // of the fake.
+    await expect(current.locator("[data-work-note]")).toHaveText(["This passage is inspectable Host-fake"]);
+    await expect(current.locator(".assistant-run-preview-answer")).toHaveCount(0);
     await expect(current.locator("[data-run-preview-notice]")).toHaveText("正在写修改建议…");
     await expect(current.locator("[data-run-preview-changes]")).toBeHidden();
     await current.locator("[data-run-preview-notice]").click();
@@ -91,11 +89,11 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await expect(current.locator("[data-assistant-result]")).toHaveText(results);
     await expect(current.locator(".assistant-run-preview-answer, [data-run-preview-changes]")).toHaveCount(0);
     await expect(current.locator("[data-assistant-run-status]")).toHaveCount(0);
-    // The change is a step of the work that stays above the results (issue 2547), with its Work Note before it.
+    // The change is a step of the work that stays above the results (issue 2547). The answer is no Work Note.
     await expect(current.locator("[data-assistant-steps]")).toHaveText(/^用时 .+ · 做了 1 步$/u);
     await current.locator("[data-assistant-steps]").click();
     await expect(current.locator("[data-assistant-tool-uses] > li"))
-      .toHaveText(["I revise the passage and keep the narrator voice.", "写了修改建议"]);
+      .toHaveText(["写了修改建议"]);
     assert.deepEqual(held, before);
     assert.deepEqual(errors, []);
 

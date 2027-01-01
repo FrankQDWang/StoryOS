@@ -8,7 +8,7 @@ use storyos_core::{
     validate_tool_call_batch,
 };
 
-use crate::shared_tests::agent_run_finish_rule::finish_item;
+use crate::shared_tests::agent_run_finish_rule::answer_items;
 use crate::shared_tests::agent_run_retrieval::{AfterExchange, adapter, destination, research_run};
 use crate::shared_tests::agent_run_tool_call::{
     quarantine_statement, reactivate_research_revision, text_and_call_stream,
@@ -552,8 +552,8 @@ async fn a_null_character_in_the_call_identifier_rejects_the_batch_and_keeps_the
 }
 
 /// Runs one real Create whose response requests a valid `web_search` call, and quarantines the
-/// pinned research revision between the exchange and the record. Returns the decision facts without the
-/// Attempt identity, the ToolCall rows, and whether a pending ToolCall exists.
+/// pinned research revision between the exchange and the record. Returns the decision facts without
+/// the Attempt identity, the ToolCall rows, and whether a pending ToolCall exists.
 async fn revoked_create(
     store: &crate::PostgresProjectReader,
     admin: &Client,
@@ -758,7 +758,7 @@ impl storyos_application::ModelProviderAdapter for DuplicateSuccessorDelivery<'_
             }
             DuplicatePlan::Finish => {
                 return Observation::Terminal(storyos_application::ModelResponse {
-                    items: vec![finish_item("call_finish")],
+                    items: answer_items("call_finish", "The answer."),
                     ..Self::function_response()
                 });
             }

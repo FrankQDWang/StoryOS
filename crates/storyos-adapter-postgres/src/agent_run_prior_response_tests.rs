@@ -536,7 +536,7 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
                 [
                     false,
                     "Your last response had no function call and no answer: call a Tool, or \
-                     give the complete final answer as text or in the argument answer of finish.",
+                     write the complete final answer as text and call finish in the same response.",
                     false
                 ]
             ]),
@@ -812,7 +812,7 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
     };
     let moved = json!([
         ["decision", ["msg_01"], ["fc_stream"]],
-        ["decision", ["fc_finish"], []]
+        ["decision", ["msg_01", "fc_finish"], []]
     ]);
     let cases = [
         (
@@ -860,7 +860,7 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
             json!([
                 ["decision", ["msg_01"], []],
                 ["successor", ["msg_01"], ["fc_stream"]],
-                ["decision", ["fc_finish"], []]
+                ["decision", ["msg_01", "fc_finish"], []]
             ]),
         ),
     ];

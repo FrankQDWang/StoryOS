@@ -8,7 +8,7 @@ use crate::{
     PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
     READ_SKILL_RESOURCE_TOOL_SPEC, READ_TOOL_RESULT_TOOL_SPEC,
     RECORD_MEMORY_OBSERVATIONS_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC,
-    SUBMIT_RESEARCH_TOOL_SPEC, ToolIntake, ToolOperation, ToolRegistrationKind, ToolResultText,
+    SUBMIT_RESEARCH_TOOL_SPEC, ToolCallState, ToolOperation, ToolRegistrationKind, ToolResultText,
     ToolSpec, WRITE_MEMORY_TOOL_SPEC,
 };
 
@@ -34,7 +34,7 @@ pub struct HostToolRegistration {
 /// `ExposureFacts::has_host_tool` decides which of them a RunStep declares.
 pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
     id: "host_tools",
-    revision: "018f0000-0000-7001-8000-0000000e0110",
+    revision: "018f0000-0000-7001-8000-0000000e0111",
     kind: ToolRegistrationKind::Host,
     adapter_revision: "storyos.host-tool.v1",
     tools: &[
@@ -107,54 +107,61 @@ pub fn host_tool(registration_revision: &str, spec_revision: &str) -> Option<&'s
         .find(|spec| spec.revision == spec_revision)
 }
 
-/// The result of a `finish` call beside a refused call of the same response (ADR 0091,
+/// The result of a `finish` call of a Subrun beside a refused call of the same response (ADR 0091,
 /// ADR 0111).
 pub const FINISH_DOES_NOT_COUNT_RESULT: &str = "Another call of this response was refused, so this \
 finish call does not count, the author did not get its answer, and the work continues. Correct the \
 refused call, and then call finish again with the complete final answer.";
 
-/// Executes one validated `finish` call. Its result is empty when no other call of its response
-/// was refused, and otherwise it says that the work continues. The store executes each other
-/// Host Tool.
-pub fn execute_host_tool(intake: &ToolIntake, refused_beside: bool) -> Option<ToolResultText> {
-    match intake {
-        ToolIntake::Finish { .. } => Some(host_tool_result(if refused_beside {
-            FINISH_DOES_NOT_COUNT_RESULT
-        } else {
-            ""
-        })),
-        // The store executes `propose_edit`, because it opens a Proposal, `submit_research`,
-        // because it records a Research Artifact, `read_tool_result`, because it reads a stored
-        // ToolCall, and `load_skill` and `read_skill_resource`, because they read a SkillPackage
-        // Snapshot, `read_chapter`, `search_manuscript`, and `hybrid_search_manuscript`, because
-        // they read the manuscript,
-        // `write_memory`, because it writes a Memory Entry, `read_memory_entry`, because it
-        // reads a Memory Entry and records the read, `search_memory`, because it reads the
-        // Memory Entries, `record_memory_observations`, because it writes the observations, and
-        // `apply_memory_operations`, because it writes the Memory Entries, and
-        // `record_character_intent`, because the store keeps its result with the character entry,
-        // `update_plan`, because the store settles a call that breaks a rule as refused, and
-        // `start_subrun`, because the store records the Subrun and the Gateway runs it, and
-        // `propose_replacement`, because it reads the manuscript and keeps a record.
-        ToolIntake::WebSearch { .. }
-        | ToolIntake::WebFetch { .. }
-        | ToolIntake::ProposeEdit(_)
-        | ToolIntake::ProposeReplacement(_)
-        | ToolIntake::SubmitResearch { .. }
-        | ToolIntake::ReadToolResult { .. }
-        | ToolIntake::LoadSkill { .. }
-        | ToolIntake::ReadSkillResource { .. }
-        | ToolIntake::ReadChapter { .. }
-        | ToolIntake::SearchManuscript { .. }
-        | ToolIntake::HybridSearchManuscript { .. }
-        | ToolIntake::WriteMemory(_)
-        | ToolIntake::ReadMemoryEntry { .. }
-        | ToolIntake::SearchMemory { .. }
-        | ToolIntake::RecordMemoryObservations(_)
-        | ToolIntake::ApplyMemoryOperations(_)
-        | ToolIntake::RecordCharacterIntent { .. }
-        | ToolIntake::UpdatePlan { .. }
-        | ToolIntake::StartSubrun { .. } => None,
+/// The same result for a Run of the author (ADR 0174).
+pub const AUTHOR_FINISH_DOES_NOT_COUNT_RESULT: &str = "Another call of this response was refused, \
+so this finish call does not count, the author did not get an answer, and the work continues. \
+Correct the refused call. Then write the complete final answer as text, and call finish in the \
+same response.";
+
+/// The result of a refused `finish` call of a Run of the author with no text beside it and no
+/// result of the Run for the author (ADR 0174).
+pub const FINISH_WITH_NO_TEXT_RESULT: &str = "This finish call does not count, because your response \
+had no text, so the author did not get an answer. Write the complete final answer as text, and call \
+finish in the same response.";
+
+/// What the Host knows when it settles a valid `finish` call, which is the last call of its
+/// response.
+#[derive(Clone, Copy, Debug)]
+pub struct FinishFacts {
+    /// Another call of the response was refused.
+    pub refused_beside: bool,
+    /// The response has a text that is not blank.
+    pub text_beside: bool,
+    /// StoryOS accepted a call of the Run of one of `AUTHOR_RESULT_OPERATIONS`.
+    pub author_result: bool,
+}
+
+/// The operations whose result the author sees after an accepted call, so that the Run can end with
+/// no answer text (ADR 0174).
+pub const AUTHOR_RESULT_OPERATIONS: [ToolOperation; 3] = [
+    ToolOperation::ProposeEdit,
+    ToolOperation::ProposeReplacement,
+    ToolOperation::SubmitResearch,
+];
+
+/// The resolution of one valid `finish` call: its state, its refusal label, and its result, which is
+/// empty when the call counts. `answer` is the argument of a Subrun. A Run of the author has none,
+/// because the text beside the call is its answer (ADR 0174).
+pub fn settle_finish_call(
+    answer: Option<&str>,
+    facts: FinishFacts,
+) -> (ToolCallState, Option<&'static str>, ToolResultText) {
+    let settled = |text| (ToolCallState::Settled, None, host_tool_result(text));
+    match answer {
+        Some(_) if facts.refused_beside => settled(FINISH_DOES_NOT_COUNT_RESULT),
+        None if facts.refused_beside => settled(AUTHOR_FINISH_DOES_NOT_COUNT_RESULT),
+        None if !facts.text_beside && !facts.author_result => (
+            ToolCallState::Refused,
+            Some("finish_with_no_text"),
+            host_tool_result(FINISH_WITH_NO_TEXT_RESULT),
+        ),
+        Some(_) | None => settled(""),
     }
 }
 

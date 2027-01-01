@@ -272,9 +272,6 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding(),
     } });
     await drainLeftoverWork();
-    const empty = await start("SCRIPT:empty_final_answer");
-    await settleRun(baseUrl, story, empty);
-    check(empty, "author", "completed", "empty_answer", "available");
     const noResult = await start('SCRIPT:refuse start_subrun {"title":"Read","brief":"SCRIPT:empty_final_answer"}');
     const noAnswer = timelineSubruns(await settleRun(baseUrl, story, noResult))[0];
     assert.ok(noAnswer);
@@ -375,7 +372,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     // Read one item through the command. The other fields of the same source must stay out.
     const model = traced.attempts.at(-1).attempt_id;
     const selected = JSON.parse(await queryStoryOSPostgres(`
-      SELECT jsonb_build_array(payload #>> '{wire,serialized_payload}', payload #>> '{items,0,summary}',
+      SELECT jsonb_build_array(payload #>> '{wire,serialized_payload}', payload #>> '{items,1,summary}',
           call.arguments::text, call.result_text)
         FROM storyos.model_attempts CROSS JOIN storyos.tool_calls AS call
        WHERE model_attempts.model_attempt_id = '${model}' AND call.tool_call_id = '${correction.tool_call_id}'`));
@@ -395,8 +392,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     item(steered.runId, "initial", steered.runId, initial);
     item(steered.runId, "steering", steeringId, "Private additional input.");
     item(steered.runId, "request", model, selected[0]);
-    item(steered.runId, "output", model, selected[1], "0");
-    const absent = read("item", steered.runId, "output", model, "0");
+    item(steered.runId, "output", model, selected[1], "1");
+    const absent = read("item", steered.runId, "output", model, "1");
     assert.deepEqual([absent.content, absent.evidence], [null, "unavailable"]);
     item(proposed, "arguments", correction.tool_call_id, selected[2]);
     item(proposed, "result", correction.tool_call_id, selected[3]);

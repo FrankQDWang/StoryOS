@@ -14,7 +14,7 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_finish_rule::{
-    FINISH_ANSWER, finish_item, propose_edit_item, text_item,
+    answer_items, finish_item, propose_edit_item, text_item,
 };
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
 use crate::shared_tests::agent_run_retrieval::{
@@ -518,7 +518,7 @@ impl ModelProviderAdapter for StoredProseChange<'_> {
             DestinationRequest::Create(_) if self.declared.lock().unwrap().is_empty() => None,
             DestinationRequest::Create(create) => Some(match create.tool_choice {
                 storyos_core::ToolChoice::None => vec![text_item("Shorter.")],
-                _ => vec![finish_item("call_finish_2")],
+                _ => answer_items("call_finish_2", "The answer."),
             }),
             DestinationRequest::Retrieve(retrieve) => {
                 *self.declared.lock().unwrap() = retrieve
@@ -757,9 +757,9 @@ async fn a_later_request_reads_the_opened_proposal_and_only_its_own_texts() {
         [(
             Some((proposal_decision, true)),
             Some(RunPreviewInspect {
-                answer_text: Some(FINISH_ANSWER.to_owned()),
+                answer_text: None,
                 change_texts: None,
-                work_notes: None,
+                work_notes: Some(vec!["The answer.".to_owned()]),
             })
         )]
     );
@@ -804,7 +804,7 @@ impl ModelProviderAdapter for SuccessorProseChange {
                 "sha256:create",
                 Some(match create.tool_choice {
                     storyos_core::ToolChoice::None => vec![text_item("Shorter.")],
-                    _ => vec![finish_item("call_finish_2")],
+                    _ => answer_items("call_finish_2", "The answer."),
                 }),
             ),
             DestinationRequest::Retrieve(retrieve)

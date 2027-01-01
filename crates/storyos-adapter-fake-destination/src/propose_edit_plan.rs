@@ -134,7 +134,7 @@ pub(crate) fn calls(
         output.name == ToolOperation::Finish.function_name()
             && !output
                 .output
-                .contains(storyos_core::FINISH_DOES_NOT_COUNT_RESULT)
+                .contains(storyos_core::AUTHOR_FINISH_DOES_NOT_COUNT_RESULT)
     };
     let step_results = request
         .tool_outputs
@@ -176,6 +176,12 @@ pub(crate) fn calls(
     };
     let correct = |index| proposal(index, message);
     let undeclared = |index| proposal(index, "SCRIPT:undeclared_location");
+    let after_finish = |calls: Vec<NativeStreamItem>| {
+        let answer = crate::tool_loop_plan::answer(request);
+        let finish =
+            crate::tool_loop_plan::finish_items(request, &format!("_{results}_9"), &answer);
+        [finish, calls].concat()
+    };
     let script = message.rsplit_once("SCRIPT:").map(|(_, script)| script);
     Some(match (script, results) {
         (Some("propose_refused_once"), 0) => (vec![undeclared(0)], false),
@@ -185,20 +191,8 @@ pub(crate) fn calls(
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
         (Some("propose_alone"), 0) => (vec![correct(0)], false),
         (Some("propose_blank_before_finish"), 0) => (vec![correct(0)], false),
-        (Some("propose_finish_first"), 0) => {
-            let finish = call(
-                "finish",
-                format!("_{results}_9"),
-                crate::tool_loop_plan::finish_arguments(request),
-            );
-            (vec![finish, correct(0)], false)
-        }
+        (Some("propose_finish_first"), 0) => (after_finish(vec![correct(0)]), false),
         (Some("propose_research_finish_first"), 0) => {
-            let finish = call(
-                "finish",
-                format!("_{results}_9"),
-                crate::tool_loop_plan::finish_arguments(request),
-            );
             let research = serde_json::json!({
                 "summary": "The tides.",
                 "claims": [{"text": "Two high waters.", "citations": ["uncaptured"]}],
@@ -208,7 +202,7 @@ pub(crate) fn calls(
                 format!("_{results}_8"),
                 research.to_string(),
             );
-            (vec![finish, correct(0), research], false)
+            (after_finish(vec![correct(0), research]), false)
         }
         (Some("incomplete"), 0) => {
             let mut incomplete = correct(0);

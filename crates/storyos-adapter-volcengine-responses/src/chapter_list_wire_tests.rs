@@ -22,7 +22,7 @@ with the reason, and no other word of the sentence changes. Do not repair such a
 author sees it with your reason, and can ask you for a new sentence. Use propose_edit when the \
 author asks you to write sentences in another way. StoryOS shows the author a card with your \
 summary, and the manuscript changes only when the author decides. After StoryOS accepts the call, \
-call finish with an empty answer, because the summary is your answer. In the summary, say in one \
+call finish with no text, because the summary is your answer. In the summary, say in one \
 or two sentences which names you found and which places stay. When it matters, also say what does \
 not change with the manuscript: for example, the entry of the person in the character files keeps \
 its name until the author asks.

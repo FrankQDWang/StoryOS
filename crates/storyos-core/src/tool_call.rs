@@ -101,12 +101,17 @@ impl ToolIntake {
             ToolIntake::WebFetch { urls } => json!({ "urls": urls }),
             ToolIntake::Finish {
                 answer,
-                used_memory: None,
-            } => json!({ "answer": answer }),
-            ToolIntake::Finish {
-                answer,
-                used_memory: Some(rows),
-            } => json!({ "answer": answer, "used_memory": rows }),
+                used_memory,
+            } => {
+                let mut arguments = serde_json::Map::new();
+                if let Some(answer) = answer {
+                    arguments.insert("answer".to_owned(), json!(answer));
+                }
+                if let Some(rows) = used_memory {
+                    arguments.insert("used_memory".to_owned(), json!(rows));
+                }
+                Value::Object(arguments)
+            }
             ToolIntake::ProposeEdit(edit) => edit.arguments(),
             ToolIntake::ProposeReplacement(proposed) => proposed.arguments(),
             ToolIntake::SubmitResearch { summary, claims } => {

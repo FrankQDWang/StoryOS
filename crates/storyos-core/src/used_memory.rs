@@ -4,16 +4,15 @@
 
 use std::ops::Range;
 
-/// The strict JSON Schema of the arguments of the `finish` call of a Run of the author: the
-/// answer and the list `used_memory` (ADR 0131).
+pub(crate) const AUTHOR_FINISH_DESCRIPTION: &str = "Ends your work on the request. The author gets \
+the text of this response as the answer, so write the complete final answer as text before this call.";
+
+/// The strict JSON Schema of the arguments of the `finish` call of a Run of the author: the list
+/// `used_memory` (ADR 0131). The text beside the call is the answer (ADR 0174).
 pub(crate) fn author_finish_parameters() -> serde_json::Value {
     serde_json::json!({
         "type": "object",
         "properties": {
-            "answer": {
-                "type": "string",
-                "description": "The complete final answer, also a question that you must ask.",
-            },
             "used_memory": {
                 "type": "array",
                 "description": "Each Memory entry whose text you used for the answer or for the \
@@ -35,7 +34,7 @@ pub(crate) fn author_finish_parameters() -> serde_json::Value {
                 },
             },
         },
-        "required": ["answer", "used_memory"],
+        "required": ["used_memory"],
         "additionalProperties": false,
     })
 }

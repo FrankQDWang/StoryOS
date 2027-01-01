@@ -264,7 +264,7 @@ impl ModelProviderAdapter for FakeDestination {
             }),
             (None, Some(reference)) => FakePlan::UnknownCreate(reference),
             (None, None) => {
-                let mut planned = match create.purpose {
+                let planned = match create.purpose {
                     CreatePurpose::MemoryCapture(_) => capture_plan::plan(create),
                     CreatePurpose::MemoryConsolidation => consolidation_plan::plan(create),
                     CreatePurpose::IntentPass => intent_plan::plan(create),
@@ -274,7 +274,7 @@ impl ModelProviderAdapter for FakeDestination {
                     CreatePurpose::CompactionSummary => tool_loop_plan::plan(&run_create),
                     CreatePurpose::ToolQualification(_) => tool_loop_plan::plan(&run_create),
                 };
-                let preview = stream_preview_plan::apply(create, &mut planned);
+                let preview = stream_preview_plan::partial_items(create, &planned);
                 let reference = recovery_plan::mint_response_reference(
                     &projection.digest,
                     match create.successor_of {

@@ -64,9 +64,9 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
   try {
     const mcp = await fakeExaMcp(repositoryRoot);
     started.push(mcp.close);
-    // Each Run ends with a `finish` call whose argument `answer` is the final answer (ADR 0111), with the list of the
-    // used Memory Entries of a Run of the author (ADR 0131).
-    const finish = (callId: string, answer: string) => [callId, "finish", { answer, used_memory: [] }] as const;
+    // Each Run ends with its final answer as text and a `finish` call (ADR 0174), with the list of the used Memory Entries
+    // (ADR 0131).
+    const finish = (callId: string) => [callId, "finish", { used_memory: [] }] as const;
     const model = await fakeAgentPlan([
       callsReply("resp_s509_1", [["call_search", "web_search", { query: SEARCH_QUERY, result_count: null }]]),
       callsReply("resp_s509_2", [["call_fetch", "web_fetch", { urls: [PAGE_URL, MISSING_URL] }]]),
@@ -75,16 +75,16 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
         const [gap] = taggedIdentities(body, '<gap id="');
         return [["call_synthesis", "submit_research", { summary: "1890 年利物浦的潮汐。", claims: [
           { text: "王子码头上午十点四十二分涨潮。", citations: [page![0], search![0]] },
-          { text: "港口日志不可用。", citations: [gap] }] }], finish("call_finish_research", "我整理了涨潮时间的来源。")];
-      }),
+          { text: "港口日志不可用。", citations: [gap] }] }], finish("call_finish_research")];
+      }, "我整理了涨潮时间的来源。"),
       callsReply("resp_s509_4", () => [["call_edit", "propose_edit", { summary: "加入涨潮时间。",
         changes: [{ block_id: blockIds[0], candidate_text: PROSE, explanation: "研究给出了涨潮时间。" }] }],
-      finish("call_finish_story", "修改建议在正文中。")]),
+      finish("call_finish_story")], "修改建议在正文中。"),
       // An empty URL list fails the typed intake. The result tells the model the reason, and the model ends the Run.
       callsReply("resp_s509_5", [["call_invalid", "web_fetch", { urls: [] }]]),
-      callsReply("resp_s509_6", [finish("call_finish_invalid", INVALID_ANSWER)]),
+      callsReply("resp_s509_6", [finish("call_finish_invalid")], INVALID_ANSWER),
       callsReply("resp_s509_7", [["call_held", "web_search", { query: HELD_QUERY, result_count: null }]]),
-      callsReply("resp_s509_8", [finish("call_finish_plain", "这一段可以写得更安静。")]),
+      callsReply("resp_s509_8", [finish("call_finish_plain")], "这一段可以写得更安静。"),
     ]);
     started.push(model.close);
     const server = await startStoryOSServer({ repositoryRoot, sessions: { "session-a": USER_A },
@@ -230,7 +230,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     await page.reload();
     await expect(uncertainLines).toHaveText([uncertain]);
 
-    // A plain request also exposes the two research functions. The model calls only `finish` with its answer, and
+    // A plain request also exposes the two research functions. The model writes its answer and calls only `finish`, and
     // manual writing saves.
     const plainRun = await send(page, "这一段怎么写得更安静？");
     await pointAtFakes(setup.projectId, model.base, mcp.base);

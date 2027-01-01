@@ -8,7 +8,8 @@ use storyos_application::{
     RejectionNote, WithdrawProposalInput, WithdrawalNote, complete_agent_run,
 };
 use storyos_core::{
-    DeploymentDestination, FINISH_DOES_NOT_COUNT_RESULT, PROPOSAL_WAITS_RESULT, PROSE_CHANGE_TEXT,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, DeploymentDestination, PROPOSAL_WAITS_RESULT,
+    PROSE_CHANGE_TEXT,
 };
 
 use crate::PostgresProjectReader;
@@ -163,8 +164,9 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
     let undeclared = |position| json!([position, "refused", "unread_block", UNREAD_BLOCK]);
     let limit = |position: u64| {
         let text = "The Host refused this call because this Run already has 3 refused \
-                    calls of propose_edit or propose_replacement, so call finish and tell the \
-                    author in the final answer that you could not make the change.";
+                    calls of propose_edit or propose_replacement. Write the final answer as text \
+                    and call finish in the same response: tell the author that you could not make \
+                    the change.";
         json!([position, "refused", "refusal_limit", text])
     };
     let second = "one response can make only one call of propose_edit or propose_replacement";
@@ -608,7 +610,7 @@ async fn a_finish_call_settles_after_the_other_host_calls_of_its_response() {
             vec![
                 ("propose_edit", 1, PROPOSAL_WAITS_RESULT),
                 ("submit_research", 2, uncaptured.as_str()),
-                ("finish", 0, FINISH_DOES_NOT_COUNT_RESULT),
+                ("finish", 0, AUTHOR_FINISH_DOES_NOT_COUNT_RESULT),
             ],
         ),
     ];

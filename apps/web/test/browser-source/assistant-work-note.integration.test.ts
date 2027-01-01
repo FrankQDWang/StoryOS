@@ -4,8 +4,9 @@ import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { lastInput, sendMessage, sendSteering } from "./assistant-workspace.ts";
 import { frames } from "./frames.ts";
 
-// The text that the model writes beside its calls is the Work Note of the response (ADR 0172). Each test gives the
-// reads of the Run Watch in the order of the Server, and takes one sample in each animation frame.
+// The text that the model writes beside its calls is the Work Note of the response (ADR 0172), and the text of the response
+// that ends the Run is the answer (ADR 0174). Each test gives the reads of the Run Watch in the order of the Server, and takes
+// one sample in each animation frame.
 useArrivalWorkspace();
 
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
@@ -118,47 +119,61 @@ it("shows a text with no call at the place of the answer, and does not start it 
     .toEqual({ one: true, falls: false, whole: true, live: new Set([null]), unexpected: [] });
 });
 
-// Row 9: the model writes a text beside `finish`, and its answer starts with the same words. The line keeps its place from
-// the start of the call to the end of the Run, and the answer grows below it. After the end the group of the step has it.
-it("keeps the line of the text when finish starts, and the answer grows below it", async () => {
+const step = { kind: "tool_use", tool_call_id: id(0x10f04),
+  tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: id(0x10f03), title: "渡口" } };
+const EARLIER = { kind: "work_note", tool_call_id: id(0x10f04), text: "先读一遍。" };
+const stored = (text: string) => ({ kind: "work_note", tool_call_id: CALL, text });
+const ended = (text: string) => ({ status: "completed", decision: { ...advisory, text }, run_preview: undefined,
+  results: [{ kind: "answer", decision_id: DECISION, text }] });
+
+// Issue 2762, rows 1 and 2: the text beside `finish` is the newest Work Note until the Run ends. Then it goes in one frame
+// to the place of the answer. No frame has it at the two places or at none of them, and it does not start again.
+it("moves the text beside finish in one frame from the newest Work Note to the answer", async () => {
   const { workspace, give } = await sendMessage();
-  const answer = `${TEXT}${ANSWER}`;
-  const step = { kind: "tool_use", tool_call_id: id(0x10f04),
-    tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: id(0x10f03), title: "渡口" } };
-  const shownAnswer = () => answers()[0]?.textContent ?? "";
-  give({ timeline: [step], run_preview: { work_notes: [TEXT] } });
+  give({ timeline: [EARLIER, step] });
+  await expect.poll(() => notes().length).toBe(1);
+  const sampled = eachFrame();
+  give({ timeline: [EARLIER, step], run_preview: { work_notes: [ANSWER.slice(0, 20)] } });
+  await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
+  give({ timeline: [EARLIER, step], run_preview: { work_notes: [ANSWER] } });
+  await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(20);
+  give({ timeline: [EARLIER, step, stored(ANSWER)], run_preview: undefined });
+  await frames(3);
+  give({ timeline: [EARLIER, step], ...ended(ANSWER) });
+  await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await sampled.stop();
+  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.notes.length > 1));
+  const first = shown.findIndex((sample) => sample.answers.length > 0);
+  const places = shown.map((sample) => [...sample.notes.slice(1), ...sample.answers]);
+
+  expect({ earlier: new Set(shown.map((sample) => sample.notes[0])), one: places.every((texts) => texts.length === 1),
+    falls: falls(places.map(([text]) => text!.length)), note: first > 0,
+    answer: new Set(shown.slice(first).map((sample) => sample.answers[0])), unexpected: workspace.server.unexpected })
+    .toEqual({ earlier: new Set([EARLIER.text]), one: true, falls: false, note: true, answer: new Set([ANSWER]), unexpected: [] });
+});
+
+// Issue 2762, row 3: `finish` starts and then does not count. Its text stays one Work Note, and only the text of the
+// response that ends the Run goes to the place of the answer.
+it("keeps the text beside a finish call that does not count as a Work Note in each frame", async () => {
+  const { workspace, give } = await sendMessage();
+  const sampled = eachFrame();
+  give({ run_preview: { work_notes: [TEXT] } });
   await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
   const line = notes()[0]!;
-  const place = () => line.getBoundingClientRect().top - turn()!.getBoundingClientRect().top;
-  const top = place();
-  const samples: Array<{ top: number; notes: number; text: number; answer: number; below: boolean }> = [];
-  let sampling = true;
-  const next = () => {
-    if (!sampling) return;
-    const at = answers()[0]?.getBoundingClientRect().top ?? Infinity;
-    samples.push({ top: place(), notes: line.isConnected ? notes().length : 0, text: line.textContent!.length,
-      answer: shownAnswer().length, below: at >= line.getBoundingClientRect().bottom });
-    requestAnimationFrame(next);
-  };
-  requestAnimationFrame(next);
-  give({ run_preview: { work_notes: [TEXT], answer_text: answer } });
-  await expect.poll(() => shownAnswer().length, { interval: 1 }).toBeGreaterThan(10);
-  give({ timeline: [step, { kind: "work_note", tool_call_id: CALL, text: TEXT }], run_preview: { answer_text: answer } });
-  await expect.poll(shownAnswer, { timeout: 5000 }).toBe(answer);
+  give({ timeline: [stored(TEXT)], run_preview: undefined });
   await frames(3);
-  sampling = false;
-  const first = samples.find((sample) => sample.answer > 0)!.answer;
-  give({ status: "completed", decision: { ...advisory, text: answer }, run_preview: undefined,
-    results: [{ kind: "answer", decision_id: DECISION, text: answer }] });
+  give({ timeline: [stored(TEXT), step], run_preview: { work_notes: [ANSWER] } });
+  await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
+  const kept = notes()[0] === line;
+  give({ timeline: [stored(TEXT), step], ...ended(ANSWER) });
   await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await sampled.stop();
+  const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.notes.length > 0));
 
-  expect({ tops: new Set(samples.map((sample) => sample.top)), lines: new Set(samples.map((sample) => sample.notes)),
-    below: samples.every((sample) => sample.below), start: first <= 3,
-    falls: falls(samples.map((sample) => sample.text)) || falls(samples.map((sample) => sample.answer)),
-    end: { text: samples.at(-1)!.text, answer: shownAnswer(), group: notes().map((note) => note.closest("[hidden]") !== null) },
-    unexpected: workspace.server.unexpected })
-    .toEqual({ tops: new Set([top]), lines: new Set([1]), below: true, start: true, falls: false,
-      end: { text: TEXT.length, answer, group: [true] }, unexpected: [] });
+  expect({ kept, falls: falls(shown.map((sample) => sample.notes[0]?.length ?? 0)),
+    start: shown.every((sample) => TEXT.startsWith(sample.notes[0]!)),
+    answers: new Set(shown.flatMap((sample) => sample.answers)), unexpected: workspace.server.unexpected })
+    .toEqual({ kept: true, falls: false, start: true, answers: new Set([ANSWER]), unexpected: [] });
 });
 
 // Row 10: the Model Attempt fails while its text grows, and the text of the new attempt comes in one line.

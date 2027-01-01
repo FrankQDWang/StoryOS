@@ -299,7 +299,7 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
         stored("resp_49d", "in_progress"),
         sse(&streamed("resp_49ds", SPACE_TEXT)),
         stored("resp_49d", "in_progress"),
-        calls_stream_in("resp_49d1", &[], "incomplete"),
+        calls_stream_in("resp_49d1", None, &[], "incomplete"),
         finish_stream("resp_49f"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "49d", replies).await;
@@ -340,7 +340,7 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
 async fn after_a_cut_last_response_the_next_run_sends_the_full_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let cut = |reference| calls_stream_in(reference, &[], "incomplete");
+    let cut = |reference| calls_stream_in(reference, None, &[], "incomplete");
     let cases = [
         (
             "decision",
@@ -423,7 +423,7 @@ async fn a_bound_response_of_an_earlier_run_step_gives_the_next_run_no_prior_res
     let (store, admin) = stores().await;
     let replies = vec![
         sse(&streamed("resp_017", SPACE_TEXT)),
-        calls_stream_in("resp_0171", &[], "incomplete"),
+        calls_stream_in("resp_0171", None, &[], "incomplete"),
         finish_stream("resp_018"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "017", replies).await;
@@ -486,7 +486,7 @@ async fn a_successor_response_with_no_binding_gives_the_next_run_the_full_input(
             "cut",
             ["155", "156"],
             vec![],
-            calls_stream_in("resp_155s", &[], "incomplete"),
+            calls_stream_in("resp_155s", None, &[], "incomplete"),
         ),
         (
             "refusal",

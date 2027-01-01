@@ -15,7 +15,7 @@ use crate::shared_tests::agent_run_retrieval::{
 use crate::shared_tests::agent_run_tool_dispatch::{
     Hooked, exa_tools, mcp_replies, point_mcp, reply,
 };
-use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream, message};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
 use crate::shared_tests::command_sequence_support::stores;
@@ -25,6 +25,7 @@ use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
 use crate::shared_tests::research_artifact::{Reply, computed, tagged};
 use crate::shared_tests::research_source::{
     SEARCH_TEXT, StoredSources, calls_stream, calls_stream_in, stored_sources,
+    text_and_calls_stream,
 };
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
@@ -48,19 +49,18 @@ fn synthesis(reference: &str, status: &'static str, cite: Cite) -> Reply {
         .to_string();
         calls_stream_in(
             &reference,
+            Some(ADVISORY),
             &[
                 ("call_submit", "submit_research", &arguments),
-                ("call_finish", "finish", &finish_arguments()),
+                ("call_finish", "finish", FINISH_ARGUMENTS),
             ],
             status,
         )
     })
 }
 
-/// The arguments of a `finish` call with the final answer `ADVISORY` (ADR 0111).
-fn finish_arguments() -> String {
-    json!({ "answer": ADVISORY, "used_memory": [] }).to_string()
-}
+/// The arguments of a `finish` call with no used Memory Entry.
+const FINISH_ARGUMENTS: &str = r#"{"used_memory":[]}"#;
 
 /// Settles one research Run whose first response requests `call`. The fake MCP server answers
 /// with `text`, and `later` gives the next replies of the model destination, from the target
@@ -439,11 +439,12 @@ async fn use_in_the_story(prefix: &str, story: &str, successor: bool) -> Story {
             let (lost, retrieved, late) = (reference("_3"), reference("_3"), reference("_3"));
             let story = reference("_4");
             let proposed: Reply = Box::new(move |_| {
-                calls_stream(
+                text_and_calls_stream(
                     &story,
+                    ADVISORY,
                     &[
                         ("call_propose", "propose_edit", &change),
-                        ("call_finish", "finish", &finish_arguments()),
+                        ("call_finish", "finish", FINISH_ARGUMENTS),
                     ],
                 )
             });
@@ -668,7 +669,7 @@ async fn a_retrieved_synthesis_of_the_first_runstep_writes_no_artifact_and_keeps
                "call_id": format!("call_{name}"), "name": name, "arguments": arguments})
     };
     let body = json!({"id": "resp_c38", "status": "completed",
-        "output": [call("submit_research", &arguments), call("finish", &finish_arguments())],
+        "output": [message(ADVISORY), call("submit_research", &arguments), call("finish", FINISH_ARGUMENTS)],
         "usage": {"input_tokens": 40, "output_tokens": 12}})
     .to_string();
     let (base, _served) = destination(vec![

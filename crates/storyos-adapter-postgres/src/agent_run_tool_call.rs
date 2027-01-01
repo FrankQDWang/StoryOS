@@ -30,7 +30,7 @@ pub(crate) struct ToolCallOwner<'a> {
 
 /// Inserts one `pending` row for each validated call, and one `refused` row with its result and
 /// its `tool_call_settled` Activity Run Event for each refused call. The row of the first call has
-/// the Work Note of the response, also when the call is refused (ADR 0172). An existing row of the
+/// the text of the response, also when the call is refused (ADR 0172). An existing row of the
 /// same Attempt and call identifier stays as it is.
 pub(crate) async fn insert_tool_calls(
     client: &crate::statement_cache::Client,

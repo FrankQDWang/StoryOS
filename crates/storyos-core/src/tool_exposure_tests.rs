@@ -159,7 +159,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
         });
         exposure
     };
-    // The current mapping and the fake tool loop mapping declare `…0e0110`. Each declares
+    // The current mapping and the fake tool loop mapping declare `…0e0111`. Each declares
     // `load_skill` and `read_skill_resource` only for a Run whose pinned catalog has a Skill (ADR
     // 0089), `read_memory_entry` and `search_memory` only for a Run whose captured settings have
     // use (ADR 0094), and `hybrid_search_manuscript` only when the search by meaning is possible
@@ -199,7 +199,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             HOST_TOOL_REGISTRATION.revision,
             HOST_TOOL_REGISTRATION.tools.len(),
         ),
-        ("018f0000-0000-7001-8000-0000000e0110", 19)
+        ("018f0000-0000-7001-8000-0000000e0111", 19)
     );
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
@@ -226,7 +226,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                 "additionalProperties": false
             }),
             // The wire tests give the whole schema of the `finish` call of a Run of the author.
-            json!(["answer", "used_memory"]),
+            json!(["used_memory"]),
         )
     );
 }
@@ -435,9 +435,9 @@ fn only_an_ordinary_response_without_a_decision_and_with_a_complete_call_request
 }
 
 /// A capture exposes its three read-only Tools and its output Tool. A consolidation pass exposes
-/// only its output Tool. This is also true with a research binding, a Skill, and the search by meaning. The
-/// Memory Settings of a Conversation do not control a capture (ADR 0094). Only a
-/// Run of the author declares `update_plan` and `start_subrun` (ADR 0103).
+/// only its output Tool. This is also true with a research binding, a Skill, and the search by
+/// meaning. The Memory Settings of a Conversation do not control a capture (ADR 0094). Only a Run
+/// of the author declares `update_plan` and `start_subrun` (ADR 0103).
 #[test]
 fn a_background_run_gets_only_the_tools_of_its_kind() {
     let active = [bound(
@@ -572,10 +572,7 @@ fn a_run_of_the_author_and_a_subrun_declare_their_own_form_of_finish() {
             subrun
         ),
         (
-            vec![(
-                "storyos.tool.finish.v3",
-                serde_json::json!(["answer", "used_memory"])
-            )],
+            vec![("storyos.tool.finish.v4", serde_json::json!(["used_memory"]))],
             vec![(
                 "storyos.tool.finish.v2",
                 serde_json::json!({

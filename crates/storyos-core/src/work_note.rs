@@ -3,8 +3,9 @@
 
 use crate::{AgentRunKind, NativeStreamItem};
 
-/// The Work Note that the first stored call of the complete response `items` of a Run of `kind`
-/// keeps. A Subrun and a background Run have none, because no author reads their work while it runs.
+/// The text that the first stored call of the complete response `items` of a Run of `kind` keeps:
+/// the Work Note, or the final answer when a `finish` call of the response ends the Run (ADR 0174).
+/// A Subrun and a background Run have none, because no author reads their work while it runs.
 pub fn stored_work_note(kind: AgentRunKind, items: &[NativeStreamItem]) -> Option<String> {
     match kind {
         AgentRunKind::Author => work_note(items),

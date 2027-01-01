@@ -260,8 +260,9 @@ pub use host_fake_profile::{
     SECOND_PROSE_CHANGE_TEXT, requested_execution_capability,
 };
 pub use host_tool::{
-    FINISH_DOES_NOT_COUNT_RESULT, HOST_TOOL_REGISTRATION, HostToolRegistration, execute_host_tool,
-    host_tool, host_tool_result, host_tool_result_class,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, AUTHOR_RESULT_OPERATIONS, FINISH_DOES_NOT_COUNT_RESULT,
+    FINISH_WITH_NO_TEXT_RESULT, FinishFacts, HOST_TOOL_REGISTRATION, HostToolRegistration,
+    host_tool, host_tool_result, host_tool_result_class, settle_finish_call,
 };
 pub use hybrid_search_manuscript::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, HybridSearchRefusal, NO_SEARCH_BY_MEANING,
@@ -530,8 +531,9 @@ pub use tool_result_context::{
 pub use tool_result_stub::TOOL_RESULT_STUB_TOKEN_LIMIT;
 pub use tool_spec::{
     AUTHOR_FINISH_TOOL_SPEC, ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal,
-    PROPOSE_EDIT_TOOL_SPEC, ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope,
-    ToolIntake, ToolOperation, ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
+    PROPOSE_EDIT_TOOL_SPEC, STORED_AUTHOR_FINISH_TOOL_SPEC, ServerArguments,
+    TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope, ToolIntake, ToolOperation, ToolSpec,
+    WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
 };
 pub use tool_use::{
     ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, WebSource,

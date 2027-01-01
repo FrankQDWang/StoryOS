@@ -151,7 +151,7 @@ export function settledRun(run: Pick<ShownRun, "status" | "unknown_create_succes
 
 /**
  * A settled Run with no answer: one that stopped by itself with no Decision or with Tool calls as its last Decision, or
- * a completed Run with no result, for example a `finish` call with an empty answer (ADR 0111). A Run that opened a
+ * a completed Run with no result, for example one whose last RunStep gave no text (ADR 0111). A Run that opened a
  * suggestion or answered before it stopped keeps that result.
  */
 export function stoppedWithoutResult(run: ShownRun): boolean {

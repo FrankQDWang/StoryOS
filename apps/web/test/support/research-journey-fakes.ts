@@ -85,11 +85,14 @@ type ModelCall = readonly [string, string, unknown];
 
 /** One response that requests each call in order. A function makes the calls from the request bodies. */
 export function callsReply(id: string,
-  calls: readonly ModelCall[] | ((body: ReceivedBody, earlier: readonly ReceivedBody[]) => readonly ModelCall[])): ModelReply {
-  return (body, earlier) => completed(id, (typeof calls === "function" ? calls(body, earlier) : calls)
+  calls: readonly ModelCall[] | ((body: ReceivedBody, earlier: readonly ReceivedBody[]) => readonly ModelCall[]),
+  text?: string): ModelReply {
+  const message = text === undefined ? [] : [{ id: "msg_0", type: "message", role: "assistant", status: "completed",
+    content: [{ type: "output_text", text }] }];
+  return (body, earlier) => completed(id, [...message, ...(typeof calls === "function" ? calls(body, earlier) : calls)
     .map(([callId, name, args], index) => ({
       id: `fc_${index}`, type: "function_call", status: "completed", call_id: callId, name, arguments: JSON.stringify(args),
-    })));
+    }))]);
 }
 
 /** The `function_call_output` items of a request body. */

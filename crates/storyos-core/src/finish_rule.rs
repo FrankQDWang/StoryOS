@@ -1,9 +1,10 @@
-//! The finish rule (ADR 0091, ADR 0111): a Run of the author or a Subrun ends at the
-//! response with a `finish` call that counted, and the argument `answer` of that call is the final
-//! answer. It also ends at a complete response with a text that is not blank and with no function
-//! call, and that text is the final answer. Each request before the last RunStep has
-//! `tool_choice: "required"`, which the route does not enforce. The RunStep limit ends a Run at
-//! its last RunStep, whose request has `tool_choice: "none"`.
+//! The finish rule (ADR 0091, ADR 0111): a Run of the author or a Subrun ends at the response with
+//! a `finish` call that counted. The final answer of a Run of the author is the text of that
+//! response (ADR 0174), and of a Subrun the argument `answer` of the call. It also ends at a
+//! complete response with a text that is not blank and with no function call, and that text is the
+//! final answer. Each request before the last RunStep has `tool_choice: "required"`, which the
+//! route does not enforce. The RunStep limit ends a Run at its last RunStep, whose request has
+//! `tool_choice: "none"`.
 
 use crate::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -44,7 +45,7 @@ macro_rules! no_answer_facts {
 /// sentence: each of their requests sends the full input again.
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_answer_facts!(),
-    ": call a Tool, or give the complete final answer as text or in the argument answer of finish."
+    ": call a Tool, or write the complete final answer as text and call finish in the same response."
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that

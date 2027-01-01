@@ -10,7 +10,7 @@ use storyos_core::{AgentRunStatus, NativeStreamItem};
 
 use super::tests::{reads_between_the_store_and_the_settlement, texts};
 use crate::shared_tests::agent_run_compaction_summary::{SPACE_TEXT, streamed};
-use crate::shared_tests::agent_run_finish_rule::{answer_item, finish_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{finish_item, text_item};
 use crate::shared_tests::agent_run_retrieval::{
     adapter, complete_plan, destination, plan_run, research_run,
 };
@@ -33,45 +33,51 @@ fn stored_notes(run: &AgentRunRecord) -> Vec<String> {
 
 /// Issue 2752, rows 1 to 3 and 9: the text beside a call, also beside `finish`, is the started Work
 /// Note of the Run Preview. The read after the store of the call gives the same text in the Run
-/// Timeline, and not in the Run Preview. The answer of `finish` stays in the Run Preview until the
-/// Run settles, because its Decision is a `tool_request`, which shows no answer (issue 2524).
+/// Timeline, and not in the Run Preview. When the Run settles at the `finish` call, the same read
+/// has the text as its answer and no Work Note (ADR 0174).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_started_work_note_goes_to_the_run_timeline_with_its_stored_call() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let note = "先读第一章。";
-    let answer = "雾港在海湾最北端。";
+    let note = "雾港在海湾最北端。";
     let read_chapter = NativeStreamItem {
         name: Some("read_chapter".to_owned()),
         arguments: Some(r#"{"chapter":1,"first_block":null,"last_block":null}"#.to_owned()),
         ..finish_item("call_read")
     };
     let mut reads = Vec::new();
-    for (lead, call) in [
-        ("35b", read_chapter),
-        ("e8f", answer_item("call_finish", answer)),
-    ] {
+    for (lead, call) in [("35b", read_chapter), ("e8f", finish_item("call_finish"))] {
         let items = vec![text_item(note), call];
         let (of_run, settled) =
             reads_between_the_store_and_the_settlement(lead, false, items).await;
         reads.push((of_run.map(|run| (texts(&run), stored_notes(&run))), settled));
     }
-    let expected = |answer: Option<&str>| {
+    let expected = |ends: bool| {
         let note = || vec![note.to_owned()];
-        let read = |decision, started, stored| {
-            let answer = answer.map(str::to_owned);
-            let shown = (AgentRunStatus::Claimed, decision, None, answer, started);
+        let claimed = |decision, started, stored| {
+            let shown = (AgentRunStatus::Claimed, decision, None, None, started);
             (shown, stored)
         };
+        let answer = (
+            AgentRunStatus::Completed,
+            "advisory",
+            Some(note().remove(0)),
+            None,
+            None,
+        );
         let reads = [
-            read("absent", Some(note()), Vec::new()),
-            read("tool_request", None, note()),
-            read("tool_request", None, note()),
+            claimed("absent", Some(note()), Vec::new()),
+            claimed("tool_request", None, note()),
+            match ends {
+                true => (answer, Vec::new()),
+                // The next RunStep has no Decision yet.
+                false => claimed("absent", None, note()),
+            },
         ];
-        (reads, false)
+        (reads, ends)
     };
 
-    assert_eq!(reads, [expected(None), expected(Some(answer))]);
+    assert_eq!(reads, [expected(false), expected(true)]);
 }
 
 /// Issue 2752, row 4: the text beside a call stays a Work Note of the Run read when StoryOS refuses
@@ -106,7 +112,7 @@ async fn the_text_beside_a_refused_call_stays_a_work_note() {
         let state: String = (admin
             .query_one(
                 "SELECT state FROM storyos.tool_calls
-                  WHERE run_id = $1::text::uuid AND work_note IS NOT NULL",
+                  WHERE run_id = $1::text::uuid AND decision_position = 0",
                 &[&run_id],
             )
             .await)

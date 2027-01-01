@@ -85,10 +85,10 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
         settle(&store, &admin, &scope, &run_id, &author)
             .await
             .unwrap();
-        // The answer of each `finish` call, and its Agent Decision.
+        // The text beside each `finish` call, and its Agent Decision.
         let finished: Vec<(i64, String, String)> = admin
             .query(
-                "SELECT decision_position::bigint, arguments ->> 'answer', decision_id::text
+                "SELECT decision_position::bigint, work_note, decision_id::text
                    FROM storyos.tool_calls
                   WHERE run_id = $1::text::uuid AND function_name = 'finish'
                   ORDER BY decision_position",

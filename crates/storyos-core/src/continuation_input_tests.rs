@@ -266,8 +266,8 @@ fn the_host_sentence_follows_the_prior_response_of_a_request_of_a_run_of_the_aut
     assert_eq!(
         [crate::NO_FUNCTION_CALL_INPUT, crate::NO_FUNCTION_CALL_FACTS],
         [
-            "Your last response had no function call and no answer: call a Tool, or give the \
-             complete final answer as text or in the argument answer of finish.",
+            "Your last response had no function call and no answer: call a Tool, or write the \
+             complete final answer as text and call finish in the same response.",
             "Your last response had no function call and no answer.",
         ]
     );

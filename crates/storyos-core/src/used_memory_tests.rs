@@ -50,55 +50,55 @@ fn a_sentence_of_the_model_names_one_sentence_of_the_host() {
     );
 }
 
-/// The `finish` call of a Run of the author requires the list, and each row has the two fields
-/// and no other. An empty list is valid. The `finish` call of a Subrun has no list (ADR 0131).
+/// The `finish` call of a Run of the author requires the list, and each row has the two fields and
+/// no other. An empty list is valid (ADR 0131). It has no answer (ADR 0174). The `finish` call of a
+/// Subrun has only the answer, and a stored call from before ADR 0174 has the two.
 #[test]
 fn the_finish_call_of_a_run_of_the_author_requires_a_list_of_strict_rows() {
-    use crate::{AUTHOR_FINISH_TOOL_SPEC, FINISH_TOOL_SPEC, IntakeRefusal, ToolIntake};
+    use crate::{
+        AUTHOR_FINISH_TOOL_SPEC, FINISH_TOOL_SPEC, IntakeRefusal, STORED_AUTHOR_FINISH_TOOL_SPEC,
+        ToolIntake,
+    };
     use serde_json::json;
     let row = || crate::UsedMemoryRow {
         entry: 2,
         sentence: "铃声在第三章。".to_owned(),
     };
-    let author = |arguments| AUTHOR_FINISH_TOOL_SPEC.intake(&arguments);
+    let author = |used| AUTHOR_FINISH_TOOL_SPEC.intake(&json!({ "used_memory": used }));
+    let finish = |answer: Option<&str>, used_memory| {
+        Ok(ToolIntake::Finish {
+            answer: answer.map(str::to_owned),
+            used_memory,
+        })
+    };
+    let old =
+        json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "铃声在第三章。"}]});
 
     assert_eq!(
-        (
-            author(json!({"answer": "好。", "used_memory": []})),
-            author(
-                json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "铃声在第三章。"}]})
-            ),
-            author(json!({"answer": "好。"})),
-            author(json!({"answer": "好。", "used_memory": [{"entry": "2", "sentence": "x"}]})),
-            author(json!({"answer": "好。", "used_memory": [{"entry": 2}]})),
-            author(
-                json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "x", "page": 1}]})
-            ),
-            author(json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "x\u{0}"}]})),
-            author(json!({"answer": "好。", "used_memory": [[2, "铃声在第三章。"]]})),
+        [
+            author(json!([])),
+            author(json!([{"entry": 2, "sentence": "铃声在第三章。"}])),
             FINISH_TOOL_SPEC.intake(&json!({"answer": "好。"})),
-            FINISH_TOOL_SPEC.intake(&json!({"answer": "好。", "used_memory": []})),
-        ),
-        (
-            Ok(ToolIntake::Finish {
-                answer: "好。".to_owned(),
-                used_memory: Some(vec![])
-            }),
-            Ok(ToolIntake::Finish {
-                answer: "好。".to_owned(),
-                used_memory: Some(vec![row()])
-            }),
-            Err(IntakeRefusal::Malformed),
-            Err(IntakeRefusal::Malformed),
-            Err(IntakeRefusal::Malformed),
-            Err(IntakeRefusal::Malformed),
-            Err(IntakeRefusal::Malformed),
-            Err(IntakeRefusal::Malformed),
-            Ok(ToolIntake::Finish {
-                answer: "好。".to_owned(),
-                used_memory: None
-            }),
-            Err(IntakeRefusal::Malformed),
-        )
+            STORED_AUTHOR_FINISH_TOOL_SPEC.intake(&old),
+        ],
+        [
+            finish(None, Some(vec![])),
+            finish(None, Some(vec![row()])),
+            finish(Some("好。"), None),
+            finish(Some("好。"), Some(vec![row()])),
+        ]
+    );
+    assert_eq!(
+        [
+            AUTHOR_FINISH_TOOL_SPEC.intake(&json!({})),
+            AUTHOR_FINISH_TOOL_SPEC.intake(&old),
+            author(json!([{"entry": "2", "sentence": "x"}])),
+            author(json!([{"entry": 2}])),
+            author(json!([{"entry": 2, "sentence": "x", "page": 1}])),
+            author(json!([{"entry": 2, "sentence": "x\u{0}"}])),
+            author(json!([[2, "铃声在第三章。"]])),
+            FINISH_TOOL_SPEC.intake(&old),
+        ],
+        std::array::from_fn(|_| Err(IntakeRefusal::Malformed))
     );
 }

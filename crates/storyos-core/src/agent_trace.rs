@@ -97,10 +97,7 @@ impl AgentTraceTool {
 
     /// A Step Snapshot pins the earlier Host Registration. Show only a supported ToolSpec.
     pub fn recorded_host_operation(spec: &str, name: &str) -> Option<ToolOperation> {
-        let tool = crate::HOST_TOOL_REGISTRATION
-            .tools
-            .iter()
-            .find(|tool| tool.revision == spec)?;
+        let tool = crate::tool_spec(spec).filter(|tool| tool.envelope.is_none())?;
         (tool.operation.function_name() == name).then_some(tool.operation)
     }
 

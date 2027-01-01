@@ -573,11 +573,13 @@ test.each(["What would make this sharper?", "Which wording should I keep?",
     await settleOnce();
     const run = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: created.effect.run_id, fetchImpl });
     assert.notEqual(run.decision.kind, "prose_change");
-    // The answer is the argument of the `finish` call, the one item of the Run, with no used entry (ADR 0111, ADR 0131).
+    // The answer is the text before the `finish` call, which has no used entry (ADR 0131, ADR 0174).
     if (run.decision.kind === "advisory") assert.deepEqual(run.items, [{
+      item_id: "msg_answer", role: "assistant", state: "complete", phase: "complete", text: run.decision.text,
+      summary: "host_fake_native_text", call_id: null, arguments: null, refusal: null }, {
       item_id: "fc_finish", role: "tool", state: "complete", phase: "complete", text: null,
       summary: "host_fake_function_call", call_id: "call_finish",
-      arguments: JSON.stringify({ answer: run.decision.text, used_memory: [] }), refusal: null }]);
+      arguments: JSON.stringify({ used_memory: [] }), refusal: null }]);
     assert.deepEqual((await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl })).proposal, before.proposal);
     assert.deepEqual((await getChapter({ baseUrl: started.baseUrl, projectId, chapterId, fetchImpl })).chapter, chapter.chapter);
   } finally { await stopRealServer(started.server); }

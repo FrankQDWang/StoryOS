@@ -8,8 +8,9 @@ use storyos_application::{
     Observation, PreDispatchRefusal, PreparedRequest, ToolOutputOrigin, complete_agent_run,
 };
 use storyos_core::{
-    ADVISORY_TEXT, AgentRunStatus, CallValidationRefusal, DeploymentDestination,
-    FINISH_DOES_NOT_COUNT_RESULT, NativeStreamItem, StreamItemRole, StreamItemState, ToolChoice,
+    ADVISORY_TEXT, AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, AgentRunStatus, CallValidationRefusal,
+    DeploymentDestination, FINISH_WITH_NO_TEXT_RESULT, NativeStreamItem, StreamItemRole,
+    StreamItemState, ToolChoice,
 };
 
 use crate::shared_tests::agent_run_finish_rule::{calls, complete};
@@ -161,16 +162,18 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
             if counts {
                 ""
             } else {
-                FINISH_DOES_NOT_COUNT_RESULT
+                AUTHOR_FINISH_DOES_NOT_COUNT_RESULT
             }
         ])
     };
-    let finish_call = |answer: &str| {
-        call(
-            "finish",
-            &json!({ "answer": answer, "used_memory": [] }).to_string(),
-        )
-    };
+    let finish_call = || call("finish", r#"{"used_memory":[]}"#);
+    let empty = json!([
+        1,
+        "finish",
+        "refused",
+        "finish_with_no_text",
+        FINISH_WITH_NO_TEXT_RESULT
+    ]);
     // The refused call and the `finish` call of RunStep 1 come before RunStep 2.
     let before = [refused(0), finish(0, false)];
     let cases = [
@@ -188,28 +191,26 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
             [before.to_vec(), vec![finish(2, true)]].concat(),
             ADVISORY_TEXT,
         ),
-        // The `finish` call counts, and its argument is the final answer (ADR 0111).
+        // The `finish` call counts, and the text beside it is the final answer (ADR 0174).
         (
-            vec![finish_call(RECOVERED_ANSWER)],
+            vec![text(RECOVERED_ANSWER), finish_call()],
             [before.to_vec(), vec![finish(1, true)]].concat(),
             RECOVERED_ANSWER,
         ),
-        // A text beside the `finish` call is not the final answer.
+        // A `finish` call with no text does not count, and the Run continues.
         (
-            vec![text(ADVISORY_TEXT), finish_call(RECOVERED_ANSWER)],
-            [before.to_vec(), vec![finish(1, true)]].concat(),
-            RECOVERED_ANSWER,
-        ),
-        // An empty answer completes the Run with no result.
-        (
-            vec![finish_call("")],
-            [before.to_vec(), vec![finish(1, true)]].concat(),
-            "Absent",
+            vec![finish_call()],
+            [before.to_vec(), vec![empty, finish(2, true)]].concat(),
+            ADVISORY_TEXT,
         ),
         // A refused call is a result, the `finish` call beside it does not count, and the Run
         // continues.
         (
-            vec![call("look_up_notes", "{}"), finish_call(RECOVERED_ANSWER)],
+            vec![
+                text(RECOVERED_ANSWER),
+                call("look_up_notes", "{}"),
+                finish_call(),
+            ],
             [
                 before.to_vec(),
                 vec![refused(1), finish(1, false), finish(2, true)],
@@ -231,8 +232,6 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
         ("63e", "63f"),
         ("640", "641"),
         ("642", "643"),
-        ("644", "645"),
-        ("646", "647"),
     ];
     let paths = [
         ("SCRIPT:retrieve-complete", true),
@@ -404,10 +403,10 @@ async fn a_successor_finish_call_reopens_the_run_for_a_retained_steering_input()
     let adapter = SteerDuringSuccessor {
         lose: LoseOneCreate {
             retrieved: false,
-            recovered: vec![call(
-                "finish",
-                &json!({ "answer": RECOVERED_ANSWER, "used_memory": [] }).to_string(),
-            )],
+            recovered: vec![
+                text(RECOVERED_ANSWER),
+                call("finish", r#"{"used_memory":[]}"#),
+            ],
             creates: Mutex::new(Vec::new()),
         },
         store: &store,

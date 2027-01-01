@@ -22,7 +22,7 @@ use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
 use crate::shared_tests::grant_scope::current_grant;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
-use crate::shared_tests::research_source::calls_stream;
+use crate::shared_tests::research_source::text_and_calls_stream;
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 const MODEL_POST: &str = "POST /api/plan/v3/responses HTTP/1.1";
@@ -483,15 +483,12 @@ async fn a_prose_continuation_opens_a_proposal_with_its_tool_result_lineage() {
             let change = json!({"summary": "Added the tides.",
                 "changes": [{"block_id": block, "candidate_text": "Two high waters came each day.",
                              "explanation": "The search result gives the tides."}]});
-            vec![calls_stream(
+            vec![text_and_calls_stream(
                 "resp_e55_2",
+                "Done.",
                 &[
                     ("call_propose", "propose_edit", &change.to_string()),
-                    (
-                        "call_finish",
-                        "finish",
-                        r#"{"answer":"Done.","used_memory":[]}"#,
-                    ),
+                    ("call_finish", "finish", r#"{"used_memory":[]}"#),
                 ],
             )]
         },

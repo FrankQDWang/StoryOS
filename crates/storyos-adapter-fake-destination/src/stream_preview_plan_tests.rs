@@ -77,20 +77,19 @@ async fn batch_previews(request: DestinationRequest) -> Vec<Option<RunPreview>> 
     (batches.0.iter()).map(|batch| preview_of(batch)).collect()
 }
 
-fn preview(note: Option<&str>, answer_text: &str, change_text: &str) -> Option<RunPreview> {
+fn preview(note: &str, change_text: &str) -> Option<RunPreview> {
     Some(RunPreview {
-        answer_text: Some(answer_text.to_owned()),
+        answer_text: None,
         change_texts: Some(vec![change_text.to_owned()]),
-        work_notes: note.map(|note| vec![note.to_owned()]),
+        work_notes: Some(vec![note.to_owned()]),
     })
 }
 
-/// The script commits the partial message, the partial change, and the partial `answer` of the
-/// `finish` call first, then the complete items. With no script, the fake commits its complete
-/// items once. The preview shows the answer of `finish` as text (ADR 0111), and the message beside
-/// the calls as the Work Note (ADR 0172).
+/// The script commits the partial text and the partial change first, then the complete items. With
+/// no script, the fake commits its complete items once. The preview shows the text beside the calls
+/// as the Work Note (ADR 0172), also beside `finish` (ADR 0174).
 #[tokio::test]
-async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_complete_items() {
+async fn the_script_commits_a_partial_text_and_a_partial_change_before_the_complete_items() {
     let half: String = (ADVISORY_TEXT.chars())
         .take(ADVISORY_TEXT.chars().count() / 2)
         .collect();
@@ -106,18 +105,10 @@ async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_com
         previews,
         [
             vec![
-                preview(
-                    Some("I revise the passage and"),
-                    &half,
-                    "Guard the narrator v"
-                ),
-                preview(
-                    Some(super::STREAM_PREVIEW_NOTE),
-                    ADVISORY_TEXT,
-                    PROSE_CHANGE_TEXT
-                ),
+                preview(&half, "Guard the narrator v"),
+                preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT),
             ],
-            vec![preview(None, ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
+            vec![preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
         ]
     );
 }

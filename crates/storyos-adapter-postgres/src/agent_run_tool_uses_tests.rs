@@ -6,8 +6,8 @@ use storyos_application::{
     AgentRunReadSelection, ConversationSelection, ProjectScope, RunTimelineItem,
 };
 use storyos_core::{
-    AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,
-    SEARCH_MANUSCRIPT_TOOL_SPEC, ToolUse, ToolUseState,
+    AUTHOR_FINISH_TOOL_SPEC, AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC,
+    READ_CHAPTER_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, ToolUse, ToolUseState,
 };
 
 use crate::PostgresProjectReader;
@@ -294,6 +294,8 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
             vec![
                 (stored[0].0.clone(), head(&stored[0].1)),
                 (stored[1].0.clone(), head(&stored[1].1)),
+                // The `finish` call keeps the answer, and it has no result for the rules.
+                (Some(AUTHOR_FINISH_TOOL_SPEC.revision.to_owned()), None),
             ],
             vec![Some(true), Some(true)],
         )
@@ -442,10 +444,7 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
                 tool_call_id: first,
                 tool_use: chapter_read(1, &chapter_a, "Chapter A"),
             },
-            RunTimelineItem::WorkNote {
-                tool_call_id: change.clone(),
-                text: "先改第一段。".to_owned(),
-            },
+            // The response also has the `finish` call, so its text is the answer (ADR 0174).
             RunTimelineItem::ToolUse {
                 tool_call_id: change,
                 tool_use: ToolUse::ChangeProposal {

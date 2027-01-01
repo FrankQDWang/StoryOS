@@ -39,6 +39,48 @@ fn only_a_settled_finish_call_with_no_refused_call_beside_it_ends_the_run() {
     assert_eq!(RunStepLimit::Open.tool_choice(), ToolChoice::Required);
 }
 
+/// ADR 0174: a `finish` call of a Run of the author with no text beside it counts only when the Run
+/// has a result for the author. A refused call beside it comes first. The argument of a Subrun can
+/// be empty.
+#[test]
+fn a_finish_call_with_no_text_counts_only_with_a_result_for_the_author() {
+    let settle = |answer, [refused_beside, text_beside, author_result]: [bool; 3]| {
+        let facts = crate::FinishFacts {
+            refused_beside,
+            text_beside,
+            author_result,
+        };
+        let (state, refusal, result) = crate::settle_finish_call(answer, facts);
+        (state, refusal, result.text)
+    };
+    let settled = |text: &str| (ToolCallState::Settled, None, text.to_owned());
+
+    assert_eq!(
+        [
+            settle(None, [false, true, false]),
+            settle(None, [false, false, true]),
+            settle(None, [false, false, false]),
+            settle(None, [true, true, true]),
+            settle(None, [true, false, false]),
+            settle(Some(""), [false, false, false]),
+            settle(Some("The answer."), [true, false, false]),
+        ],
+        [
+            settled(""),
+            settled(""),
+            (
+                ToolCallState::Refused,
+                Some("finish_with_no_text"),
+                crate::FINISH_WITH_NO_TEXT_RESULT.to_owned()
+            ),
+            settled(crate::AUTHOR_FINISH_DOES_NOT_COUNT_RESULT),
+            settled(crate::AUTHOR_FINISH_DOES_NOT_COUNT_RESULT),
+            settled(""),
+            settled(crate::FINISH_DOES_NOT_COUNT_RESULT),
+        ]
+    );
+}
+
 /// ADR 0111: the first request of the next Run gives the `finish` call of the earlier Run its
 /// empty result, and each other call of that response a Host sentence.
 #[test]

@@ -53,7 +53,7 @@ fn blank_first_gives_the_blank_response_to_the_first_request_of_a_continued_run(
     let finish_output = ToolOutput {
         call_id: "call_finish".to_owned(),
         name: "finish".to_owned(),
-        arguments: r#"{"answer":"Done."}"#.to_owned(),
+        arguments: r#"{"used_memory":[]}"#.to_owned(),
         output: String::new(),
         origin: ToolOutputOrigin::PriorResponse,
     };
@@ -76,7 +76,7 @@ fn blank_first_gives_the_blank_response_to_the_first_request_of_a_continued_run(
         [
             vec![StreamItemRole::Assistant],
             vec![StreamItemRole::Assistant],
-            vec![StreamItemRole::Tool],
+            vec![StreamItemRole::Assistant, StreamItemRole::Tool],
         ]
     );
 }

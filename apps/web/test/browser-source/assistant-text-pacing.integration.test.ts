@@ -725,28 +725,6 @@ it("keeps the change texts that grow in each frame between two slow reads", asyn
     .toEqual({ frames: true, gone: false, shorter: false, end: 32 });
 });
 
-// Issue 2524, review of pull request 2529, row 1 (row F1): the answer of `finish` is in the Run Preview while the
-// Decision of its response is a `tool_request` and the Run is `claimed`, and its result comes at the settlement. One
-// copy shows at each frame, and the shown text does not start again.
-it("shows the answer of finish one time between the stored Decision and the settlement", async () => {
-  const { workspace, give } = await sendMessage();
-  give({ run_preview: { answer_text: TEXT.slice(0, 120) } });
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
-  const sampled = eachFrame(() => ({ copies: answers().length, length: answers()[0]?.textContent?.length ?? 0 }));
-  give({ status: "claimed", decision: { kind: "tool_request", decision_id: id(0x10b16), calls: [] },
-    run_preview: { answer_text: TEXT } });
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(140);
-  give(settled(TEXT));
-  await expect.poll(() => answers()[0]?.textContent).toBe(VISIBLE);
-  for (let frame = 0; frame < 3; frame++) await frameEnd();
-  sampled.stop();
-  const { samples } = sampled;
-
-  expect({ copies: Math.max(...samples.map((sample) => sample.copies)),
-    back: samples.some((sample, at) => at > 0 && sample.length < samples[at - 1]!.length),
-    unexpected: workspace.server.unexpected }).toEqual({ copies: 1, back: false, unexpected: [] });
-});
-
 // Issue 2524, review of pull request 2529, row 2 (row S1): a Steering Input comes after a text answer, and the next
 // request of the Run writes a new answer. The earlier answer shows until the new text comes, and then only the new text
 // shows, from its first character.

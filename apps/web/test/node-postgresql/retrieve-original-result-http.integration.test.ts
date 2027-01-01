@@ -251,9 +251,9 @@ test("a cancelled Run reconciles the late result as evidence only", async () => 
        WHERE project_id = '${prepared.projectId}'::uuid
          AND model_attempt_id = '${originalAttemptId}'::uuid;
     `), "SCRIPT:retrieve-complete none");
-    // The retrieved result of the first RunStep is its `finish` call (ADR 0091).
+    // The retrieved result of the first RunStep has its answer and its `finish` call (ADR 0174).
     assert.equal(await queryPostgres(`
-      SELECT payload->'items'->0->>'name'
+      SELECT payload->'items'->1->>'name'
         FROM storyos.model_attempts
        WHERE project_id = '${prepared.projectId}'::uuid
          AND run_id = '${created.effect.run_id}'::uuid

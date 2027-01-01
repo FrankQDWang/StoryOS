@@ -18,9 +18,9 @@ use storyos_application::{
     complete_agent_run_with_destinations,
 };
 use storyos_core::{
-    ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, CallValidationRefusal,
-    FINISH_DOES_NOT_COUNT_RESULT, HybridSearchRefusal, IntakeRefusal, NO_SEARCH_BY_MEANING,
-    PassageTerms,
+    ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, CallValidationRefusal, HybridSearchRefusal, IntakeRefusal,
+    NO_SEARCH_BY_MEANING, PassageTerms,
 };
 
 use crate::PostgresProjectReader;
@@ -402,7 +402,7 @@ async fn a_term_with_u0000_refuses_only_its_call_and_the_run_continues() {
                     "finish",
                     "settled",
                     null,
-                    FINISH_DOES_NOT_COUNT_RESULT,
+                    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT,
                     true
                 ],
                 finish()

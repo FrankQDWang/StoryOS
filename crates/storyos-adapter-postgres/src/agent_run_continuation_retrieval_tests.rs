@@ -21,7 +21,7 @@ use crate::shared_tests::agent_run_retrieval::{
 use crate::shared_tests::agent_run_tool_dispatch::{
     client, exa_tools, mcp_replies, point_mcp, reply,
 };
-use crate::shared_tests::agent_run_tool_exposure::ADVISORY;
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, message};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::CANCEL_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::issued;
@@ -29,7 +29,7 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
 use crate::shared_tests::research_artifact::{Reply, computed, tagged};
-use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream};
+use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream, text_and_calls_stream};
 
 const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
 
@@ -266,7 +266,7 @@ fn stored_synthesis(reference: &str, arguments: &str) -> String {
                "call_id": format!("call_{name}"), "name": name, "arguments": arguments})
     };
     let body = json!({"id": reference, "status": "completed",
-        "output": [call("submit_research", arguments), call("finish", &finish_arguments())],
+        "output": [message(ADVISORY), call("submit_research", arguments), call("finish", FINISH_ARGUMENTS)],
         "usage": {"input_tokens": 40, "output_tokens": 12}})
     .to_string();
     format!(
@@ -288,19 +288,18 @@ fn synthesis_arguments(summary: &str, sources: &[String]) -> String {
     .to_string()
 }
 
-/// The arguments of a `finish` call of a Run of the author whose answer is `ADVISORY` (ADR 0111,
-/// ADR 0131).
-fn finish_arguments() -> String {
-    json!({ "answer": ADVISORY, "used_memory": [] }).to_string()
-}
+/// The arguments of a `finish` call with no used Memory Entry.
+const FINISH_ARGUMENTS: &str = r#"{"used_memory":[]}"#;
 
-/// A stream of a `submit_research` call with `arguments` and a `finish` call.
+/// A stream of the answer `ADVISORY`, a `submit_research` call with `arguments`, and a `finish`
+/// call.
 fn synthesis_stream(reference: &str, arguments: &str) -> String {
-    calls_stream(
+    text_and_calls_stream(
         reference,
+        ADVISORY,
         &[
             ("call_submit_research", "submit_research", arguments),
-            ("call_finish", "finish", &finish_arguments()),
+            ("call_finish", "finish", FINISH_ARGUMENTS),
         ],
     )
 }

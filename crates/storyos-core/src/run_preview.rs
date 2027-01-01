@@ -35,11 +35,11 @@ impl RunPreview {
     ///
     /// The message text is the answer when no call can follow it: in the last RunStep, whose
     /// request permits none (ADR 0111), and with a stored Decision and no function call. Else it is
-    /// the Work Note until the Run Timeline gives it with its stored call, also beside `finish`,
-    /// whose started `answer` is the answer (ADR 0172). A Decision of the Run read that shows the
-    /// answer leaves the two out (issue 2524). The change texts are those of each `propose_edit`
-    /// call that is not resolved, in call order (ADR 0109), because the results give the Proposal
-    /// of a call that settled. `None` when no text is there.
+    /// the Work Note until the Run Timeline gives it with its stored call (ADR 0172), also beside
+    /// `finish`: only the end of the Run makes it the answer (ADR 0174). A Decision of the Run read
+    /// that shows the answer leaves the two out (issue 2524). The change texts are those of each
+    /// `propose_edit` call that is not resolved, in call order (ADR 0109), because the results give
+    /// the Proposal of a call that settled. `None` when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
         limit: RunStepLimit,
@@ -47,11 +47,6 @@ impl RunPreview {
         resolved_calls: &[String],
         decision: AttemptDecision,
     ) -> Option<Self> {
-        let calls = |operation: ToolOperation| {
-            (items.iter()).filter(move |item| {
-                is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
-            })
-        };
         let listed = |item: &NativeStreamItem, ids: &[String]| {
             (item.call_id.as_ref()).is_some_and(|id| ids.contains(id))
         };
@@ -63,9 +58,7 @@ impl RunPreview {
                 (Some(crate::finish_rule::message_text(items)), None)
             }
             (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Open, _) => (
-                (calls(ToolOperation::Finish).next())
-                    .and_then(|item| item.arguments.as_deref())
-                    .and_then(crate::propose_edit_preview::started_answer),
+                None,
                 match first_call {
                     Some(call) if listed(call, stored_calls) => None,
                     Some(_) | None => work_note(items),
@@ -73,8 +66,12 @@ impl RunPreview {
             ),
         };
         let answer_text = answer_text.filter(|text| !text.is_empty());
-        let change_texts: Vec<String> = calls(ToolOperation::ProposeEdit)
-            .filter(|item| !listed(item, resolved_calls))
+        let change_texts: Vec<String> = (items.iter())
+            .filter(|item| {
+                is_function_call(item)
+                    && item.name.as_deref() == Some(ToolOperation::ProposeEdit.function_name())
+                    && !listed(item, resolved_calls)
+            })
             .filter_map(|item| item.arguments.as_deref())
             .flat_map(crate::propose_edit_preview::started_candidate_texts)
             .map(|text| crate::accept_proposal::without_empty_lines(&text))
