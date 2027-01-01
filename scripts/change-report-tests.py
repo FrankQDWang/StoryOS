@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Tests of scripts/change-report.py (issue 2829)."""
 
+import contextlib
+import io
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from lane_test_tools import ROOT, load
 
@@ -59,6 +63,14 @@ class PatternTests(unittest.TestCase):
             "the keys of a constant": (
                 'const ROWS: Record<string, [number]> = {\n  "a b": [1],\n  c: [2],\n};\nit.each(Object.entries(ROWS))("does %s", go)',
                 ["a b", "c"]),
+            "a constant with white space before it": (
+                '  const ROWS = [["a"]] as const;\n  it.each(ROWS)("does %s", go)', ["a"]),
+            "the constant of the nearest function": (
+                '  const rows = [["a"]];\n  it.each(rows)("does %s", go)\n  const rows = [["b"]];', ["a"]),
+            # `read` is a function with an array in it, `at` is a name in a text, and `list` is a field.
+            "only the constant of the table": (
+                'const read = (at: string) => ["x"];\nconst at = ["y"];\nconst list = ["z"];\nconst ROWS = [["a"]];\n'
+                'it.each(ROWS.map((row) => read(row.list, "at")))("does %s", go)', ["a"]),
             "a table that a function computes": ('it.each(rows())("does %s", go)', None),
         }
         for name, (text, rows) in cases.items():
@@ -100,7 +112,7 @@ class ReportTests(unittest.TestCase):
             f"{CORE}/run.rs": "tokio::spawn(run);\nsleep(SECOND).await;\n#[cfg(test)]\nmod tests {\n  tokio::spawn(run);\n"
                               "  sleep(SECOND).await;\n}\n",
             "apps/web/src/a.ts": "// The name of localStorage.\nconst timer = setTimeout(run, 5);\n",
-            "crates/store/migrations/0002_next.sql": "SELECT 1;\n",
+            "crates/store/migrations/0002_next.sql": "SELECT 1;\n", f"{WEB}/new.test.ts": 'it("is new", go);\n',
         }), [
             "Removed tests:", f"  {WEB}/a.test.ts:2: goes", f"  {WEB}/a.test.ts:3: does %s [two]",
             f"  {CORE}/rule_tests.rs:5: leaves",
@@ -109,6 +121,24 @@ class ReportTests(unittest.TestCase):
             "Runtime component candidates:", "  apps/web/src/a.ts:2: const timer = setTimeout(run, 5);",
             f"  {CORE}/run.rs:1: tokio::spawn(run);", "  crates/store/migrations/0002_next.sql:1: a new migration file",
             "Long files:", f"  {CORE}/long.rs:802: 802 lines, 801 at the merge base"])
+
+    def test_one_of_two_tests_with_the_same_title_in_a_file_is_removed(self):
+        before = 'it.each([["a", 1], ["a", 2]])("does %s", go);\nit("goes", go);\nit("goes", go);\n'
+        after = 'it.each([["a", 1]])("does %s", go);\nit("goes", go);\n'
+        self.assertEqual(self.report({f"{WEB}/a.test.ts": before}, {f"{WEB}/a.test.ts": after})[:3], [
+            "Removed tests:", f"  {WEB}/a.test.ts:1: does %s [a]", f"  {WEB}/a.test.ts:3: goes"])
+
+    def test_the_code_after_an_inline_test_module_is_product_code(self):
+        module_text = "#[cfg(test)]\nmod tests {\n  fn a() {\n  }\n}\n"
+        self.assertEqual(self.report({f"{CORE}/run.rs": module_text}, {
+            f"{CORE}/run.rs": module_text + "tokio::spawn(run);\nsleep(SECOND).await;\n"})[2:6], [
+            "Fixed waits:", "  none", "Runtime component candidates:", f"  {CORE}/run.rs:6: tokio::spawn(run);"])
+
+    def test_a_git_command_that_does_not_end_fails_the_report(self):
+        with mock.patch.object(module, "GIT_SECONDS", 0.001), contextlib.redirect_stderr(io.StringIO()) as error, \
+                mock.patch.object(sys, "argv", ["change-report.py", "HEAD"]):
+            self.assertEqual(module.main(), 1)
+        self.assertIn("timed out", error.getvalue())
 
     def test_a_moved_file_and_a_test_that_another_file_has_give_no_item(self):
         text = 'it("moves", go);\nsetTimeout(resolve, 100);\n'

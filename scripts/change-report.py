@@ -4,21 +4,24 @@
 It reads the diff from the merge base of BASE (default: origin/main) to HEAD, and it fails nothing. `make check` prints it
 before the Check Evidence Line. Each item is one line: `<file>:<line>: <text>`. A removed test has the file and the line
 of the merge base, and each other item has those of HEAD. The groups:
-- Removed tests: the tests of the merge base with a title that no test of HEAD has, also in another file. A row of an
-  `each` table is a test, and its title is the title of the table with the first text of the row. A table that a function
-  computes has the rows of its constants.
+- Removed tests: each title that a file has fewer times at HEAD than at the merge base, when no other file of HEAD has it.
+  A row of an `each` table is a test, and its title is the title of the table with the first text of the row. A
+  table that a function computes has the rows of its constants. A test whose title is not a literal is not found, for
+  example the one of test/node-contract/protocol-boot.test.ts.
 - Fixed waits: the added lines of a test that wait for a fixed time.
 - Runtime component candidates: the added lines of product code that CODING_STANDARDS.md, "Complexity", can need a row
   for, and each new migration file. A comment line is not product code.
 - Long files: the files above LONG_FILE_LINES that the change makes longer.
 """
 
-from collections import namedtuple
+from collections import Counter, namedtuple
 import re
 import subprocess
 import sys
 
 LONG_FILE_LINES = 800
+# A Git command that does not end in this time fails the report, and not the check.
+GIT_SECONDS = 120
 WEB_SOURCE, WEB_TESTS, CRATES = "apps/web/src/", "apps/web/test/", "crates/"
 MIGRATION = re.compile(r"crates/[^/]+/migrations/[^/]+")
 STRING = r"""(?P<quote>["'`])(?P<title>(?:\\.|(?!(?P=quote)).)*)(?P=quote)"""
@@ -45,12 +48,13 @@ PATTERNS = [Pattern(group, form, re.compile(expression, re.DOTALL)) for group, f
 # The parts of TypeScript that the examination of a table needs: a text or a comment is one part.
 PART = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|=>|[()\[\]{}<>,]""", re.DOTALL)
 COMMENT = re.compile(r"\s*(?://|/\*|\*)")
-INLINE_TESTS = re.compile(r"^#\[cfg\(test\)\]\s*(?:#\[[^\n]*\]\s*)*mod\s+\w+\s*\{", re.MULTILINE)
+# rustfmt puts the closing brace of a module at the start of a line.
+INLINE_TESTS = re.compile(r"^#\[cfg\(test\)\]\s*(?:#\[[^\n]*\]\s*)*mod\s+\w+\s*\{.*?^\}", re.MULTILINE | re.DOTALL)
 
 
 def git(*arguments, given=None):
     return subprocess.run(["git", "-c", "core.quotepath=off", *arguments], input=given, capture_output=True,
-                          check=True).stdout
+                          check=True, timeout=GIT_SECONDS).stdout
 
 
 def contents(commit, paths):
@@ -130,11 +134,15 @@ def web_tests(text):
             table = re.compile(r"\s*[\[{]").match(text, start + 1)
             starts = [table.end() - 1] if table else []
             if not table:
-                for name in dict.fromkeys(re.findall(r"[A-Za-z_]\w*", text[start:end])):
-                    constant = re.compile(rf"^(?:export )?const {name}\b.*? = [^\[{{;]*[\[{{]", re.DOTALL | re.MULTILINE)
-                    starts += [found.end() - 1] if (found := constant.search(text)) else []
-            found = [(position, f"{title['title']} [{row}]") for first in starts for position, row in rows(text, first)]
-            yield from found or [(match.start(), title["title"])]
+                code = PART.sub(lambda part: " " if part[0][0] in "\"'`/" else part[0], text[start:end])
+                for name in dict.fromkeys(re.findall(r"(?<![\w.$])[A-Za-z_]\w*", code)):
+                    # Only the type of a constant comes before its `=`.
+                    constant = re.compile(rf"^\s*(?:export )?const {name}\b(?:=>|[^=])*=\s*[\[{{]", re.MULTILINE)
+                    found = list(constant.finditer(text))
+                    # Two functions can each have a constant with this name.
+                    starts += [([one for one in found if one.start() < match.start()] or found)[-1].end() - 1] if found else []
+            tests = [(position, f"{title['title']} [{row}]") for first in starts for position, row in rows(text, first)]
+            yield from tests or [(match.start(), title["title"])]
 
 
 def rust_tests(text):
@@ -176,21 +184,27 @@ def added_lines(base):
 
 def removed_tests(base, changed):
     """`changed` has (path at the base, path at HEAD) of each changed file."""
-    before = [(path, text, tests_of(path, text)) for path, text in
-              contents(base, [old for old, _ in changed if old and has_tests(old)]).items()]
-    wanted = {title for _, _, tests in before for _, title in tests}
-    now = contents("HEAD", [new for _, new in changed if new and has_tests(new)])
-    wanted -= {title for path, text in now.items() for _, title in tests_of(path, text)}
-    if wanted:
-        # A test can go to a file that the change does not name only when that file had the same title before.
-        names = git("ls-tree", "-r", "--name-only", "-z", "HEAD", "--", CRATES, WEB_TESTS).decode().split("\0")
-        others = contents("HEAD", [path for path in names if has_tests(path) and path not in now])
-        starts = {title: title.split(" [")[0] for title in wanted}
-        for path, text in others.items():
-            if any(start in text for start in starts.values()):
-                wanted -= {title for _, title in tests_of(path, text)}
-    return [(path, line_of(text, position), title) for path, text, tests in before for position, title in tests
-            if title in wanted]
+    before = contents(base, [old for old, _ in changed if old and has_tests(old)])
+    after = contents("HEAD", [new for _, new in changed if new and has_tests(new)])
+    items = []
+    for old, new in changed:
+        tests = tests_of(old, before[old]) if old in before else []
+        fewer = Counter(title for _, title in tests)
+        fewer.subtract(title for _, title in (tests_of(new, after[new]) if new in after else []))
+        # The text does not show which one of two equal titles the change removes, so the last one is the item.
+        for position, title in reversed(tests):
+            if fewer[title] > 0:
+                fewer[title] -= 1
+                items.append((old, new, line_of(before[old], position), title))
+    if not items:
+        return []
+    names = git("ls-tree", "-r", "--name-only", "-z", "HEAD", "--", CRATES, WEB_TESTS).decode().split("\0")
+    starts, files = {title.split(" [")[0] for _, _, _, title in items}, {}
+    for path, text in contents("HEAD", [path for path in names if has_tests(path)]).items():
+        if any(start in text for start in starts):
+            for _, title in tests_of(path, text):
+                files.setdefault(title, set()).add(path)
+    return sorted((old, line, title) for old, new, line, title in items if not files.get(title, set()) - {new})
 
 
 def report(base):
@@ -205,8 +219,8 @@ def report(base):
         new_files += [new] if status == "A" else []
     sources = [(old, new) for old, new in changed if new and new.startswith((CRATES, WEB_SOURCE))]
     head, before = contents("HEAD", [new for _, new in sources]), contents(base, [old for old, _ in sources if old])
-    inline = {path: line_of(text, match.start()) for path, text in head.items()
-              if path.endswith(".rs") and (match := INLINE_TESTS.search(text))}
+    inline = {path: [(line_of(text, match.start()), line_of(text, match.end())) for match in INLINE_TESTS.finditer(text)]
+              for path, text in head.items() if path.endswith(".rs")}
     waits, components = [], []
     for path, number, text in added_lines(base):
         if COMMENT.match(text):
@@ -218,7 +232,8 @@ def report(base):
             group, items = WEB_RUNTIME, components
         elif not path.endswith(".rs"):
             continue
-        elif in_test_directory(path) or path.endswith("_tests.rs") or number >= inline.get(path, number + 1):
+        elif in_test_directory(path) or path.endswith("_tests.rs") or any(
+                first <= number <= last for first, last in inline[path]):
             group, items = RUST_WAIT, waits
         else:
             group, items = RUST_RUNTIME, components
@@ -240,11 +255,12 @@ def main():
         return 2
     try:
         base = git("merge-base", *(sys.argv[1:] or ["origin/main"]), "HEAD").decode().strip()
-    except subprocess.CalledProcessError as error:
-        print(f"change-report: {error.stderr.decode().strip()}", file=sys.stderr)
+        groups = report(base)
+    except subprocess.SubprocessError as error:
+        print(f"change-report: {error} {(error.stderr or b'').decode(errors='replace').strip()}", file=sys.stderr)
         return 1
     print(f"Change report from {base[:12]} to HEAD. It fails nothing.")
-    for group, items in report(base).items():
+    for group, items in groups.items():
         print(f"{group}:")
         for file, line, text in items:
             print(f"  {file}:{line}: {' '.join(text.split())}")
