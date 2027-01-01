@@ -21,7 +21,7 @@ export function historyKey(event: KeyboardEvent): "undo" | "redo" | undefined {
  */
 export function pageUndoKey(event: KeyboardEvent): "undo" | "redo" | undefined {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target instanceof Element
-    && event.target.closest("input, textarea, [contenteditable='true']") !== null) return undefined;
+    && event.target.closest("input:not([type='range']), textarea, [contenteditable='true']") !== null) return undefined;
   return historyKey(event);
 }
 

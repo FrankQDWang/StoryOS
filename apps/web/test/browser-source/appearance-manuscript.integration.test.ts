@@ -74,3 +74,16 @@ it("gives the field of the Chapter title the height of its title in each font of
   otherTabChooses("text-size", "largest");
   expect(fits()).toEqual([true, true]);
 });
+
+it("takes the last edit of the manuscript back by ⌘Z after an arrow key on the track of the text size", async () => {
+  const { shown } = await openWorkspace((server) => { server.acceptEdits = true; });
+  const before = shown().body;
+  await userEvent.click(element("[data-manuscript-editor] > p")!);
+  await userEvent.keyboard("xy");
+  const typed = shown().body;
+  await click("[data-look-switch]");
+  await slide(".look-switch", "{ArrowRight}");
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => shown().body).toBe(before);
+  expect([typed === before, textSize.now()]).toEqual([false, "larger"]);
+});
