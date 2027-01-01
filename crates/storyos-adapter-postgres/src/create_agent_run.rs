@@ -30,6 +30,15 @@ pub use agent_trace_evidence::{AgentTraceEvidence, AgentTraceView};
 #[path = "agent_trace_item.rs"]
 mod agent_trace_item;
 pub use agent_trace_item::{AgentTraceContent, AgentTraceItem};
+#[path = "agent_trace_manuscript.rs"]
+mod agent_trace_manuscript;
+pub use agent_trace_manuscript::{
+    AgentTraceDelivery, AgentTraceDraft, AgentTraceFirstParagraph, AgentTraceManuscript,
+    AgentTraceManuscriptCall, AgentTraceMemoryUse, AgentTraceRequest, AgentTraceRequestState,
+    AgentTraceResearchCitation, AgentTraceScope, AgentTraceTokens, AgentTraceUsage,
+};
+#[path = "agent_trace_manuscript_facts.rs"]
+mod agent_trace_manuscript_facts;
 #[path = "agent_trace_progress.rs"]
 mod agent_trace_progress;
 pub use agent_trace_progress::AgentTraceProgress;

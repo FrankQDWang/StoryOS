@@ -6,8 +6,8 @@
 use serde_json::{Value, json};
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ProjectScope};
 use storyos_core::{
-    ContractDifference, GrantScope, ToolCallPlan, ToolCallState, ToolCompatibilityDecision,
-    ToolDispatchFacts, ToolDispatchRefusal, ToolRegistrationLifecycle,
+    ContractDifference, GrantScope, MANUSCRIPT_OPERATIONS, ToolCallPlan, ToolCallState,
+    ToolCompatibilityDecision, ToolDispatchFacts, ToolDispatchRefusal, ToolRegistrationLifecycle,
 };
 use uuid::Uuid;
 
@@ -358,13 +358,23 @@ pub(crate) async fn resolve(
         "outcome": resolution.outcome,
         "result_bytes": bytes,
     });
-    let shown = resolution
-        .result
-        .map_or(&[][..], |result| &result.shown_chapters);
+    let manuscript = resolution.result.filter(|_| {
+        let spec = storyos_core::tool_spec(&row.spec_revision);
+        resolution.state == ToolCallState::Settled
+            && spec.is_some_and(|spec| MANUSCRIPT_OPERATIONS.contains(&spec.operation))
+    });
+    let record = async {
+        match manuscript {
+            Some(result) => {
+                crate::open_blocks::record_shown(client, claim, &row.tool_call_id, result).await
+            }
+            None => Ok(()),
+        }
+    };
     let (updated, recorded, appended) = tokio::join!(
         biased;
         update,
-        crate::open_blocks::record_shown(client, claim, &row.tool_call_id, shown),
+        record,
         append_event(client, claim, "tool_call_settled", &event),
     );
     updated.map_err(complete_unavailable)?;

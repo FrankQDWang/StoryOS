@@ -318,12 +318,14 @@ async fn a_dropped_summary_stream_keeps_its_items_and_the_decision_continues_the
 
 /// Settles a first AgentRun and then a compaction request in the same Conversation, with the
 /// concurrent change of `adapter`. Returns the compaction refusal, the input mapping of the
-/// decision Attempt, and the role of the Context Assembly Manifest that its request disclosed.
+/// decision Attempt, and the role of the Context Assembly Manifest that its request disclosed. Then
+/// it returns the count of the prepared later requests, and the count of the Chapters in the Working
+/// text of the Agent Trace after each later request lost its text.
 async fn compact_with_change(
     prefixes: [&str; 2],
     at: fn(&storyos_application::CreateRequest) -> bool,
     statement: &str,
-) -> [Option<String>; 4] {
+) -> ([Option<String>; 4], (u64, usize)) {
     let (store, admin) = stores().await;
     let (scope, chapter_id, first) =
         queued_run(&store, prefixes[0], DeploymentDestination::HostFakeToolLoop).await;
@@ -375,7 +377,23 @@ async fn compact_with_change(
         )
         .await
         .unwrap();
-    [0, 1, 2, 3].map(|index| row.get(index))
+    // The Agent Trace gives the Working text of the request that left (issue 2778).
+    let prepared = admin
+        .execute(
+            "UPDATE storyos.operation_requirements
+                SET payload = jsonb_set(payload, '{selected}', '[]')
+              WHERE run_id = $1::text::uuid AND requirement_role = 'later_request'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    let trace = (store.agent_trace_manuscript(&scope, &run_id).await)
+        .unwrap()
+        .unwrap();
+    (
+        [0, 1, 2, 3].map(|index| row.get(index)),
+        (prepared, trace.evidence.opening.len()),
+    )
 }
 
 #[tokio::test]
@@ -384,7 +402,7 @@ async fn an_edit_during_the_summary_request_refuses_the_install() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     // The Working Target changes after the decision Context Assembly and before the summary
     // returns. The later request copies that assembly, so the install must refuse.
-    let facts = compact_with_change(
+    let (facts, requests) = compact_with_change(
         ["ec7", "ec8"],
         |create| create.purpose == storyos_application::CreatePurpose::CompactionSummary,
         "UPDATE storyos.authoritative_payloads AS payload
@@ -411,6 +429,7 @@ async fn an_edit_during_the_summary_request_refuses_the_install() {
             Some("decision".to_owned()),
         ]
     );
+    assert_eq!(requests, (0, 1));
 }
 
 #[tokio::test]
@@ -419,7 +438,7 @@ async fn a_source_restricted_after_the_install_check_keeps_the_summary_unsent() 
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     // The prior Attempt becomes restricted while the later request is prepared, before its
     // dispatch claim.
-    let facts = compact_with_change(
+    let (facts, requests) = compact_with_change(
         ["ec9", "eca"],
         |create| {
             create.purpose == storyos_application::CreatePurpose::Decision
@@ -441,6 +460,7 @@ async fn a_source_restricted_after_the_install_check_keeps_the_summary_unsent() 
             Some("decision".to_owned()),
         ]
     );
+    assert_eq!(requests, (1, 1));
 }
 
 #[tokio::test]

@@ -83,12 +83,12 @@ async fn lock_run_phase(
                         (run.owner_user_id, run.project_id, run.run_id)
                     AND active.manifest_role IN ('decision', 'later_request')
                     AND active.decision_position = run.active_decision_position
-                    AND NOT (active.manifest_role = 'later_request' AND EXISTS (
-                      SELECT 1 FROM storyos.active_context_compactions AS refused
-                       WHERE (refused.owner_user_id, refused.project_id, refused.run_id) =
-                             (run.owner_user_id, run.project_id, run.run_id)
-                         AND refused.decision_position = run.active_decision_position
-                         AND refused.install_state = 'refused'))
+                    AND NOT (active.manifest_role = 'later_request' AND ",
+                crate::agent_run_compaction::compaction_refused!(
+                    "run.owner_user_id, run.project_id, run.run_id",
+                    "run.active_decision_position"
+                ),
+                ")
                   ORDER BY active.manifest_role = 'later_request' DESC
                   LIMIT 1
                ) AS assembly ON true

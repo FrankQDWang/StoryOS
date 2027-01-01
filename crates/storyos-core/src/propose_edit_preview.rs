@@ -7,11 +7,18 @@ use std::str::Chars;
 /// The decoded text of each started `candidate_text` of `changes`, in item order, up to the last
 /// complete character. A value that has not started gives no entry.
 pub(crate) fn started_candidate_texts(arguments: &str) -> Vec<String> {
+    (candidate_texts(arguments).into_iter())
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// The texts of `started_candidate_texts`, each with whether its closing quote came.
+pub(crate) fn candidate_texts(arguments: &str) -> Vec<(String, bool)> {
     started_texts(arguments, in_candidate_text)
 }
 
 /// The decoded text of each started string value at a path that `target` accepts.
-fn started_texts(arguments: &str, target: fn(&[Frame]) -> bool) -> Vec<String> {
+fn started_texts(arguments: &str, target: fn(&[Frame]) -> bool) -> Vec<(String, bool)> {
     let mut scan = Scan {
         chars: arguments.chars().peekable(),
         path: Vec::new(),
@@ -52,7 +59,7 @@ enum Frame {
 struct Scan<'a> {
     chars: Peekable<Chars<'a>>,
     path: Vec<Frame>,
-    texts: Vec<String>,
+    texts: Vec<(String, bool)>,
     target: fn(&[Frame]) -> bool,
 }
 
@@ -94,7 +101,7 @@ impl Scan<'_> {
             Some(Frame::Object { key, value: false }) => *key = Some(text),
             Some(Frame::Object { value: true, .. }) | Some(Frame::Array) | None => {
                 if target {
-                    self.texts.push(text);
+                    self.texts.push((text, complete));
                 }
             }
         }

@@ -9,31 +9,32 @@ use storyos_application::{
 };
 use storyos_core::{
     CurrentPassageAssemblyRecord, DeclaredLocation, GotChapterBlocks, GotChapters, NumberedHead,
-    OpenCandidate, ShownChapter,
+    OpenCandidate, ShownChapter, ToolResultText,
 };
 
 use crate::agent_run_work::complete_unavailable;
 use crate::listed_chapters::WorkingChapters;
 
-/// Keeps on the Model Attempt of the call `tool_call_id` the Chapters that its result `shown`
-/// shows, with their revisions. The record is a fact of the call, and it does not depend on the
-/// form of the result text that the model reads.
+/// Keeps on the Model Attempt of the settled call `tool_call_id` of a manuscript Host Tool the
+/// Chapters that its `result` shows, with their revisions, and the Blocks that it found and does not
+/// show whole. The record is a fact of the call, and it does not depend on the form of the result text
+/// that the model reads. A call with no record is from before the record.
 pub(crate) async fn record_shown(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     tool_call_id: &str,
-    shown: &[ShownChapter],
+    result: &ToolResultText,
 ) -> Result<(), CompleteAgentRunError> {
-    if shown.is_empty() {
-        return Ok(());
-    }
-    let shown = serde_json::to_string(shown).map_err(complete_unavailable)?;
+    let shown = serde_json::to_string(&result.shown_chapters).map_err(complete_unavailable)?;
+    let unshown = serde_json::to_string(&result.unshown_blocks).map_err(complete_unavailable)?;
     client
         .execute(
             "UPDATE storyos.model_attempts AS attempt
-                SET payload = jsonb_set(attempt.payload, '{shown_chapters}',
-                      COALESCE(attempt.payload -> 'shown_chapters', '{}'::jsonb)
-                        || jsonb_build_object($3::text, $4::text::jsonb))
+                SET payload = attempt.payload || jsonb_build_object(
+                      'shown_chapters', COALESCE(attempt.payload -> 'shown_chapters', '{}'::jsonb)
+                        || jsonb_build_object($3::text, $4::text::jsonb),
+                      'unshown_blocks', COALESCE(attempt.payload -> 'unshown_blocks', '{}'::jsonb)
+                        || jsonb_build_object($3::text, $5::text::jsonb))
                FROM storyos.tool_calls AS call
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
                 AND call.tool_call_id = $3::text::uuid
@@ -44,6 +45,7 @@ pub(crate) async fn record_shown(
                 &claim.project_scope.project_id.as_ref(),
                 &tool_call_id,
                 &shown,
+                &unshown,
             ],
         )
         .await
@@ -116,7 +118,7 @@ pub(crate) async fn changed_chapters(
 
 /// The Blocks of each Chapter Revision of `revisions`, in the order of the Chapters. A Revision with
 /// no member row is not in the result.
-async fn revision_blocks(
+pub(crate) async fn revision_blocks(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     revisions: &BTreeSet<(&str, &str)>,

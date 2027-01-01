@@ -234,10 +234,7 @@ fn the_fusion_sums_the_reciprocal_ranks_and_keeps_manuscript_order_for_equal_sco
     // (0, 1): 1/63 + 1/62. (1, 0) and (0, 2): 1/61 each, in manuscript order. (0, 3): 1/62.
     assert_eq!(fused, [place(0, 1), place(0, 2), place(1, 0), place(0, 3)]);
     let many: Vec<PassagePlace> = (0..20).map(|index| place(0, index)).collect();
-    assert_eq!(
-        fuse_passage_lists([&many, &[]]),
-        many[..PASSAGE_RESULT_LIMIT]
-    );
+    assert_eq!(fuse_passage_lists([&many, &[]]), many);
     assert_eq!(fuse_passage_lists([&[], &[]]), Vec::<PassagePlace>::new());
 }
 

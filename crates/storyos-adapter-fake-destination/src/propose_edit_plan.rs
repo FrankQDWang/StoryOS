@@ -41,6 +41,7 @@
 //! request has no `propose_edit` result. The new version of an open suggestion of the request keeps
 //! its text and adds a sentence. A read script before it runs first (ADR 0117). A
 //! `<chapter id>:<block identity>` names a Block of another Chapter.
+//! `SCRIPT:propose_text <block identity> <text>` does the same for one Block with `<text>`.
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
 //!
@@ -85,6 +86,11 @@ pub(crate) fn calls(
         .map(|(_, block_ids)| (block_ids, PROSE_CHANGE_TEXT, summary))
         .or_else(|| {
             (message.rsplit_once("SCRIPT:remove_block ")).map(|(_, ids)| (ids, "", summary))
+        })
+        .or_else(|| {
+            let (_, change) = message.rsplit_once("SCRIPT:propose_text ")?;
+            let (block_id, text) = change.split_once(' ')?;
+            Some((block_id, text, summary))
         });
     if let Some((block_ids, text, summary)) = named {
         let open_text = |block_id: &str| {
