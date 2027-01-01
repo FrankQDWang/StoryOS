@@ -9,4 +9,6 @@ export async function movesChapter(moved: string, side: "before" | "after", othe
   const box = element(rowOf(other))!.getBoundingClientRect();
   await applyTrustedInput({ operation: "pointer_move", selector: "nav", x: box.left + 20, y: box.top + box.height * (side === "before" ? 0.2 : 0.8) });
   await applyTrustedInput({ operation: "pointer_up" });
+  // A pointer that stays on a row makes the page read its Chapter, also in the next test.
+  await applyTrustedInput({ operation: "pointer_move", selector: "body", x: 1, y: 1 });
 }
