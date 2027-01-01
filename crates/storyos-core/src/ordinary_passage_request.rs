@@ -125,6 +125,8 @@ enum Word {
     /// `第`, which makes the number after it an ordinal.
     Di,
     Duan,
+    /// `倒数`, which counts the number after `第` from the end.
+    Backward,
     /// `前` and `后`.
     Before,
     After,
@@ -150,9 +152,7 @@ fn positions(clause: &str) -> Option<(usize, usize, bool)> {
             at += 1;
             continue;
         };
-        // The end of a range in another form, as in `第2到第4段`.
-        let ends_range = matches!(words[..at], [.., Word::Number(_), Word::Dash]);
-        if found.replace(place).is_some() || ends_range {
+        if found.replace(place).is_some() {
             return None;
         }
         at += length;
@@ -162,9 +162,16 @@ fn positions(clause: &str) -> Option<(usize, usize, bool)> {
 
 /// The place that the start of `words` names, and the count of its words.
 fn named(words: &[Word]) -> Option<((usize, usize, bool), usize)> {
-    use Word::{After, Before, Dash, Di, Duan, Last, Number, Ordinal, Paragraph, Paragraphs, To};
+    use Word::{
+        After, Backward, Before, Dash, Di, Duan, Last, Number, Ordinal, Paragraph, Paragraphs, To,
+    };
     Some(match *words {
         [Di, Number(first), Duan, Dash, Di, Number(last), Duan, ..] => ((first, last, false), 7),
+        [Backward, Di, ..] => {
+            let ((first, last, _), length) = named(&words[1..])?;
+            ((first, last, true), length + 1)
+        }
+        [Di, Number(first), Dash, Di, Number(last), Duan, ..] => ((first, last, false), 6),
         [Di, Number(first), Dash, Number(last), Duan, ..] => ((first, last, false), 5),
         [Di, Number(one), Duan, ..] => ((one, one, false), 3),
         [Before, Number(count), Duan, ..] => ((1, count, false), 3),
@@ -182,7 +189,7 @@ fn named(words: &[Word]) -> Option<((usize, usize, bool), usize)> {
         ]
         | [Paragraphs, Number(first), To, Number(last), ..] => ((first, last, false), 4),
         // "paragraph 2 to 3 sentences" names one paragraph.
-        [Paragraph | Paragraphs, Number(one), ..] => ((one, one, false), 2),
+        [Paragraph, Number(one), ..] => ((one, one, false), 2),
         _ => return None,
     })
 }
@@ -193,11 +200,12 @@ fn words(clause: &str) -> Vec<Word> {
     for other in ["然后", "之后", "以后", "之前", "以前", "目前"] {
         text = text.replace(other, " , ");
     }
-    for mark in ["第", "段", "前", "后", "至", "到", "-"] {
+    for mark in ["倒数", "第", "段", "前", "后", "至", "到", "-"] {
         text = text.replace(mark, &format!(" {mark} "));
     }
     (text.split_whitespace())
         .map(|token| match token {
+            "倒数" => Word::Backward,
             "第" => Word::Di,
             "段" => Word::Duan,
             "前" => Word::Before,
