@@ -880,9 +880,16 @@ export function arrivalServer() {
       }
       // As on the Server, a Run that ended stays as it is, and a repeat gets the answer of the first try.
       const ended = !["queued", "claimed", "paused", "cancelled"].includes(run.status);
-      const timeline = run.timeline as { kind: string; subrun?: { state: string } }[] | undefined;
-      const after = ended ? run : { ...run, status: "cancelled" as const, ...timeline === undefined ? {} : {
-        timeline: timeline.map((item) => item.subrun?.state === "working" ? { ...item, subrun: { ...item.subrun, state: "stopped" } } : item) } };
+      const timeline = (run.timeline ?? []) as { kind: string; subrun?: { state: string };
+        steering_input?: { input_snapshot_id?: string } }[];
+      // The text of the Run Preview is then a Kept Text above the inputs that no RunStep read (agent_run_texts.rs).
+      const preview = run.run_preview as { work_notes?: string[]; answer_text?: string } | undefined;
+      const texts = [...preview?.work_notes ?? [], ...preview?.answer_text ? [preview.answer_text] : []];
+      const unread = timeline.findIndex((item) => item.kind === "steering_input" && item.steering_input?.input_snapshot_id === undefined);
+      const read = unread === -1 ? timeline.length : unread;
+      const after = ended ? run : { ...run, status: "cancelled" as const, run_preview: undefined, timeline: [
+        ...timeline.slice(0, read).map((item) => item.subrun?.state === "working" ? { ...item, subrun: { ...item.subrun, state: "stopped" } } : item),
+        ...texts.map((text) => ({ kind: "kept_text", model_attempt_id: uuidV7(), text })), ...timeline.slice(read)] };
       if (run === server.run) server.run = after;
       else server.earlierRuns.set(run.run_id, after);
       return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope,
