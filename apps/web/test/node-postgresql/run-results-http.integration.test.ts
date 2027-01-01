@@ -42,9 +42,11 @@ test("the Run read gives each result in the order in which the model made them",
     const proposalId = run.decision.opened_proposal.proposal_id;
     assert.deepEqual(run.results?.map((result) => result.kind), ["research_artifact", "proposal", "answer"]);
     const [research, proposal, answer] = run.results ?? [];
-    assert.deepEqual(research, { kind: "research_artifact", decision_id: researchDecisionId,
-      research_artifact_id: researchArtifactId });
-    assert.ok(proposal?.kind === "proposal");
+    assert.ok(research?.kind === "research_artifact" && proposal?.kind === "proposal");
+    assert.deepEqual([research.decision_id, research.research_artifact_id], [researchDecisionId, researchArtifactId]);
+    // Each of them has the call that made it (ADR 0177).
+    assert.equal(await queryPostgres(`SELECT string_agg(function_name, ',' ORDER BY decision_position, call_position) FROM storyos.tool_calls
+      WHERE tool_call_id IN ('${research.tool_call_id}'::uuid, '${proposal.tool_call_id}'::uuid)`), "submit_research,propose_edit");
     assert.deepEqual([proposal.decision_id, proposal.proposal_id, proposal.locations],
       [run.decision.decision_id, proposalId, run.decision.locations]);
     assert.deepEqual(proposal.locations.map((location) => [location.chapter_id, location.candidate_text]),
