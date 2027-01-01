@@ -102,32 +102,33 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     assert.deepEqual(held, before);
 
     // The author sends a steering input while the text of the second Run grows. Its first text stays above the input.
-    const PARTIAL = "This passage is inspectable Host-fake";
+    // The fake gives no half text to a request with the outputs of the earlier Run, so the Worker holds the whole text.
+    const GROWN = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
     const shownParts = (selector: string) => page.locator(`${selector} :is(.text-blocks, .assistant-result, [data-steering-input])`)
       .evaluateAll((elements) => elements.filter((element) => element.closest(".assistant-steps") === null)
         .map((element) => element.textContent ?? ""));
     const CURRENT = "[data-assistant-current-run]";
-    const releaseSteered = holdStream();
     const steered = await send(page, MESSAGE);
-    await expect(current.locator("[data-work-note]")).toHaveText([PARTIAL]);
+    const releaseSteered = holdStream();
+    await expect(current.locator("[data-work-note]")).toHaveText([GROWN]);
     await page.locator('textarea[name="assistant-message"]').fill("Keep it short.");
     await page.locator(".composer .send-button").click();
-    await expect.poll(() => shownParts(CURRENT)).toEqual([PARTIAL, "Keep it short."]);
+    await expect.poll(() => shownParts(CURRENT)).toEqual([GROWN, "Keep it short."]);
     await releaseSteered();
     await settleRun(server.baseUrl, setup, steered.runId);
     await page.locator(`[data-assistant-run-id="${steered.runId}"][data-assistant-dispatch="completed"]`).waitFor();
     const steeredParts = await shownParts(CURRENT);
     const bubble = steeredParts.indexOf("Keep it short.");
-    assert.ok(steeredParts.slice(0, bubble).some((text) => text.startsWith(PARTIAL)), steeredParts.join(" | "));
+    assert.ok(steeredParts.slice(0, bubble).some((text) => text.startsWith(GROWN)), steeredParts.join(" | "));
     await page.reload();
     await expect.poll(() => shownParts(CURRENT)).toEqual(steeredParts);
 
     // 停止 cuts the text of the third Run.
-    const releaseStopped = holdStream();
     const stopped = await send(page, MESSAGE);
-    await expect(current.locator("[data-work-note]")).toHaveText([PARTIAL]);
+    const releaseStopped = holdStream();
+    await expect(current.locator("[data-work-note]")).toHaveText([GROWN]);
     await page.getByRole("button", { name: "停止", exact: true }).click();
-    const stoppedParts = [PARTIAL, CANCELLED_SENTENCE];
+    const stoppedParts = [GROWN, CANCELLED_SENTENCE];
     await expect.poll(() => shownParts(CURRENT)).toEqual(stoppedParts);
     await releaseStopped();
     await page.reload();
