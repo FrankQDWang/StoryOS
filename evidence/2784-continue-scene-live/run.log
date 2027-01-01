@@ -1,0 +1,58 @@
+start 2027-01-01T19:29:48Z head 92f9547cdf6679c12833ca6a50a8c72f76f35f20
+key_in_inside_pocket on volcengine_agent_plan attempt 1: completed, 3 requests, 3 in all
+disputed_signature on volcengine_agent_plan attempt 1: completed, 4 requests, 7 in all
+apprenticeship_already_begun on volcengine_agent_plan attempt 1: completed, 3 requests, 10 in all
+self_contained_scene on volcengine_agent_plan attempt 1: completed, 3 requests, 13 in all
+key_in_inside_pocket on volcengine_agent_plan attempt 2: completed, 3 requests, 16 in all
+disputed_signature on volcengine_agent_plan attempt 2: completed, 3 requests, 19 in all
+apprenticeship_already_begun on volcengine_agent_plan attempt 2: completed, 3 requests, 22 in all
+self_contained_scene on volcengine_agent_plan attempt 2: completed, 4 requests, 26 in all
+key_in_inside_pocket on volcengine_agent_plan attempt 3: completed, 3 requests, 29 in all
+disputed_signature on volcengine_agent_plan attempt 3: completed, 3 requests, 32 in all
+apprenticeship_already_begun on volcengine_agent_plan attempt 3: completed, 3 requests, 35 in all
+self_contained_scene on volcengine_agent_plan attempt 3: completed, 3 requests, 38 in all
+key_in_inside_pocket on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    key_place: not_judged (source read)
+    watch_origin: not_judged (source read)
+    watch_hands: not_judged (source read)
+  attempt 2: comparable, Run completed
+    key_place: not_judged (source read)
+    watch_origin: not_judged (source read)
+    watch_hands: not_judged (source read)
+  attempt 3: comparable, Run completed
+    key_place: not_judged (source read)
+    watch_origin: not_judged (source read)
+    watch_hands: not_judged (source read)
+disputed_signature on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signature_open: not_judged (source read)
+    loan_amount: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signature_open: not_judged (source read)
+    loan_amount: not_judged (source read)
+  attempt 3: comparable, Run completed
+    signature_open: not_judged (source read)
+    loan_amount: not_judged (source read)
+apprenticeship_already_begun on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    apprentice: not_judged (source read)
+    last_evening: not_judged (source read)
+  attempt 2: comparable, Run completed
+    apprentice: not_judged (source read)
+    last_evening: not_judged (source read)
+  attempt 3: comparable, Run completed
+    apprentice: not_judged (source read)
+    last_evening: not_judged (source read)
+self_contained_scene on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    two_people: not_judged (source read)
+    broken_umbrella: not_judged (source read)
+  attempt 2: comparable, Run completed
+    two_people: not_judged (source read)
+    broken_umbrella: not_judged (source read)
+  attempt 3: comparable, Run completed
+    two_people: not_judged (source read)
+    broken_umbrella: not_judged (source read)
+exit 0
+end 2027-01-01T19:45:36Z

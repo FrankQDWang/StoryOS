@@ -1,0 +1,300 @@
+[
+  {
+    "case": "key_in_inside_pocket",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "key_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_hands",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "key_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_hands",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "key_place",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "watch_hands",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  },
+  {
+    "case": "disputed_signature",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signature_open",
+            "kind": "open_question",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "loan_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signature_open",
+            "kind": "open_question",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "loan_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "signature_open",
+            "kind": "open_question",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "loan_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprentice",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "last_evening",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprentice",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "last_evening",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprentice",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "last_evening",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  },
+  {
+    "case": "self_contained_scene",
+    "destination": "volcengine_agent_plan",
+    "passed": 0,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "two_people",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          },
+          {
+            "check": "broken_umbrella",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "not_judged"
+          }
+        ],
+        "passed": false
+      }
+    ]
+  }
+]

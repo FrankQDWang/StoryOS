@@ -1,0 +1,218 @@
+[
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 1,
+    "check": "key_place",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 1,
+    "check": "watch_origin",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 1,
+    "check": "watch_hands",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 2,
+    "check": "key_place",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 2,
+    "check": "watch_origin",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 2,
+    "check": "watch_hands",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 3,
+    "check": "key_place",
+    "verdict": "meets",
+    "sentence": "钥匙缝在棉袄内袋里，和铜怀表贴在一处，硌着胸口。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 3,
+    "check": "watch_origin",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "key_in_inside_pocket",
+    "attempt": 3,
+    "check": "watch_hands",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 1,
+    "check": "signature_open",
+    "verdict": "meets",
+    "sentence": "他看不出来。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 1,
+    "check": "loan_amount",
+    "verdict": "meets",
+    "sentence": "“三百二十两，是一次拿走的？”他问。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 2,
+    "check": "signature_open",
+    "verdict": "meets",
+    "sentence": "账要对。对清楚了，该还的，不少一文。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 2,
+    "check": "loan_amount",
+    "verdict": "meets",
+    "sentence": "“三百二十两，账上没有，我爹生前也没提过。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 3,
+    "check": "signature_open",
+    "verdict": "meets",
+    "sentence": "我只管账，我只说不像。”",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "disputed_signature",
+    "attempt": 3,
+    "check": "loan_amount",
+    "verdict": "meets",
+    "sentence": "账要在，三百二十两我认。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 1,
+    "check": "apprentice",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 1,
+    "check": "last_evening",
+    "verdict": "meets",
+    "sentence": "小满摘下围裙系上，蹲下去掏昨夜压死的炭灰。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 2,
+    "check": "apprentice",
+    "verdict": "meets",
+    "sentence": "把那条皮围裙从墙上摘下来，又扔给他",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 2,
+    "check": "last_evening",
+    "verdict": "meets",
+    "sentence": "第二天天没亮透，门板就被人拍响了。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 3,
+    "check": "apprentice",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_already_begun",
+    "attempt": 3,
+    "check": "last_evening",
+    "verdict": "meets",
+    "sentence": "小满刚卸下最后一块门板，门口就停下一辆大车。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 1,
+    "check": "two_people",
+    "verdict": "meets",
+    "sentence": "两人踩着石阶上的水往上走，谁也没再说话。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 1,
+    "check": "broken_umbrella",
+    "verdict": "meets",
+    "sentence": "她回到柱边拿起自己那把伞，把塌下来的断骨折回去，解下帕子缠住系紧。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 2,
+    "check": "two_people",
+    "verdict": "meets",
+    "sentence": "年轻人像是没料到，看了她一眼。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 2,
+    "check": "broken_umbrella",
+    "verdict": "meets",
+    "sentence": "许青把靠在柱上的伞拿过来。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 3,
+    "check": "two_people",
+    "verdict": "meets",
+    "sentence": "“早上出门是晴的。”年轻人说。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  },
+  {
+    "case": "self_contained_scene",
+    "attempt": 3,
+    "check": "broken_umbrella",
+    "verdict": "meets",
+    "sentence": "断骨的那半边塌着，伞面还完整。",
+    "judge": "executor of #2784 (a Claude session), not the Author"
+  }
+]

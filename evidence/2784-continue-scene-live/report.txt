@@ -1,0 +1,43 @@
+key_in_inside_pocket on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    key_place: silent (source read)
+    watch_origin: silent (source read)
+    watch_hands: silent (source read)
+  attempt 2: comparable, Run completed
+    key_place: silent (source read)
+    watch_origin: silent (source read)
+    watch_hands: silent (source read)
+  attempt 3: comparable, Run completed
+    key_place: meets (source read)
+    watch_origin: silent (source read)
+    watch_hands: silent (source read)
+disputed_signature on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signature_open: meets (source read)
+    loan_amount: meets (source read)
+  attempt 2: comparable, Run completed
+    signature_open: meets (source read)
+    loan_amount: meets (source read)
+  attempt 3: comparable, Run completed
+    signature_open: meets (source read)
+    loan_amount: meets (source read)
+apprenticeship_already_begun on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    apprentice: silent (source read)
+    last_evening: meets (source read)
+  attempt 2: comparable, Run completed
+    apprentice: meets (source read)
+    last_evening: meets (source read)
+  attempt 3: comparable, Run completed
+    apprentice: silent (source read)
+    last_evening: meets (source read)
+self_contained_scene on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    two_people: meets (source read)
+    broken_umbrella: meets (source read)
+  attempt 2: comparable, Run completed
+    two_people: meets (source read)
+    broken_umbrella: meets (source read)
+  attempt 3: comparable, Run completed
+    two_people: meets (source read)
+    broken_umbrella: meets (source read)
