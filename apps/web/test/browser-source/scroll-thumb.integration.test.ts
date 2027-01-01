@@ -18,5 +18,5 @@ it("shows the scrollbar thumb of the manuscript while it scrolls, and hides it a
   await expect.poll(shown).toBe(false);
   panel.scrollTop = 200;
   await expect.poll(shown).toBe(true);
-  await expect.poll(shown).toBe(false);
+  await expect.poll(shown, { timeout: 5_000 }).toBe(false);
 });

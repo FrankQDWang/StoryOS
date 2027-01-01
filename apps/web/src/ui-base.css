@@ -246,6 +246,9 @@ button,
 textarea,
 input { font: inherit; }
 
+/* The ink of a drop and of a dot. The load page needs it before the styles of a component. */
+.look-accent { color: var(--accent); }
+
 button:focus-visible,
 textarea:focus-visible,
 input:focus-visible {
