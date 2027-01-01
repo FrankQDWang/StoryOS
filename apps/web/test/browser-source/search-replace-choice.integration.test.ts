@@ -94,7 +94,7 @@ it("keeps each place of a paragraph that the author edits after 不换, before a
   workspace.server.release(REPLACE);
   await expect.poll(() => texts(workspace)).toEqual(["Base\n林舟看林舟又\nThird", "林晚和林晚"]);
   await rests(workspace);
-  expect(status()).toBe("已替换 2 处。");
+  await expect.poll(status).toBe("已替换 2 处。");
 });
 
 it("shows the reason at the places of an edited paragraph, and gives the choices back with its text (S7)", async () => {
