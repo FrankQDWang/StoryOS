@@ -18,7 +18,8 @@ export type SentRequest = { model_attempt_id: string; response_reference: string
 export type EmbeddingRequest = { embedding_attempt_id: string; cause: string; settlement: string | null; rejection: string | null };
 /** A Run that is not the Run of the draft: a Subrun of it, or a background Run. */
 export type OtherRun = { run_id: string; kind: string; parent_run_id: string | null; status: string; requests: SentRequest[] };
-export type WorkingTarget = NonNullable<CreateAgentRunRequest["create_agent_run_input"]["working_target"]>;
+/** The fields of the request that carry the position. */
+export type SentPosition = Pick<CreateAgentRunRequest["create_agent_run_input"], "working_target" | "insertion_point">;
 export type ReplayedRun = {
   run_id: string;
   status: string;
@@ -35,8 +36,7 @@ export type AttemptRecord = {
   destination: Destination;
   snapshot: Snapshot;
   position: ResolvedPosition | null;
-  /** The Working Target of the request: what its form carries of the position. A caret needs the request form of issue 2779. */
-  sent_position: WorkingTarget | null;
+  sent_position: SentPosition | null;
   request: string;
   /** The Run of the draft, or `null` when a pinned source was missing or different, so its request did not leave. */
   run: ReplayedRun | null;

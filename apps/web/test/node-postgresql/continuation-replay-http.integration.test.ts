@@ -49,6 +49,13 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     const text = textAt(first.snapshot, first);
     assert.equal(writer.position.kind === "caret" ? text.slice(-pinned.length || text.length) : text, pinned);
 
+    const scope = JSON.parse(await queryStoryOSPostgres(`SELECT payload #> '{operation_requirement,writing_scope}'
+      FROM storyos.operation_requirements WHERE run_id = '${first.run!.run_id}'::uuid AND decision_position = 0`)) as
+      { insertion_point: { chapter_id: string; place: unknown } };
+    const { chapter_id: chapterId, start } = first.position!;
+    assert.deepEqual([scope.insertion_point.chapter_id, scope.insertion_point.place], [chapterId, writer.position.kind === "caret"
+      ? { kind: "caret", point: { manuscript_block_id: start.block_id, offset: start.offset } } : { kind: "chapter_end" }]);
+
     // The snapshot has all that the Tools can read, and the requests have all that the model got.
     const readable = JSON.stringify({ snapshot: first.snapshot, run: first.run });
     const evaluation = [id, evaluator.subject, ...evaluator.checks.flatMap((check) => [check.id, check.question, check.expected, check.breaks])];
