@@ -241,8 +241,8 @@ class SecondRunTests(unittest.TestCase):
         return root, commit
 
     @staticmethod
-    def evidence(root, command, *options):
-        return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), *options, "check", "sh", "-c", command], cwd=root,
+    def evidence(root, command, *options, tier="check"):
+        return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), *options, tier, "sh", "-c", command], cwd=root,
                               capture_output=True, text=True,
                               env={**os.environ, "STORYOS_SLOT_FOLDER": str(root / "target/verify-slots")})
 
@@ -269,6 +269,15 @@ class SecondRunTests(unittest.TestCase):
             result = self.evidence(root, command)
             self.assertEqual(result.returncode, code, result.stderr)
             self.assertRegex(result.stdout, f"^Check Evidence Line: tier=check commit=[0-9a-f]{{40}} tree=[0-9a-f]{{40}} {end}\n$")
+
+    def test_the_fast_tier_does_not_use_the_evidence_of_another_tier(self):
+        root, _ = self.evidence_repository()
+        evidence = root / "target/check/evidence"
+        evidence.parent.mkdir(parents=True)
+        evidence.write_text(" area=web:1")
+        result = self.evidence(root, "true", tier="check-fast")
+        self.assertRegex(result.stdout, r"^Check Evidence Line: tier=check-fast .* duration=\d+s\n\Z")
+        self.assertEqual(evidence.read_text(), " area=web:1")
 
 
 if __name__ == "__main__":

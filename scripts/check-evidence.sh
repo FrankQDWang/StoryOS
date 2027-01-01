@@ -33,7 +33,8 @@ fi
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-rm -f "$evidence"
+# make check-fast runs no lanes, and the file can be that of a tier that runs now.
+[ "$tier" = check-fast ] || rm -f "$evidence"
 dirty_at_start=0
 dirty && dirty_at_start=1
 commit=$(git rev-parse HEAD)
@@ -56,5 +57,5 @@ if [ -n "$report_base" ]; then
 fi
 printf 'Check Evidence Line: tier=%s commit=%s tree=%s result=%s time=%s duration=%ss%s\n' \
   "$tier" "$commit" "$tree" "$result" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(($(date +%s) - started))" \
-  "$(cat "$evidence" 2>/dev/null)"
+  "$([ "$tier" = check-fast ] || cat "$evidence" 2>/dev/null)"
 exit "$code"

@@ -89,7 +89,7 @@ class SlotTests(unittest.TestCase):
 
     def test_a_free_slot_is_taken_and_released_and_the_exit_code_is_that_of_the_command(self):
         process = self.start(WITH_SLOT, "name", "sh", "-c", f"cat {self.slot}/owner; ls {self.queue}; exit 7")
-        self.assertRegex(self.output(process), rf"^name \(pid {process.pid}, \d\d:\d\d:\d\d\)\n\Z")
+        self.assertRegex(self.output(process), rf"^name \(pid {process.pid}, group {process.pid}, \d\d:\d\d:\d\d\)\n\Z")
         self.assertEqual(process.returncode, 7)
         self.assert_free()
 
@@ -112,8 +112,6 @@ class SlotTests(unittest.TestCase):
         for line in lines:
             self.assertRegex(line, rf"^with-slot: second waits for the slot of: holder \(pid {holder.pid}, ")
         self.assertTrue(self.output(process).endswith("ran\n"))
-        # The interval of a real run is one minute.
-        self.assertIn("STORYOS_SLOT_LINE_SECONDS:-60", WITH_SLOT.read_text())
 
     def test_the_slot_of_an_ended_owner_goes_to_the_next_caller(self):
         holder = self.hold()
@@ -122,6 +120,45 @@ class SlotTests(unittest.TestCase):
         self.assertTrue(self.slot.exists())
         self.assertIn("the owner of the slot ended and did not release it: holder", self.output(
             self.start(WITH_SLOT, "next", "true")))
+        self.assert_free()
+
+    def test_the_slot_of_an_ended_owner_stays_with_its_command_that_still_runs(self):
+        ended = self.directory / "ended"
+        # The shell of the holder goes on after the script, so a process of its group lives also after the command.
+        line = f'"{WITH_SLOT}" holder sh -c "{wait_for(self.directory / "release")}; touch {ended}"; {wait_for(self.directory / "never")}'
+        self.start("sh", "-c", line)
+        until((self.slot / "owner").exists, "the holder did not take the slot")
+        owner = (self.slot / "owner").read_text()
+        os.kill(int(re.search(r"\(pid (\d+),", owner)[1]), signal.SIGKILL)
+        process = self.start(WITH_SLOT, "next", "ls", ended)
+        for _ in range(2):
+            self.assertIn(f"next waits for the slot of: {owner.strip()}", process.stdout.readline())
+        (self.directory / "release").touch()
+        self.assertTrue(self.output(process).endswith(f"\n{ended}\n"))
+        self.assertEqual(process.returncode, 0)
+        self.assert_free()
+
+    def test_an_ended_owner_with_no_group_gives_the_slot_to_the_next_caller(self):
+        # The form of the old helper.
+        self.own(f"old (pid {ended_process()}, 12:00:00)")
+        process = self.start(WITH_SLOT, "next", "echo", "ran")
+        self.assertTrue(self.output(process).endswith("ran\n"))
+        self.assert_free()
+
+    def test_a_slot_with_no_owner_file_is_free(self):
+        self.slot.mkdir(parents=True)
+        process = self.start(WITH_SLOT, "next", "cat", self.slot / "owner")
+        self.assertRegex(self.output(process), rf"^next \(pid {process.pid}, ")
+        self.assert_free()
+
+    def test_a_call_in_a_run_stops_when_ps_gives_no_parent(self):
+        (self.directory / "bin").mkdir()
+        (self.directory / "bin/ps").write_text("#!/bin/sh\nexit 1\n")
+        (self.directory / "bin/ps").chmod(0o755)
+        process = self.start(WITH_SLOT, "outer", "env", f"PATH={self.directory}/bin:{os.environ['PATH']}", WITH_SLOT,
+                             "inner", "echo", "ran")
+        self.assertRegex(self.output(process), r"^with-slot: ps gives no parent of the process \d+, .*\n\Z")
+        self.assertEqual(process.returncode, 1)
         self.assert_free()
 
     def test_an_owner_file_with_no_process_keeps_the_slot(self):

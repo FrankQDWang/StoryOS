@@ -3,7 +3,8 @@
 # The three check tiers (ADR 0070). The make check-fast steps run in one shell, which stops at the first failure.
 # Then scripts/check-lanes.py runs the tests as lanes at the same time: make check runs the tests of the changed area,
 # and make check-full runs each test. scripts/check-evidence.sh takes the heavy-run slot for these two tiers, and it
-# prints the change report of make check and the Check Evidence Line at the end. With exec, it waits for the end of the lanes also after a signal.
+# prints the change report of make check and the Check Evidence Line at the end. With exec, no shell stays between
+# scripts/check-evidence.sh and the runner, so a signal goes to the runner.
 .PHONY: check-fast check check-full
 BASE ?= origin/main
 # More Web test files for make check, for example TESTS="test/browser-source/menu.integration.test.ts".

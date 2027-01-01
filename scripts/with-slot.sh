@@ -20,30 +20,61 @@ else
 fi
 slot=$folder/slot-1
 
+# The owner file has "<name> (pid <process>, group <process group>, <time>)". The old helper writes no group.
 owner_process() {
   sed -n 's/.*(pid \([0-9][0-9]*\),.*/\1/p' "$slot/owner" 2>/dev/null
 }
 
+# A command whose script ended has the process 1 as its parent, and it keeps its process group. Other processes of the
+# group do not count, because the next command of the same shell line is one of them.
+command_lives() {
+  group=$(sed -n 's/.*(pid [0-9]*, group \([0-9][0-9]*\),.*/\1/p' "$slot/owner" 2>/dev/null)
+  [ -n "$group" ] || return 1
+  table=$(ps -A -o ppid=,pgid=) || return 0
+  echo "$table" | awk -v group="$group" '$1 == 1 && $2 == group { found = 1 } END { exit !found }'
+}
+
 owner=$(owner_process)
 process=$$
-while [ -n "$owner" ] && [ "${process:-0}" -gt 1 ]; do
+while [ -n "$owner" ] && [ "$process" -gt 1 ]; do
   [ "$process" != "$owner" ] || exec "$@"
-  process=$(ps -o ppid= -p "$process" | tr -d ' ')
+  parent=$(ps -o ppid= -p "$process" | tr -d ' ')
+  if [ -z "$parent" ]; then
+    kill -0 "$process" 2>/dev/null || break
+    echo "with-slot: ps gives no parent of the process $process, so it is not known if this run has the slot" >&2
+    exit 1
+  fi
+  process=$parent
 done
 
 mkdir -p "$folder/queue" || exit 1
 place="$folder/queue/${FIRST_IN_LINE:+0-}$(python3 -c 'import time; print(time.time_ns())')-$$"
-has_slot=
+new_slot=$folder/new-slot-$$
 end() {
-  rm -f "$place"
-  if [ -n "$has_slot" ]; then
+  rm -f "$place" "$new_slot/owner"
+  rmdir "$new_slot" 2>/dev/null
+  if [ "$(owner_process)" = "$$" ]; then
     rm -f "$slot/owner"
-    rmdir "$slot"
+    rmdir "$slot" 2>/dev/null
   fi
 }
 trap end EXIT
 trap 'exit 130' INT TERM HUP
 echo "$name" > "$place" || exit 1
+
+# The slot gets its owner in the same step, so a slot with no owner file is free. The rename fails for a slot that is
+# not empty.
+take_slot() {
+  own_group=$(ps -o pgid= -p $$ | tr -d ' ')
+  mkdir -p "$new_slot" || return 1
+  echo "$name (pid $$, ${own_group:+group $own_group, }$(date +%T))" > "$new_slot/owner" || return 1
+  python3 -c 'import os, sys
+try:
+    os.rename(sys.argv[1], sys.argv[2])
+except OSError:
+    sys.exit(1)' "$new_slot" "$slot"
+}
+
 next_line=0
 while :; do
   # The place of a process that ended does not block the others.
@@ -56,15 +87,13 @@ while :; do
     rm -f "$file"
   done
   if [ "$first" = "$place" ]; then
-    mkdir "$slot" 2>/dev/null && break
-    # Only the first caller removes the slot of a process that ended, so no two callers remove it.
+    # Only the first caller removes the owner file of a process that ended, so no two callers remove it.
     owner=$(owner_process)
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && ! command_lives; then
       echo "with-slot: the owner of the slot ended and did not release it: $(cat "$slot/owner" 2>/dev/null)"
       rm -f "$slot/owner"
-      rmdir "$slot" 2>/dev/null
-      continue
     fi
+    [ ! -e "$slot/owner" ] && take_slot && break
   fi
   now=$(date +%s)
   if [ "$now" -ge "$next_line" ]; then
@@ -73,7 +102,5 @@ while :; do
   fi
   sleep 0.2
 done
-has_slot=1
-echo "$name (pid $$, $(date +%T))" > "$slot/owner"
 rm -f "$place"
 "$@"
