@@ -103,6 +103,42 @@ macro_rules! final_answer_rows {
 }
 pub(crate) use final_answer_rows;
 
+/// The row `(model_attempt_id, text)` of what the assistant gave in the turn of the completed Run
+/// with the alias `$run`: its final answer text, or else the `summary` of its last accepted result
+/// (ADR 0174). `$operations` is the SQL text array of the names of `AUTHOR_RESULT_OPERATIONS`.
+macro_rules! turn_answer_rows {
+    ($run:literal, $operations:literal) => {
+        concat!(
+            "SELECT given.model_attempt_id, given.text
+               FROM (SELECT final.model_attempt_id, final.text, true AS written,
+                            0::numeric AS step, 0::numeric AS place
+                       FROM (",
+            $crate::agent_run_final_answer::final_answer_rows!($run),
+            ") AS final
+                     UNION ALL
+                     SELECT accepted.model_attempt_id, accepted.arguments ->> 'summary', false,
+                            accepted.decision_position, accepted.call_position
+                       FROM storyos.tool_calls AS accepted
+                      WHERE (accepted.owner_user_id, accepted.project_id, accepted.run_id) = (",
+            $run,
+            ".owner_user_id, ",
+            $run,
+            ".project_id, ",
+            $run,
+            ".run_id)
+                        AND accepted.state = 'settled'
+                        AND accepted.function_name = ANY(",
+            $operations,
+            ")) AS given
+              WHERE ",
+            $run,
+            ".status = 'completed' AND COALESCE(given.text, '') <> ''
+              ORDER BY given.written DESC, given.step DESC, given.place DESC LIMIT 1"
+        )
+    };
+}
+pub(crate) use turn_answer_rows;
+
 /// Whether a `finish` call counted in the active RunStep of the Run of `claim`, by the Core rule
 /// `finish_counts`. The Run then completes, and the Host sends no closing request (ADR 0111).
 pub(crate) async fn finish_counted(

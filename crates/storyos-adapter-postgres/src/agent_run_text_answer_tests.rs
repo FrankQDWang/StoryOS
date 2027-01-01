@@ -1,5 +1,7 @@
 //! The text of a response as the final answer of a Run of the author (ADR 0174): each row of the
-//! table of issue 2762 in the store. Test prefixes `2e7` to `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and `4d5` to `4f5`.
+//! table of issue 2762 in the store. Test prefixes `019`, `01c`, `01d`, `01e`, `01f`, `020`, `02f`,
+//! `039`, `04b`, `04c`, `04d`, `04e`, `04f`, `2e7` to `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and
+//! `4d5` to `4f5`.
 
 use std::sync::Mutex;
 
@@ -20,11 +22,14 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{
     complete, conversation_of, finish_item, steps, text_item, tool_loop_run,
 };
+use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle, steering};
+use crate::shared_tests::agent_run_submit_research::research_project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, queued_run};
+use crate::shared_tests::research_source::SEARCH_TEXT;
 use crate::statement_cache::Client;
 
 /// One response: its text, or an empty text for none, and the name and the arguments of each call.
@@ -41,6 +46,10 @@ const PLAN: (&str, &str) = (
 const EDIT: (&str, &str) = (
     "propose_edit",
     r#"{"summary":"Shorter.","changes":[{"block_id":"TARGET","candidate_text":"Rain.","explanation":"Shorter."}]}"#,
+);
+const REPLACE: (&str, &str) = (
+    "propose_replacement",
+    r#"{"summary":"林舟 becomes 林晚.","pairs":[{"text":"林舟","replacement":"林晚","places":null}]}"#,
 );
 const UNKNOWN: (&str, &str) = ("look_up_notes", "{}");
 
@@ -438,4 +447,130 @@ async fn a_stored_finish_call_with_an_answer_keeps_its_work_note_and_its_answer(
             "{lead}"
         );
     }
+}
+
+/// An earlier turn with no answer text has the summary of its last accepted suggestion or research
+/// result, and an answer text comes first (#2762). Each case is the last turn of its Conversation,
+/// and the next request sends the earlier turns. The trace names each accepted result.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepted_result() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let blocks = ["林舟来了。", "江上没有人。"];
+    let (scope, chapter, ..) = project(&store, &admin, "019", 0x01c0, &blocks).await;
+    // The model of each case, its leads, the kind and the text of its turn, and the trace.
+    type Case = (
+        &'static [Response],
+        [&'static str; 2],
+        [&'static str; 2],
+        Value,
+    );
+    let cases: [Case; 3] = [
+        (
+            &[("", &[REPLACE, FINISH])],
+            ["01d", "01e"],
+            ["answer", "林舟 becomes 林晚."],
+            json!(["Recorded", ["replacement"]]),
+        ),
+        (
+            &[(ANSWER, &[REPLACE, FINISH])],
+            ["01f", "020"],
+            ["answer", ANSWER],
+            json!(["Recorded", ["replacement"]]),
+        ),
+        (
+            &[("", &[EDIT, FINISH])],
+            ["02f", "039"],
+            ["answer", "Shorter."],
+            json!(["Recorded", ["proposal"]]),
+        ),
+    ];
+    for (responses, [lead, next], turn, trace) in cases {
+        let run_id = Admission::default()
+            .admit(&store, &scope, &chapter, lead)
+            .await;
+        let model = Scripted {
+            responses,
+            requests: Mutex::new(0),
+        };
+        settle(&store, &admin, &scope, &run_id, &model)
+            .await
+            .unwrap();
+        let sent = turn_of_next_request(&store, &admin, (&scope, &chapter), [lead, next]).await;
+        assert_eq!(
+            [sent, traced(&store, &scope, &run_id).await],
+            [json!(turn), trace]
+        );
+    }
+
+    let project = research_project("04b").await;
+    let (scope, chapter) = (&project.scope, project.chapter_id.as_str());
+    let arguments = r#"{"summary":"The tides of 1890.","claims":[{"text":"High water came at 10.42.","citations":["$SOURCE"]}]}"#;
+    // `propose` also makes a suggestion after the research result.
+    for (variant, [lead, next], summary, kinds) in [
+        (
+            "quiet",
+            ["04c", "04d"],
+            "The tides of 1890.",
+            json!(["research_artifact"]),
+        ),
+        (
+            "propose",
+            ["04e", "04f"],
+            "Kept the narrator voice.",
+            json!(["proposal", "research_artifact"]),
+        ),
+    ] {
+        let script = format!("SCRIPT:submit_research {variant} web_search {arguments}");
+        let run_id = project.settle(lead, &script, SEARCH_TEXT).await;
+        // The fake writes an answer beside the suggestion. This Run has none.
+        admin
+            .execute(
+                "UPDATE storyos.tool_calls SET work_note = NULL WHERE run_id = $1::text::uuid",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let sent = turn_of_next_request(&store, &admin, (scope, chapter), [lead, next]).await;
+        assert_eq!(
+            [sent, traced(&store, scope, &run_id).await],
+            [json!(["answer", summary]), json!(["Recorded", kinds])]
+        );
+    }
+}
+
+/// The last message of the earlier turn in the next request of the Conversation of `lead`, which
+/// has no prior response reference.
+async fn turn_of_next_request(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    (scope, chapter_id): (&ProjectScope, &str),
+    [lead, next]: [&str; 2],
+) -> Value {
+    let run_id = Admission {
+        message: "Submit the complete current request. Repeat the first sentence.",
+        conversation: conversation_of(lead),
+        ..Default::default()
+    }
+    .admit(store, scope, chapter_id, next)
+    .await;
+    complete(store, admin, scope, &run_id).await;
+    json_of(
+        admin,
+        "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb
+                  #> '{earlier_turns,turns,0,-1}')::text
+           FROM storyos.model_attempts WHERE run_id = $1::text::uuid",
+        &[&run_id],
+    )
+    .await
+}
+
+/// The assessment and the result kinds of the trace of the Run.
+async fn traced(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str) -> Value {
+    let task = (store.agent_trace_summary(scope, run_id).await)
+        .unwrap()
+        .unwrap()
+        .task;
+    json!([format!("{:?}", task.assessment), task.result_kinds])
 }
