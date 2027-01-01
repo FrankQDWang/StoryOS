@@ -76,6 +76,22 @@ it("joins no paragraph over the one that comes back", async () => {
   expect([body(workspace), serverText(workspace)]).toEqual([OLD, OLD]);
 });
 
+it.each<[string, object, string]>([
+  ["a paragraph of the document", ONE, "Base"], ["a paragraph that comes back", REMOVED, "Second"],
+])("brings %s into view at the press of ⌘Z", async (_name, fields, text) => {
+  const workspace = await start(fields);
+  await click("[data-proposal-accept]");
+  await expect.poll(cards).toEqual([]);
+  await rests(workspace);
+  workspace.server.hold(UNDO);
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await undo();
+  await heldUndo(workspace);
+  const shown = scroll.mock.contexts.map((block) => (block as HTMLElement).innerText);
+  scroll.mockRestore();
+  expect(shown).toContain(text);
+});
+
 it("puts the caret into the paragraph that came back at the answer, with no scroll", async () => {
   const workspace = await returned();
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
