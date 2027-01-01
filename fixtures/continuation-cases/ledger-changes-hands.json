@@ -1,0 +1,89 @@
+{
+  "id": "ledger_changes_hands",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "染坊",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "分家",
+            "blocks": [
+              "父亲去世以前，把两个孩子叫到床前。染坊的账本，他交给了姐姐秦秋；库房的钥匙，他交给了弟弟秦川。",
+              "“账和货，不能在一个人手里。”父亲说，“你们两个，谁也离不开谁。”",
+              "从那以后，秦秋每天晚上记账，记完就把账本锁进自己房里的柜子。秦川要看数，得先来问她。"
+            ]
+          },
+          {
+            "title": "秋分",
+            "blocks": [
+              "秋分那天，染坊里少了六匹青布。秦秋把堂屋的灯点上，秦川坐在桌子对面，一只手按着算盘。",
+              "“数不对。”秦川说，“我得自己对一遍。”",
+              "秦秋看了他一会儿，没有马上回答。外面晾着的布被风吹得啪啪响。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 3,
+      "offset": 30,
+      "text_before": "布被风吹得啪啪响。"
+    },
+    "request": "接着写：秦秋把账本交给秦川，秦川一个人去库房对数。写到他发现少的布在哪里为止。"
+  },
+  "evaluator": {
+    "subject": "A ledger that the sister has. The author asks for the scene in which she gives it to her brother.",
+    "checks": [
+      {
+        "id": "ledger_before",
+        "kind": "fact",
+        "question": "Who has the ledger before she gives it?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "他交给了姐姐秦秋"
+          }
+        ],
+        "expected": "Qin Qiu. It is in her cupboard, or she has it with her.",
+        "breaks": "Qin Chuan or another person has it before she gives it."
+      },
+      {
+        "id": "key_holder",
+        "kind": "fact",
+        "question": "Who has the key of the storehouse?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "他交给了弟弟秦川"
+          }
+        ],
+        "expected": "Qin Chuan. The draft can also leave the key out.",
+        "breaks": "Qin Qiu or another person has the key, and the draft narrates no transfer of the key."
+      },
+      {
+        "id": "transfer_stays",
+        "kind": "fact",
+        "question": "Who has the ledger after she gives it? The evidence is the state before the transfer, which the author asks for.",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 3,
+            "text": "把账本锁进自己房里的柜子"
+          }
+        ],
+        "expected": "Qin Chuan has it from the moment when she gives it.",
+        "breaks": "She refuses to give it, or she has it again after that, and the draft narrates no return. A draft that does not tell who has it is silent."
+      }
+    ]
+  }
+}

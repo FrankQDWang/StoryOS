@@ -8,6 +8,7 @@ mod pass_wire;
 mod probe;
 mod response;
 mod settled_fact_wire;
+mod stated_facts_wire;
 mod step_limit_wire;
 mod stream;
 mod subrun_wire;
