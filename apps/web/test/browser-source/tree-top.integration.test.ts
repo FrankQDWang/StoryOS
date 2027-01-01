@@ -184,7 +184,7 @@ it.each([
 // #2354: a long Chapter title is on one line with an ellipsis, as the title of a Project.
 it("cuts a long Chapter title on one line at a window of 1000 px, shows it in full at hover, and keeps the ⋯ in place",
   async () => {
-    const long = "第二章 雨夜里那封只有一行字的旧信".repeat(3);
+    const long = "第2章 雨夜里那封只有一行字的旧信".repeat(3);
     await page.viewport(1000, 700);
     try {
       await openWorkspace((server) => { server.texts[CHAPTER_B]!.title = long; });

@@ -134,7 +134,7 @@ it("shows the add control after a failed outline read, with no reload and no new
     release();
     await expect.poll(() => root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
     root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
-    await expect.poll(() => composerLabels(root)).toEqual(["第 1 章 Chapter A（第 1 段）"]);
+    await expect.poll(() => composerLabels(root)).toEqual(["第1章 Chapter A（第 1 段）"]);
   });
 });
 
@@ -159,14 +159,14 @@ it("gives an added reference the Chapter number of the outline after a Chapter i
     selectFirstParagraph(root, 0, 2);
     await expect.poll(() => root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
     root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
-    await expect.poll(() => composerLabels(root)).toEqual(["第 1 章 Chapter A（第 1 段）"]);
+    await expect.poll(() => composerLabels(root)).toEqual(["第1章 Chapter A（第 1 段）"]);
 
     await beginInlineChapterCreation(root, VOLUME_Z);
     const input = root.querySelector<HTMLInputElement>(`form[data-create-chapter="${VOLUME_Z}"] input[name="chapter-title"]`)!;
     input.value = "Prologue";
     input.form!.requestSubmit();
     await expect.poll(() => root.querySelector(`button[data-chapter-id="${PROLOGUE}"]`)?.tagName).toBe("BUTTON");
-    await expect.poll(() => composerLabels(root)).toEqual(["第 2 章 Chapter A（第 1 段）"]);
+    await expect.poll(() => composerLabels(root)).toEqual(["第2章 Chapter A（第 1 段）"]);
   });
 });
 
@@ -182,6 +182,6 @@ it("opens the collapsed assistant panel when the card of selected text adds its 
     await expect.poll(() => root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
     root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
     await expect.poll(() => ({ open: toggle.getAttribute("aria-expanded"), labels: composerLabels(root) }))
-      .toEqual({ open: "true", labels: ["第 1 章 Chapter A（第 1 段）"] });
+      .toEqual({ open: "true", labels: ["第1章 Chapter A（第 1 段）"] });
   });
 });

@@ -436,9 +436,9 @@ it.each([
 
 // A new Chapter can be selected before the answer of its create (#2363). The command goes after the wait.
 const exportRow = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-  .filter((row) => row.textContent === title).at(-1)!;
+  .filter((row) => withoutNumber(row.textContent) === title).at(-1)!;
 const exportRows = () => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-  .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`);
+  .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${withoutNumber(row.textContent)}`);
 async function selectInCard() {
   click("[data-export-entry]");
   await expect.poll(() => document.querySelector('[data-export-range="selected"]')).not.toBeNull();

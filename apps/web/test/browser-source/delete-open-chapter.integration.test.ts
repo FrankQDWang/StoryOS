@@ -83,7 +83,7 @@ const BACK: Record<string, () => Promise<unknown>> = { "⌘Z": undo, "撤销": (
 it.each(["⌘Z", "撤销"])("shows the page with no Chapter at the confirm for the only one, and %s before the answer gives it back", async (way) => {
   const page = await open(onlyC);
   expect(await deletes(page, CHAPTER_C)).toBe("no Chapter");
-  expect([document.title.includes("Chapter C"), lastDelete()]).toEqual([false, "已删除“第3章 Chapter C”。撤销"]);
+  expect([document.title.includes("Chapter C"), lastDelete()]).toEqual([false, "已删除“第1章 Chapter C”。撤销"]);
   await held(page, DELETE(CHAPTER_C));
   await BACK[way]!();
   await frames(1);

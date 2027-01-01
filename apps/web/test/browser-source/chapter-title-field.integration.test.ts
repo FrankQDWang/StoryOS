@@ -556,7 +556,8 @@ it("shows the stored title after the first read of the tree failed, and keeps th
   page = await start();
   page.server.refuse.add(TREE);
   await page.reload();
-  await expect.poll(() => [heading().textContent, page.shown().editable, element("nav")]).toEqual([TITLE, true, null]);
+  // The tree read tries three times, with waits of 0.5 s and 1 s.
+  await expect.poll(() => [heading().textContent, page.shown().editable, element("nav")], { timeout: 5_000 }).toEqual([TITLE, true, null]);
   // A title that did not change needs no act.
   await clickAt(0);
   await userEvent.keyboard("{Enter}");

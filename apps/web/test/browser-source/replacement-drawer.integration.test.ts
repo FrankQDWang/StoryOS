@@ -27,7 +27,7 @@ it("has 拿不准, 不换, and 要换 by Chapter with the open one first, and th
   expect([places(), foot(), line()]).toEqual([[...JUDGED, ...CHANGE_A], "要换 3 处，2 处不动替换 3 处", WAITING_LINE]);
   expect([...drawer()!.querySelectorAll("h3")].map((title) => title.textContent)).toEqual(["拿不准 · 1 处先不换，由你来定", "不换 · 1 处", "要换 · 3 处"]);
   expect([...drawer()!.querySelectorAll(".replacement-chapter")].map((chapter) => [chapter.textContent, chapter.getAttribute("aria-expanded")]))
-    .toEqual([["Chapter A2 处", "true"], ["Chapter B1 处", "false"]]);
+    .toEqual([["第1章 Chapter A2 处", "true"], ["第2章 Chapter B1 处", "false"]]);
   await userEvent.click([...drawer()!.querySelectorAll(".replacement-chapter")][1]!);
   expect(places()).toEqual([...JUDGED, ...CHANGE_A, ["change", "change", "林舟林晚和小舟。"]]);
 });
@@ -39,11 +39,11 @@ it("follows each choice at its press, and goes back (case 9)", async () => {
   await expect.poll(() => server.isHeld(CHOOSE)).toBe(true);
   const chapters = () => [...drawer()!.querySelectorAll(".replacement-chapter")].map((chapter) => chapter.textContent);
   // The place stays in its part, and the counts are the ones of now.
-  expect(chapters()).toEqual(["Chapter A2 处", "Chapter B2 处"]);
+  expect(chapters()).toEqual(["第1章 Chapter A2 处", "第2章 Chapter B2 处"]);
   expect([places()[0], foot(), line()]).toEqual([["unsure", "change", "林舟和小舟小晚。Chapter B · 都说得通"], "要换 4 处，1 处不动替换 4 处", "2 章，要换 4 处。1 处不换。"]);
   await presses(2, "不换");
   expect([places()[2], foot()]).toEqual([["change", "keep", "林舟来了。"], "要换 3 处，2 处不动替换 3 处"]);
-  expect(chapters()).toEqual(["Chapter A1 处", "Chapter B2 处"]);
+  expect(chapters()).toEqual(["第1章 Chapter A1 处", "第2章 Chapter B2 处"]);
   server.release(CHOOSE);
   await expect.poll(() => server.requests.filter((name) => name === CHOOSE).length).toBe(2);
   await presses(0, "不换");
@@ -105,7 +105,7 @@ it("opens a place in the manuscript, and comes back to it in the list (point 5 o
   await click("[data-replacement-each]");
   await expect.poll(() => places().length).toBe(3);
   // The open Chapter is the first one, and it is open.
-  expect(drawer()!.querySelector(".replacement-chapter")?.textContent).toBe("Chapter B1 处");
+  expect(drawer()!.querySelector(".replacement-chapter")?.textContent).toBe("第2章 Chapter B1 处");
 });
 
 it("closes with Esc, the cross, the dim layer, another drawer, a Chapter, and a collapse of the panel (point 6 of the drawer)", async () => {

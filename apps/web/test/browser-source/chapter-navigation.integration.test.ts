@@ -33,7 +33,7 @@ const VOLUME = "018f0000-0000-7001-8000-000000000815";
 function chapterTitles(root: HTMLElement): string[] {
   return [...root.querySelectorAll<HTMLButtonElement>(
     'nav[aria-label="稿件目录"] button[data-chapter-id]',
-  )].map((button) => button.textContent ?? "");
+  )].map((button) => withoutNumber(button.textContent));
 }
 
 /** The Server of the chapter navigation tests. `extra` answers a request first when it returns a response. */

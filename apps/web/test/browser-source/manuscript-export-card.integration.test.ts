@@ -24,6 +24,7 @@ import {
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase, noConversations }
   from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
@@ -426,7 +427,7 @@ const volumeCheck = (title: string) => inCard<HTMLElement>("[data-export-volume]
   .find((volume) => volume.querySelector(".export-volume-row .export-check-name")?.textContent === title)
   ?.querySelector<HTMLInputElement>(".export-volume-row input");
 const chapterCheck = (title: string) => inCard<HTMLElement>("[data-export-chapter]")
-  .find((row) => row.textContent === title)?.querySelector("input");
+  .find((row) => withoutNumber(row.textContent) === title)?.querySelector("input");
 const fold = (title: string) => volumeCheck(title)?.closest(".export-volume-row")
   ?.querySelector<HTMLButtonElement>("[data-export-fold]");
 /** The list as the author sees it: each Volume, its open state and check, and each Chapter row that shows. */
@@ -436,7 +437,7 @@ const listOf = () => inCard<HTMLElement>("[data-export-volume]").map((volume) =>
     open: volume.querySelector("[data-export-fold]")?.getAttribute("aria-expanded") === "true",
     check: check.indeterminate ? "mixed" : check.checked ? "checked" : "none",
     chapters: [...volume.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-      .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`) };
+      .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${withoutNumber(row.textContent)}`) };
 });
 
 it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapter, with only the Current Chapter selected", async () => {
@@ -492,7 +493,7 @@ it("selects and clears the Chapters of a Volume, reaches each row with Tab, and 
       for (let step = 0; step < 6; step += 1) {
         if (step > 0) await userEvent.keyboard("{Tab}");
         const focused = document.activeElement;
-        path.push(focused?.getAttribute("aria-label") ?? focused?.closest("label")?.textContent);
+        path.push(focused?.getAttribute("aria-label") ?? withoutNumber(focused?.closest("label")?.textContent));
       }
       await userEvent.keyboard(" ");
       expect({ all, none, path, afterSpace: listOf()[1], card: shown.card(), selections: shown.selections,

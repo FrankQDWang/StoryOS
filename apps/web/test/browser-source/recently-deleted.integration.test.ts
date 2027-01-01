@@ -448,11 +448,11 @@ it("cuts a long title, and the two controls keep their place", async () => {
   await quiet();
   await expand();
   const panel = element(".tree-panel")!.getBoundingClientRect();
-  for (const [text, control] of [["[data-last-delete] > span > span", "[data-undo-delete]"],
-    ["[data-deleted-chapter] > span", "[data-restore-chapter]"]] as const) {
+  for (const [text, control, full] of [["[data-last-delete] > span > span", "[data-undo-delete]", `第3章 ${title}`],
+    ["[data-deleted-chapter] > span", "[data-restore-chapter]", title]] as const) {
     const [cut, button] = [element(text)!, element(control)!];
     const box = button.getBoundingClientRect();
-    expect([cut.title, cut.scrollWidth > cut.clientWidth, getComputedStyle(cut).textOverflow]).toEqual([title, true, "ellipsis"]);
+    expect([cut.title, cut.scrollWidth > cut.clientWidth, getComputedStyle(cut).textOverflow]).toEqual([full, true, "ellipsis"]);
     expect([box.height, box.right < panel.right, cut.getBoundingClientRect().right <= box.left]).toEqual([28, true, true]);
   }
 });

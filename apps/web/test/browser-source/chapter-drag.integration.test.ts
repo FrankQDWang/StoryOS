@@ -90,7 +90,7 @@ it("shows the title at the pointer, the earlier place in grey, and a line where 
     row: getComputedStyle(element(titleOf(CHAPTER_B))!).color, height: own.height,
     middle: Math.round((own.top + own.bottom) / 2 - box.bottom), ink: getComputedStyle(element(".chapter-drop-line")!).backgroundColor,
     left: Math.round(own.left + parseFloat(getComputedStyle(element(".chapter-drop-line")!).paddingLeft) - title.getBoundingClientRect().left) })
-    .toEqual({ card: "Chapter B", below: true, under: true, row: color("--faint"), height: 2, middle: 0, ink: color("--ink"), left: 0 });
+    .toEqual({ card: "第2章 Chapter B", below: true, under: true, row: color("--faint"), height: 2, middle: 0, ink: color("--ink"), left: 0 });
   // The line is before the first Chapter too.
   await over(D, 0.2);
   expect(Math.round(line()!.top + 1 - rowOf(D).getBoundingClientRect().top)).toBe(0);

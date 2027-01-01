@@ -339,7 +339,7 @@ it("opens no second form of a new Chapter while the create and the delete of the
   expect({ second, created: workspace.server.created.length }).toEqual({ second: null, created: 1 });
 });
 
-it("shows the same hint at Enter with no title for a new Chapter as for a new Volume", async () => {
+it("shows a hint at Enter with no title for a new Volume, and makes a new Chapter with no name", async () => {
   await emptied();
   const hints: unknown[] = [];
   for (const kind of ["chapter", "volume"]) {
@@ -354,7 +354,7 @@ it("shows the same hint at Enter with no title for a new Chapter as for a new Vo
     await userEvent.keyboard("{Escape}");
     await expect.poll(field).toBeNull();
   }
-  expect(hints).toEqual([[true, true, true], [true, true, true]]);
+  expect(hints).toEqual([[false, undefined, false], [true, true, true]]);
 });
 
 it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {

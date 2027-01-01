@@ -978,7 +978,7 @@ describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
     const page = await open("applied", { ends: ["refused"] });
     await action("a move up of a Chapter").act(page);
     await page.gate.reached;
-    await action("a move up of a Chapter").act(page);
+    await movesChapter(CHAPTER_C, "before", CHAPTER);
     const atPress = page.outline();
     page.gate.release();
     await expect.poll(() => page.commands()).toBe(2);

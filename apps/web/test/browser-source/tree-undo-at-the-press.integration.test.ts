@@ -263,7 +263,7 @@ it("keeps the open Chapter, its caret, and its text over a move of it to another
   await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
   const tree = COMMANDS["a move to another Volume"]![2];
   const saved = () => expect.poll(() => [workspace.saveState(), workspace.server.texts[CHAPTER_B]!.body]).toEqual(["saved", body(workspace)]);
-  const shownPage = () => [titles(), workspace.shown().title, element("[aria-current=true]")?.textContent, body(workspace),
+  const shownPage = () => [titles(), workspace.shown().title, withoutNumber(element("[aria-current=true]")?.textContent), body(workspace),
     element("[data-manuscript-editor]") === editor];
   expect([shownPage(), caret()]).toEqual([[tree, "Chapter B", "Chapter B", text, true], before]);
   workspace.server.release(RENAME_B);
@@ -378,7 +378,7 @@ it("shows the row of the open Chapter that a move back keeps in its place in the
   await frames(5);
   const [row, box] = [element(`li[data-chapter-id="${CHAPTER_B}"]`)!.getBoundingClientRect(), list.getBoundingClientRect()];
   expect([row.top >= box.top - 1 && row.bottom <= box.bottom + 1, count(workspace, SWITCH) - switches, workspace.shown().title,
-    element("[aria-current=true]")?.textContent]).toEqual([true, 0, "Chapter B", "Chapter B"]);
+    withoutNumber(element("[aria-current=true]")?.textContent)]).toEqual([true, 0, "Chapter B", "Chapter B"]);
 });
 
 it("removes the row of the open new Chapter at the press, and shows Chapter A, which takes no letter before its suggestion shows", async () => {
