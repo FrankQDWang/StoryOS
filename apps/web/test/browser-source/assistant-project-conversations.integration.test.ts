@@ -349,6 +349,26 @@ it.each(["failed", "other_scope"] as const)("tells in 历史对话 that the read
     reading: { entries: [], controls: 0, lines: ["正在读取…"] }, lists: 3 });
 });
 
+it("shows the first answer in 历史对话 that opened before it, and replaces it with the answer of its own read", async () => {
+  let first = () => {}, second = () => {};
+  const setup: Setup = { runs: earlier, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
+    listHeld: new Promise<void>((resolve) => { first = resolve; }) };
+  const panel = await openPanel(setup);
+  await expect.poll(() => listsIn(panel)).toBe(1);
+  setup.listHeld = new Promise<void>((resolve) => { second = resolve; });
+  await panel.openList();
+  const labels = () => panel.list()?.entries.map(([label]) => label);
+  const reading = panel.list()?.lines;
+  await act(async () => { first(); });
+  await expect.poll(labels).toEqual(["A first"]);
+  const filled = panel.list()?.lines;
+  setup.list = [entry(B, "B first", "2026-11-16T10:15:00.000Z"), ...setup.list as ProjectConversationEntry[]];
+  await act(async () => { second(); });
+  await expect.poll(labels).toEqual(["B first", "A first"]);
+
+  expect({ reading, filled, lists: listsIn(panel) }).toEqual({ reading: ["正在读取…"], filled: [], lists: 2 });
+});
+
 it("reads the list one time at the admission of a message, so 历史对话 shows its Conversation first at the click", async () => {
   const setup: Setup = { runs: earlier, stored: current, list: [entry(B, "B first", "2026-11-16T10:15:00.000Z")] };
   const panel = await openPanel(setup);

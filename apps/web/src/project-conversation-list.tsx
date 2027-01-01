@@ -33,9 +33,9 @@ async function readConversations({ scope, baseUrl, fetchImpl }: ConversationRead
 type KeptConversations = ListProjectConversationsResponse | "failed" | undefined;
 
 /**
- * The list of the Project Conversations that the panel keeps (ADR 0175), and the step that reads it again. Only the
- * read that started last changes the list, and a failed read keeps it. The first read starts when `ready` is true,
- * after the end of `after`, and not after another read.
+ * The list of the Project Conversations that the panel keeps (ADR 0175), and the step that reads it again. The answer of
+ * the read that started last replaces the list. The answer of an earlier read only fills an empty list, and a failed
+ * read keeps the list. The first read starts when `ready` is true, after the end of `after`, and not after another read.
  */
 export function useProjectConversations(reads: ConversationReads | undefined,
   { ready, after }: { ready: boolean; after: Promise<unknown> | undefined }) {
@@ -44,11 +44,12 @@ export function useProjectConversations(reads: ConversationReads | undefined,
   const read = () => {
     if (reads === undefined) return;
     const mine = started.current += 1;
-    const end = (next: (kept: KeptConversations) => KeptConversations) => {
-      if (mine === started.current) setList(next);
-    };
+    const isLast = () => mine === started.current;
     setList((kept) => kept === "failed" ? undefined : kept);
-    readConversations(reads).then((answer) => end(() => answer), () => end((kept) => kept ?? "failed"));
+    readConversations(reads).then((answer) => {
+      if (isLast()) setList(answer);
+      else setList((kept) => typeof kept === "object" ? kept : answer);
+    }, () => { if (isLast()) setList((kept) => kept ?? "failed"); });
   };
   const readFirst = useEffectEvent(() => { if (started.current === 0) read(); });
   useEffect(() => {
