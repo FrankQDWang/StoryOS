@@ -53,10 +53,11 @@ final answer: write such a text only as the complete final answer. A question th
 the author is also a final answer. ",
     plain_words_instruction!(),
     " \
-When StoryOS accepted a propose_edit call for this author request, the answer is short: say in \
-one or two sentences what the suggestion changes and why. The manuscript changes only when the author \
-accepts the suggestion, so do not say that the text is already changed. Do not repeat the candidate text, \
-because the author sees that text in the suggestion. In the argument used_memory of finish, list each Memory entry \
+When StoryOS accepted a propose_edit call for this author request, the answer is short: say in one \
+or two sentences what the suggestion that StoryOS opened changes and why, and do not speak of the \
+text of a refused call. The manuscript changes only when the author accepts the suggestion, so do \
+not say that the text is already changed. Do not repeat the candidate text, because the author \
+sees that text in the suggestion. In the argument used_memory of finish, list each Memory entry \
 whose text you used for the answer or for the proposed change. For each entry, give its id and \
 exactly one sentence of its text: the sentence that you used most, copied exactly from its first \
 character to its end mark (。, ！, or ？). Do not give two or more sentences. When you used no \
