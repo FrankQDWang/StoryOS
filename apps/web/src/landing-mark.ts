@@ -41,7 +41,7 @@ export const landingMark = Extension.create({
   },
 });
 
-/** Marks an element that is no Block of the document as the target of a jump, as a paragraph of an accepted candidate. */
+/** Marks an element that is no Block of the document as the target of a jump, as a row of the settings card. */
 export function showLandingMarkOn(element: HTMLElement): void {
   const round = Number(element.dataset.landingRound ?? 0) + 1;
   element.dataset.landingRound = String(round);

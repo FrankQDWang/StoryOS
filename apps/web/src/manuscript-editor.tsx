@@ -6,7 +6,7 @@ import type { FirstLine } from "../../../generated/typescript/storyos-public-rel
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
-import { heldBlocksKey, type HeldBlock, isHeld, keepsPlace, keptPlaceKey, landsPlace, leavesRemoved, shownBlocks, shownElement } from "./accepted-at-click.ts";
+import { heldBlocksKey, type HeldBlock, isHeld, keepsPlace, keptPlaceKey, landsPlace, leavesRemoved, shownElement } from "./accepted-at-click.ts";
 import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidate-input-rule.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
@@ -742,8 +742,7 @@ export function ManuscriptEditor({
   useEffect(() => {
     const owner = editor === null ? undefined : keptPlaceKey.getState(editor.state)?.owner;
     if (editor === null || undone === undefined || owner === undefined) return;
-    const block = shownBlocks(editor.state).find(({ blockId, position }) => (blockId ?? editor.state.doc.nodeAt(position)?.attrs.id) === owner);
-    const shown = block && shownElement(editor.view, block);
+    const shown = shownElement(editor.view, owner);
     if (shown instanceof HTMLElement) shown.scrollIntoView({ block: "nearest" });
   }, [editor, undone?.key]);
 

@@ -144,6 +144,7 @@ These values do not change with the look, the font, or the text size:
 - A card has `--surface`, radius 16, `--shadow-card`, and `--scrim` behind it. Its title has the serif font. The workspace below stays mounted: the writing place, the composer draft, and a working AgentRun do not change.
 - Esc, a click beside the card, or its cancel control closes it. Text whose save did not start asks first, in a small card: what is not saved, 离开, 留下.
 - The focus stays in the card, and goes back to the control that opened it.
+- With reduced motion, a card shows at once.
 - Only the content of a card scrolls. Its title and its foot stay in place.
 
 ### Choice
