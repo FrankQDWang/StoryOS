@@ -20,7 +20,9 @@ use storyos_core::{
 };
 
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{
+    answer_items, finish_item, propose_edit_item, text_item,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::replace_text;
 use crate::shared_tests::command_sequence_support::stores;
@@ -261,14 +263,14 @@ impl ModelProviderAdapter for LastRequest<'_> {
         }
         let next = read(self.store, &self.scope, &self.run_id).await;
         self.reads.lock().unwrap().push(next);
-        let item = finish_item("call_finish");
+        let items = answer_items("call_finish", "The answer.");
         assert_eq!(
-            sink.append(&provisional(std::slice::from_ref(&item))).await,
+            sink.append(&provisional(&items)).await,
             StreamControl::Continue
         );
         let writing = read(self.store, &self.scope, &self.run_id).await;
         self.reads.lock().unwrap().push(writing);
-        complete(vec![item])
+        complete(items)
     }
 }
 

@@ -6,8 +6,8 @@ use storyos_application::{
 };
 use storyos_contracts::{ToolCallInspect, ToolCallOutcomeInspect};
 use storyos_core::{
-    ADVISORY_TEXT, DeploymentDestination, FINISH_DOES_NOT_COUNT_RESULT, HOST_TOOL_REGISTRATION,
-    RESEARCH_TOOL_OFFER,
+    ADVISORY_TEXT, AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, DeploymentDestination,
+    HOST_TOOL_REGISTRATION, RESEARCH_TOOL_OFFER,
 };
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -94,18 +94,18 @@ async fn a_finish_call_settles_in_process_and_ends_the_run_with_its_answer() {
                 "decision_position": 0, "call_id": "call_finish", "call_position": 0,
                 "caller_route": "model", "function_name": "finish",
                 "registration_id": "host_tools", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v3",
-                "arguments": {"answer": ADVISORY_TEXT, "used_memory": []},
+                "tool_spec_revision": "storyos.tool.finish.v4",
+                "arguments": {"used_memory": []},
                 "argument_digest":
-                  "sha256:79f7849fd10b16d8a296078dec80148fd2ff23a08b3ab364147dcf7333500de5",
+                  "sha256:3548334ca3e70be22536c7452c54c4110602fc5935b574aa3de0765eab189962",
                 "state": "settled", "refusal": null, "destination_attempt_id": null,
-                "work_note": null,
+                "work_note": ADVISORY_TEXT,
                 "attempt": null, "effect_outcome": null, "result_text": "",
                 "result_digest": empty, "result_bytes": 0,
             }],
             "events": [{"kind": "tool_call_settled", "payload": {
                 "call_id": "call_finish", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v3", "destination_attempt_id": null,
+                "tool_spec_revision": "storyos.tool.finish.v4", "destination_attempt_id": null,
                 "state": "settled", "refusal": null, "outcome": null, "result_bytes": 0,
             }}],
         })
@@ -202,7 +202,7 @@ async fn a_process_with_no_tool_adapter_executes_finish_and_refuses_the_research
                     "settled",
                     null,
                     null,
-                    FINISH_DOES_NOT_COUNT_RESULT
+                    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT
                 ]),
                 json!(["finish", "settled", null, null, ""]),
             ],

@@ -8,6 +8,7 @@ fn author() -> AgentTraceFacts<'static> {
         bound_step_without_decision: None,
         request_too_long: false,
         has_proposal: false,
+        has_replacement: false,
         has_research_artifact: false,
         has_memory_write: false,
         missing_result: false,

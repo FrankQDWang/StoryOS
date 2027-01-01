@@ -136,9 +136,19 @@ pub const FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
     result_text_max_bytes: 0,
 };
 
-/// The Host Tool `finish` of a Run of the author: the argument `answer` and the required list
-/// `used_memory` of the Memory Entries that the answer used (ADR 0131).
+/// The Host Tool `finish` of a Run of the author: the required list `used_memory` of the Memory
+/// Entries that the answer used (ADR 0131). The text beside the call is the answer (ADR 0174).
 pub const AUTHOR_FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
+    revision: "storyos.tool.finish.v4",
+    operation: ToolOperation::Finish,
+    intake_contract: &[],
+    envelope: None,
+    result_text_max_bytes: 0,
+};
+
+/// The Host Tool `finish` of a stored Run of the author from before ADR 0174: the argument
+/// `answer` and the list `used_memory`. No request declares it.
+pub const STORED_AUTHOR_FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
     revision: "storyos.tool.finish.v3",
     operation: ToolOperation::Finish,
     intake_contract: &[],
@@ -162,6 +172,7 @@ pub fn tool_spec(revision: &str) -> Option<&'static ToolSpec> {
         &WEB_FETCH_TOOL_SPEC,
         &FINISH_TOOL_SPEC,
         &AUTHOR_FINISH_TOOL_SPEC,
+        &STORED_AUTHOR_FINISH_TOOL_SPEC,
         &PROPOSE_EDIT_TOOL_SPEC,
         &crate::SUBMIT_RESEARCH_TOOL_SPEC,
         &crate::READ_TOOL_RESULT_TOOL_SPEC,
@@ -194,10 +205,11 @@ pub enum ToolIntake {
     WebFetch {
         urls: Vec<String>,
     },
-    /// The final answer of the Run (ADR 0111). It can be empty. `used_memory` is the list of a
-    /// Run of the author (ADR 0131), and a Subrun has none.
+    /// `answer` is the final answer of a Subrun, which can be empty (ADR 0111). The answer of a Run
+    /// of the author is the text beside the call (ADR 0174). `used_memory` is the list of a Run of
+    /// the author (ADR 0131), and a Subrun has none.
     Finish {
-        answer: String,
+        answer: Option<String>,
         used_memory: Option<Vec<crate::UsedMemoryRow>>,
     },
     ProposeEdit(crate::ProposedEdit),
@@ -293,8 +305,25 @@ struct FinishArguments {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AuthorFinishArguments {
+    used_memory: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredAuthorFinishArguments {
     answer: String,
     used_memory: Vec<Value>,
+}
+
+/// The rows of a list `used_memory`. Serde also takes a list for a struct, so each row must be an
+/// object.
+fn used_memory_rows(rows: Vec<Value>) -> Result<Vec<crate::UsedMemoryRow>, IntakeRefusal> {
+    (rows.into_iter())
+        .map(|row| match row.is_object() {
+            true => serde_json::from_value(row).map_err(|_| IntakeRefusal::Malformed),
+            false => Err(IntakeRefusal::Malformed),
+        })
+        .collect()
 }
 
 /// The strict JSON Schema of the arguments of `search_memory`.
@@ -376,32 +405,25 @@ impl ToolSpec {
                 Ok(ToolIntake::WebFetch { urls })
             }
             ToolOperation::Finish => {
+                let malformed = |_| IntakeRefusal::Malformed;
                 let (answer, used_memory) = if self.revision == AUTHOR_FINISH_TOOL_SPEC.revision {
-                    let AuthorFinishArguments {
+                    let AuthorFinishArguments { used_memory } =
+                        AuthorFinishArguments::deserialize(arguments).map_err(malformed)?;
+                    (None, Some(used_memory_rows(used_memory)?))
+                } else if self.revision == STORED_AUTHOR_FINISH_TOOL_SPEC.revision {
+                    let StoredAuthorFinishArguments {
                         answer,
                         used_memory,
-                    } = AuthorFinishArguments::deserialize(arguments)
-                        .map_err(|_| IntakeRefusal::Malformed)?;
-                    // Serde also takes a list for a struct, so each row must be an object.
-                    let rows = (used_memory.into_iter())
-                        .map(|row| match row.is_object() {
-                            true => serde_json::from_value::<crate::UsedMemoryRow>(row)
-                                .map_err(|_| IntakeRefusal::Malformed),
-                            false => Err(IntakeRefusal::Malformed),
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    (answer, Some(rows))
+                    } = StoredAuthorFinishArguments::deserialize(arguments).map_err(malformed)?;
+                    (Some(answer), Some(used_memory_rows(used_memory)?))
                 } else {
-                    let FinishArguments { answer } = FinishArguments::deserialize(arguments)
-                        .map_err(|_| IntakeRefusal::Malformed)?;
-                    (answer, None)
+                    let FinishArguments { answer } =
+                        FinishArguments::deserialize(arguments).map_err(malformed)?;
+                    (Some(answer), None)
                 };
                 // PostgreSQL refuses U+0000 in `jsonb`, which keeps the arguments.
                 let sentences = used_memory.iter().flatten().map(|row| &row.sentence);
-                if std::iter::once(&answer)
-                    .chain(sentences)
-                    .any(|text| text.contains('\0'))
-                {
+                if (answer.iter().chain(sentences)).any(|text| text.contains('\0')) {
                     return Err(IntakeRefusal::Malformed);
                 }
                 Ok(ToolIntake::Finish {

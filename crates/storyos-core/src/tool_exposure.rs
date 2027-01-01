@@ -211,7 +211,7 @@ pub struct ToolExposure {
 
 impl ToolOperation {
     /// The function name that the model sees. It names no service.
-    pub fn function_name(self) -> &'static str {
+    pub const fn function_name(self) -> &'static str {
         match self {
             Self::WebSearch => "web_search",
             Self::WebFetch => "web_fetch",
@@ -243,9 +243,7 @@ impl ToolOperation {
                  needs facts that the supplied text does not give."
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
-            // A Run of the author and a Subrun declare the same `finish` call. Their instructions
-            // say who gets the answer (ADR 0111) and give the other end of the work, a text with
-            // no function call (ADR 0111).
+            // The form of a Subrun. `declaration` gives the form of a Run of the author.
             Self::Finish => {
                 "Ends your work on the request and gives your complete final answer in the \
                  argument answer. A text that you write beside this call is not given."
@@ -361,9 +359,13 @@ impl ExposedTool {
                 "additionalProperties": false,
             }),
         };
+        let description = match self.spec.revision == crate::AUTHOR_FINISH_TOOL_SPEC.revision {
+            true => crate::used_memory::AUTHOR_FINISH_DESCRIPTION,
+            false => self.spec.operation.description(),
+        };
         FunctionDeclaration {
             name: self.name,
-            description: self.spec.operation.description(),
+            description,
             parameters,
         }
     }

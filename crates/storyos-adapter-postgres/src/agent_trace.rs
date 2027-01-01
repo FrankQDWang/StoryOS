@@ -107,6 +107,10 @@ pub(super) async fn summary(
                              AND attempt.continuation_binding_id IS NOT NULL
                              AND attempt.decision_id IS NULL AND attempt.payload -> 'decision' = 'null'::jsonb
                         ) THEN run.active_decision_position::text END AS bound_step_without_decision,
+                        EXISTS (SELECT 1 FROM storyos.model_attempts AS attempt
+                                 WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
+                                       (run.owner_user_id, run.project_id, run.run_id)
+                                   AND attempt.payload ? 'proposed_replacement') AS has_replacement,
                         effect.has_proposal, effect.has_research_artifact,
                         effect.has_memory_write, effect.missing_result
                    FROM storyos.agent_runs AS run
@@ -181,6 +185,7 @@ pub(super) async fn summary(
             .map_err(agent_run_parse_error)?,
         request_too_long: row.get("too_long"),
         has_proposal: row.get("has_proposal"),
+        has_replacement: row.get("has_replacement"),
         has_research_artifact: row.get("has_research_artifact"),
         has_memory_write: row.get("has_memory_write"),
         missing_result: row.get("missing_result"),

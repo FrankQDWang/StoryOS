@@ -204,17 +204,19 @@ fn reference_code(reference: &str) -> Option<u8> {
 pub(crate) fn retrieve(request: &RetrieveRequest) -> Observation {
     let code = reference_code(&request.response_reference);
     // The original request has `tool_choice: "required"`, so its result is the `finish` call of
-    // the first RunStep of a Run of the author, with the advice text of the fake as its answer
-    // and no used Memory Entry (ADR 0131).
+    // the first RunStep of a Run of the author, with the advice text of the fake before it
+    // (ADR 0174) and no used Memory Entry (ADR 0131).
     let complete = |usage| {
         Observation::Terminal(ModelResponse {
             state: storyos_core::StreamItemState::Complete,
-            items: vec![crate::research_plan::function_call(
-                ToolOperation::Finish,
-                "",
-                &serde_json::json!({ "answer": storyos_core::ADVISORY_TEXT, "used_memory": [] })
-                    .to_string(),
-            )],
+            items: crate::tool_loop_plan::author_finish_items(
+                ADVISORY_TEXT,
+                crate::research_plan::function_call(
+                    ToolOperation::Finish,
+                    "",
+                    r#"{"used_memory":[]}"#,
+                ),
+            ),
             usage,
             cache_use: CacheUse::Unknown,
             response_reference: Some(request.response_reference.clone()),

@@ -4,7 +4,7 @@ use storyos_application::{
     AgentRunDecisionInspect, ConversationSelection, NoContractFaults, complete_agent_run,
 };
 use storyos_core::{
-    Citation, FINISH_DOES_NOT_COUNT_RESULT, RESEARCH_RECORDED_RESULT, ResearchClaim,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, Citation, RESEARCH_RECORDED_RESULT, ResearchClaim,
     ResearchSynthesis, SubmitResearchRefusal, SynthesisRefusal, ToolUse, ToolUseState,
 };
 
@@ -235,7 +235,12 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
     };
     let invalid = |refusal| refused(SubmitResearchRefusal::Synthesis(refusal));
     let recorded = json!(["submit_research", "settled", null, RESEARCH_RECORDED_RESULT]);
-    let not_counted = json!(["finish", "settled", null, FINISH_DOES_NOT_COUNT_RESULT]);
+    let not_counted = json!([
+        "finish",
+        "settled",
+        null,
+        AUTHOR_FINISH_DOES_NOT_COUNT_RESULT
+    ]);
     let finish = json!(["finish", "settled", null, ""]);
     let cited = synthesis("The tides of 1890.", json!(["$SOURCE"]));
     let uncaptured = synthesis(

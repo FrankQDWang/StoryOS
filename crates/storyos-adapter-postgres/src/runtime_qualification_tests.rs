@@ -765,9 +765,10 @@ async fn a_real_adapter_attempt_records_its_mapping_usage_report_and_response_re
     let (store, admin) = stores().await;
     let response = |id: &str, usage: Option<serde_json::Value>| {
         let mut body = serde_json::json!({"id": id, "status": "completed", "output": [
+            crate::shared_tests::agent_run_tool_exposure::message("Keep it."),
             {"id": "fc_01", "type": "function_call", "status": "completed",
              "call_id": "call_finish", "name": "finish",
-             "arguments": "{\"answer\":\"Keep it.\",\"used_memory\":[]}"}
+             "arguments": "{\"used_memory\":[]}"}
         ]});
         if let Some(usage) = usage {
             body["usage"] = usage;

@@ -6,22 +6,24 @@ use crate::shared_tests::agent_run_retrieval::{
     AfterExchange, adapter, broken_stream, complete_plan, destination, http_reply, real_run,
     recovery,
 };
+use crate::shared_tests::agent_run_tool_exposure::message;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::RuntimeClock;
 use crate::shared_tests::model_gateway::claim_run;
 
-/// The stored complete response that a Retrieve reads: one complete `finish` call whose answer is
-/// "Keep it." (ADR 0111).
+/// The stored complete response that a Retrieve reads: the answer "Keep it." and a `finish` call.
 pub(crate) fn stored_finish(reference: &str) -> String {
     retrieved_finish(reference, "completed")
 }
 
 fn retrieved_finish(reference: &str, status: &str) -> String {
-    let body = format!(
-        r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
-    );
-    http_reply(&body)
+    let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
+        "call_id": format!("call_finish_{reference}"), "name": "finish",
+        "arguments": json!({"used_memory": []}).to_string()});
+    let body = json!({"id": reference, "status": status, "output": [message("Keep it."), call],
+        "usage": {"input_tokens": 40, "output_tokens": 4}});
+    http_reply(&body.to_string())
 }
 
 #[tokio::test]
@@ -74,7 +76,7 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
         )
     );
 
-    // A recovered finish supplies its answer to a ToolCall on the original Attempt.
+    // A recovered finish supplies its arguments to a ToolCall on the original Attempt.
     let calls = store
         .agent_trace_calls(&claim.project_scope, &run_id, /*after*/ None)
         .await
@@ -91,8 +93,8 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
     };
     let arguments = item(Arguments).await.unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["answer"],
-        "Keep it."
+        serde_json::from_str::<serde_json::Value>(&arguments).unwrap(),
+        json!({"used_memory": []})
     );
     let result = item(ToolResult).await.unwrap();
     let restricted = "jsonb_set(payload, '{covered_copy_restricted}', 'true')";
@@ -124,7 +126,7 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             &retrieval.attempt_id,
             "jsonb_set(payload, '{original_model_attempt_id}', to_jsonb(gen_random_uuid()))",
         ),
-        (&retrieval.attempt_id, "payload #- '{items,0,arguments}'"),
+        (&retrieval.attempt_id, "payload #- '{items,1,arguments}'"),
     ] {
         let payload: String = admin.query_one(
             "SELECT payload::text FROM storyos.model_attempts WHERE model_attempt_id = $1::text::uuid",
@@ -278,7 +280,7 @@ async fn only_the_reference_of_the_received_response_identifies_a_recovered_answ
             {"id":"msg_01","type":"message","role":"assistant","status":"completed",
              "content":[{"type":"output_text","text":"Recovered text."}]},
             {"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish",
-             "name":"finish","arguments":json!({"answer":"Keep it.","used_memory":[]}).to_string()}
+             "name":"finish","arguments":json!({"used_memory":[]}).to_string()}
         ]});
         if let Some(id) = received {
             response["id"] = json!(id);

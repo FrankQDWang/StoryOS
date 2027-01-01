@@ -426,7 +426,8 @@ async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the
 
 /// ADR 0088 and ADR 0102: the successor Model Attempt of an unknown continuation request holds
 /// the `finish` call of a completed Run. The next Run continues from the response of the
-/// successor, and a later full input sends that final answer as an earlier turn.
+/// successor, and a later full input sends that final answer as an earlier turn. The answer is in
+/// the request of each way one time: in the named response, or in the earlier turns (ADR 0174).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
@@ -468,6 +469,14 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     let turns_text = "[turn 1]\nAuthor:\nHelp with this passage.\n\nAssistant:\nMara is forty.\n\n\
                       [turn 2]\nAuthor:\nMake Mara older.\n\nAssistant:\nKeep it.";
 
+    let sent_answers = async |admin: &Client, run_id: &str| {
+        let sent = "SELECT payload #>> '{wire,serialized_payload}' FROM storyos.model_attempts
+                     WHERE run_id = $1::text::uuid AND attempt_role = 'decision'";
+        let row = admin.query_one(sent, &[&run_id]).await.unwrap();
+        row.get::<_, String>(/*idx*/ 0)
+            .matches("Mara is forty.")
+            .count()
+    };
     let settled = "SELECT jsonb_agg(jsonb_build_array(status, settlement->>'capability')
                                     ORDER BY run_id)::text
                      FROM storyos.agent_runs WHERE run_id IN ($1::text::uuid, $2::text::uuid)";
@@ -481,6 +490,10 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
             continued(&admin, &full).await,
             recorded(&admin, &full).await,
             input_text(&admin, &full).await.contains(turns_text),
+            [
+                sent_answers(&admin, &second).await,
+                sent_answers(&admin, &full).await,
+            ],
         ),
         (
             // The request names the response of the successor and gives its `finish` call the
@@ -491,6 +504,7 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
             json!([[0, &earlier]]),
             // The first turn has the answer of the successor.
             true,
+            [0, 1],
         )
     );
     assert_eq!(served.await.unwrap().len(), 7);

@@ -86,6 +86,18 @@ fn refusal(chapters: &[ReadableChapter], pairs: Value) -> (&'static str, String)
 
 /// Case 1: a name without doubt needs no list of places in the arguments, and its count is each
 /// match of the manuscript.
+/// The words that tell the model to end the Run with no second answer (ADR 0174).
+#[test]
+fn the_result_of_an_accepted_call_has_these_words() {
+    assert_eq!(
+        super::REPLACEMENT_WAITS_RESULT,
+        "StoryOS shows your summary and the card to the author, and the replacement waits for the \
+         decision of the author. The manuscript has no change yet. Your summary is the answer: call \
+         finish with no text. Write a text beside finish only when the author also asked for \
+         something else."
+    );
+}
+
 #[test]
 fn a_name_without_doubt_has_one_pair_and_no_place() {
     let block = "林舟看着林舟。";

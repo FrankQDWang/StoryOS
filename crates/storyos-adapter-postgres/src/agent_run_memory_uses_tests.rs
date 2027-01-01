@@ -1,7 +1,7 @@
 //! The Memory uses of the final answer of a Run (ADR 0131): the Host check of each row against
 //! the facts of the Run, the sentence of the Host and its place in the text that the Run read
 //! last, one use for each entry, the present state of an entry, and a stored `finish` call with
-//! no list. Test prefixes `328`, `330`, `348`, `368`, `398`, and `3e8`.
+//! no list. Test prefixes `328`, `330`, `348`, `368`, `398`, `3e8`, and `4b3` to `4b5`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -270,5 +270,48 @@ async fn a_finish_call_with_no_list_or_an_empty_list_gives_no_memory_use() {
     assert_eq!(
         (empty, with_list, kinds(read().await.unwrap().unwrap())),
         (json!([]), vec!["answer"], vec!["answer"])
+    );
+}
+
+/// Issue 2762, rows 1 and 2: the Run read of a Run that ends at a text and `finish` has the Memory
+/// uses of that `finish` call, also when the response has an accepted `propose_edit` call.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_that_ends_at_a_text_and_finish_has_its_memory_uses() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = project(&store, &admin, "4b3").await;
+    let rows = used(&json!([{"entry": 1, "sentence": "路上没有人。"}]));
+    let mut kinds = Vec::new();
+    for (prefix, request) in [
+        ("4b4", "Help."),
+        ("4b5", "Revise these passages in the narrator voice."),
+    ] {
+        let message = format!("{request}\n{rows}");
+        let new = ConversationSelection::New;
+        let run_id = admitted(&store, &scope, &chapter_id, prefix, &message, new).await;
+        complete(&store, &admin, &scope, &run_id).await;
+        let run = (store.read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current))
+            .await
+            .unwrap()
+            .unwrap();
+        kinds.push(
+            (run.results.unwrap_or_default().iter())
+                .map(|result| match result {
+                    AgentRunResultInspect::MemoryUse { .. } => "memory_use",
+                    AgentRunResultInspect::Answer { .. } => "answer",
+                    AgentRunResultInspect::Proposal { .. } => "proposal",
+                    _ => "other",
+                })
+                .collect::<std::collections::BTreeSet<_>>(),
+        );
+    }
+
+    assert_eq!(
+        kinds,
+        [
+            ["memory_use", "answer"].into(),
+            ["memory_use", "answer", "proposal"].into()
+        ]
     );
 }

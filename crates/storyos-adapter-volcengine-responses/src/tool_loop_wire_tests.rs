@@ -224,7 +224,7 @@ async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_
         prior_response: PriorResponseCalls::EarlierRun,
         tool_outputs: vec![
             earlier("call_propose_edit", "propose_edit", "{}"),
-            earlier("call_finish", "finish", r#"{"answer":"Done."}"#),
+            earlier("call_finish", "finish", r#"{"used_memory":[]}"#),
         ],
         tool_choice: ToolChoice::Required,
         ..request
@@ -263,14 +263,15 @@ async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_
     );
 }
 
-/// ADR 0111, ADR 0131: the mapping declares the `finish` call of a Run of the author with the
-/// required arguments `answer` and `used_memory`, and its instructions say that the complete
-/// final answer goes in that argument or in a text with no function call, that a text for the
-/// author has no internal name (ADR 0111), that the answer after a settled `propose_edit` call
-/// is short and does not repeat the candidate text, and how
-/// to list the used Memory Entries with the sentence of round 2 of the probe.
+/// ADR 0111, ADR 0131: the mapping declares the `finish` call of a Run of the author with the one
+/// argument `used_memory`, and its instructions say that the complete final answer is the text of
+/// the response with the call, or a text with no function call (ADR 0174), that a text for the
+/// author has no internal name (ADR 0111), that the answer after a settled `propose_edit` call is
+/// short and does not repeat the candidate text, and how to list the used Memory Entries with the
+/// sentence of round 2 of the probe.
 #[tokio::test]
-async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_suggestion() {
+async fn the_mapping_asks_for_the_answer_as_text_beside_finish_and_a_short_one_after_a_suggestion()
+{
     let DestinationRequest::Create(request) =
         create(route("http://127.0.0.1:9"), RequestAttempt::New)
     else {
@@ -290,9 +291,10 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
         .unwrap()
         .split("\n\n")
         .collect();
-    let answer = "End your work on the author request with a call of finish, and put the \
-         complete final \
-         answer to the author in its argument answer. Only finish gives the list used_memory. A \
+    let answer = "The final answer to the author is the text of your last response. To end your \
+    work on the author request, first write the complete final answer as text, and then call \
+    finish in the same response. The author gets no answer from a call of finish with no text. \
+    Only finish gives the list used_memory. A \
          response with a text and no function call also ends the work, and its text is the final \
          answer: write such a text only as the complete final answer. A question that you must \
          ask the author is also a final answer. In each text that you write, use plain words: do \
@@ -301,7 +303,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
          in plain words. When StoryOS accepted a propose_edit call for this author request, the \
          answer is short: say in one or two sentences what you changed and why. Do not repeat the \
          candidate text, because the author sees that text in the suggestion. In the argument \
-         used_memory, list each Memory entry whose text you used for the answer or for the \
+         used_memory of finish, list each Memory entry whose text you used for the answer or for the \
          proposed change. For each entry, give its id and exactly one sentence of its text: the \
          sentence that you used most, copied exactly from its first character to its end mark (。, \
          ！, or ？). Do not give two or more sentences. When you used no Memory entry, give an \
@@ -315,16 +317,14 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v28",
+            "storyos.volcengine-agent-plan.responses.create.v29",
             &json!(
-                "Ends your work on the request and gives your complete final answer in the \
-                 argument answer. A text that you write beside this call is not given."
+                "Ends your work on the request. The author gets the text of this response as the \
+                 answer, so write the complete final answer as text before this call."
             ),
             &json!({
                 "type": "object",
                 "properties": {
-                    "answer": {"type": "string", "description":
-                        "The complete final answer, also a question that you must ask."},
                     "used_memory": {"type": "array", "description": "Each Memory entry whose text \
                         you used for the answer or for the proposed change. An empty list when \
                         you used no entry.", "items": {"type": "object", "properties": {
@@ -334,7 +334,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
                                 "Exactly one sentence of the entry text, copied exactly."}},
                         "required": ["entry", "sentence"], "additionalProperties": false}},
                 },
-                "required": ["answer", "used_memory"],
+                "required": ["used_memory"],
                 "additionalProperties": false,
             }),
             true,
@@ -400,7 +400,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v28",
+            "storyos.volcengine-agent-plan.responses.create.v29",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \

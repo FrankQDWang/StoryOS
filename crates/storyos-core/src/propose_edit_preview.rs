@@ -1,4 +1,4 @@
-//! The change texts and the answer text of a Run Preview (ADR 0109, ADR 0111). The arguments text of
+//! The change texts of a Run Preview (ADR 0109). The arguments text of
 //! a function call grows while the model writes it, so it can stop at any character.
 
 use std::iter::Peekable;
@@ -8,12 +8,6 @@ use std::str::Chars;
 /// complete character. A value that has not started gives no entry.
 pub(crate) fn started_candidate_texts(arguments: &str) -> Vec<String> {
     started_texts(arguments, in_candidate_text)
-}
-
-/// The decoded text of the started `answer` of the arguments of a `finish` call, up to the last
-/// complete character, or `None` when the value has not started.
-pub(crate) fn started_answer(arguments: &str) -> Option<String> {
-    started_texts(arguments, in_answer).pop()
 }
 
 /// The decoded text of each started string value at a path that `target` accepts.
@@ -44,11 +38,6 @@ fn in_candidate_text(path: &[Frame]) -> bool {
         ] => changes == "changes" && field == "candidate_text",
         _ => false,
     }
-}
-
-/// Whether the next string is the value of the top member `answer`.
-fn in_answer(path: &[Frame]) -> bool {
-    matches!(path, [Frame::Object { key: Some(key), value: true }] if key == "answer")
 }
 
 enum Frame {

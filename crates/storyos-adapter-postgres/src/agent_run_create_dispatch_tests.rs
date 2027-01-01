@@ -12,12 +12,12 @@ use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
 use crate::statement_cache::Client;
 
 use crate::shared_tests::agent_run_retrieval::{adapter, destination, real_run};
-use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, answer_stream, finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
-use crate::shared_tests::research_source::calls_stream;
+use crate::shared_tests::research_source::text_and_calls_stream;
 
 /// A native rejection of the Create, before any stream.
 fn rejection(status: &str, body: &str) -> String {
@@ -151,39 +151,26 @@ async fn answered_run(prefix: &str, replies: impl FnOnce(&str) -> Vec<String>) -
     facts
 }
 
-/// PostgreSQL refuses U+0000 in `text` and `jsonb`. A `finish` call whose answer has it is
-/// refused as malformed, so it does not count, and a `finish` call beside a refused
-/// `propose_edit` call with it does not count (ADR 0111). The model reads the refusal, and its
-/// next `finish` call ends the Run with its answer and with no Proposal.
+/// PostgreSQL refuses U+0000 in `text` and `jsonb`. An answer with it has U+FFFD in its place, as a
+/// Work Note (ADR 0172), and the Run ends. A `finish` call beside a refused `propose_edit` call with
+/// it does not count (ADR 0111), and the next `finish` call ends the Run with no Proposal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_finish_counts() {
+async fn a_final_answer_with_u0000_ends_the_run_and_a_candidate_text_with_it_is_refused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let advisory = answered_run("4d3", |_| {
-        vec![
-            calls_stream(
-                "resp_4d3",
-                &[(
-                    "call_finish",
-                    "finish",
-                    r#"{"answer":"Keep\u0000it.","used_memory":[]}"#,
-                )],
-            ),
-            finish_stream("resp_4d3_2"),
-        ]
-    })
-    .await;
+    let advisory = answered_run("4d3", |_| vec![answer_stream("resp_4d3", "Keep\0it.")]).await;
     // The arguments are JSON text, so the candidate text holds U+0000 through an escape.
     let prose = answered_run("4d4", |block| {
         let arguments = format!(
             r#"{{"summary":"Shorter.","changes":[{{"block_id":"{block}","candidate_text":"Rain\u0000hit.","explanation":"Shorter."}}]}}"#
         );
         vec![
-            calls_stream(
+            text_and_calls_stream(
                 "resp_4d4",
+                "Done.",
                 &[
                     ("call_propose", "propose_edit", &arguments),
-                    ("call_finish", "finish", r#"{"answer":"Done.","used_memory":[]}"#),
+                    ("call_finish", "finish", r#"{"used_memory":[]}"#),
                 ],
             ),
             finish_stream("resp_4d4_2"),
@@ -196,9 +183,8 @@ async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_f
     assert_eq!(
         (advisory, prose),
         (
-            json!({"status": "completed", "proposals": 0, "answer": ADVISORY, "calls": [
-                finish(0, "refused", json!("intake_malformed")),
-                finish(1, "settled", Value::Null),
+            json!({"status": "completed", "proposals": 0, "answer": "Keep\u{fffd}it.", "calls": [
+                finish(0, "settled", Value::Null),
             ]}),
             json!({"status": "completed", "proposals": 0, "answer": ADVISORY, "calls": [
                 [0, "propose_edit", "refused", "nul_character"],

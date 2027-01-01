@@ -11,13 +11,13 @@ use crate::{AgentRunStatus, ContextSourceClass, CurrentPassageAssemblyRecord, Pr
 /// The limit of the earlier turns of one request, in counted tokens (ADR 0052).
 pub const EARLIER_TURNS_TOKEN_LIMIT: u64 = 100_000;
 
-/// Whether a message of an earlier turn is a message of the author or the final answer.
+/// Whether a message of an earlier turn is a message of the author or the answer.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EarlierMessageKind {
     /// The author message of the Run or a steering input that a RunStep of the Run read.
     Author,
-    /// The final answer text of the Run.
+    /// The final answer text of the Run, or the `summary` of its last accepted result (ADR 0174).
     Answer,
 }
 
@@ -28,7 +28,7 @@ pub struct EarlierTurnSource {
     /// The earlier Run of the Conversation.
     pub run_id: String,
     /// The identity of the Run for its first message, of the steering input, or of the Model
-    /// Attempt of the final answer. It is the Context Source Version of the selected item.
+    /// Attempt of the answer. It is the Context Source Version of the selected item.
     pub message_id: String,
     pub message_kind: EarlierMessageKind,
 }
@@ -57,7 +57,7 @@ impl EndedRunFacts<'_> {
     }
 }
 
-/// Why an earlier turn has no final answer.
+/// Why an earlier turn has no answer.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoAnswer {
@@ -68,7 +68,7 @@ pub enum NoAnswer {
 }
 
 impl NoAnswer {
-    /// The reason of a Run with no final answer that ended with `status`.
+    /// The reason of a Run with no answer that ended with `status`.
     pub fn of(status: AgentRunStatus) -> Self {
         match status {
             AgentRunStatus::Cancelled => Self::Stopped,
@@ -81,7 +81,7 @@ impl NoAnswer {
         }
     }
 
-    /// The Host sentence that takes the place of the final answer.
+    /// The Host sentence that takes the place of the answer.
     pub fn sentence(self) -> &'static str {
         match self {
             Self::Stopped => "The author stopped the work on this turn before you gave an answer.",
@@ -90,7 +90,7 @@ impl NoAnswer {
     }
 }
 
-/// An earlier turn with no final answer.
+/// An earlier turn with no answer.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnansweredTurn {
@@ -120,7 +120,7 @@ pub struct EarlierTurnMessage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EarlierTurn {
     pub messages: Vec<EarlierTurnMessage>,
-    /// Why the turn has no final answer, or `None` when it has one.
+    /// Why the turn has no answer, or `None` when it has one.
     pub no_answer: Option<NoAnswer>,
 }
 
@@ -157,7 +157,7 @@ pub fn select_earlier_turns(mut turns: Vec<EarlierTurn>) -> EarlierTurns {
 
 /// Adds one `exact_required` item for each message of `earlier` to `record`, and records their
 /// sources in its Operation Requirement. A message of the author has the class
-/// `author_instruction`, and a final answer has the class `earlier_answer`.
+/// `author_instruction`, and an answer has the class `earlier_answer`.
 pub fn assemble_earlier_turns(record: &mut CurrentPassageAssemblyRecord, earlier: &EarlierTurns) {
     let messages: Vec<&EarlierTurnMessage> = (earlier.turns.iter())
         .flat_map(|turn| &turn.messages)

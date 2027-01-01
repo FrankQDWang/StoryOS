@@ -595,7 +595,7 @@ export function WritingAssistantPanel({
   const againRun = composer?.regenerable;
   const again = againRun === undefined || againRun !== current?.runId ? undefined
     : () => composer?.regenerate(againRun);
-  // 从这里分出新对话 shows only when the record lets a branch start now, on a turn with a final answer (ADR 0140). The
+  // 从这里分出新对话 shows only when the record lets a branch start now, on a turn that `branchable` counts (ADR 0140). The
   // message field takes the focus at the click.
   const branchAt = (runId: string | undefined, turnRun: ShownRun | undefined) =>
     !branchOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {

@@ -234,8 +234,8 @@ impl ProposeEditRefusal {
         match self {
             Self::Limit => format!(
                 "The Host refused this call because this Run already has \
-                 {MAX_REFUSED_PROPOSE_EDIT_CALLS} refused calls of propose_edit or propose_replacement, so call finish and \
-                 tell the author in the final answer that you could not make the change."
+                 {MAX_REFUSED_PROPOSE_EDIT_CALLS} refused calls of propose_edit or propose_replacement. Write the final answer as text and \
+                 call finish in the same response: tell the author that you could not make the change."
             ),
             Self::Validation(ProseChangeRefusal::UndeclaredBlock) => format!(
                 "The Host refused this call because {}, so no Proposal opened. Read that Chapter \

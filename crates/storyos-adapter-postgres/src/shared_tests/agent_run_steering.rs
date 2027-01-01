@@ -89,8 +89,10 @@ impl Creates {
     }
 }
 
-/// The fake model of the tool loop profile, and the author who acts one time at `moment`.
-pub(crate) struct AuthorAt<'a> {
+/// The model `M`, which is the fake model of the tool loop profile if a test gives no other one, and
+/// the author who acts one time at `moment`.
+pub(crate) struct AuthorAt<'a, M = FakeDestination> {
+    model: M,
     pub store: &'a PostgresProjectReader,
     pub moment: Moment,
     pub action: AuthorAction,
@@ -104,7 +106,19 @@ impl<'a> AuthorAt<'a> {
         moment: Moment,
         action: AuthorAction,
     ) -> Self {
+        Self::with_model(FakeDestination, store, moment, action)
+    }
+}
+
+impl<'a, M: ModelProviderAdapter + Sync> AuthorAt<'a, M> {
+    pub(crate) fn with_model(
+        model: M,
+        store: &'a PostgresProjectReader,
+        moment: Moment,
+        action: AuthorAction,
+    ) -> Self {
         Self {
+            model,
             store,
             moment,
             action,
@@ -242,12 +256,9 @@ impl<'a> AuthorAt<'a> {
     }
 }
 
-impl ModelProviderAdapter for AuthorAt<'_> {
-    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
-    type Prepared = (
-        Option<usize>,
-        <FakeDestination as ModelProviderAdapter>::Prepared,
-    );
+impl<M: ModelProviderAdapter + Sync> ModelProviderAdapter for AuthorAt<'_, M> {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = M::ADAPTERS;
+    type Prepared = (Option<usize>, M::Prepared);
 
     async fn prepare(
         &self,
@@ -259,7 +270,7 @@ impl ModelProviderAdapter for AuthorAt<'_> {
         {
             self.act().await;
         }
-        let prepared = FakeDestination.prepare(request).await?;
+        let prepared = self.model.prepare(request).await?;
         Ok(PreparedRequest {
             prepared: (create, prepared.prepared),
             projection: prepared.projection,
@@ -276,7 +287,7 @@ impl ModelProviderAdapter for AuthorAt<'_> {
         {
             self.act().await;
         }
-        FakeDestination.exchange(prepared, sink).await
+        self.model.exchange(prepared, sink).await
     }
 }
 

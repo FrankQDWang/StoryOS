@@ -97,10 +97,7 @@ impl AgentTraceTool {
 
     /// A Step Snapshot pins the earlier Host Registration. Show only a supported ToolSpec.
     pub fn recorded_host_operation(spec: &str, name: &str) -> Option<ToolOperation> {
-        let tool = crate::HOST_TOOL_REGISTRATION
-            .tools
-            .iter()
-            .find(|tool| tool.revision == spec)?;
+        let tool = crate::tool_spec(spec).filter(|tool| tool.envelope.is_none())?;
         (tool.operation.function_name() == name).then_some(tool.operation)
     }
 
@@ -244,6 +241,8 @@ pub struct AgentTraceFacts<'a> {
     pub bound_step_without_decision: Option<u64>,
     pub request_too_long: bool,
     pub has_proposal: bool,
+    /// StoryOS accepted a replacement suggestion, which has a card and no Proposal (ADR 0170).
+    pub has_replacement: bool,
     pub has_research_artifact: bool,
     pub has_memory_write: bool,
     /// A settled call lacks its result or the link to its effect.
@@ -301,6 +300,9 @@ impl AgentTraceFacts<'_> {
         if self.kind == AgentRunKind::Author {
             if self.has_proposal {
                 result_kinds.push("proposal");
+            }
+            if self.has_replacement {
+                result_kinds.push("replacement");
             }
             if self.has_research_artifact {
                 result_kinds.push("research_artifact");

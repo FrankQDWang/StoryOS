@@ -6,7 +6,9 @@
 use storyos_application::{
     CreateAgentRunError, ProjectAssistanceRecord, ProjectCommandError, ProjectScope, RunPlace,
 };
-use storyos_core::{AssistanceAdmission, AssistanceAvailability, ConversationAdmission};
+use storyos_core::{
+    AUTHOR_RESULT_FUNCTIONS, AssistanceAdmission, AssistanceAvailability, ConversationAdmission,
+};
 
 use crate::update_project_assistance::read_assistance_record;
 
@@ -16,7 +18,8 @@ use crate::command_sequence::unavailable;
 use crate::listed_chapters::WorkingChapters;
 
 /// The admission query of `place_admission`. The parameters are the owner, the Project, the named
-/// Conversation (`NULL` for a new one), the new `run_id`, and the named Run (`NULL` for none).
+/// Conversation (`NULL` for a new one), the new `run_id`, the named Run (`NULL` for none), and the
+/// `AUTHOR_RESULT_FUNCTIONS`.
 pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
     "SELECT $3::text IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM storyos.project_conversations AS conversation
@@ -34,10 +37,9 @@ pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
            WHERE (named.owner_user_id, named.project_id, named.run_id) =
                  ($1::text::uuid, $2::text::uuid, $5::text::uuid)
              AND named.run_kind = 'author'
-             AND (named.status <> 'completed' OR NOT EXISTS (
-               SELECT 1 FROM (",
-    crate::agent_run_final_answer::final_answer_rows!("named"),
-    ") AS answer WHERE COALESCE(answer.text, '') <> '')))
+             AND NOT EXISTS (",
+    crate::agent_run_final_answer::turn_answer_rows!("named", "$6::text[]"),
+    "))
         ELSE false END,
         $5::text IS NOT NULL AND EXISTS ",
     crate::agent_run_path::next_conversation_run!(
@@ -69,8 +71,9 @@ pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
 /// - `named_run_outside`: the named Run of `place` is not a Run of the author in the named
 ///   Conversation (in any Conversation for a new one).
 /// - `branch`: the new Run is the first Run of a new Conversation after a named Run (ADR 0140).
-/// - `named_run_unfinished`: the named Run is a Run of the author with no final answer: it is not
-///   completed, or it completed with no answer (ADR 0140). Only a branch reads this fact, so the
+/// - `named_run_unfinished`: the named Run is a Run of the author with no answer for an earlier
+///   turn (`turn_answer_rows`): it is not completed, or it completed with no answer text and no
+///   accepted result (ADR 0140). Only a branch reads this fact, so the
 ///   query reads the final answer only for a branch and gives `false` for each other place.
 /// - `named_run_followed`: a Run of the named Conversation comes after the named Run
 ///   (`next_conversation_run`). A branch at the named Run is in another Conversation, so it does
@@ -100,6 +103,7 @@ pub(super) async fn place_admission(
                 &conversation_id,
                 &run_id,
                 &named,
+                &&AUTHOR_RESULT_FUNCTIONS[..],
             ],
         )
         .await

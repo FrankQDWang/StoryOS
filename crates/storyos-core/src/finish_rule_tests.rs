@@ -39,6 +39,57 @@ fn only_a_settled_finish_call_with_no_refused_call_beside_it_ends_the_run() {
     assert_eq!(RunStepLimit::Open.tool_choice(), ToolChoice::Required);
 }
 
+/// ADR 0174: a `finish` call of a Run of the author with no text beside it counts only when the Run
+/// has a result for the author. A refused call beside it comes first. A Subrun has its answer in the
+/// argument, which can be empty.
+#[test]
+fn a_finish_call_with_no_text_counts_only_with_a_result_for_the_author() {
+    use crate::FinishAnswerPlace::{Argument, Text};
+    let settle = |answer, [refused_beside, text_beside, author_result]: [bool; 3]| {
+        let facts = crate::FinishFacts {
+            refused_beside,
+            text_beside,
+            author_result,
+        };
+        let (state, refusal, result) = crate::settle_finish_call(answer, facts);
+        (state, refusal, result.text)
+    };
+    let settled = |text: &str| (ToolCallState::Settled, None, text.to_owned());
+
+    // The exact words of the two results for the model.
+    let refused_beside = "Another call of this response was refused, so this finish call does not \
+         count, the author did not get an answer, and the work continues. Correct the refused call. \
+         Then write the complete final answer as text, and call finish in the same response.";
+
+    assert_eq!(
+        [
+            settle(Text, [false, true, false]),
+            settle(Text, [false, false, true]),
+            settle(Text, [false, false, false]),
+            settle(Text, [true, true, true]),
+            settle(Text, [true, false, false]),
+            settle(Argument, [false, false, false]),
+            settle(Argument, [true, false, false]),
+        ],
+        [
+            settled(""),
+            settled(""),
+            (
+                ToolCallState::Refused,
+                Some("finish_with_no_text"),
+                "This finish call does not count, because your response had no text, so the author \
+                 did not get an answer. Write the complete final answer as text, and call finish \
+                 in the same response."
+                    .to_owned()
+            ),
+            settled(refused_beside),
+            settled(refused_beside),
+            settled(""),
+            settled(crate::FINISH_DOES_NOT_COUNT_RESULT),
+        ]
+    );
+}
+
 /// ADR 0111: the first request of the next Run gives the `finish` call of the earlier Run its
 /// empty result, and each other call of that response a Host sentence.
 #[test]

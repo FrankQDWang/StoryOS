@@ -116,7 +116,8 @@ pub enum ConversationSelection {
         run_id: String,
     },
     /// The first message of a branch: a new Conversation whose first Run comes after `run_id`, a
-    /// completed Run of the author with a final answer in another Conversation (ADR 0140).
+    /// completed Run of the author in another Conversation that has an answer text, or an accepted
+    /// suggestion or research result (ADR 0140).
     Branch {
         run_id: String,
     },

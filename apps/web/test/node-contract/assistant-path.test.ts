@@ -94,14 +94,19 @@ describe("a final answer for a branch", () => {
     ["a completed Run with an answer result of only spaces", { results: [{ kind: "answer", decision_id: ANSWER,
       text: "  \n" }] }, false],
     ["a completed Run with a proposed change and a blank last answer", { decision: { kind: "absent" },
-      results: [{ kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, false],
+      results: [{ kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, true],
     ["a completed Run with only a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
       selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
       opened_proposal: { kind: "absent" }, locations: [] }, results: [{ kind: "proposal", decision_id: ANSWER,
-      proposal_id: id("302"), locations: [] }] }, false],
+      proposal_id: id("302"), locations: [] }] }, true],
     ["a completed Run with only research results", { decision: { kind: "research_synthesis", decision_id: ANSWER,
       selected: true, research_artifact_id: id("301"), continuation: { kind: "absent" } },
-    results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") }] }, false],
+    results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") }] }, true],
+    ["a completed Run with only a replacement suggestion", { decision: { kind: "absent" }, results: [{
+      kind: "replacement", decision_id: ANSWER, tool_call_id: id("303"), summary: "Renamed.", pairs: [], counts: [],
+      state: "refused" }] }, true],
+    ["a completed Run with only a used Memory Entry", { decision: { kind: "absent" }, results: [{ kind: "memory_use",
+      decision_id: ANSWER, memory_entry_id: id("304"), entry_type: "other", title: "Tides", current: true }] }, false],
   ])("is there for %s", (_, fields, expected) => {
     expect(branchable(runOf(RUN, CONVERSATION, fields))).toBe(expected);
   });
@@ -114,7 +119,8 @@ describe("a final answer for a branch", () => {
       false],
     ["a proposed change", { ...runOf(RUN, CONVERSATION), results: undefined, decision: { kind: "prose_change",
       decision_id: ANSWER, selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" },
-      authoritative: false, opened_proposal: { kind: "absent" }, locations: [] } }, false],
+      authoritative: false, opened_proposal: { kind: "absent" }, locations: [] } }, true],
+    ["no answer", { ...runOf(RUN, CONVERSATION), results: undefined, decision: { kind: "absent" } }, false],
   ])("is there for a shown Run with no results and %s", (_, run, expected) => {
     expect(branchable(run)).toBe(expected);
   });

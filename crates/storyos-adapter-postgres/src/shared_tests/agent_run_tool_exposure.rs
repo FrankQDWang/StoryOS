@@ -25,36 +25,54 @@ pub(crate) fn sse(events: &[serde_json::Value]) -> String {
     reply
 }
 
-/// A stream that reports `reference` and ends with one complete `finish` call whose answer is
-/// `ADVISORY` (ADR 0111).
+/// One complete assistant message of `text`.
+pub(crate) fn message(text: &str) -> serde_json::Value {
+    json!({"id": "msg_01", "type": "message", "role": "assistant", "status": "completed",
+           "content": [{"type": "output_text", "text": text}]})
+}
+
+/// A stream that reports `reference` and ends with the answer `ADVISORY` and a `finish` call.
 pub(crate) fn finish_stream(reference: &str) -> String {
     answer_stream(reference, ADVISORY)
 }
 
-/// As `finish_stream`, with `answer` as the answer of the `finish` call of a Run of the author and
-/// no used Memory Entry (ADR 0131).
+/// As `finish_stream`, with the text `answer` before the `finish` call of a Run of the author with
+/// no used Memory Entry (ADR 0131, ADR 0174).
 pub(crate) fn answer_stream(reference: &str, answer: &str) -> String {
-    finish_call_stream(reference, json!({"answer": answer, "used_memory": []}))
+    finish_call_stream(reference, Some(answer), json!({"used_memory": []}))
 }
 
 /// As `finish_stream`, for the `finish` call of a Subrun, which has only the answer (ADR 0131).
 pub(crate) fn subrun_finish_stream(reference: &str) -> String {
-    finish_call_stream(reference, json!({"answer": ADVISORY}))
+    finish_call_stream(reference, None, json!({"answer": ADVISORY}))
 }
 
-/// A stream that reports `reference` and ends with one complete `finish` call with `arguments`.
-fn finish_call_stream(reference: &str, arguments: serde_json::Value) -> String {
+/// A stream that reports `reference` and has `text` and one complete `finish` call with `arguments`.
+fn finish_call_stream(reference: &str, text: Option<&str>, arguments: serde_json::Value) -> String {
     let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
         "call_id": format!("call_finish_{reference}"), "name": "finish",
         "arguments": arguments.to_string()});
-    sse(&[
-        json!({"type": "response.created",
-               "response": {"id": reference, "status": "in_progress", "output": []}}),
-        json!({"type": "response.output_item.done", "output_index": 0, "item": call}),
-        json!({"type": "response.completed", "response": {
-            "id": reference, "status": "completed", "output": [call],
-            "usage": {"input_tokens": 40, "output_tokens": 4}}}),
-    ])
+    let output: Vec<_> = text.map(message).into_iter().chain([call]).collect();
+    items_stream(reference, &output, "completed", (40, 4))
+}
+
+/// A stream that reports `reference` and has each complete item of `output`, with `status` in its
+/// terminal event and the usage `(input, output)`.
+pub(crate) fn items_stream(
+    reference: &str,
+    output: &[serde_json::Value],
+    status: &str,
+    usage: (u64, u64),
+) -> String {
+    let mut events = vec![json!({"type": "response.created",
+        "response": {"id": reference, "status": "in_progress", "output": []}})];
+    events.extend(output.iter().enumerate().map(|(index, item)| {
+        json!({"type": "response.output_item.done", "output_index": index, "item": item})
+    }));
+    events.push(json!({"type": format!("response.{status}"), "response": {
+        "id": reference, "status": status, "output": output,
+        "usage": {"input_tokens": usage.0, "output_tokens": usage.1}}}));
+    sse(&events)
 }
 
 /// One function call item with `arguments` and `status`.

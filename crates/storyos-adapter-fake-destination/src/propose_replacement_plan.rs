@@ -1,7 +1,7 @@
 //! The replacement script of the fake model (ADR 0170). Each line
 //! `SCRIPT:propose_replacement <arguments>` of an author message gets one `propose_replacement` call
 //! with its JSON arguments, one call in each request, in line order. After the last line, the request
-//! gets a `finish` call with an empty answer, as the Host instructions say. A search script before the
+//! gets a `finish` call with no text, as the Host instructions say. A search script before the
 //! lines runs first. An author message is short, so a place with the member `through` stands for each
 //! place from its `match` to that number. The call identifiers are `call_propose_replacement_<n>`, from 1.
 
@@ -25,19 +25,15 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     let made = (request.tool_outputs.iter())
         .filter(|output| output.name == ToolOperation::ProposeReplacement.function_name())
         .count();
-    let call = match lines.nth(made) {
-        Some(arguments) => function_call(
+    let items = match lines.nth(made) {
+        Some(arguments) => vec![function_call(
             ToolOperation::ProposeReplacement,
             &format!("_{}", made + 1),
             &with_each_place(arguments),
-        ),
-        None => function_call(
-            ToolOperation::Finish,
-            "",
-            &crate::tool_loop_plan::finish_with(request, ""),
-        ),
+        )],
+        None => crate::tool_loop_plan::finish_items(request, "", /*answer*/ ""),
     };
-    Some(FakeCreate { items: vec![call] })
+    Some(FakeCreate { items })
 }
 
 /// `arguments` with each place in the place of a range of them.

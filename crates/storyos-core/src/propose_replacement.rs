@@ -25,8 +25,8 @@ pub const PROPOSE_REPLACEMENT_TOOL_SPEC: ToolSpec = ToolSpec {
 /// The result of an accepted call.
 pub const REPLACEMENT_WAITS_RESULT: &str = "StoryOS shows your summary and the card to the \
 author, and the replacement waits for the decision of the author. The manuscript has no change yet. \
-Your summary is the answer: call finish with an empty answer. Give an answer only when the author \
-also asked for something else.";
+Your summary is the answer: call finish with no text. Write a text beside finish only when the \
+author also asked for something else.";
 
 pub(crate) const DESCRIPTION: &str = "Proposes to replace words in the whole manuscript, for \
 example a new name of a character. It changes nothing: the author sees one card and decides. Use \

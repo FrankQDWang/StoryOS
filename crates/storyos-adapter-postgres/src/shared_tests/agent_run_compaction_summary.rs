@@ -80,19 +80,22 @@ pub(crate) const ADVICE: &str = "Keep it.";
 /// Run (ADR 0111).
 pub(crate) const SPACE_TEXT: &str = " ";
 
-/// The streamed events of one complete response with one `finish` call whose answer is `ADVICE`
-/// (ADR 0111).
+/// The streamed events of one complete response with the answer `ADVICE` and a `finish` call (ADR
+/// 0174).
 pub(crate) fn finish_events(reference: &str) -> Vec<serde_json::Value> {
     let call = serde_json::json!({"id": "fc_finish", "type": "function_call",
         "status": "completed", "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": serde_json::json!({"answer": ADVICE, "used_memory": []}).to_string()});
+        "arguments": serde_json::json!({"used_memory": []}).to_string()});
+    let message = crate::shared_tests::agent_run_tool_exposure::message(ADVICE);
     vec![
         serde_json::json!({"type": "response.created",
                            "response": {"id": reference, "status": "in_progress"}}),
         serde_json::json!({"type": "response.output_item.done", "output_index": 0,
+                           "item": message}),
+        serde_json::json!({"type": "response.output_item.done", "output_index": 1,
                            "item": call}),
         serde_json::json!({"type": "response.completed", "response": {
-            "id": reference, "status": "completed", "output": [call],
+            "id": reference, "status": "completed", "output": [message, call],
             "usage": {"input_tokens": 40, "output_tokens": 4}}}),
     ]
 }
@@ -105,14 +108,14 @@ pub(crate) fn refused_finish_events(reference: &str) -> Vec<serde_json::Value> {
     let refused = serde_json::json!({"id": "fc_refused", "type": "function_call",
         "status": "completed", "call_id": format!("call_look_up_notes_{reference}"),
         "name": "look_up_notes", "arguments": "{}"});
-    let finish = events[1]["item"].clone();
-    events[1]["output_index"] = serde_json::json!(1);
+    let [message, finish] = [1, 2].map(|index: usize| events[index]["item"].clone());
+    events[2]["output_index"] = serde_json::json!(2);
     events.insert(
-        1,
-        serde_json::json!({"type": "response.output_item.done", "output_index": 0,
+        2,
+        serde_json::json!({"type": "response.output_item.done", "output_index": 1,
                            "item": refused}),
     );
-    events[3]["response"]["output"] = serde_json::json!([refused, finish]);
+    events[4]["response"]["output"] = serde_json::json!([message, refused, finish]);
     events
 }
 

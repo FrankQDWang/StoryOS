@@ -6,9 +6,9 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection};
 use storyos_core::{
-    ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, CallValidationRefusal,
-    FINISH_DOES_NOT_COUNT_RESULT, IntakeRefusal, LoadSkillRefusal, SKILL_MD_PATH, SkillFileInput,
-    SkillPackage, count_stored_text,
+    ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX,
+    AUTHOR_FINISH_DOES_NOT_COUNT_RESULT, CallValidationRefusal, IntakeRefusal, LoadSkillRefusal,
+    SKILL_MD_PATH, SkillFileInput, SkillPackage, count_stored_text,
 };
 
 use crate::shared_tests::agent_run_load_skill::{TOOLS, calls, loaded_run, record, skill_md};
@@ -210,7 +210,7 @@ async fn each_refused_load_gives_its_reason_and_a_run_with_no_skill_declares_no_
                         "finish",
                         "settled",
                         null,
-                        FINISH_DOES_NOT_COUNT_RESULT,
+                        AUTHOR_FINISH_DOES_NOT_COUNT_RESULT,
                         true
                     ],
                     finish,

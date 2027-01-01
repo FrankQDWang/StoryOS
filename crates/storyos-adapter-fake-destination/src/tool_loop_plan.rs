@@ -1,6 +1,7 @@
-//! The script of the fake model (ADR 0091, ADR 0111): the fake calls `finish` with the final
-//! answer in its argument `answer` in each request with `tool_choice: "required"`. Other author
-//! messages script the other cases of the finish rule and the RunStep limit:
+//! The script of the fake model (ADR 0091, ADR 0111): in each request with `tool_choice: "required"`
+//! the fake writes the final answer as text and calls `finish` beside it (ADR 0174). A Subrun gives
+//! the answer in the argument `answer`. Other author messages script the other cases of the finish
+//! rule and the RunStep limit:
 //!
 //! - `SCRIPT:text_answer` gets the final answer as a text with no function call, which ends the
 //!   Run (ADR 0111).
@@ -12,7 +13,7 @@
 //! - `SCRIPT:always_blank` gets a response with no text and no function call in each request. The
 //!   fake rejects a request with `tool_choice: "none"` before the last RunStep, and a request of
 //!   the last RunStep with another `tool_choice`.
-//! - `SCRIPT:empty_final_answer` gets a `finish` call with an empty `answer`.
+//! - `SCRIPT:empty_final_answer` gets a `finish` call with no answer.
 //! - `SCRIPT:refuse <name> <arguments>` gets a call of `<name>` with the `<arguments>` text
 //!   before the `finish` call of the first request. The later requests are as usual, so the
 //!   model corrects the call. The script can follow the compaction prefix, so a Run that compacts
@@ -44,6 +45,7 @@ use storyos_core::{
 };
 
 use crate::create_plan::{FakeCreate, Intent, assistant_item, complete, evidence_item};
+use crate::research_plan::function_call;
 
 /// The empty text of a response with no text and no function call before a `finish` call that
 /// counted. Such a response gets the Host sentence and the next RunStep (ADR 0111).
@@ -69,7 +71,14 @@ pub(crate) fn outside_script(request: &CreateRequest) -> bool {
 /// The function name of `SCRIPT:never_finish` that no Run exposes.
 const UNEXPOSED_NAME: &str = "look_up_notes";
 
+/// The scripted response of `request`, with its text before its calls.
 pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
+    let mut planned = scripted(request);
+    (planned.items).sort_by_key(|item| item.role == StreamItemRole::Tool);
+    planned
+}
+
+fn scripted(request: &CreateRequest) -> FakeCreate {
     if let Some(planned) = crate::research_plan::plan(request) {
         return planned;
     }
@@ -125,14 +134,11 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     );
     match request.tool_choice {
         ToolChoice::None if never_finish => {
-            let mut planned = calls(request, finished);
-            if run_script == "SCRIPT:never_finish" {
-                planned.items.insert(
-                    0,
-                    assistant_item("1", StreamItemState::Complete, LIMIT_ANSWER),
-                );
-            }
-            planned
+            let text = match run_script {
+                "SCRIPT:never_finish" => LIMIT_ANSWER,
+                _ => "",
+            };
+            calls(request, finished, text)
         }
         ToolChoice::None => complete(&answer(request)),
         ToolChoice::Required if run_script == "SCRIPT:text_answer" => complete(&answer(request)),
@@ -160,7 +166,7 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
         {
             complete(BLANK_TEXT)
         }
-        ToolChoice::Required => calls(request, finished),
+        ToolChoice::Required => calls(request, finished, &answer(request)),
     }
 }
 
@@ -180,25 +186,37 @@ pub(crate) fn answer(request: &CreateRequest) -> String {
     }
 }
 
-/// The arguments of the `finish` call of the fake for `request`.
-pub(crate) fn finish_arguments(request: &CreateRequest) -> String {
-    finish_with(request, &answer(request))
-}
-
-/// The arguments of a `finish` call with `answer`. When the request declares the `finish` call
-/// of a Run of the author, they also have the list `used_memory`: the JSON list of the line
-/// `SCRIPT:used_memory [...]` of the message, or an empty list (ADR 0131).
-pub(crate) fn finish_with(request: &CreateRequest, answer: &str) -> String {
+/// The `finish` call with the identifier `suffix` that ends the work of `request` with `answer`. For
+/// a Run of the author, a text that is not empty is before the call (ADR 0174), and the arguments
+/// have the JSON list of the line `SCRIPT:used_memory [...]` of the message, or an empty list (ADR
+/// 0131). A Subrun has the answer in the arguments.
+pub(crate) fn finish_items(
+    request: &CreateRequest,
+    suffix: &str,
+    answer: &str,
+) -> Vec<NativeStreamItem> {
+    let finish = |arguments: serde_json::Value| {
+        function_call(ToolOperation::Finish, suffix, &arguments.to_string())
+    };
     let author = (request.tool_exposure.tools.iter())
         .any(|tool| tool.spec.revision == storyos_core::AUTHOR_FINISH_TOOL_SPEC.revision);
     if !author {
-        return serde_json::json!({ "answer": answer }).to_string();
+        return vec![finish(serde_json::json!({ "answer": answer }))];
     }
     let used = (request.author_message.lines())
         .find_map(|line| line.trim().strip_prefix("SCRIPT:used_memory "))
         .and_then(|list| serde_json::from_str::<serde_json::Value>(list).ok())
         .unwrap_or_else(|| serde_json::json!([]));
-    serde_json::json!({ "answer": answer, "used_memory": used }).to_string()
+    author_finish_items(answer, finish(serde_json::json!({ "used_memory": used })))
+}
+
+/// The items of `finish` with the text `answer` before it, when it is not empty.
+pub(crate) fn author_finish_items(answer: &str, finish: NativeStreamItem) -> Vec<NativeStreamItem> {
+    (!answer.is_empty())
+        .then(|| assistant_item("msg_answer", StreamItemState::Complete, answer))
+        .into_iter()
+        .chain([finish])
+        .collect()
 }
 
 /// `request` with only the function outputs of its own Run. The first request of a Run after a
@@ -215,10 +233,10 @@ pub(crate) fn run_request(request: &CreateRequest) -> std::borrow::Cow<'_, Creat
     std::borrow::Cow::Owned(own)
 }
 
-/// A `finish` call with the final answer and no text. A request with an author message that holds
+/// The `finish` call with `text` as the answer. A request with an author message that holds
 /// `Search the web: <query>` and no `web_search` output also gets one `web_search` call first when
 /// the Run exposes it, and the first request of `SCRIPT:refuse` gets its scripted call first.
-fn calls(request: &CreateRequest, finished: usize) -> FakeCreate {
+fn calls(request: &CreateRequest, finished: usize, text: &str) -> FakeCreate {
     let call = |name: &str, suffix: String, arguments: String| NativeStreamItem {
         item_id: format!("fc_{name}{suffix}"),
         call_id: Some(format!("call_{name}{suffix}")),
@@ -249,13 +267,17 @@ fn calls(request: &CreateRequest, finished: usize) -> FakeCreate {
         .then(|| call(UNEXPOSED_NAME, suffix.clone(), "{}".to_owned()));
     let (proposed, finish) =
         crate::propose_edit_plan::calls(request, &call).unwrap_or((Vec::new(), true));
+    let finish = match finish {
+        true => finish_items(request, &suffix, text),
+        false => Vec::new(),
+    };
     FakeCreate {
         items: search
             .into_iter()
             .chain(refused)
             .chain(proposed)
             .chain(unexposed)
-            .chain(finish.then(|| call("finish", suffix, finish_arguments(request))))
+            .chain(finish)
             .collect(),
     }
 }
@@ -272,6 +294,5 @@ pub(crate) fn search_call(request: &CreateRequest) -> Option<NativeStreamItem> {
     let exposed = (request.tool_exposure.tools.iter())
         .any(|tool| tool.spec.operation == ToolOperation::WebSearch);
     let arguments = serde_json::json!({"query": query, "result_count": null}).to_string();
-    (!searched && exposed)
-        .then(|| crate::research_plan::function_call(ToolOperation::WebSearch, "", &arguments))
+    (!searched && exposed).then(|| function_call(ToolOperation::WebSearch, "", &arguments))
 }

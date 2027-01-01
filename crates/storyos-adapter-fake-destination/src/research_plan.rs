@@ -8,7 +8,7 @@
 //! - `twice`: two calls and a `finish` call in one response.
 //! - `finish_first`: a `finish` call and one call, in that order.
 //! - `again`: one call, and in the next request a second call and a `finish` call.
-//! - `quiet`: as `once`, and the `finish` call has an empty `answer`.
+//! - `quiet`: as `once`, and the `finish` call has no answer.
 //! - `propose`: one call, and in the next request a `propose_edit` call of the declared targets
 //!   and a `finish` call.
 //! - `late`: one call, a `read_tool_result` call of an unknown identity in the next request, one
@@ -45,11 +45,17 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     let submit = |suffix: &str, arguments: &str| {
         function_call(ToolOperation::SubmitResearch, suffix, arguments)
     };
-    let finish_arguments = match variant {
-        "quiet" => crate::tool_loop_plan::finish_with(request, ""),
-        _ => crate::tool_loop_plan::finish_arguments(request),
+    let answer = match variant {
+        "quiet" => String::new(),
+        _ => crate::tool_loop_plan::answer(request),
     };
-    let finish = function_call(ToolOperation::Finish, "", &finish_arguments);
+    let and_finish = |calls: Vec<NativeStreamItem>| {
+        [
+            calls,
+            crate::tool_loop_plan::finish_items(request, "", &answer),
+        ]
+        .concat()
+    };
     let items = if request.tool_outputs.is_empty() {
         let first = match first {
             "web_fetch" => function_call(ToolOperation::WebFetch, "", FETCH),
@@ -67,22 +73,27 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
             .replace("$SOURCE", &first_tagged(request, "<source id=\""))
             .replace("$GAP", &first_tagged(request, "<gap id=\""));
         match variant {
-            "twice" => vec![submit("", &arguments), submit("_2", &arguments), finish],
-            "finish_first" => vec![finish, submit("", &arguments)],
+            "twice" => and_finish(vec![submit("", &arguments), submit("_2", &arguments)]),
+            "finish_first" => {
+                let mut items = and_finish(Vec::new());
+                items.push(submit("", &arguments));
+                items
+            }
             "again" | "propose" | "late" => vec![submit("", &arguments)],
-            _ => vec![submit("", &arguments), finish],
+            _ => and_finish(vec![submit("", &arguments)]),
         }
     } else if variant == "again" && !output(ToolOperation::Finish) {
-        vec![submit("_2", arguments), finish]
+        and_finish(vec![submit("_2", arguments)])
     } else if variant == "late" && !output(ToolOperation::Finish) {
-        vec![finish]
+        and_finish(Vec::new())
     } else if variant == "propose" && !output(ToolOperation::ProposeEdit) {
         let changes = crate::prose_changes::produce_fake_changes(request, "");
         let arguments = crate::propose_edit_plan::arguments(&changes, "Kept the narrator voice.");
-        vec![
-            function_call(ToolOperation::ProposeEdit, "", &arguments),
-            finish,
-        ]
+        and_finish(vec![function_call(
+            ToolOperation::ProposeEdit,
+            "",
+            &arguments,
+        )])
     } else {
         return None;
     };

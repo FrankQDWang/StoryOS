@@ -253,8 +253,8 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       "A different boat reached the shore.", "Chapter A");
     const question = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       'Rewrite the first paragraph of chapter "Chapter A"', id(`${ns}81`));
-    // A question to the author is the answer of the `finish` call, and the RunStep of that call keeps its
-    // continuation (ADR 0091, ADR 0111). The request that does not resolve has the text of the Current Chapter,
+    // A question to the author is the text beside the `finish` call, and the RunStep of that call keeps its
+    // continuation (ADR 0091, ADR 0174). The request that does not resolve has the text of the Current Chapter,
     // as a message with no passage request does (#1496).
     if (question.decision.kind !== "advisory") throw new Error("expected the question as advice");
     assert.deepEqual({ question: question.decision.text, continuation: question.decision.continuation.kind,
@@ -263,7 +263,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       { question: "Which unique Chapter and paragraph numbers should I revise?", continuation: "present", targets: undefined,
         prose: ["Hello \nWorld"] });
     const questionText = question.decision.text;
-    assert.equal(question.items.some((item) => item.arguments === JSON.stringify({ answer: questionText, used_memory: [] })), true);
+    assert.equal(question.items.some((item) => item.text === questionText), true);
     const conversation = { kind: "existing", conversation_id: question.conversation_id } as const;
     const first = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite the first paragraph of chapter 2", id(`${ns}82`), undefined, true, undefined, conversation);

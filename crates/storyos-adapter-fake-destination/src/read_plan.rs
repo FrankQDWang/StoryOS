@@ -35,11 +35,9 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         "",
         &serde_json::json!({"call_id": identity}).to_string(),
     );
-    let finish = function_call(
-        ToolOperation::Finish,
-        "",
-        &crate::tool_loop_plan::finish_arguments(request),
-    );
+    let finish = || {
+        crate::tool_loop_plan::finish_items(request, "", &crate::tool_loop_plan::answer(request))
+    };
     // The `read_tool_result` call of the `<identity>`, not the read of an unknown identity.
     let read_output = request
         .tool_outputs
@@ -68,7 +66,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         },
         None => vec![read],
         Some(_) if output(ToolOperation::Finish).is_some() => return None,
-        Some(_) if output(ToolOperation::SubmitResearch).is_some() => vec![finish],
+        Some(_) if output(ToolOperation::SubmitResearch).is_some() => finish(),
         Some(read) => {
             let source = read
                 .output
@@ -82,7 +80,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
             });
             match (first, submit) {
                 ("web_search_late", Some(submit)) => vec![submit],
-                (_, submit) => submit.into_iter().chain([finish]).collect(),
+                (_, submit) => submit.into_iter().chain(finish()).collect(),
             }
         }
     };

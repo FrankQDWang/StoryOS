@@ -150,11 +150,11 @@ fn a_resolved_propose_edit_call_gives_no_change_texts() {
     );
 }
 
-/// A change that started with no character yet keeps its place beside an answer text.
+/// A change that started with no character yet keeps its place beside a Work Note.
 #[test]
-fn a_started_empty_change_stays_beside_an_answer_text() {
+fn a_started_empty_change_stays_beside_a_work_note() {
     let items = [
-        call("finish", r#"{"answer":"I revise the passage.","#),
+        message("I revise the passage."),
         call(
             "propose_edit",
             r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text": ""#,
@@ -163,7 +163,7 @@ fn a_started_empty_change_stays_beside_an_answer_text() {
 
     assert_eq!(
         of_items(&items),
-        preview(Some("I revise the passage."), Some(&[""]))
+        with_note("I revise the passage.", preview(None, Some(&[""])))
     );
 }
 
@@ -185,37 +185,9 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
     assert_eq!(of_items(&items), preview(None, Some(&["Rain."])));
 }
 
-/// ADR 0111: the started `answer` of the first `finish` call is the answer text, as only that
-/// call can give the final answer of the Run, and the message text beside it is the Work Note (issue
-/// 2752). The preview decodes it up to the last complete character, so it shows no JSON syntax
-/// and no escape sequence.
-#[test]
-fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
-    let items = [
-        message("I checked the Chapter."),
-        call(
-            "finish",
-            r#"{"answer":"Line one.\n\"Run,\" she said. \u4e2d\u"#,
-        ),
-        call("finish", r#"{"answer":"Another answer."}"#),
-    ];
-    let cut_in_escape = [call("finish", r#"{"answer":"Rain\"#)];
-
-    assert_eq!(
-        [of_items(&items), of_items(&cut_in_escape),],
-        [
-            with_note(
-                "I checked the Chapter.",
-                preview(Some("Line one.\n\"Run,\" she said. 中"), None)
-            ),
-            preview(Some("Rain"), None),
-        ]
-    );
-}
-
 /// ADR 0172: the message text of a response is its Work Note from its first letter, and it stays the
-/// same text when a call starts and when a second call starts. With `finish`, the started answer is
-/// beside it. A response with no text has no note.
+/// same text when a call starts, also `finish`, and when a second call starts (ADR 0174). A response
+/// with no text has no note.
 #[test]
 fn the_message_text_is_the_work_note_from_its_first_letter() {
     let read = |arguments| call("read_chapter", arguments);
@@ -229,7 +201,7 @@ fn the_message_text_is_the_work_note_from_its_first_letter() {
             note(&[text(), read(r#"{"chap"#)]),
             note(&[text(), read(r#"{"chapter":3}"#), call("web_search", "")]),
             note(&[text(), call("finish", "")]),
-            note(&[text(), call("finish", r#"{"answer":"雾"#)]),
+            note(&[text(), call("finish", r#"{"used_memory":[]}"#)]),
             note(&[read(r#"{"chapter":3}"#)]),
             note(&[message(" \n"), read(r#"{"chapter":3}"#)]),
         ],
@@ -239,7 +211,7 @@ fn the_message_text_is_the_work_note_from_its_first_letter() {
             with_note("我先读第三章。", preview(None, None)),
             with_note("我先读第三章。", preview(None, None)),
             with_note("我先读第三章。", preview(None, None)),
-            with_note("我先读第三章。", preview(Some("雾"), None)),
+            with_note("我先读第三章。", preview(None, None)),
             None,
             None,
         ]
@@ -258,7 +230,7 @@ fn the_message_text_of_the_last_run_step_is_the_answer() {
         [
             last(&[message("雾")]),
             last(&[message("雾港在北端。"), call("read_chapter", "")]),
-            last(&[call("finish", r#"{"answer":"雾"#)]),
+            last(&[call("finish", r#"{"used_memory":[]}"#)]),
         ],
         [
             preview(Some("雾"), None),
@@ -295,7 +267,7 @@ fn a_stored_call_gives_no_work_note() {
             of(&[text.clone(), read], &["call_other"]),
             of(&[text.clone(), edit], &["call_propose_edit"]),
             of(
-                &[text, call("finish", r#"{"answer":"雾"}"#)],
+                &[text, call("finish", r#"{"used_memory":[]}"#)],
                 &["call_finish"]
             ),
         ],
@@ -303,7 +275,7 @@ fn a_stored_call_gives_no_work_note() {
             None,
             with_note("我先读第三章。", preview(None, None)),
             preview(None, Some(&["Rain."])),
-            preview(Some("雾"), None),
+            None,
         ]
     );
 }
@@ -320,29 +292,26 @@ fn items_with_no_text_give_no_preview() {
             "propose_edit",
             r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":""#,
         )],
-        vec![call("finish", r#"{"answer":"#)],
-        vec![call("finish", r#"{"answer":""#)],
+        vec![call("finish", r#"{"used_memory":[]}"#)],
     ];
 
     assert_eq!(
         cases.map(|items| of_items(&items)),
-        [None, None, None, None, None, None, None]
+        [None, None, None, None, None, None]
     );
 }
 
 /// Issue 2524: the answer of the attempt is in the Run Preview until the Decision of the same Run
-/// read is the `advisory` of the attempt. A `tool_request`, also of a `finish` call before the Run
-/// settles, and a Decision of an earlier attempt do not give it. Issue 2752, row 7: with a stored
-/// Decision and no function call, the text is the answer and no Work Note, also when the read gives
-/// the Decision of an earlier Proposal.
+/// read is the `advisory` of the attempt. A Decision of an earlier attempt does not give it. Issue
+/// 2752, row 7: with a stored Decision and no function call, the text is the answer and no Work
+/// Note, also when the read gives the Decision of an earlier Proposal.
 #[test]
 fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let edit = call(
         "propose_edit",
         r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
     );
-    let both = [edit, call("finish", r#"{"answer":"Done."}"#)];
-    let stored = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
+    let stored = ["call_propose_edit".to_owned()];
     let of = |items: &[NativeStreamItem], decision| {
         RunPreview::of_attempt(items, RunStepLimit::Open, &stored, &[], decision)
     };
@@ -354,15 +323,13 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
             of(&[message("Rain")], AttemptDecision::NotShown),
             of(&[message("Rain")], AttemptDecision::Shown),
             of(&read, AttemptDecision::NotShown),
-            of(&both, AttemptDecision::NotShown),
-            of(&both, AttemptDecision::Shown),
+            of(std::slice::from_ref(&edit), AttemptDecision::Shown),
         ],
         [
             with_note("Rain", preview(None, None)),
             preview(Some("Rain"), None),
             None,
             with_note("Rain", preview(None, None)),
-            preview(Some("Done."), Some(&["Rain."])),
             preview(None, Some(&["Rain."])),
         ]
     );
