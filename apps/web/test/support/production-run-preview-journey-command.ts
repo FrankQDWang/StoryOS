@@ -117,7 +117,8 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await releaseSteered();
     await settleRun(server.baseUrl, setup, steered.runId);
     await page.locator(`[data-assistant-run-id="${steered.runId}"][data-assistant-dispatch="completed"]`).waitFor();
-    const steeredParts = ["?"];
+    // The fake writes the same words as the answer to the input.
+    const steeredParts = [GROWN, "Keep it short.", GROWN];
     await expect.poll(() => shownParts(CURRENT)).toEqual(steeredParts);
     await page.reload();
     await expect.poll(() => shownParts(CURRENT)).toEqual(steeredParts);

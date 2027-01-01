@@ -199,6 +199,8 @@ it("lets the text grow again when the Server refuses 停止", async () => {
 it.each([
   ["a completed Run with no answer", [], { status: "completed", decision: { kind: "absent" } }, NO_RESULT_SENTENCE],
   ["a Run that waits after an error", [], { status: "waiting", decision: { kind: "absent" } }, NO_RESULT_SENTENCE],
+  ["a Run that 停止 ended after its text was stored", [], { status: "cancelled", results: [], decision: { kind: "advisory",
+    decision_id: ANSWERED, selected: true, text: FIRST.slice(0, 30), continuation: { kind: "absent" } } }, CANCELLED_SENTENCE],
   ["a Run with a suggestion that the destination refused", [proposal(0x1)], { status: "refused", decision: { kind: "execution_refused", decision_id: DECISION,
     capability: "destination_refused" } }, "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。"],
 ] as const)("keeps the text above the sentence of %s", async (_, cards, end, sentence) => {
