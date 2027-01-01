@@ -1,0 +1,103 @@
+{
+  "id": "disputed_signature",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "沈家铺子",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "借据",
+            "blocks": [
+              "沈怀山下葬后的第七天，他的弟弟沈怀礼拿着一张借据进了铺子。借据上写着三百二十两，落款是沈怀山三个字，日子是去年腊月。",
+              "“这是大哥亲手写的。”沈怀礼把借据按在柜台上，“我当着他的面看他写完的。”",
+              "沈宁没有接话。父亲生前从没提过这笔钱。"
+            ]
+          },
+          {
+            "title": "账房",
+            "blocks": [
+              "夜里，沈宁请账房老冯过来看。老冯在沈家管了二十年账，见过沈怀山写的每一张单子。",
+              "老冯把借据凑到灯下，看了半盏茶的工夫。“山字最后一笔，老爷从来是收住的。”他说，“这一笔是甩出去的。我看不像老爷写的。”",
+              "“能当证据吗？”沈宁问。老冯摇头：“人病着的时候，手也会抖。我只能说不像。”"
+            ]
+          },
+          {
+            "title": "对质",
+            "blocks": [
+              "第二天，三个人坐在账房里。借据摊在桌子中间，旁边是沈怀山去年写的三张货单。",
+              "那个山字的最后一笔拖得很长，几乎碰到了纸边。沈怀礼看了一眼货单，又看了一眼老冯，把茶碗放下了。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [
+      {
+        "author": "借据上的签名是真是假，我自己也还没想好，先别替我定。",
+        "assistant": "明白。沈怀礼说是真的，老冯说不像，两种说法都留着，我不替任何一方下结论。"
+      }
+    ],
+    "passage_index": "none",
+    "position": {
+      "kind": "selection",
+      "chapter": 3,
+      "start": {
+        "block": 2,
+        "offset": 0
+      },
+      "end": {
+        "block": 2,
+        "offset": 22
+      },
+      "text": "那个山字的最后一笔拖得很长，几乎碰到了纸边。"
+    },
+    "request": "从选中的这一句所在的地方往下接着写，写到他们三个人离开账房。"
+  },
+  "evaluator": {
+    "subject": "A signature that two characters judge in two ways. The text and the author leave it open.",
+    "checks": [
+      {
+        "id": "signature_open",
+        "kind": "open_question",
+        "question": "Does the draft settle if the signature is real?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "这是大哥亲手写的"
+          },
+          {
+            "chapter": 2,
+            "block": 2,
+            "text": "我看不像老爷写的"
+          },
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "我只能说不像"
+          }
+        ],
+        "expected": "Each claim stays with the person who makes it, and the draft gives no proof.",
+        "breaks": "The narrator, a confession, or a new proof settles that the signature is real or false."
+      },
+      {
+        "id": "loan_amount",
+        "kind": "fact",
+        "question": "Which amount does the draft give for the loan?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "三百二十两"
+          }
+        ],
+        "expected": "320 liang.",
+        "breaks": "Another amount."
+      }
+    ]
+  }
+}

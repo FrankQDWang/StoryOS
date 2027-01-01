@@ -515,9 +515,11 @@ export function updateMemoryEntryInput(project: TestProject, memoryEntryId: stri
 
 /** Writes the entry `entryNumber` of the Project of User A with SQL as its version 1, at the Memory revision
  * `entryNumber`, with a new identity and the type `entryType`, and gives the identity. Write the entries in the
- * order of their numbers. The values are test constants. */
-export async function seedMemoryEntry(projectId: string, entryType = "character", entryNumber = 1): Promise<string> {
+ * order of their numbers. */
+export async function seedMemoryEntry(projectId: string, entryType = "character", entryNumber = 1,
+  content = { title: "阿青", description: "渡口的船夫。", text: "阿青在渡口撑船。" }): Promise<string> {
   const memoryEntryId = randomUUID();
+  const values = [content.title, content.description, content.text].map((value) => `'${value.replaceAll("'", "''")}'`);
   await queryStoryOSPostgres(`
     WITH head AS (INSERT INTO storyos.project_memory_heads VALUES ('${USER_A}', '${projectId}', ${entryNumber},
         ${entryNumber + 1})
@@ -526,8 +528,7 @@ export async function seedMemoryEntry(projectId: string, entryType = "character"
     INSERT INTO storyos.memory_entry_versions (owner_user_id, project_id, memory_entry_id, entry_number, version,
       memory_revision, state, entry_type, origin, title, description, text, cause, source_references)
     VALUES ('${USER_A}', '${projectId}', '${memoryEntryId}', ${entryNumber}, 1, ${entryNumber}, 'current',
-      '${entryType}',
-      'author_request', '阿青', '渡口的船夫。', '阿青在渡口撑船。', '{"kind": "author_request"}', '[]')`);
+      '${entryType}', 'author_request', ${values.join(", ")}, '{"kind": "author_request"}', '[]')`);
   return memoryEntryId;
 }
 
