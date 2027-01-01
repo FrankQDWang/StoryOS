@@ -404,6 +404,11 @@ export const storyOSBrowserCommands = {
       return { kind: "reduced_motion_updated" } as const;
     },
   ),
+  // The browser loses its network and gets it back, as when the computer does.
+  [storyOSBrowserCommandNames.networkLoss]: defineBrowserCommand(async (context) => {
+    await context.context.setOffline(true);
+    await context.context.setOffline(false);
+  }),
   [storyOSBrowserCommandNames.systemColours]: defineBrowserCommand<[request: unknown]>(
     async (context, value) => {
       await context.page.emulateMedia({ colorScheme: parseSystemColoursRequest(value).colours });

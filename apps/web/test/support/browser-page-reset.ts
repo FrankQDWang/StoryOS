@@ -2,6 +2,15 @@ import { beforeAll } from "vitest";
 
 import { deleteJournal } from "../browser-source/scenario.ts";
 
+// The page always has a network, also when the computer loses its network during a test (#2762). A test can still send
+// its own event, which is not trusted, and change `onLine`.
+Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
+for (const type of ["online", "offline"]) {
+  addEventListener(type, (event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  }, { capture: true });
+}
+
 /**
  * Clears the shared page state before each browser-source test file.
  *

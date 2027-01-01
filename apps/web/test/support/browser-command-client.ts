@@ -82,6 +82,11 @@ export async function updateReducedMotion(request: ReducedMotionRequest): Promis
   return parseReducedMotionResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.reducedMotion, request));
 }
 
+/** Takes the network from the browser and gives it back. */
+export async function loseNetwork(): Promise<void> {
+  await invokeStoryOSCommand(storyOSBrowserCommandNames.networkLoss, undefined);
+}
+
 /** Gives the browser a system with light or with dark colours. */
 export async function updateSystemColours(request: SystemColoursRequest): Promise<SystemColoursResult> {
   return parseSystemColoursResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.systemColours, request));

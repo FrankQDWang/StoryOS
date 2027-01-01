@@ -4,6 +4,7 @@ export const storyOSBrowserCommandNames = {
   clientSessionCookie: "storyosClientSessionCookie",
   frameRequests: "storyosFrameRequests",
   imeComposition: "storyosImeComposition",
+  networkLoss: "storyosNetworkLoss",
   projectReceipts: "storyosProjectReceipts",
   reducedMotion: "storyosReducedMotion",
   systemColours: "storyosSystemColours",
