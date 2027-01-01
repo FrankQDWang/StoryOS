@@ -4,6 +4,7 @@ scripts/check-phases.py, and scripts/check-evidence.sh."""
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import types
@@ -23,7 +24,7 @@ for file in files:
     failed = failures.get(file, 0) > 0
     failures[file] = failures.get(file, 0) - 1
     suites.append({'name': str(root / 'apps/web' / file), 'status': 'failed' if failed else 'passed',
-                   'assertionResults': [{'status': 'failed' if failed else 'passed'}]})
+                   'assertionResults': [{'status': 'failed' if failed else 'passed', 'fullName': f'suite {file} title'}]})
 (root / 'failures.json').write_text(json.dumps(failures))
 print((root / 'log').read_text())
 report = next(argument for argument in sys.argv if argument.startswith('--outputFile=')).split('=')[1]
@@ -71,14 +72,71 @@ class SecondRunTests(unittest.TestCase):
             "each file fails one time": ({"a": 1, "b": 1}, 0, [both, "other", "test/a.test.ts", "test/b.test.ts"],
                                          " second-run=test/a.test.ts second-run=test/b.test.ts"),
             "a file fails two times": ({"b": 2}, 1, [both, "other", "test/b.test.ts"], " second-run=test/b.test.ts"),
-            # The run stopped before the second run started, so the line does not name it.
-            "another lane fails": ({"b": 1, "other": "exit 1"}, 1, [both, "other"], ""),
+            # The second runs go on after a second run that fails and after another lane that fails.
+            "a file fails two times before the second run of another": (
+                {"a": 2, "b": 1}, 1, [both, "other", "test/a.test.ts", "test/b.test.ts"],
+                " second-run=test/a.test.ts second-run=test/b.test.ts"),
+            "another lane fails": ({"b": 1, "other": "exit 1"}, 1, [both, "other", "test/b.test.ts"],
+                                   " second-run=test/b.test.ts"),
         }
         for name, (failures, *expected) in cases.items():
             with self.subTest(name):
                 options = {"other": failures.pop("other")} if "other" in failures else {}
                 *actual, output = self.run_files(failures, **options)
                 self.assertEqual(actual, expected, output)
+
+    def test_the_last_output_is_a_list_with_each_failed_test(self):
+        code, _, _, output = self.run_files({"a": 2, "b": 1}, other="exit 3")
+        logs = re.search(r"The log: (\S+)/browser.log", output).group(1)
+        self.assertEqual((code, output.split("check-lanes: FAIL. ")[1].splitlines()[1:]), (1, [
+            f"- Lane other: failed (exit code 3). The log: {logs}/other.log",
+            f"- test/a.test.ts: failed two times (exit code 1). The log: {logs}/browser-again-1.log",
+            "    test/a.test.ts: suite test/a.test.ts title"]), output)
+        # A lane whose failed file is not known also gives the failed tests of its report.
+        code, runs, _, output = self.run_files({"b": 1}, log="      Errors  1 error\n")
+        self.assertEqual((code, output.splitlines()[-2:]), (1, [
+            output.splitlines()[-2], "    test/b.test.ts: suite test/b.test.ts title"]), output)
+        self.assertRegex(output.splitlines()[-2], r"^- Lane browser: failed \(exit code 1\)\. The log: ")
+        self.assertIn("other", runs)
+
+    def test_a_failure_ends_only_its_lane_and_the_lanes_that_wait_for_it(self):
+        module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-lane-failures-")).resolve()
+
+        def refused(_log):
+            raise ValueError("the log has no end line")
+
+        def check(name, needs, answer=lambda: None):
+            return module.FinalCheck(name, answer, needs=lambda: needs)
+
+        for name, command, options, reason in (
+                ("no failed file is known", ["false"], {}, "exit code 1"),
+                ("the check of a passed lane fails", ["true"], {"passed": refused}, "the log has no end line"),
+                ("a lane does not start", ["/absent/command"], {}, None)):
+            with self.subTest(name):
+                ran = []
+                lanes = [module.Lane("bad", command, **options), module.Lane("waits", ["true"], after=("bad",)),
+                         module.Lane("later", ["true"], after=("waits", "good")),
+                         module.Lane("good", ["sh", "-c", "sleep 1"])]
+                code, text, _ = run_lanes(module, lanes, root, [
+                    check("of-bad", ["good", "bad"], lambda: ran.append("of-bad")),
+                    check("of-good", ["good"], lambda: ran.append("of-good")),
+                    check("refused", [], lambda: refused(""))])
+                items = text.split("check-lanes: FAIL. ")[1].splitlines()[1:]
+                if reason:
+                    self.assertEqual(items[0], f"- Lane bad: failed ({reason}). The log: {root}/target/check/bad.log")
+                else:
+                    self.assertIn("- Lane bad: failed (the lane did not start: ", items[0])
+                self.assertEqual((code, ran, items[1:]), (1, ["of-good"], [
+                    "- Lane waits: did not run. It waits for: bad", "- Lane later: did not run. It waits for: waits",
+                    "- Final check of-bad: did not run. It needs: bad",
+                    "- Final check refused: failed (the log has no end line)"]), text)
+                self.assertIn("Lane good: PASS", text)
+
+    def test_the_count_of_the_store_tests_needs_each_lane_that_it_counts(self):
+        module, checks = runner_module(), []
+        module.postgres_lanes(ROOT, checks)
+        # With a failed plan, no shard exists, and the count is in the list of the things that did not run.
+        self.assertEqual([(check.name, check.needs()) for check in checks], [("postgres-count", ["postgres-plan"])])
 
     def test_a_failure_that_is_not_one_of_a_test_file_has_no_second_run(self):
         error = "      Errors  1 error\n"

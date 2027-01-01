@@ -109,33 +109,40 @@ class StopTests(unittest.TestCase):
         self.assertIn("check-lanes: interrupted. The lanes are stopped.", output)
         return output
 
-    def test_the_stop_removes_only_the_docker_resources_of_its_own_run(self):
-        own, unlabelled, other_run = (f"storyos-check-{CHECKOUT_ID}-{kind}-{self.marker}"
-                                      for kind in ("own", "unlabelled", "other-run"))
+    def test_the_stop_of_a_lane_removes_only_the_docker_resources_of_that_lane(self):
+        own, other_lane, unlabelled, other_run = (f"storyos-check-{CHECKOUT_ID}-{kind}-{self.marker}"
+                                                  for kind in ("own", "other-lane", "unlabelled", "other-run"))
         label = "--label \"storyos.check-run=$STORYOS_CHECK_RUN\""
         try:
             subprocess.run(["docker", "create", "--name", unlabelled, IMAGE], capture_output=True, check=True)
             subprocess.run(["docker", "create", "--name", other_run, "--label", "storyos.check-run=another-run",
                             IMAGE], capture_output=True, check=True)
-            created = self.directory / "created"
-            # The container uses the network and the volume, as a container of the recovery drill.
+            created, examined = self.directory / "created", self.directory / "examined"
+            # The container uses the network and the volume, as a container of the recovery drill. The lane leaves them.
             process = runner(
-                f"lanes-test-container=docker network create {label} {own} >/dev/null; "
+                f"lanes-test-container={wait_for(created)}; docker network create {label} {own} >/dev/null; "
                 f"docker volume create {label} {own} >/dev/null; "
-                f"docker create --name {own} {label} --network {own} --volume {own}:/data {IMAGE} >/dev/null; "
-                f"touch {created}; {self.sleep}",
-                f"lanes-test-container-fails={wait_for(created)}; exit 1")
-            output, _ = process.communicate(timeout=120)
-            self.assertEqual(process.returncode, 1, output)
+                f"docker create --name {own} {label} --network {own} --volume {own}:/data {IMAGE} >/dev/null; exit 1",
+                f"lanes-test-other-container=docker create --name {other_lane} {label} {IMAGE} >/dev/null; "
+                f"touch {created}; {wait_for(examined)}")
+            lines = []
+            for line in process.stdout:
+                lines.append(line)
+                if line.startswith("Lane lanes-test-container: FAIL"):
+                    break
             remaining = containers()
+            examined.touch()
+            output = "".join(lines) + process.communicate(timeout=120)[0]
+            self.assertEqual(process.returncode, 1, output)
+            self.assertIn("Lane lanes-test-other-container: PASS", output)
+            self.assertIn(other_lane, remaining, output)
             self.assertNotIn(own, remaining, output)
             self.assertNotIn(own, docker_names(["network", "ls"]), output)
             self.assertNotIn(own, docker_names(["volume", "ls"]), output)
             self.assertIn(unlabelled, remaining, output)
             self.assertIn(other_run, remaining, output)
-            self.assertEqual(pids_of(self.sleep), [], output)
         finally:
-            subprocess.run(["docker", "rm", "-fv", own, unlabelled, other_run], capture_output=True)
+            subprocess.run(["docker", "rm", "-fv", own, other_lane, unlabelled, other_run], capture_output=True)
             subprocess.run(["docker", "network", "rm", own], capture_output=True)
             subprocess.run(["docker", "volume", "rm", "-f", own], capture_output=True)
 
@@ -146,30 +153,18 @@ class StopTests(unittest.TestCase):
         for pid in self.watched:
             self.assert_gone(pid, output)
 
-    def test_a_failed_lane_stops_a_lane_of_only_sleep(self):
-        # The second lane fails only after this test saw the sleep, so the order does not depend on the machine.
-        seen = self.directory / "seen"
-        process = runner(f"lanes-test-sleep={self.sleep}", f"lanes-test-sleep-fails={wait_for(seen)}; exit 1")
-        self.wait_for_sleep(process)
-        seen.touch()
-        output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 1, output)
-        for pid in self.watched:
-            self.assert_gone(pid, output)
-
     def test_the_stop_reaches_a_child_in_a_new_session_of_a_running_lane(self):
         # The child has no environment, as Google Chrome, whose environment ps does not show.
         child_pid = self.directory / "child-pid"
         spawn = ("import subprocess, sys, time; child = subprocess.Popen([sys.executable, '-c', "
                  "'import time; time.sleep(300)'], start_new_session=True, env={}); "
                  f"open('{child_pid}', 'w').write(str(child.pid)); time.sleep(300)")
-        process = runner(f"lanes-test-new-session={sys.executable} -c \"{spawn}\"",
-                         f"lanes-test-new-session-fails={wait_for(child_pid)}; exit 1")
-        output, _ = process.communicate(timeout=120)
+        process = runner(f"lanes-test-new-session={sys.executable} -c \"{spawn}\"", start_new_session=True)
+        while not (child_pid.exists() and child_pid.read_text()) and process.poll() is None:
+            time.sleep(0.1)
         pid = int(child_pid.read_text())
         self.watched.append(pid)
-        self.assertEqual(process.returncode, 1, output)
-        self.assert_gone(pid, output)
+        self.assert_gone(pid, self.interrupt(process))
 
     def test_an_interruption_during_the_stop_does_not_end_the_stop(self):
         lane_pid = self.directory / "lane-pid"
@@ -270,7 +265,6 @@ class FunctionTests(unittest.TestCase):
 
     def test_the_stop_blocks_its_signals_while_it_changes_their_handlers(self):
         module, blocked, change = runner_module(), [], signal.signal
-        module.remove_run_resources = lambda _token: True
 
         def mask():
             return signal.pthread_sigmask(signal.SIG_BLOCK, []) & set(module.STOP_SIGNALS)
@@ -282,7 +276,7 @@ class FunctionTests(unittest.TestCase):
         handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
         try:
             with unittest.mock.patch.object(signal, "signal", observed):
-                self.assertTrue(module.stop([], "token"))
+                module.ignore_stop_signals()
         finally:
             for number, handler in handlers.items():
                 signal.signal(number, handler)
@@ -290,7 +284,7 @@ class FunctionTests(unittest.TestCase):
         # The commands that the stop starts get the mask of the runner, so no signal stays blocked.
         self.assertEqual(mask(), set())
 
-    def test_a_lane_that_does_not_end_in_the_time_limit_fails_the_run(self):
+    def test_a_lane_that_does_not_end_in_the_time_limit_is_stopped_and_the_others_run_to_their_end(self):
         # The lane and its child in a new session do not obey SIGTERM, as the Vitest run of issue 1728. Each writes
         # its ID after it ignores SIGTERM. Without a time limit, the lane passes after 20 s.
         module, directory = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-lane-limit-"))
@@ -301,8 +295,12 @@ class FunctionTests(unittest.TestCase):
         lane = module.Lane("lanes-test-no-end", [sys.executable, "-c", (
             ready.format(str(directory / "lane"))
             + f"import subprocess; subprocess.Popen({child!r}, start_new_session=True); time.sleep(20)")])
+        # This lane ends only after the stop of the first lane starts.
+        stopped, stop = directory / "stopped", module.stop
+        module.stop = lambda lanes: (stopped.touch(), stop(lanes))[1]
+        other = module.Lane("lanes-test-other", ["sh", "-c", wait_for(stopped)])
         try:
-            code, text, elapsed = run_lanes(module, [lane])
+            code, text, elapsed = run_lanes(module, [lane, other])
             watched = [int((directory / name).read_text()) for name in ("lane", "child")
                        if (directory / name).exists()]
             # The system reaps a killed child of another parent a short time after its end.
@@ -317,6 +315,10 @@ class FunctionTests(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertRegex(text, r"Lane lanes-test-no-end: FAIL after \d+ s \(the lane ran longer than the time limit "
                                r"of 15 s\)")
+        self.assertIn("Lane lanes-test-other: PASS", text)
+        self.assertEqual(text.splitlines()[-2:], [
+            "check-lanes: FAIL. The failures, and what did not run:", "- Lane lanes-test-no-end: failed (the lane ran longer than the time limit of "
+            f"15 s). The log: {ROOT}/target/check/lanes-test-no-end.log"])
         # The limit, then SIGTERM and SIGKILL of the lane, then SIGTERM and SIGKILL of the child, then Docker.
         self.assertLess(elapsed, 15 + 2 * (module.STOP_SECONDS + module.KILL_SECONDS) + 15, text)
         self.assertEqual(len(watched), 2, f"the lane or its child did not start before the stop\n{text}")
@@ -331,22 +333,20 @@ class FunctionTests(unittest.TestCase):
                 def process_table(error=error):
                     raise error
 
-                module.process_table, module.remove_run_resources = process_table, removals.append
+                module.process_table, module.remove_run_resources = process_table, lambda *tokens: removals.extend(tokens)
                 # The lane does not obey SIGTERM, so only the SIGKILL ends it. It writes a line after it ignores it.
                 lane = module.Lane("lanes-test-scan-fails", [])
+                lane.token = "token"
                 lane.process = subprocess.Popen([sys.executable, "-c", (
                     "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); "
                     "time.sleep(287)")], start_new_session=True, stdout=subprocess.PIPE, text=True)
                 self.assertEqual(lane.process.stdout.readline(), "ready\n")
-                handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
                 try:
                     with contextlib.redirect_stdout(io.StringIO()):
-                        self.assertFalse(module.stop([lane], "token"))
+                        self.assertFalse(module.stop([lane]))
                     self.assertEqual(lane.process.wait(timeout=30), -signal.SIGKILL)
                     self.assertEqual(removals, ["token"])
                 finally:
-                    for number, handler in handlers.items():
-                        signal.signal(number, handler)
                     if lane.process.poll() is None:
                         send(os.killpg, lane.process.pid, signal.SIGKILL)
                         lane.process.wait()
@@ -404,13 +404,13 @@ class FunctionTests(unittest.TestCase):
             if command[:2] == ["docker", "rm"]:
                 raise subprocess.CalledProcessError(1, command)
             if "ls" in command or "ps" in command:
-                return f"{command[1]}-of-the-run\n"
-            removed.append(command[1])
+                return f"{command[1]}-of-the-run token\n{command[1]}-of-another-run another-token\n"
+            removed.append(command[1:])
             return ""
 
         module.tool_output = tool_output
         self.assertFalse(module.remove_run_resources("token"))
-        self.assertEqual(removed, ["network", "volume"])
+        self.assertEqual(removed, [["network", "rm", "network-of-the-run"], ["volume", "rm", "-f", "volume-of-the-run"]])
 
 
 # A browser-vitest.sh that runs no browser. It writes a report in which a file of failures.json fails as many times as
@@ -765,12 +765,15 @@ class BrowserVitestTests(unittest.TestCase):
 
     def test_the_runner_counts_the_second_runs_of_the_script_in_the_lanes_of_its_run(self):
         module = runner_module()
+
         def failed_final_check():
             raise ValueError("a final check failed")
 
+        check = module.FinalCheck("lanes-test-check", failed_final_check)
+
         for code, answers, final_checks in ((0, [[NO_BROWSER, 1], [PASSED, 0]], ()),
                                             (1, [[NO_BROWSER, 1], [NO_BROWSER, 1]], ()),
-                                            (1, [[NO_BROWSER, 1], [PASSED, 0]], (failed_final_check,))):
+                                            (1, [[NO_BROWSER, 1], [PASSED, 0]], (check,))):
             with self.subTest(code=code, final_checks=len(final_checks)):
                 root, command, env = fake_browser_vitest_root(answers)
                 # target/check keeps the logs of the lanes of earlier runs.
@@ -778,9 +781,11 @@ class BrowserVitestTests(unittest.TestCase):
                 lanes = [module.Lane("lanes-test-second-run", command, env=env),
                          module.Lane("lanes-test-one-run", ["true"])]
                 result, text, _ = run_lanes(module, lanes, root, final_checks)
-                self.assertEqual((result, text.splitlines()[-1]),
-                                 (code, "check-lanes: second runs of a browser Vitest run: 1 (lanes-test-second-run 1)"),
-                                 repr(text))
+                lines = text.splitlines()
+                count = lines.index("check-lanes: second runs of a browser Vitest run: 1 (lanes-test-second-run 1)")
+                # Only the list comes after the count.
+                self.assertEqual((result, lines[count + 1]), (code, "check-lanes: FAIL. The failures, and what did not run:" if code else
+                                 "check-lanes: PASS. Each lane and each final check passed."), repr(text))
 
     def test_a_browser_source_lane_runs_through_the_script_with_one_start_gap_for_each_start(self):
         module, claims = runner_module(), []

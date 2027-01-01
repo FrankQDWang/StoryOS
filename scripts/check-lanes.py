@@ -5,10 +5,11 @@
 scripts/check_area.py gives, and the named Web test files: `make check`. When that module cannot place a changed file,
 all lanes run. `--lane NAME[:AFTER,...]=COMMAND` adds a lane; it runs with `sh -ec` in the repository root. A lane with
 AFTER names starts when those lanes ended.
-A lane whose test files fail does not stop the other lanes. When the other lanes ended, each failed file runs one more
-time, alone. A file that fails again, or a lane that fails in another way or does not end in LANE_TIME_LIMIT_SECONDS,
-stops the lanes: the runner prints the log and exits with 1. The runner writes the area and the files of a second run
-to target/check/evidence, and scripts/check-evidence.sh puts them in the Check Evidence Line.
+A failure ends only the lane that failed and the lanes that wait for it. When the other lanes ended, each test file that
+failed runs one more time, alone. A lane that does not end in LANE_TIME_LIMIT_SECONDS is stopped. The last output is one
+list of the failures and of what did not run, and the runner exits with 1 when the list has an item. The runner writes
+the area and the files of a second run to target/check/evidence, and scripts/check-evidence.sh puts them in the Check
+Evidence Line.
 `--browser-start` waits for the start gap of Google Chrome; scripts/browser-vitest.sh runs it before each browser Vitest
 run. `--watch-run SCRIPT RUN OUTPUT` stops a run of that script that connected to no browser session and does not exit,
 and `--connected-to-no-browser OUTPUT` examines its output.
@@ -83,8 +84,8 @@ PROJECT_SCOPE_AFTER = ("build", "package")
 BROWSER_PORTS = range(41000, 41100)
 # A stopped lane removes its database container in this time.
 STOP_SECONDS = 30
-# Each lane gets the token of the run in this variable. scripts/lib/controlled-postgres.sh puts the token on each
-# container as a label, so that the runner removes only the containers of its own run.
+# Each lane gets its own token in this variable. scripts/lib/controlled-postgres.sh puts the token on each container as
+# a label, so that the stop of a lane removes only the containers of that lane.
 RUN_VARIABLE = "STORYOS_CHECK_RUN"
 RUN_LABEL = "storyos.check-run"
 # After SIGKILL, the runner waits this time for the processes to end.
@@ -101,8 +102,8 @@ class Lane:
     """A command with its own log. `passed` reads the log of a passed lane and returns more lanes.
 
     `failed` reads the log of a failed lane and returns {test file: the lane that runs only this file}. An empty result
-    means that the lane did not fail in a test file, so the run fails. `reports` lists the reports of the lane on the
-    disk. Those of an earlier run are removed at the start of the lane, because they are no result of this run.
+    means that the lane did not fail in a test file, so the run fails. `reports` lists the Vitest reports of the lane on
+    the disk. Those of an earlier run are removed at the start of the lane, because they are no result of this run.
     """
 
     def __init__(self, name, command, after=(), env=None, passed=None, browser=False, failed=None,
@@ -111,8 +112,15 @@ class Lane:
         self.failed, self.reports = failed, reports
         # A browser lane gets its own port. scripts/browser-vitest.sh takes the start gap for each start of Chrome.
         self.browser = browser
-        self.process = self.log = None
+        self.process = self.log = self.token = None
         self.started = self.duration = None
+
+
+class FinalCheck:
+    """A check after the lanes. It runs only when each lane that `needs` names gave its result."""
+
+    def __init__(self, name, check, needs=list):
+        self.name, self.check, self.needs = name, check, needs
 
 
 def claim_browser_start(root):
@@ -347,7 +355,9 @@ def documentation_lane():
 
 def postgres_lanes(root, final_checks):
     """The tests that need a database: the test binary of the store, and the ignored library tests. A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
-    shards = []
+    shards, listed = [], []
+    final_checks.append(FinalCheck("postgres-count", lambda: compare_postgres_counts(root, shards, len(listed)),
+                                   needs=lambda: ["postgres-plan", *shards]))
     # The build lane makes this program, so these lanes do not need the release package.
     storage = {"STORYOS_STORAGE_BIN": str(root / "target/debug/storyos-storage")}
 
@@ -367,13 +377,13 @@ def postgres_lanes(root, final_checks):
                     or not message["profile"]["test"] or not message.get("executable")):
                 continue
             binary, directory = message["executable"], str(Path(message["manifest_path"]).parent)
-            listed = subprocess.run([binary, "--list", "--ignored"], cwd=directory, check=True,
+            output = subprocess.run([binary, "--list", "--ignored"], cwd=directory, check=True,
                                     capture_output=True, text=True, timeout=TOOL_SECONDS).stdout
-            tests.extend((directory, binary, name) for name in re.findall(r"^(\S+): test$", listed, re.MULTILINE))
+            tests.extend((directory, binary, name) for name in re.findall(r"^(\S+): test$", output, re.MULTILINE))
         names = [name for _, _, name in tests]
         if not names or len(set(names)) != len(names):
             raise ValueError("postgres: the list of the ignored tests is empty or has a name two times")
-        final_checks.append(lambda: compare_postgres_counts(root, shards, len(names)))
+        listed.extend(names)
         print(f"postgres: {len(names)} ignored tests in {POSTGRES_SHARDS} shards", flush=True)
         lanes = []
         for index in range(POSTGRES_SHARDS):
@@ -531,18 +541,23 @@ def check_names(lanes):
     return lanes
 
 
-def start(root, lane, running, token):
+def start(root, lane, running):
     if lane.browser:
         port = free_browser_port({int(other.env["STORYOS_BROWSER_API_PORT"]) for other in running if other.browser})
         lane.env = {**(lane.env or {}), "STORYOS_BROWSER_API_PORT": str(port)}
     for report in lane.reports():
         report.unlink(missing_ok=True)
+    lane.token = uuid.uuid4().hex
     lane.log = open(root / "target/check" / f"{lane.name}.log", "w")
     lane.started = time.monotonic()
-    lane.process = subprocess.Popen(lane.command, cwd=root,
-                                    env={**os.environ, **(lane.env or {}), RUN_VARIABLE: token},
-                                    stdin=subprocess.DEVNULL,
-                                    stdout=lane.log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        lane.process = subprocess.Popen(lane.command, cwd=root,
+                                        env={**os.environ, **(lane.env or {}), RUN_VARIABLE: lane.token},
+                                        stdin=subprocess.DEVNULL,
+                                        stdout=lane.log, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError:
+        lane.log.close()
+        raise
     print(f"Lane {lane.name}: started", flush=True)
 
 
@@ -595,32 +610,35 @@ def signal_processes(pids, stop_signal, kill=os.kill):
             pass
 
 
-# The Docker resources of a run: the list command and the remove command of each kind, in the order of removal.
-# A network or a volume is removed after the containers that use it.
+# The Docker resources of a lane: the list command, the field of the name, and the remove command of each kind, in the
+# order of removal. A network or a volume is removed after the containers that use it.
 RUN_RESOURCES = (
-    ("container", ["docker", "ps", "-a", "-q"], ["docker", "rm", "-fv"]),
-    ("network", ["docker", "network", "ls", "-q"], ["docker", "network", "rm"]),
-    ("volume", ["docker", "volume", "ls", "-q"], ["docker", "volume", "rm", "-f"]),
+    ("container", ["docker", "ps", "-a"], "ID", ["docker", "rm", "-fv"]),
+    ("network", ["docker", "network", "ls"], "ID", ["docker", "network", "rm"]),
+    ("volume", ["docker", "volume", "ls"], "Name", ["docker", "volume", "rm", "-f"]),
 )
 
 
-def run_resources(token, list_command):
-    return tool_output([*list_command, "--filter", f"label={RUN_LABEL}={token}"]).split()
+def run_resources(tokens, list_command, field):
+    """The resources with one of the tokens. One command lists those of all lanes, also of many lanes."""
+    lines = tool_output([*list_command, "--filter", f"label={RUN_LABEL}",
+                         "--format", f'{{{{.{field}}}}} {{{{.Label "{RUN_LABEL}"}}}}']).splitlines()
+    return [name for name, _, token in (line.partition(" ") for line in lines) if token in tokens]
 
 
-def remove_run_resources(token):
-    """Remove each Docker resource of the run. Return False when a resource remains or is not verified."""
+def remove_run_resources(*tokens):
+    """Remove each Docker resource with one of the tokens. Return False when a resource remains or is not verified."""
     remaining, verified = [], True
     # An error of one kind does not stop the removal of the other kinds.
-    for kind, list_command, remove_command in RUN_RESOURCES:
+    for kind, list_command, field, remove_command in RUN_RESOURCES:
         try:
-            found = run_resources(token, list_command)
+            found = run_resources(tokens, list_command, field)
             if found:
                 tool_output([*remove_command, *found])
         except (OSError, subprocess.SubprocessError) as error:
             print(f"check-lanes: the removal of the {kind}s of the run failed: {error}", flush=True)
         try:
-            remaining += [f"{kind} {name}" for name in run_resources(token, list_command)]
+            remaining += [f"{kind} {name}" for name in run_resources(tokens, list_command, field)]
         except (OSError, subprocess.SubprocessError) as error:
             print(f"check-lanes: the {kind}s of the run are not verified: {error}", flush=True)
             verified = False
@@ -699,8 +717,17 @@ def watch_run(script, run, output):
         return 1
 
 
-def stop(lanes, token):
-    """Stop each lane whose leader the runner did not reap, then remove the Docker resources of the run that remain.
+def ignore_stop_signals():
+    """The stop of all lanes is the end of the run, so a later signal does not change it."""
+    # A signal that comes during the change to "ignore" gives a traceback in the output of Python (issue 2537).
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+
+
+def stop(lanes):
+    """Stop each of these lanes whose leader the runner did not reap, then remove the Docker resources that they leave.
 
     The runner reaps a leader only at the end of the stop, so a leader keeps its ID, also as a zombie, and the
     system cannot give the ID of its process group to another process. A descendant in another process group or
@@ -709,11 +736,6 @@ def stop(lanes, token):
     the stop: the runner reaped its leader. Return False when a process or a Docker resource is not verified as
     ended.
     """
-    # A signal that comes during the change to "ignore" gives a traceback in the output of Python (issue 2537).
-    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
-    for stop_signal in STOP_SIGNALS:
-        signal.signal(stop_signal, signal.SIG_IGN)
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     leaders = {lane.process.pid for lane in lanes if lane.process.returncode is None}
     stopped = True
 
@@ -733,17 +755,17 @@ def stop(lanes, token):
             stopped = wait_until(groups_ended, KILL_SECONDS)
         stopped = end_processes(snapshot) and stopped
         if not stopped:
-            print("check-lanes: processes of the run remain", flush=True)
+            print("check-lanes: processes of the stopped lanes remain", flush=True)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         # Without a scan, the runner cannot see when the lanes end, so it kills them at once.
-        print(f"check-lanes: the processes of the run are not verified, so the lanes are killed: {error}", flush=True)
+        print(f"check-lanes: the processes are not verified, so the lanes are killed: {error}", flush=True)
         signal_processes(leaders, signal.SIGKILL, os.killpg)
         stopped = False
     finally:
         for lane in lanes:
             lane.process.poll()
     # A killed lane cannot remove its containers, networks, and volumes, so the runner removes them.
-    return remove_run_resources(token) and stopped
+    return remove_run_resources(*(lane.token for lane in lanes)) and stopped
 
 
 def exit_code(lane):
@@ -763,10 +785,19 @@ def failed_files(lane):
         return {}
 
 
-def print_failure(lane, reason):
-    print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). The other lanes are stopped.")
-    print(f"The log {lane.log.name}:")
-    print(Path(lane.log.name).read_text(errors="replace"), flush=True)
+def failed_tests(root, lane):
+    """A line for each failed test of the Vitest reports of the lane: its file and its full name."""
+    lines = []
+    for report in lane.reports():
+        try:
+            for suite in json.loads(report.read_text())["testResults"]:
+                file = os.path.relpath(suite["name"], root / "apps/web")
+                lines += [f"{file}: {test['fullName']}" for test in suite["assertionResults"]
+                          if test["status"] == "failed"]
+        # A lane that failed or was stopped can have no complete report.
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    return lines
 
 
 def print_second_runs(lanes):
@@ -778,37 +809,67 @@ def print_second_runs(lanes):
 
 
 def run(root, lanes, final_checks):
-    started = []
+    started, items = [], []
     try:
-        return run_lanes(root, lanes, final_checks, started)
+        code = run_lanes(root, lanes, final_checks, started, items)
     finally:
         # Each end of the run gives the count, also a failed final check (issue 1734).
         print_second_runs(started)
+    if code is not None:
+        return code
+    if items:
+        print("check-lanes: FAIL. The failures, and what did not run:")
+        print("\n".join(f"- {item}" for item in items), flush=True)
+        return 1
+    print("check-lanes: PASS. Each lane and each final check passed.", flush=True)
+    return 0
 
 
-def run_lanes(root, lanes, final_checks, started):
+def run_lanes(root, lanes, final_checks, started, items):
+    """Run the lanes, then the final checks. Put each failure and each thing that did not run into `items`. Return the
+    exit code when the runner stopped the lanes, or None."""
     (root / "target/check").mkdir(parents=True, exist_ok=True)
-    pending, running, finished = list(lanes), [], []
-    # The test files that failed, each with the lane of its second run.
-    again = {}
+    pending, running = list(lanes), []
+    # The names of the lanes that gave their result. A lane whose failed test files run again is one of them.
+    finished = set()
+    # The test files that failed, each with the lane of its second run, and the file of each lane of a second run.
+    again, second = {}, {}
     began = time.monotonic()
-    token = uuid.uuid4().hex
     # A signal only sets the flag, so that each started lane is in `started` when the runner stops the lanes.
     interrupted = []
     for stop_signal in STOP_SIGNALS:
         signal.signal(stop_signal, lambda number, _frame: interrupted.append(number))
+
+    def fail(lane, reason):
+        subject = f"{second[lane.name]}: failed two times" if lane.name in second else f"Lane {lane.name}: failed"
+        if lane.duration is None:
+            items.append(f"{subject} ({reason})")
+            print(f"Lane {lane.name}: FAIL ({reason})", flush=True)
+            return
+        # The leader is not reaped, so the stop also ends each process that a lane with an exit code leaves.
+        if not stop([lane]):
+            reason += "; its processes or its Docker resources are not verified as ended"
+        items.append("\n    ".join([f"{subject} ({reason}). The log: {lane.log.name}", *failed_tests(root, lane)]))
+        print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). The log {lane.log.name}:")
+        print(Path(lane.log.name).read_text(errors="replace"), flush=True)
+
     try:
         while (pending or running or again) and not interrupted:
-            if not pending and not running:
-                # Each second run is alone: no other lane runs.
-                file = next(iter(again))
-                pending.append(again.pop(file))
-                print(f"check-lanes: second run of {file}", flush=True)
-                write_evidence(root, f" second-run={file}")
-            ready = [lane for lane in pending
-                     if all(dependency in {done.name for done in finished} for dependency in lane.after)]
+            ready = [lane for lane in pending if finished.issuperset(lane.after)]
             if not running and not ready:
-                raise ValueError("no lane can start")
+                # No lane can give the result that these lanes wait for.
+                items += [f"Lane {lane.name}: did not run. It waits for: "
+                          f"{', '.join(name for name in lane.after if name not in finished)}" for lane in pending]
+                pending.clear()
+                if again:
+                    # Each second run is alone: no other lane runs.
+                    file = next(iter(again))
+                    lane = again.pop(file)
+                    second[lane.name] = file
+                    pending.append(lane)
+                    print(f"check-lanes: second run of {file}", flush=True)
+                    write_evidence(root, f" second-run={file}")
+                continue
             for lane in ready:
                 if len(running) >= LANE_LIMIT or interrupted:
                     break
@@ -816,7 +877,11 @@ def run_lanes(root, lanes, final_checks, started):
                 if lane.browser and sum(other.browser for other in running) >= BROWSER_LANE_LIMIT:
                     continue
                 pending.remove(lane)
-                start(root, lane, running, token)
+                try:
+                    start(root, lane, running)
+                except (ValueError, OSError) as error:
+                    fail(lane, f"the lane did not start: {error}")
+                    continue
                 started.append(lane)
                 running.append(lane)
             time.sleep(0.2)
@@ -838,37 +903,41 @@ def run_lanes(root, lanes, final_checks, started):
                         # A passed lane is reaped here, so it is out of the scope of a later stop.
                         lane.process.wait()
                         pending[:0] = more
-                        finished.append(lane)
+                        finished.add(lane.name)
                         print(f"Lane {lane.name}: PASS {round(lane.duration)} s", flush=True)
                         continue
                     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
                         reason = str(error)
                 elif code is not None and (files := failed_files(lane)):
                     lane.process.wait()
-                    finished.append(lane)
+                    finished.add(lane.name)
                     again.update(files)
                     print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). These test files failed, "
                           f"and each one runs again alone after the other lanes: {', '.join(files)}. The log: "
                           f"{lane.log.name}", flush=True)
                     continue
-                stop(started, token)
-                print_failure(lane, reason)
-                for other in started:
-                    print(f"Lane {other.name}: started at {round(other.started - began)} s", flush=True)
-                return 1
+                fail(lane, reason)
         if interrupted:
-            stopped = stop(started, token)
+            ignore_stop_signals()
+            stopped = stop(started)
             print("check-lanes: interrupted. The lanes are stopped.", flush=True)
             return 130 if stopped else 1
-        for check in final_checks:
-            check()
     except (ValueError, OSError, KeyError, TypeError) as error:
-        stop(started, token)
+        ignore_stop_signals()
+        stop(started)
         print(f"check-lanes: {error}", file=sys.stderr, flush=True)
         return 1
-    for lane in finished:
+    for check in final_checks:
+        if missing := [name for name in check.needs() if name not in finished]:
+            items.append(f"Final check {check.name}: did not run. It needs: {', '.join(missing)}")
+            continue
+        try:
+            check.check()
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            items.append(f"Final check {check.name}: failed ({error})")
+    for lane in started:
         print(f"Lane {lane.name}: {round(lane.duration)} s, started at {round(lane.started - began)} s")
-    return 0
+    return None
 
 
 def main():
