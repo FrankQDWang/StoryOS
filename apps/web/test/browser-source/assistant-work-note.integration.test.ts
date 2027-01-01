@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import "../support/short-poll.ts";
-import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { lastInput, sendMessage, sendSteering } from "./assistant-workspace.ts";
 import { frames } from "./frames.ts";
 

@@ -9,9 +9,7 @@ import type { ArrivalSink } from "./arriving-chapter.tsx";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
-import type { HeldBlock } from "./accepted-at-click.ts";
-import type { OpenCandidate } from "./candidate-input-rule.ts";
-import { type ManuscriptParagraph, paragraphsEqual } from "./manuscript-doc.ts";
+import { paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
 import type { ChapterHistories, HistoryMove } from "./chapter-edit-history.ts";
 import type { ShownWork } from "./shown-work.ts";
@@ -19,7 +17,7 @@ import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { type DecisionEntry, type DecisionQueue, isCommand, isDecision, isUndo, openWorks, type UndoEntry, undosOf } from "./author-queue.ts";
-import { changeOf, type DecidedChange, heldAs, textWith } from "./undone-decision.ts";
+import { changeOf, heldAs, textWith } from "./undone-decision.ts";
 import { latestUndo, type UndoEditor, useAuthorUndo, type UndoView } from "./use-author-undo.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
 import { hidesProposal, replacedOperations, useReplacedVersions, type ReplacedVersionsSource }

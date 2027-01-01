@@ -7,7 +7,6 @@ import {
 } from "../../src/project-activity-ingest.ts";
 import type { ProjectActivityFrame } from "../../src/editor-types.ts";
 import {
-  CHAPTER,
   OWNER,
   PROJECT,
   REVISION,

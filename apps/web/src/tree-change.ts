@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { type ActEnd, type AuthorQueue, isCommand, type QueueEntry, type QueueState, type QueueView, shownWith } from "./author-queue.ts";
 import { editsProject } from "./project-edit-lock.ts";

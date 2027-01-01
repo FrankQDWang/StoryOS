@@ -5,18 +5,17 @@ import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts"
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
-import { ONE, ROUTES, THIRD, THIRD_PART, TWO, click, suggestOther, useDecisionPage } from "./decision-page.ts";
+import { ONE, THIRD, THIRD_PART, click, suggestOther, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES } from "../../src/undo-sentences.ts";
-import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
+import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, buttons, count, decided, eachFrame, frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
 import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0151).
 useDecisionPage();
 
-const UNDOING = "正在撤销…";
 const EXPORT = `POST ${P}/manuscript/exports`;
 it.each<[string, readonly [Decision, Decision], string]>([
   ["拒绝 拒绝", ["reject", "reject"], OLD],

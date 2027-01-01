@@ -1,20 +1,20 @@
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { createChapterCopies } from "../../src/chapter-copies.ts";
-import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { frames } from "./frames.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import {
-  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createBrowserScenario,
+  BLOCK, CHAPTER, OWNER, PROJECT, SESSION, createBrowserScenario,
 } from "./scenario.ts";
 import { renames } from "./undo-decision-page.ts";
 import {
   CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
-  openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
-  JUMP, JUMP_PROPOSAL, RUN, runEvent, seedRun, suggestFromRun,
+  openProposals, PROPOSAL, type Primitive, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
+  JUMP, RUN, runEvent, seedRun, suggestFromRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
@@ -575,14 +575,6 @@ async function expectRequests(server: { requests: string[] }, before: number, st
 // the Editor Session, so the editor reads no Editor Session.
 const SAVE_B: (string[] | AnyOrder)[] = [[AUTHOR_EDITS],
   { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
-
-/**
- * That save, and a switch to another Chapter directly after it. The first read of the switch has no order with the reads of
- * the save, and the statistics read can start at each step of the switch.
- */
-const saveAndSwitch = (chapterId: string, panels: string[]): (string[] | AnyOrder)[] => [[AUTHOR_EDITS],
-  { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/chapters/${chapterId}`] },
-  { anyOrder: [`GET ${P}/manuscript/statistics`, SWITCH, ...reopenSteps(chapterId)] }, { anyOrder: panels }];
 
 const READY = { title: "Chapter B", body: "Beta", editable: true, alert: undefined };
 // The footer while an Arriving Chapter accepts no input (#1934).
@@ -1549,12 +1541,6 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
 const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`,
   `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
-const JUMP_READ = `GET ${P}/proposals/${JUMP_PROPOSAL}`;
-/** The requests of a jump to Chapter C before its command. After its first read, the display of Chapter A reads its candidates again. */
-const JUMP_STEPS: (string[] | AnyOrder)[] = [[JUMP_READ], { anyOrder: [READ_C, openProposals(CHAPTER), JUMP_READ, "GET /api/v1/protocol"] },
-  [`GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ]];
-/** The reads of a click on a Chapter whose copy has no fact "no open suggestion". */
-const clickReads = (chapterId: string): AnyOrder => ({ anyOrder: [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)] });
 /** The last read of an open (ADR 0175). */
 const LAST_CONVERSATION = `GET ${P}/conversations`;
 /** The reads of `copy(chapterId)`. */

@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
 
 import candidateVersion5 from "../../../../fixtures/local-edit-journal/version-5-candidate-record.json";
 import chapterVersion5 from "../../../../fixtures/local-edit-journal/version-5-unsent-group.json";

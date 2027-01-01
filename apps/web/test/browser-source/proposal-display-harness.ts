@@ -9,7 +9,6 @@ import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-prop
 import { editorParagraphs } from "../../src/chapter-copies.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { requestResult } from "../../src/indexed-db-request.ts";
 import { openPageWorkspace, pageWriting } from "./page-writing.ts";
 import { BLOCK, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady, withOpenProposalList,
   type OpenProposalListAnswer } from "./scenario.ts";

@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import type { RejectProposalOperationsRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import "../support/short-poll.ts";
-import { ACTIVITY, CHAPTER_B, P, PROPOSAL, READ_B, openProposals, openWorkspace, runEvent } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, CHAPTER_B, PROPOSAL, READ_B, openProposals, openWorkspace, runEvent } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { cards, click, FIRST_PART, keyOf, ONE, open, OTHER_PART, RECOVERY, reroute, ROUTES, SESSION, TWO, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";

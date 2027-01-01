@@ -551,7 +551,7 @@ it("reads a Proposal again when it comes back into the read set after the list d
 it("starts a read with no head after a failed list, so that its 404 stops when the next list gives a new head",
   async () => {
   const display = await openThree();
-  const { server, proposals: [first, second, third] } = display;
+  const { server, proposals: [first] } = display;
   await expect.poll(() => display.suggestion(first!)).toEqual(READY);
   server.completeness = "failed";
   await display.refresh();

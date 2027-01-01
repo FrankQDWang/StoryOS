@@ -9,7 +9,6 @@ import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { baseColour } from "./base-colour.ts";
 import { CHAPTER_B, CHAPTER_C, P, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
 // #2343: one button, one symbol set, one disabled look, and one soft edge on each surface.

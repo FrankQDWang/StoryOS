@@ -8,7 +8,7 @@ import type { UnsavedCandidateText, UnsavedChapterText } from "../../src/text-re
 import { BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, jsonResponse } from "../browser-source/scenario.ts";
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
-const [KEY, NEXT, HEAD, OTHER, ACTION] = [id("0c1"), id("0f2"), id("0f1"), id("0e1"), "7"];
+const [KEY, NEXT, HEAD, ACTION] = [id("0c1"), id("0f2"), id("0f1"), "7"];
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const base = (revision: string, text: string) => ({ snapshot_id: revision === REVISION ? EDITOR_SNAPSHOT : id("0f3"), chapter_id: CHAPTER,
   project_activity_position: "1", authoritative_head_revision_id: revision, proposal_head_revision_ids: [], target_refs: [`manuscript:${CHAPTER}`],

@@ -250,7 +250,7 @@ async function press(page: Page, card: Locator, control: "accept" | "reject") {
 }
 
 /** Rejects or accepts each listed Proposal in the page, and waits until the editor shows it no more. */
-async function decide(page: Page, projectId: string, proposals: readonly string[], accepted: number) {
+async function decide(page: Page, proposals: readonly string[], accepted: number) {
   for (const [index, proposal] of proposals.entries()) {
     const candidate = page.locator(`[data-proposal-id="${proposal}"][data-proposal-eligibility="eligible"]`);
     await press(page, candidate, index < proposals.length - accepted ? "reject" : "accept");
@@ -289,7 +289,7 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
     const earlier = await openTab(context, errors);
     await earlier.goto(workspace);
     await chapterShown(earlier, "第1章 Chapter A");
-    await decide(earlier, project, proposals, history.earlier[1]);
+    await decide(earlier, proposals, history.earlier[1]);
     await earlier.close();
   }
   // The Runs of the tab of the measurement go through its composer into the last Conversation, so that the record of
@@ -308,7 +308,7 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   }
   assert.equal(await queryStoryOSPostgres(`SELECT count(DISTINCT conversation_id)::text FROM storyos.agent_runs
     WHERE project_id = '${project}'::uuid`), String(history.conversations));
-  await decide(page, project, tabProposals, history.tab[1]);
+  await decide(page, tabProposals, history.tab[1]);
   return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided), history };
 }
 

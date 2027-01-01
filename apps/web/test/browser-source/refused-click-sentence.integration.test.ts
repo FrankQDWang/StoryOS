@@ -7,7 +7,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
   from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
+import { accepted, rejected, server, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
@@ -227,7 +227,7 @@ async function settled(transport: Transport) {
 }
 
 /** What one refused click leaves: everything but the page is as on `2e916820`. */
-async function after(workspace: EditorReadyState, transport: Transport, tab: Tab, calls: string[], from: number) {
+async function after(transport: Transport, tab: Tab, calls: string[], from: number) {
   return { requests: transport.requests.slice(from),
     commands: transport.commands.length, calls, unexpected: transport.unexpected,
     failures: tab.failures.length };
@@ -253,7 +253,7 @@ it.each([
       await scriptClick(await controlOf(tab.host, proposal, label));
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
-        editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
+        editable: page(tab.host).editable, ...await after(transport, tab, calls, from) })
         .toEqual({ status: CHANGED, controls: before.controls, editable: "true",
           requests: [LIST(workspace), READ(workspace, proposal)], commands: 0, calls: [],
           unexpected: [], failures: 0 });
@@ -278,7 +278,7 @@ it("Withdrawal: a click during an IME composition shows the condition and then t
         const from = transport.requests.length;
         await scriptClick(await controlOf(tab.host, proposal, "撤回"));
         await settled(transport);
-        expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+        expect({ status: statusText(tab.host, proposal), ...await after(transport, tab, calls, from) })
           .toEqual({ status: `${RECOVERY}${INPUT}`, requests: [LIST(workspace), READ(workspace, proposal)],
             commands: 0, calls: [], unexpected: [], failures: 0 });
       });
@@ -303,7 +303,7 @@ it.each([
       const from = transport.requests.length;
       await scriptClick(await controlOf(tab.host, proposal, label));
       await settled(transport);
-      expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+      expect({ status: statusText(tab.host, proposal), ...await after(transport, tab, calls, from) })
         .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal)],
           commands: 0, calls: [], unexpected: [], failures: 0 });
     });
@@ -331,7 +331,7 @@ it.each([
       await expect.poll(() => statusText(tab.host, proposal)).toBe(NOT_SAVED);
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
-        ...await after(workspace, transport, tab, calls, from) })
+        ...await after(transport, tab, calls, from) })
         .toEqual({ status: NOT_SAVED, authorEdits: ["command"], requests: [],
           // The save waits for an answer, and the editor does not stop (#2579).
           commands: 0, calls: [], unexpected: [],
@@ -354,7 +354,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
       const from = transport.requests.length;
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
-      expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+      expect({ status: statusText(tab.host, proposal), ...await after(transport, tab, calls, from) })
         .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)],
           commands: 0, calls: [],
           unexpected: [], failures: 0 });

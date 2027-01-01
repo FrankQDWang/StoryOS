@@ -1,15 +1,14 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { act, createElement } from "react";
+import { act } from "react";
 import type { SkillCatalogEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { publishComposerPort, takeKeptTexts, type ComposerPort } from "../../src/composer-port.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
-  BLOCK_IDS, PROPOSAL, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
+  BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
-import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, REVISION } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 

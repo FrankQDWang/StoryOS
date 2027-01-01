@@ -18,7 +18,7 @@ import type { EditLimit } from "../../src/author-edit-limit.ts";
 export const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 export const BLOCK_IDS = ["018f0000-0000-7001-8000-0000002324a1", "018f0000-0000-7001-8000-0000002324a2",
   "018f0000-0000-7001-8000-0000002324a3", "018f0000-0000-7001-8000-0000002324a4"];
-export const PROPOSAL = "018f0000-0000-7001-8000-0000002324b1";
+const PROPOSAL = "018f0000-0000-7001-8000-0000002324b1";
 
 let mounted: { root: Root; page: HTMLElement } | undefined;
 

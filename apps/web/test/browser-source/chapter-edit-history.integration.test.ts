@@ -6,7 +6,7 @@ import { withCards, type View } from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SESSION_READ, UNDO, authorWaits, openProposals, openWorkspace }
   from "./chapter-arrival-harness.ts";
 import { movesChapter } from "./chapter-move.ts";
-import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
+import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";

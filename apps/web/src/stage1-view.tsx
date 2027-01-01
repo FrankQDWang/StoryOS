@@ -84,7 +84,6 @@ import { chapterTitles, type ShownTitle, storedTitle } from "./chapter-number.ts
 import { ChapterTitle, type ChapterTitles, type OpenTitleField, titleComposed, TitleFailure } from "./chapter-title.tsx";
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
-import type { ReplaceAll } from "./replace-all.tsx";
 import { changeOf, type DecidedChange, replacedText, textWith } from "./undone-decision.ts";
 import { Replacements } from "./replacement-card.tsx";
 import { placeChoices, placeRows, replacedPlaces, staysBy } from "./replacement-view.ts";

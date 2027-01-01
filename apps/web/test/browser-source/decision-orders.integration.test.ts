@@ -2,10 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHAPTER_B, CHAPTER_C, JUMP, PROPOSAL, READ_B, SWITCH, VOLUME, suggestBlockEdit, suggestFromRun } from "./chapter-arrival-harness.ts";
-import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
-  PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
-  useDecisionPage, type Workspace, type Server, type Control }
+import { CHAPTER_B, JUMP, READ_B, SWITCH, suggestBlockEdit, suggestFromRun } from "./chapter-arrival-harness.ts";
+import { answer, cards, click, decide, element, ONE, open, OTHER_PART, page,
+  PROPOSAL_READ, READY, RECOVERY, reroute, ROUTES, sends, takesInput, TWO,
+  useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -15,13 +15,6 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 useDecisionPage();
 
 const alert = (workspace: Workspace) => workspace.shown().alert;
-/** Asks to remove Chapter C or the volume, and answers the question. */
-async function remove(kind: "chapter" | "volume") {
-  const id = kind === "chapter" ? CHAPTER_C : VOLUME;
-  await click(`[data-${kind === "chapter" ? "chapter-menu" : "create-chapter-menu"}="${id}"]`);
-  await click(`[data-delete-${kind}="${id}"]`);
-  await click(`[data-confirm-delete-${kind}="${id}"]`);
-}
 
 // Row 1, and a decision that waits for its answer after a change of the editor part.
 it.each(["reject", "accept", "withdraw"] as const)("row 1: a card has no button of %s during the switch of a search result", async (control) => {

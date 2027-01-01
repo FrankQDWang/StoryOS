@@ -152,7 +152,6 @@ function leavePrompt(): boolean {
 }
 const save = () => one("[data-memory-save]")!.click();
 const intentShown = () => one("[data-character-intent]") !== null;
-const PLAIN = "来自章节《渡口》";
 const ASKED = "你让助手记住的";
 const EDITED = "你改过的刚刚";
 const FLAG_SENTENCE = "改成对的内容，或删除这一段。";

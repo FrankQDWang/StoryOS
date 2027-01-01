@@ -108,9 +108,6 @@ const paragraphFirstLine = new Plugin<FirstLine>({
   },
 });
 
-/** The default first line of the Project that the editor has. */
-const projectFirstLine = (state: EditorState): FirstLine => PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
-
 /** Gives the editor the default first line of the Project. */
 export function setParagraphFirstLine(view: EditorView, value: FirstLine): void {
   if (PARAGRAPH_FIRST_LINE.getState(view.state) === value) return;
@@ -483,7 +480,7 @@ export function storyosManuscriptExtensions(
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
             props: {
-              handleKeyDown: (view, event) => {
+              handleKeyDown: (_view, event) => {
                 const move = historyKey(event);
                 if (move !== undefined) onHistoryKey?.(move, event.repeat);
                 return move !== undefined;
@@ -526,7 +523,7 @@ export function storyosManuscriptExtensions(
                 if (canAcceptCandidateInput?.(candidate.edit.proposal) !== true) return false;
                 // The Acceptance measures the Chapter of the candidate, so an input here passes the request limit and
                 // the limit of the candidate text.
-                const { from, to, text, resultingBody, proposal } = candidate.edit;
+                const { from, to, text, resultingBody } = candidate.edit;
                 const limit = composing?.() === true ? undefined
                   : candidateEditLimit(from, to, text, resultingBody);
                 if (limit !== undefined) {

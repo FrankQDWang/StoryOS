@@ -6,7 +6,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace, refusedSave,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { createsD, rename, renames } from "./undo-decision-page.ts";
+import { createsD, renames } from "./undo-decision-page.ts";
 import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2562: an Author Undo that changed nothing at the Server shows a sentence, and the editor takes input. After an
@@ -264,7 +264,6 @@ async function afterCreate(before: () => Promise<unknown> = async () => {}) {
   server.hold(`GET ${P}`);
   return workspace;
 }
-const D = ({ server }: Workspace) => server.created[0]!;
 const chapter = (workspace: Workspace) => { const { title, body, editable } = workspace.shown(); return { title, body, editable }; };
 
 it("takes input in the earlier Chapter from the press of the Undo of a new Chapter, and through the reopen", async () => {
