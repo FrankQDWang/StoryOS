@@ -615,6 +615,25 @@ it("sends the first message of the branch, shows the view again with the message
         { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] });
 });
 
+// Issue 2762: a turn can end with a suggestion and no answer text, and a branch can start there too.
+it("sends a branch from a turn that has only a suggestion", async () => {
+  const suggestion = { ...final(SECOND, ""), decision: { kind: "absent" }, results: [{ kind: "replacement",
+    decision_id: id("90"), tool_call_id: id("91"), summary: "Second answer.", state: "refused", counts: ["1"],
+    pairs: [{ text: "Mara", replacement: "Nell" }] }] };
+  const panel = await openPanel(suggestion, { record: { ...PATH, versions: undefined } });
+  await expect.poll(() => panel.row(panel.current())?.controls).toEqual(["复制", "重新生成", "从这里分出新对话"]);
+  panel.serve(`POST ${P}/agent-runs`, branchAdmission);
+  panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", BRANCH));
+
+  await panel.click(panel.current(), "从这里分出新对话");
+  await userEvent.fill(field(panel), "Branch question.");
+  await send(panel);
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Branch answer."]);
+
+  expect((panel.bodies.at(-1)!.create_agent_run_input as { conversation: unknown }).conversation)
+    .toEqual({ kind: "branch", run_id: SECOND });
+});
+
 /** Opens a panel whose Run works, and sends a steering message with a reference that waits for its answer. */
 async function steered() {
   const watch = runWatchFake();

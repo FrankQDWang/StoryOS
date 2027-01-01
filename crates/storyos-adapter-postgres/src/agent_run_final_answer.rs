@@ -105,7 +105,7 @@ pub(crate) use final_answer_rows;
 
 /// The row `(model_attempt_id, text)` of what the assistant gave in the turn of the completed Run
 /// with the alias `$run`: its final answer text, or else the `summary` of its last accepted result
-/// (ADR 0174). `$operations` is the SQL text array of the names of `AUTHOR_RESULT_OPERATIONS`.
+/// (ADR 0174). A later request sends this text, and a branch can start only after a Run with it. `$operations` is the SQL text array of the names of `AUTHOR_RESULT_OPERATIONS`.
 macro_rules! turn_answer_rows {
     ($run:literal, $operations:literal) => {
         concat!(

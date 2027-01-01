@@ -62,7 +62,7 @@ fn each_combination_of_the_facts_gets_the_refusal_of_its_first_fact() {
             Some(CreateAgentRunRefusal::RunHasFollowingTurn)
         );
     }
-    // A branch at a Run with no final answer, with another open Chapter: 422 `RunNotCompleted`.
+    // A branch at a Run with no answer and no accepted result, with another open Chapter: 422 `RunNotCompleted`.
     assert_eq!(
         create_agent_run(&command(0b1010_1000)).err(),
         Some(CreateAgentRunRefusal::RunNotCompleted)

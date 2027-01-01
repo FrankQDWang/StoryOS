@@ -308,6 +308,9 @@ async fn only_a_branch_reads_the_final_answer_of_the_named_run() {
                     &conversation_id,
                     &new_run,
                     &Some(named.as_str()),
+                    &storyos_core::AUTHOR_RESULT_OPERATIONS
+                        .map(storyos_core::ToolOperation::function_name)
+                        .as_slice(),
                 ],
             )
             .await

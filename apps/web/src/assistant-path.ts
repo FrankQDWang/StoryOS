@@ -1,5 +1,6 @@
 import type { RecordRun, RequestReference, TranscriptExchange } from "./assistant-request-record.ts";
 import type { ShownRun } from "./assistant-run-outcome.ts";
+import { memoryResult } from "./memory-writes.ts";
 
 /**
  * The earlier turns of the path that `reference` shows. A branch shows the turns of its path in each Conversation. Each
@@ -15,18 +16,19 @@ export function pathTurns(reference: Pick<RequestReference, "history" | "convers
 }
 
 /**
- * True when a branch can start after `run`: it completed with a final answer as the Server counts it (ADR 0111, ADR
- * 0140). The Run read gives that answer as an `answer` result with a text, also when the Run has proposed changes or
- * research results. A shown Run of an older record has no `results`, so its selected `advisory` decision with a text is
- * the answer.
+ * True when a branch can start after `run`: it completed with an answer text, a suggestion, or a research result (ADR
+ * 0140), and the first request of the branch sends its text or its summary. A shown Run of an older record has no
+ * `results`, so its selected decision counts.
  */
 export function branchable(run: ShownRun): boolean {
   if (run.status !== "completed") return false;
-  // As for 复制, a text of only spaces is no answer.
+  // As for 复制, a text of only spaces is no answer, and a Memory result is none (ADR 0130).
   if (run.results === undefined) {
-    return run.decision.kind === "advisory" && run.decision.selected && run.decision.text.trim() !== "";
+    const { decision } = run;
+    return decision.kind === "prose_change" || decision.kind === "research_synthesis"
+      || (decision.kind === "advisory" && decision.selected && decision.text.trim() !== "");
   }
-  return run.results.some((result) => result.kind === "answer" && result.text.trim() !== "");
+  return run.results.some((result) => result.kind === "answer" ? result.text.trim() !== "" : !memoryResult(result));
 }
 
 /**

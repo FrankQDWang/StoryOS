@@ -1,6 +1,6 @@
 //! The text of a response as the final answer of a Run of the author (ADR 0174): each row of the
 //! table of issue 2762 in the store. Test prefixes `019`, `01c`, `01d`, `01e`, `01f`, `020`, `02f`,
-//! `039`, `04b`, `04c`, `04d`, `04e`, `04f`, `2e7` to `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and
+//! `039`, `04b`, `04c`, `04d`, `04e`, `04f`, `060`, `065` to `067`, `06a`, `2e7` to `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and
 //! `4d5` to `4f5`.
 
 use std::sync::Mutex;
@@ -8,9 +8,9 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::{FakeDestination, LIMIT_ANSWER};
 use storyos_application::{
-    AgentRunReadSelection, CacheUse, DestinationRequest, ModelProviderAdapter, ModelResponse,
-    ModelStreamSink, ModelUsage, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    RunTimelineItem,
+    AgentRunReadSelection, CacheUse, ConversationSelection, DestinationRequest,
+    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, Observation,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, RunPlace, RunTimelineItem,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
@@ -450,8 +450,9 @@ async fn a_stored_finish_call_with_an_answer_keeps_its_work_note_and_its_answer(
 }
 
 /// An earlier turn with no answer text has the summary of its last accepted suggestion or research
-/// result, and an answer text comes first (#2762). Each case is the last turn of its Conversation,
-/// and the next request sends the earlier turns. The trace names each accepted result.
+/// result, and an answer text comes first (#2762). Each case is the first turn of its Conversation.
+/// The next request and a branch, which the same text permits (ADR 0140), send it. The trace names
+/// each accepted result.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepted_result() {
@@ -462,31 +463,31 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
     // The model of each case, its leads, the kind and the text of its turn, and the trace.
     type Case = (
         &'static [Response],
-        [&'static str; 2],
+        [&'static str; 3],
         [&'static str; 2],
         Value,
     );
     let cases: [Case; 3] = [
         (
             &[("", &[REPLACE, FINISH])],
-            ["01d", "01e"],
+            ["01d", "01e", "060"],
             ["answer", "林舟 becomes 林晚."],
             json!(["Recorded", ["replacement"]]),
         ),
         (
             &[(ANSWER, &[REPLACE, FINISH])],
-            ["01f", "020"],
+            ["01f", "020", "065"],
             ["answer", ANSWER],
             json!(["Recorded", ["replacement"]]),
         ),
         (
             &[("", &[EDIT, FINISH])],
-            ["02f", "039"],
+            ["02f", "039", "066"],
             ["answer", "Shorter."],
             json!(["Recorded", ["proposal"]]),
         ),
     ];
-    for (responses, [lead, next], turn, trace) in cases {
+    for (responses, [lead, next, branch], turn, trace) in cases {
         let run_id = Admission::default()
             .admit(&store, &scope, &chapter, lead)
             .await;
@@ -497,10 +498,11 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
         settle(&store, &admin, &scope, &run_id, &model)
             .await
             .unwrap();
-        let sent = turn_of_next_request(&store, &admin, (&scope, &chapter), [lead, next]).await;
+        let place = (&scope, chapter.as_str());
+        let sent = turns_of_later_requests(&store, &admin, place, lead, &run_id, [next, branch]);
         assert_eq!(
-            [sent, traced(&store, &scope, &run_id).await],
-            [json!(turn), trace]
+            (sent.await, traced(&store, &scope, &run_id).await),
+            ([json!(turn), json!(turn)], trace)
         );
     }
 
@@ -508,16 +510,16 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
     let (scope, chapter) = (&project.scope, project.chapter_id.as_str());
     let arguments = r#"{"summary":"The tides of 1890.","claims":[{"text":"High water came at 10.42.","citations":["$SOURCE"]}]}"#;
     // `propose` also makes a suggestion after the research result.
-    for (variant, [lead, next], summary, kinds) in [
+    for (variant, [lead, next, branch], summary, kinds) in [
         (
             "quiet",
-            ["04c", "04d"],
+            ["04c", "04d", "067"],
             "The tides of 1890.",
             json!(["research_artifact"]),
         ),
         (
             "propose",
-            ["04e", "04f"],
+            ["04e", "04f", "06a"],
             "Kept the narrator voice.",
             json!(["proposal", "research_artifact"]),
         ),
@@ -532,38 +534,54 @@ async fn an_earlier_turn_with_no_answer_text_has_the_summary_of_its_last_accepte
             )
             .await
             .unwrap();
-        let sent = turn_of_next_request(&store, &admin, (scope, chapter), [lead, next]).await;
+        let place = (scope, chapter);
+        let sent = turns_of_later_requests(&store, &admin, place, lead, &run_id, [next, branch]);
+        let turn = json!(["answer", summary]);
         assert_eq!(
-            [sent, traced(&store, scope, &run_id).await],
-            [json!(["answer", summary]), json!(["Recorded", kinds])]
+            (sent.await, traced(&store, scope, &run_id).await),
+            ([turn.clone(), turn], json!(["Recorded", kinds]))
         );
     }
 }
 
-/// The last message of the earlier turn in the next request of the Conversation of `lead`, which
-/// has no prior response reference.
-async fn turn_of_next_request(
+/// The last message of the turn `run_id` in the first request of two later Runs with no prior
+/// response reference: the next Run of its Conversation, which is the one of `lead`, and the first
+/// Run of a branch after it.
+async fn turns_of_later_requests(
     store: &PostgresProjectReader,
     admin: &Client,
     (scope, chapter_id): (&ProjectScope, &str),
-    [lead, next]: [&str; 2],
-) -> Value {
-    let run_id = Admission {
-        message: "Submit the complete current request. Repeat the first sentence.",
-        conversation: conversation_of(lead),
-        ..Default::default()
+    lead: &str,
+    run_id: &str,
+    [next, branch]: [&str; 2],
+) -> [Value; 2] {
+    let after = RunPlace::After {
+        run_id: run_id.to_owned(),
+    };
+    let mut turns = [Value::Null, Value::Null];
+    for (turn, (prefix, conversation, place)) in turns.iter_mut().zip([
+        (next, conversation_of(lead), RunPlace::AfterNewest),
+        (branch, ConversationSelection::New, after),
+    ]) {
+        let later = Admission {
+            message: "Submit the complete current request. Repeat the first sentence.",
+            conversation,
+            place,
+            ..Default::default()
+        }
+        .admit(store, scope, chapter_id, prefix)
+        .await;
+        complete(store, admin, scope, &later).await;
+        *turn = json_of(
+            admin,
+            "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb
+                      #> '{earlier_turns,turns,0,-1}')::text
+               FROM storyos.model_attempts WHERE run_id = $1::text::uuid",
+            &[&later],
+        )
+        .await;
     }
-    .admit(store, scope, chapter_id, next)
-    .await;
-    complete(store, admin, scope, &run_id).await;
-    json_of(
-        admin,
-        "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb
-                  #> '{earlier_turns,turns,0,-1}')::text
-           FROM storyos.model_attempts WHERE run_id = $1::text::uuid",
-        &[&run_id],
-    )
-    .await
+    turns
 }
 
 /// The assessment and the result kinds of the trace of the Run.
