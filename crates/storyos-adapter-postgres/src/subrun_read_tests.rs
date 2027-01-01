@@ -11,7 +11,9 @@ use storyos_application::{
 use storyos_core::{SUBRUN_MAX_RUN_STEPS, SubrunState, SubrunStep};
 
 use super::control_tests::{Command, commanded};
-use super::tests::{parent, plan_parent, scripted, subruns};
+use super::tests::{parent, plan_parent, scripted};
+use crate::shared_tests::writing_boundary::subruns;
+
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_read_chapter::project;

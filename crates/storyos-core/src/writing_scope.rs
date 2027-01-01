@@ -113,7 +113,7 @@ impl InsertionPoint {
         let in_chapter = match &self.place {
             InsertionPlace::ChapterEnd => false,
             InsertionPlace::Caret { point } => {
-                let (index, before) = before_point(point, blocks).unwrap_or((0, ""));
+                let (index, before) = before_point(point, texts_of(blocks)).unwrap_or((0, ""));
                 let text: usize = (blocks[index..].iter()).map(|block| block.text.len()).sum();
                 text > before.len()
             }
@@ -253,7 +253,7 @@ pub fn permitted_text(
     match prefix {
         ChapterPrefix::Whole | ChapterPrefix::UpTo(InsertionPlace::ChapterEnd) => whole(blocks),
         ChapterPrefix::UpTo(InsertionPlace::Caret { point }) => {
-            let Some((index, text)) = before_point(point, blocks) else {
+            let Some((index, text)) = before_point(point, texts_of(blocks)) else {
                 return Vec::new();
             };
             let mut permitted = whole(&blocks[..index]);
@@ -264,12 +264,19 @@ pub fn permitted_text(
     }
 }
 
-/// The index of the Block of `point`, and the text of the Block before the point.
-fn before_point<'a>(point: &TextPoint, blocks: &'a [ManuscriptBlock]) -> Option<(usize, &'a str)> {
-    let index = index_of(blocks, &point.manuscript_block_id)?;
-    let text = &blocks[index].text;
-    let end = utf16_offset_to_byte(text, point.offset)?;
-    Some((index, &text[..end]))
+/// The index of the Block of `point`, and the text of the Block before the point. `blocks` has the identity
+/// and the text of each Block.
+pub(crate) fn before_point<'a>(
+    point: &TextPoint,
+    blocks: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<(usize, &'a str)> {
+    let (index, (_, text)) =
+        (blocks.enumerate()).find(|(_, (id, _))| *id == point.manuscript_block_id)?;
+    Some((index, &text[..utf16_offset_to_byte(text, point.offset)?]))
+}
+
+fn texts_of(blocks: &[ManuscriptBlock]) -> impl Iterator<Item = (&str, &str)> {
+    (blocks.iter()).map(|block| (block.manuscript_block_id.as_str(), block.text.as_str()))
 }
 
 fn position(chapters: &[ChapterListEntry], id: &str) -> Option<usize> {
@@ -290,7 +297,7 @@ pub(crate) fn follow_point(
     base: &[ManuscriptBlock],
     head: &[ManuscriptBlock],
 ) -> Option<TextPoint> {
-    let (index, before) = before_point(point, base)?;
+    let (index, before) = before_point(point, texts_of(base))?;
     let in_head = |block: &ManuscriptBlock| index_of(head, &block.manuscript_block_id);
     let stays = (base[..=index].iter().enumerate().rev())
         .find_map(|(at, block)| Some((at, in_head(block)?)));

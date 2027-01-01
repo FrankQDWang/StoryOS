@@ -45,6 +45,7 @@ fn sides(present: &[ReadableChapter], choices: &[PlaceChoice]) -> Vec<String> {
             let reason = match &at.reason {
                 Some(PlaceReason::Assistant(reason)) => reason,
                 Some(PlaceReason::LaterText) => "later",
+                Some(PlaceReason::AfterCaret) => "after the caret",
                 None => "-",
             };
             let side = match at.side {

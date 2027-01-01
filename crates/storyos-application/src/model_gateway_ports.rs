@@ -195,6 +195,9 @@ pub struct CreateRequest {
     /// The addresses of the Chapters that the Run read and whose text changed after it (ADR 0173).
     /// The current input digest does not count them.
     pub changed_chapters: Vec<i64>,
+    /// Whether manuscript text follows the place of the work. The request and its Tools then give only the
+    /// text before it.
+    pub later_text: bool,
 }
 
 /// One native function call of the Run and its projected output. The request keeps the native

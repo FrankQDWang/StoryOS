@@ -151,9 +151,9 @@ async fn only_a_request_of_a_run_of_the_author_declares_start_subrun_with_its_pa
                 "name": "start_subrun",
                 "description": "Give one reading task to a Subrun and wait for its final answer. \
                                 The Subrun has a new context: it sees only the brief, and not \
-                                this conversation. It can read the manuscript and the memory, \
-                                and it can change nothing. One author request can start at most \
-                                4 Subruns.",
+                                this conversation. It can read the manuscript text that you can \
+                                read, and the memory, and it can change nothing. One author \
+                                request can start at most 4 Subruns.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -165,17 +165,25 @@ async fn only_a_request_of_a_run_of_the_author_declares_start_subrun_with_its_pa
                         "brief": {
                             "type": "string",
                             "description": "The complete task, at most 4000 characters."
+                        },
+                        "whole_book": {
+                            "type": "boolean",
+                            "description": "True only when the author request itself asks about \
+                                            the whole manuscript or about text after the place \
+                                            where the author works. The Subrun then reads the \
+                                            whole manuscript, and you do not get an answer that \
+                                            can tell later text. Else false."
                         }
                     },
-                    "required": ["title", "brief"],
+                    "required": ["title", "brief", "whole_book"],
                     "additionalProperties": false
                 },
                 "strict": true
             }),
             "You can give one reading task to a Subrun with start_subrun. A Subrun is a helper \
              with a new context: it sees only the brief that you write, and not this \
-             conversation. It can read the manuscript and the memory, and it can change nothing. \
-             Use it when a question needs the reading of several Chapters and you need only the \
+             conversation. It can read the manuscript text that you can read, and the memory, and it \
+             can change nothing. Use it when a question needs the reading of several Chapters and you need only the \
              answer, so that the Chapter texts do not fill your context. Write a brief that is \
              complete by itself: the question, the Chapters to read, and the form of the answer. \
              You get the final answer of the Subrun as the result of the call. When the work is \

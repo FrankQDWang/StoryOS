@@ -24,6 +24,7 @@ use crate::shared_tests::memory_entries::write_versions;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run};
 use crate::shared_tests::project_instruction::{applied, save};
 use crate::shared_tests::research_source::calls_stream;
+use crate::shared_tests::writing_boundary::subruns;
 
 /// The Character Intent of the entry 2 of the Project of `scripted`.
 const INTENT: &str = "我明天一早去渡口。";
@@ -122,8 +123,11 @@ pub(super) async fn start(
         &transaction.client,
         &parent,
         &tool_call_id,
-        "Lin Zhou",
-        brief,
+        super::SubrunTask {
+            title: "Lin Zhou",
+            brief,
+            whole_book: false,
+        },
     )
     .await
     .unwrap();
@@ -386,20 +390,6 @@ pub(super) async fn final_answer(admin: &Client, run_id: &str) -> Option<String>
         .await
         .unwrap()
         .get(0)
-}
-
-/// The Subruns of the Run `parent_run_id`, in the order of their Subrun Requests.
-pub(super) async fn subruns(admin: &Client, parent_run_id: &str) -> Vec<String> {
-    (admin.query(
-        "SELECT subrun_run_id::text FROM storyos.subrun_requests
-          WHERE parent_run_id = $1::text::uuid ORDER BY subrun_run_id",
-        &[&parent_run_id],
-    ))
-    .await
-    .unwrap()
-    .iter()
-    .map(|row| row.get(0))
-    .collect()
 }
 
 /// The state, the refusal, and the result text of each `start_subrun` call of the Run.

@@ -201,7 +201,7 @@ pub use passage_index_work::{
     ClaimedPassageIndex, PASSAGE_INDEX_LEASE, PASSAGE_INDEX_QUIET_TIME, PassageIndexStep,
     PassageIndexWorkStore, claim_next_passage_index_work, step_passage_index_work,
 };
-pub use passage_ranking::{PassageRankingFacts, QuestionVector};
+pub use passage_ranking::QuestionVector;
 pub use pinned_export_source::{
     PinnedArchiveFamily, PinnedExportSource, PinnedExportSourceFacts,
     render_readable_manuscript_from_pinned_source,

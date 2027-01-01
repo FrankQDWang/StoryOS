@@ -37,6 +37,7 @@ fn judged(block_id: &str, text: &str, side: PlaceSide, reason: Option<&str>) -> 
             },
             side,
             reason: reason.map(str::to_owned),
+            after_caret: false,
         }],
     }
 }

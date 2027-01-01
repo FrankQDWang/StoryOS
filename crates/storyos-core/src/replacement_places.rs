@@ -28,6 +28,9 @@ pub struct PlaceResult {
     /// Only a place that stays has a reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The place was after the caret of the author, so the assistant could not read it and gave no result.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_caret: bool,
 }
 
 /// The results of one Block. They are for this exact text of the Block only.
@@ -73,6 +76,8 @@ pub struct PlaceChoice {
 pub enum PlaceReason {
     /// The reason that the assistant gave.
     Assistant(String),
+    /// The text was after the caret of the author, so the assistant could not read it.
+    AfterCaret,
     /// The text of the Block came after the result or the choice for it.
     LaterText,
 }
@@ -145,7 +150,10 @@ impl<'a> ReplacementRule<'a> {
             let (side, reason) = match result {
                 Some(result) => (
                     result.side,
-                    result.reason.clone().map(PlaceReason::Assistant),
+                    match result.after_caret {
+                        true => Some(PlaceReason::AfterCaret),
+                        false => result.reason.clone().map(PlaceReason::Assistant),
+                    },
                 ),
                 None if self.suggestion.pairs[place.pair].doubt || kept_before => {
                     (PlaceSide::Unsure, Some(PlaceReason::LaterText))

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ReadableChapter;
 use crate::assemble_context::count_context_item_tokens;
 use crate::{
     CONTEXT_ITEM_TOKEN_LIMIT, PASSAGE_CHARACTER_LIMIT, ShownChapter, ToolResultProjection,
@@ -28,6 +29,7 @@ fn chapter(address: i64, title: &str, texts: &[&str]) -> ChapterPassages {
                 part: false,
                 text: (*text).to_owned(),
                 digest: format!("sha256:{title}-{index}"),
+                end: crate::PassageEnd::Cut,
             })
             .collect(),
     }
@@ -97,7 +99,7 @@ fn each_passage_has_its_blocks_and_the_numbers_of_its_first_and_last_block() {
         ],
     }];
 
-    let passages = current_passages(&chapters);
+    let passages = current_passages(&ReadableManuscript::whole(chapters.to_vec()));
 
     let shape: Vec<(usize, usize, &str)> = (passages[0].passages.iter())
         .map(|passage| {
@@ -378,13 +380,13 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
     );
     // The first Block is above the passage limit, so each passage of it is a part, and no read of it.
     let long = "潮".repeat(crate::PASSAGE_CHARACTER_LIMIT + 1);
-    let cut = current_passages(&[ReadableChapter {
+    let cut = current_passages(&ReadableManuscript::whole(vec![ReadableChapter {
         chapter_id: "chapter-一".to_owned(),
         address: 1,
         title: "一".to_owned(),
         revision_id: "revision-一".to_owned(),
         blocks: vec![block("b1", &long), block("b2", "风很大。")],
-    }]);
+    }]));
     let parts: Vec<bool> = (cut[0].passages.iter())
         .map(|passage| passage.part)
         .collect();

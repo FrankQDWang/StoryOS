@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use storyos_application::{CreateAgentRunError, ModelUsage, ProjectScope};
 use storyos_core::{
     AgentRunKind, AgentRunStatus, AgentTraceAccess, GotChapterBlocks, ManuscriptEvidence,
-    ToolCallState, ToolOperation,
+    ToolCallState, ToolOperation, WritingScope,
 };
 
 use super::agent_trace_item::AgentTraceContent;
@@ -16,10 +16,11 @@ use crate::PostgresProjectReader;
 use crate::statement_cache::Client;
 
 /// The manuscript text that the Tools of the Run can read.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AgentTraceScope {
-    /// `project`: each Tool reads the Head of each Chapter of the Project at its call.
-    pub manuscript: &'static str,
+    /// The stored Writing Scope of the first request, and of each later decision position whose scope is not the
+    /// one before it. A background Run has no scope, and its Tools read the whole manuscript.
+    pub writing: Vec<(u64, Option<WritingScope>)>,
     /// The Current Chapter of the first request and its Revision.
     pub current_chapter: Option<(String, String)>,
 }

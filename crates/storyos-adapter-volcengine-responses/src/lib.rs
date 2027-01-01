@@ -4,6 +4,7 @@ mod capture_wire;
 mod continue_scene_wire;
 mod embedding;
 mod intent_wire;
+mod later_text_wire;
 mod pass_wire;
 mod probe;
 mod response;

@@ -29,6 +29,8 @@ pub enum ShownReason {
     ParagraphChanged,
     /// The author wrote the paragraph after the call.
     ParagraphNew,
+    /// The paragraph was after the caret of the author at the call, so the assistant did not read it.
+    ParagraphAfterCaret,
 }
 
 /// One place. Each position counts UTF-16 code units of the text of the Block.
@@ -108,6 +110,7 @@ pub fn replacement_places_page(
                     side: found.side,
                     reason: found.reason.map(|reason| match reason {
                         PlaceReason::Assistant(text) => ShownReason::Assistant(text),
+                        PlaceReason::AfterCaret => ShownReason::ParagraphAfterCaret,
                         PlaceReason::LaterText
                             if manuscript.earlier_block_ids.contains(&block.block_id) =>
                         {

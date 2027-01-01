@@ -6,8 +6,25 @@ use storyos_adapter_postgres::{
     AgentTraceTokens, AgentTraceUsage,
 };
 use storyos_core::{
-    GivenText, ManuscriptCallEvidence, OmissionReason, ReturnedSpan, ToolCallState,
+    AgentRunKind, GivenText, ManuscriptCallEvidence, OmissionReason, ReturnedSpan, ToolCallState,
+    WritingScope,
 };
+
+/// What the manuscript Tools of a request can read.
+fn readable(kind: AgentRunKind, scope: Option<&WritingScope>) -> &'static str {
+    match (kind, scope) {
+        (_, Some(WritingScope::PermittedPrefix { .. })) => "permitted_prefix",
+        (_, Some(WritingScope::NoLaterText { .. })) => "no_later_text",
+        (_, Some(WritingScope::WholeBookReview)) => "whole_book_review",
+        (AgentRunKind::Author | AgentRunKind::Subrun, None) => "none",
+        (
+            AgentRunKind::MemoryCapture
+            | AgentRunKind::MemoryConsolidation
+            | AgentRunKind::IntentPass,
+            None,
+        ) => "project",
+    }
+}
 
 pub(super) fn record(project_id: &str, run_id: &str, run: AgentTraceManuscript) -> Value {
     let evidence = &run.evidence;
@@ -17,7 +34,13 @@ pub(super) fn record(project_id: &str, run_id: &str, run: AgentTraceManuscript) 
     json!({
         "kind": "manuscript_evidence", "project_id": project_id, "run_id": run_id,
         "run_kind": run.kind.name(), "state": storyos_application::wire_agent_run_status(run.state),
-        "scope": {"manuscript": run.scope.manuscript, "current_chapter_id": current.0, "current_revision_id": current.1},
+        "scope": {
+            "writing": run.scope.writing.iter().map(|(position, scope)| json!({
+                "position": position, "manuscript": readable(run.kind, scope.as_ref()),
+                "insertion_point": scope.as_ref().and_then(WritingScope::insertion_point),
+            })).collect::<Vec<_>>(),
+            "current_chapter_id": current.0, "current_revision_id": current.1,
+        },
         "model_turns": run.model_turns, "continued_runs": run.continued_runs,
         "requests": run.requests.iter().map(|request| json!({
             "position": request.position, "attempt_id": request.attempt_id, "request": state(request.state),

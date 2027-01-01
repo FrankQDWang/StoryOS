@@ -75,9 +75,9 @@ async fn an_accepted_call_keeps_its_record_and_changes_no_text() {
 
     let missing = format!(
         "The Host refused this call because the results are not equal to the matches in the \
-         manuscript, so the author sees no replacement. 1 matches have no result, 0 results name no \
-         match, and 0 matches have two results. Correct these places, and call again with the result \
-         of each match:\n[no result] \"小舟\" in Chapter 1, block 2, block_id {judged}, match 3"
+         text that you can read, so the author sees no replacement. 1 matches have no result, 0 \
+         results name no match, and 0 matches have two results. Correct these places, and call again \
+         with the result of each match:\n[no result] \"小舟\" in Chapter 1, block 2, block_id {judged}, match 3"
     );
     let after = storyos_core::ProposeEditRefusal::AfterProposal;
     assert_eq!(

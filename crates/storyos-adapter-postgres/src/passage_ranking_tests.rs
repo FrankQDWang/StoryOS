@@ -22,14 +22,13 @@ use crate::shared_tests::passage_vectors::{
     vector_table_visible,
 };
 
-/// The result text of the ranking of `terms` and `question` in `scope`, or `None` when the Project
-/// is not visible.
+/// The result text of the ranking of `terms` and `question` in `scope`.
 async fn rank(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     terms: &[&str],
     question: Option<&Vec<f32>>,
-) -> Option<String> {
+) -> String {
     let terms: Vec<String> = terms.iter().map(|term| (*term).to_owned()).collect();
     let question = question.map(|values| QuestionVector {
         registration_revision: HOST_FAKE_EMBEDDING_REGISTRATION.revision,
@@ -43,7 +42,7 @@ async fn rank(
         "call-1",
     )
     .await
-    .map(|result| result.text)
+    .text
 }
 
 /// The number part of the line of each Block of each passage of `text`, in rank order.
@@ -144,19 +143,16 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
     };
     let boats = BOATS.repeat(60);
     assert_eq!(
-        before.as_deref(),
-        Some(
-            format!(
-                "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
+        before,
+        format!(
+            "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
                  {boats}",
-                block(5)
-            )
-            .as_str()
+            block(5)
         )
     );
     assert_eq!(
         joined,
-        Some(format!(
+        format!(
             "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
              {boats}\n{line}\n{}\n{}\n{}\n{}\n{line}\n{}\n{}",
             block(5),
@@ -166,14 +162,12 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
             SHORE.repeat(30),
             block(4),
             WIND.repeat(20)
-        ))
+        )
     );
     assert_eq!(exact_only, before);
     assert_eq!(
-        nothing.as_deref().map(|text| text.lines().next()),
-        Some(Some(
-            "{\"passages\":0,\"passages_returned\":0,\"terms\":[]}"
-        ))
+        nothing.lines().next(),
+        Some("{\"passages\":0,\"passages_returned\":0,\"terms\":[]}")
     );
 }
 
@@ -190,15 +184,11 @@ async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
     let digests = passage_digests(&texts());
     let first = stored_vector(&admin, &chapter.scope, &digests[0]).await;
     let second = stored_vector(&admin, &chapter.scope, &digests[1]).await;
-    let all = rank(&store, &chapter.scope, &[], Some(&first))
-        .await
-        .unwrap();
+    let all = rank(&store, &chapter.scope, &[], Some(&first)).await;
 
     let command = prepend(&store, &chapter, ("9562", 2), 0, "夜里，").await;
     apply(&store, &admin, &mut chapter, command).await;
-    let changed = rank(&store, &chapter.scope, &[], Some(&first))
-        .await
-        .unwrap();
+    let changed = rank(&store, &chapter.scope, &[], Some(&first)).await;
     let join = AuthorEditPrimitive::JoinBlocks {
         left_manuscript_block_id: chapter.blocks[3].clone(),
         right_manuscript_block_id: chapter.blocks[4].clone(),
@@ -206,9 +196,7 @@ async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
     let end = WIND.repeat(20).encode_utf16().count() as u32;
     let command = edit_at(&store, &chapter, ("9563", 3), vec![join], end).await;
     apply(&store, &admin, &mut chapter, command).await;
-    let joined = rank(&store, &chapter.scope, &[], Some(&second))
-        .await
-        .unwrap();
+    let joined = rank(&store, &chapter.scope, &[], Some(&second)).await;
     let volume: String = admin
         .query_one(
             "SELECT parent_volume_id::text FROM storyos.manuscript_objects
@@ -228,9 +216,7 @@ async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
     )
     .await;
     assert!(matches!(deleted.outcome, TransitionOutcome::Applied(_)));
-    let removed = rank(&store, &chapter.scope, &["灯塔"], Some(&first))
-        .await
-        .unwrap();
+    let removed = rank(&store, &chapter.scope, &["灯塔"], Some(&first)).await;
 
     let mut every = places(&all);
     every.sort();
@@ -301,12 +287,9 @@ async fn the_result_is_one_consistent_state_of_the_manuscript() {
         admin.batch_execute("COMMIT").await.unwrap();
     });
     chapter.head = head(&admin, &chapter.chapter_id).await;
-    let after = rank(&store, &chapter.scope, &[], Some(&last))
-        .await
-        .unwrap();
-    let edited = rank(&store, &chapter.scope, &["夜里"], None).await.unwrap();
+    let after = rank(&store, &chapter.scope, &[], Some(&last)).await;
+    let edited = rank(&store, &chapter.scope, &["夜里"], None).await;
 
-    let held = held.unwrap();
     let boats = BOATS.repeat(60);
     let block = format!("[block 5] [block_id: {}]", chapter.blocks[4]);
     assert_eq!(
@@ -322,7 +305,7 @@ async fn the_result_is_one_consistent_state_of_the_manuscript() {
 
 /// A read in the Scope of one Project returns no passage and no vector row of another Project,
 /// also when the other Project has a nearer vector and the same term. A Project that is not
-/// visible gives no result, and a read with no Scope returns no row.
+/// visible gives no passage, and a read with no Scope returns no row.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_read_in_one_project_scope_returns_nothing_of_another_project() {
@@ -337,9 +320,7 @@ async fn a_read_in_one_project_scope_returns_nothing_of_another_project() {
     let other_digests = passage_digests(&other_texts);
     let question = stored_vector(&admin, &other.scope, &other_digests[0]).await;
 
-    let result = rank(&store, &own.scope, &["灯塔", "另一个项目"], Some(&question))
-        .await
-        .unwrap();
+    let result = rank(&store, &own.scope, &["灯塔", "另一个项目"], Some(&question)).await;
     let hidden = ProjectScope::new(
         UserId::new(own.scope.owner_user_id.as_ref()),
         ProjectId::new("018f0000-0000-7001-8000-0000000095f9"),
@@ -375,10 +356,10 @@ async fn a_read_in_one_project_scope_returns_nothing_of_another_project() {
             result.contains(&own.chapter_id),
             result.contains(&other.chapter_id),
             result.contains("另一个项目。"),
-            hidden,
+            places(&hidden).len(),
             unscoped,
         ),
-        (4, true, false, false, None, 0)
+        (4, true, false, false, 0, 0)
     );
 }
 
@@ -408,7 +389,7 @@ async fn the_result_with_no_vector_store_is_the_exact_term_list() {
     assert_eq!(
         (
             vector_table_visible(&store, &chapter.scope).await,
-            places(with_question.as_deref().unwrap()),
+            places(&with_question),
             &with_question,
         ),
         (offered, vec!["[block 5]"], &without)

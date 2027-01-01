@@ -8,8 +8,8 @@ use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
 use crate::{
     AGENT_PLAN_REGISTRATION, CONTEXT_ITEM_TOKEN_LIMIT, ContextSourceClass,
-    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableBlock, ReadableChapter, ShownChapter,
-    ToolExposure, ToolIntake, ToolResultProjection,
+    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableBlock, ReadableChapter,
+    ReadableManuscript, ShownChapter, ToolExposure, ToolIntake, ToolResultProjection,
 };
 
 fn chapter(address: i64, title: &str, blocks: &[&str]) -> ReadableChapter {
@@ -28,16 +28,26 @@ fn chapter(address: i64, title: &str, blocks: &[&str]) -> ReadableChapter {
 }
 
 fn search(chapters: &[ReadableChapter], query: &str) -> String {
-    admit_manuscript_search(chapters, query, None, "call-1")
-        .unwrap()
-        .text
+    admit_manuscript_search(
+        &ReadableManuscript::whole(chapters.to_vec()),
+        query,
+        None,
+        "call-1",
+    )
+    .unwrap()
+    .text
 }
 
 /// The text of the search that goes on after the Block `block_id`.
 fn search_after(chapters: &[ReadableChapter], query: &str, block_id: &str) -> String {
-    admit_manuscript_search(chapters, query, Some(block_id), "call-1")
-        .unwrap()
-        .text
+    admit_manuscript_search(
+        &ReadableManuscript::whole(chapters.to_vec()),
+        query,
+        Some(block_id),
+        "call-1",
+    )
+    .unwrap()
+    .text
 }
 
 /// The token count of the `tool_result` item of the result `text` of the call `call-1`.
@@ -213,9 +223,11 @@ fn a_search_with_no_match_says_that_it_is_not_a_failure() {
         ],
         [
             "{\"blocks\":0,\"blocks_returned\":0,\"complete\":true,\"matches\":0,\"query\":\"lin\"}\n\
-             No Block of the manuscript has this exact text, and this is not a failure.",
+             No Block of the manuscript text that you can read has this exact text, and this \
+             is not a failure.",
             "{\"blocks\":0,\"blocks_returned\":0,\"complete\":true,\"matches\":0,\"query\":\"Lin\"}\n\
-             No Block of the manuscript has this exact text, and this is not a failure."
+             No Block of the manuscript text that you can read has this exact text, and this \
+             is not a failure."
         ]
     );
 }
@@ -310,21 +322,27 @@ fn the_start_of_a_search_is_a_block_of_the_manuscript() {
              {\"chapter\":2,\"chapter_id\":\"chapter-Fog\",\"revision_id\":\"revision-Fog\",\"title\":\"Fog\"}\n\
              [block 1: 1 match] [block_id: Fog-1]\nThen Lin.",
             "{\"blocks\":2,\"blocks_returned\":0,\"complete\":true,\"matches\":2,\"query\":\"Lin\"}\n\
-             No Block after this Block has this exact text, and this is not a failure.",
+             No Block after this Block in the text that you can read has this exact text, and \
+             this is not a failure.",
         ]
     );
     assert_eq!(
         (
-            admit_manuscript_search(&chapters, "Lin", Some("Quay-1"), "call-1"),
+            admit_manuscript_search(
+                &ReadableManuscript::whole(chapters.to_vec()),
+                "Lin",
+                Some("Quay-1"),
+                "call-1"
+            ),
             SearchStartNotFound.label(),
             SearchStartNotFound.result().text.as_str(),
         ),
         (
             Err(SearchStartNotFound),
             "block_not_found",
-            "The Host refused this call because no Block of the manuscript has this \
-             after_block_id now: search again with after_block_id null, so no result is available, \
-             and this is not an empty result.",
+            "The Host refused this call because no Block of the manuscript text that you can \
+             read has this after_block_id now: search again with after_block_id null, so no \
+             result is available, and this is not an empty result.",
         )
     );
 }
@@ -429,9 +447,14 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
         chapter(3, "Fog", &["Then Lin."]),
     ];
     let shown_by = |chapters: &[ReadableChapter], query, after| {
-        admit_manuscript_search(chapters, query, after, "call-1")
-            .unwrap()
-            .shown_chapters
+        admit_manuscript_search(
+            &ReadableManuscript::whole(chapters.to_vec()),
+            query,
+            after,
+            "call-1",
+        )
+        .unwrap()
+        .shown_chapters
     };
     // Each `<` costs four counted tokens after the escape, so the first Block fills the item.
     let fills = format!(
@@ -472,7 +495,13 @@ fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
         chapter(1, "Harbor", &[&long, "No one.", "Lin"]),
         chapter(2, "Fog", &["Lin", "Lin"]),
     ];
-    let first = admit_manuscript_search(&chapters, "Lin", None, "call-1").unwrap();
+    let first = admit_manuscript_search(
+        &ReadableManuscript::whole(chapters.to_vec()),
+        "Lin",
+        None,
+        "call-1",
+    )
+    .unwrap();
     let omitted = |title: &str, blocks: &[usize]| crate::OmittedBlocks {
         chapter_id: format!("chapter-{title}"),
         revision_id: format!("revision-{title}"),
@@ -495,6 +524,12 @@ fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
     // A part is no read of the Block.
     assert_eq!(first.shown_chapters, [shown("Harbor", &[])]);
 
-    let rest = admit_manuscript_search(&chapters, "Lin", Some("Harbor-1"), "call-1").unwrap();
+    let rest = admit_manuscript_search(
+        &ReadableManuscript::whole(chapters.to_vec()),
+        "Lin",
+        Some("Harbor-1"),
+        "call-1",
+    )
+    .unwrap();
     assert_eq!(rest.unshown_blocks, crate::UnshownBlocks::default());
 }

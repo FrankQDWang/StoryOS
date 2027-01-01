@@ -165,6 +165,7 @@ pub enum ReplacementPlaceReason {
     Assistant { text: String },
     ParagraphChanged,
     ParagraphNew,
+    ParagraphAfterCaret,
 }
 
 /// One place. Each position counts UTF-16 code units of the text of the Block, and `pair` is the index

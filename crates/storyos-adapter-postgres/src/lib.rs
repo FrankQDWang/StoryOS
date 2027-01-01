@@ -143,6 +143,7 @@ mod agent_run_host_tool;
 mod agent_run_hybrid_search;
 mod agent_run_lease;
 mod agent_run_load_skill;
+mod agent_run_manuscript;
 mod agent_run_memory_uses;
 mod agent_run_observation;
 mod agent_run_output_calls;

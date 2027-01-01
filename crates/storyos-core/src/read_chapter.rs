@@ -9,11 +9,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assemble_context::count_context_item_tokens;
+use crate::readable_manuscript::TEXT_BEFORE_THE_PLACE;
 use crate::unshown_blocks::cut_chars;
 use crate::{
     CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, OmissionReason, OpenCandidate, PartialBlock,
-    TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultProjection, ToolResultText,
-    ToolSpec, open_suggestion_mark,
+    ReadableManuscript, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
+    ToolResultProjection, ToolResultText, ToolSpec, open_suggestion_mark,
 };
 
 pub const READ_CHAPTER_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -100,12 +101,13 @@ impl ChapterReadRefusal {
     /// The result of the refused call: the reason in one sentence.
     pub fn result(self) -> ToolResultText {
         let reason = match self {
-            Self::NotFound => "no Chapter of the manuscript has this number now: use a number of \
-                               the section Chapter list"
+            Self::NotFound => "no Chapter that you can read has this number: use a number of the \
+                               section Chapter list"
                 .to_owned(),
             Self::BlockRangeInvalid { blocks } => format!(
-                "the range of Blocks is not in this Chapter, which has {blocks} Blocks now: give a \
-                 first_block from 1 to {blocks}, or null, and a last_block that is not below it"
+                "the range of Blocks is not in the text that you can read of this Chapter, which \
+                 has {blocks} Blocks now: give a first_block from 1 to {blocks}, or null, and a \
+                 last_block that is not below it"
             ),
         };
         crate::host_tool_result(&format!(
@@ -207,23 +209,24 @@ pub struct BlockRange {
 }
 
 /// The result of a read of the Blocks `range` of the Chapter with the number `chapter` in
-/// `chapters`, for the native call `call_id`. `candidates` has the open suggestions of that
+/// `manuscript`, for the native call `call_id`. `candidates` has the open suggestions of that
 /// Chapter. A last Block above the count of the Blocks reads to
 /// the last Block. The result has one header line and then whole Blocks from the first Block of
 /// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
 /// the item limit. The first Block that does not fit ends the result with one line that says
 /// where the Chapter continues. When the first Block does not fit with that line, the result has
-/// only the first Block and the line, and the bounded projection cuts it with its mark.
+/// only the first Block and the line, and the bounded projection cuts it with its mark. A Block that
+/// `manuscript` has in part has a note, and its open suggestion shows the same part.
 pub fn admit_chapter_read(
-    chapters: &[ReadableChapter],
+    manuscript: &ReadableManuscript,
     chapter: i64,
     range: BlockRange,
     candidates: Vec<OpenCandidate>,
     call_id: &str,
 ) -> Result<ToolResultText, ChapterReadRefusal> {
-    let read = (chapters.iter())
-        .find(|read| read.address == chapter)
-        .ok_or(ChapterReadRefusal::NotFound)?;
+    let place = (manuscript.chapters.iter()).position(|read| read.address == chapter);
+    let place = place.ok_or(ChapterReadRefusal::NotFound)?;
+    let read = &manuscript.chapters[place];
     let count = read.blocks.len();
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: count };
     // The index of the first Block of the range, and the index after its last Block.
@@ -253,17 +256,20 @@ pub fn admit_chapter_read(
             "last_block": start + kept,
         }))
     };
+    let line = |index: usize| {
+        let note = (manuscript.hidden_rest(place, index)).map(|_| TEXT_BEFORE_THE_PLACE);
+        block_line(index + 1, note, &read.blocks[index].block_id)
+    };
     let block = |index: usize| {
         let block = &read.blocks[index];
+        let rest = manuscript.hidden_rest(place, index);
         let suggestion = (candidates.iter())
             .find(|candidate| candidate.manuscript_block_id == block.block_id)
-            .map(|candidate| {
-                let mark = open_suggestion_mark(&candidate.candidate_text);
-                format!("\n{mark}\n{}", candidate.candidate_text)
-            });
+            .and_then(|candidate| (candidate.candidate_text).strip_suffix(rest.unwrap_or_default()))
+            .map(|text| format!("\n{}\n{text}", open_suggestion_mark(text)));
         format!(
             "\n{}\n{}{}",
-            block_line(index + 1, None, &block.block_id),
+            line(index),
             block.text,
             suggestion.unwrap_or_default()
         )
@@ -279,13 +285,17 @@ pub fn admit_chapter_read(
         bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
     // The projection cuts one Block that is over the limit, so its text does not tell a suggestion.
     let cut = (read.blocks[start..start + kept].first()).and_then(|first| {
-        let line = block_line(start + 1, None, &first.block_id);
         let chars = first.text.chars().count();
-        cut_chars(&result.text, &line, chars, call_id)
+        cut_chars(&result.text, &line(start), chars, call_id).map(|chars| (start, chars))
     });
-    let shown: Vec<String> = (read.blocks[start..start + kept].iter())
-        .filter(|_| cut.is_none())
-        .map(|block| block.block_id.clone())
+    let part = cut.or_else(|| {
+        let last = (start + kept).checked_sub(1)?;
+        (manuscript.hidden_rest(place, last))
+            .map(|_| (last, read.blocks[last].text.chars().count()))
+    });
+    let shown: Vec<String> = (start..start + kept)
+        .filter(|index| part.is_none_or(|(part, _)| part != *index))
+        .map(|index| read.blocks[index].block_id.clone())
         .collect();
     let open = (candidates.iter())
         .filter(|candidate| shown.contains(&candidate.manuscript_block_id))
@@ -293,17 +303,19 @@ pub fn admit_chapter_read(
         .collect();
     result.shown_chapters = vec![ShownChapter {
         open_candidates: Some(open),
-        read_blocks: (shown.len() < count).then_some(shown),
+        read_blocks: (shown.len() < count || manuscript.ends_at_caret(place)).then_some(shown),
         ..ShownChapter::of(read)
     }];
     let unshown = &mut result.unshown_blocks;
-    unshown.partial.extend(cut.map(|chars| PartialBlock {
-        chapter_id: read.chapter_id.clone(),
-        revision_id: read.revision_id.clone(),
-        block: start + 1,
-        first_char: 0,
-        chars,
-    }));
+    unshown
+        .partial
+        .extend(part.map(|(index, chars)| PartialBlock {
+            chapter_id: read.chapter_id.clone(),
+            revision_id: read.revision_id.clone(),
+            block: index + 1,
+            first_char: 0,
+            chars,
+        }));
     unshown.omit(
         OmissionReason::ResultLimit,
         (start + kept..end).map(|index| (0, index + 1)),

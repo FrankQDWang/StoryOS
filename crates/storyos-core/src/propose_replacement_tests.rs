@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::{PROPOSE_REPLACEMENT_TOOL_SPEC, ProposedReplacement, ReplacementRefusal, parameters};
 use crate::{
     CONTEXT_ITEM_TOKEN_LIMIT, IntakeRefusal, PairMatch, PlaceSide, ReadableBlock, ReadableChapter,
-    ReplacementSuggestion, ToolIntake, block_text_digest,
+    ReadableManuscript, ReplacementSuggestion, ToolIntake, block_text_digest,
 };
 
 /// Live Chapters with one Revision each. The Block `n` of the Chapter `c` has the identity `c-n`.
@@ -41,7 +41,11 @@ pub(crate) fn admitted(
     pairs: Value,
     chapters: &[ReadableChapter],
 ) -> Result<ReplacementSuggestion, ReplacementRefusal> {
-    proposed(pairs).admit(chapters, &HashMap::new())
+    proposed(pairs).admit(
+        chapters,
+        &ReadableManuscript::whole(chapters.to_vec()),
+        &HashMap::new(),
+    )
 }
 
 /// One place of the arguments: `1-2` is each match of the Block, `1-2:3` is its third match, and a text
@@ -176,10 +180,80 @@ fn a_result_is_for_the_text_that_the_run_got() {
         ("1-2".to_owned(), "小舟。".to_owned()),
     ]);
     let pairs = json!([judged("小舟", "小晚", [&["1-1", "1-2"], &[], &[]])]);
-    let admitted = proposed(pairs).admit(&chapters, &read).unwrap();
+    let admitted = proposed(pairs)
+        .admit(
+            &chapters,
+            &ReadableManuscript::whole(chapters.clone()),
+            &read,
+        )
+        .unwrap();
     assert_eq!(
         (counts(&admitted), admitted.judged[0].text_digest.as_str()),
         (vec![1], block_text_digest("小舟来了。").as_str())
+    );
+}
+
+/// The call gives a result only for the matches that it can read. Each other match of a name with doubt
+/// waits for the author, also one that longer words across the caret take, and a name with no doubt changes in
+/// each place. No refusal names a hidden place.
+#[test]
+fn a_match_that_the_call_cannot_read_waits_for_the_author() {
+    let chapters = chapters(&[&["小舟来了。", "林舟和小舟山，小舟"], &["小舟。林舟。"]]);
+    let caret = crate::InsertionPoint {
+        chapter_id: "chapter-1".to_owned(),
+        base_authoritative_revision_id: "revision-1".to_owned(),
+        place: crate::InsertionPlace::Caret {
+            point: crate::TextPoint {
+                manuscript_block_id: "1-2".to_owned(),
+                offset: 5,
+            },
+        },
+    };
+    let readable = ReadableManuscript::before(&caret, chapters.clone());
+    let admit = |pairs| proposed(pairs).admit(&chapters, &readable, &HashMap::new());
+    let pairs = |change: &[&str]| {
+        json!([
+            certain("林舟", "林晚"),
+            judged("小舟", "小晚", [change, &[], &[]]),
+            judged("小舟山", "小晚山", [&[], &[], &[]]),
+        ])
+    };
+    assert_eq!(
+        admit(pairs(&["1-1", "1-2"])).unwrap_err().label(),
+        "no_match",
+        "the longer words are not in the readable text"
+    );
+    let pairs = |change: &[&str]| {
+        json!([
+            certain("林舟", "林晚"),
+            judged("小舟", "小晚", [change, &[], &[]])
+        ])
+    };
+    let admitted = admit(pairs(&["1-1", "1-2"])).unwrap();
+    let results: Vec<_> = (admitted.judged.iter())
+        .flat_map(|block| {
+            (block.results.iter()).map(|result| {
+                let at = (block.block_id.as_str(), result.place.start);
+                (at, result.side, result.after_caret)
+            })
+        })
+        .collect();
+    assert_eq!(
+        (counts(&admitted), results),
+        (
+            vec![2, 2],
+            vec![
+                (("1-1", 0), PlaceSide::Change, false),
+                (("1-2", 9), PlaceSide::Change, false),
+                (("1-2", 21), PlaceSide::Unsure, true),
+                (("2-1", 0), PlaceSide::Unsure, true),
+            ]
+        )
+    );
+    let refused = admit(pairs(&["1-1"])).unwrap_err().result("call-1").text;
+    assert!(
+        refused.contains("1 matches have no result") && !refused.contains("2-1"),
+        "{refused}"
     );
 }
 
@@ -202,9 +276,9 @@ fn results_that_are_not_equal_to_the_matches_are_refused_with_each_place() {
         (
             "places",
             "The Host refused this call because the results are not equal to the matches in the \
-             manuscript, so the author sees no replacement. 2 matches have no result, 3 results \
-             name no match, and 1 matches have two results. Correct these places, and call again \
-             with the result of each match:\n\
+             text that you can read, so the author sees no replacement. 2 matches have no result, 3 \
+             results name no match, and 1 matches have two results. Correct these places, and call \
+             again with the result of each match:\n\
              [no result] \"小舟\" in Chapter 1, block 1, block_id 1-1, match 2\n\
              [no result] \"小舟\" in Chapter 2, block 1, block_id 2-1, match 1\n\
              [no such match] \"小舟\" in block_id 1-1, match 3\n\
@@ -295,8 +369,9 @@ fn words_that_the_command_cannot_take_are_refused() {
         ReplacementRefusal::NoMatch("孤舟".to_owned())
             .result("call-1")
             .text,
-        "The Host refused this call because the manuscript has no match of the words \"孤舟\" that \
-         is not a part of longer words of another pair, so the author sees no replacement."
+        "The Host refused this call because the manuscript text that you can read has no match of the \
+         words \"孤舟\" that is not a part of longer words of another pair, so the author sees no \
+         replacement."
     );
 }
 

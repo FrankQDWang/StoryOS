@@ -261,6 +261,8 @@ pub enum ToolIntake {
     StartSubrun {
         title: String,
         brief: String,
+        /// The Subrun is a Whole-Book Review (`subrun_scope`).
+        whole_book: bool,
     },
 }
 

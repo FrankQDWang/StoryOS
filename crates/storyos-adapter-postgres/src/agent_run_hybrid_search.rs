@@ -14,6 +14,7 @@ use storyos_core::{
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, locked, resolve};
 use crate::agent_run_work::complete_unavailable;
+use crate::passage_ranking::nearest_passages;
 
 /// The revision of the deployment Embedding Registration in the transaction setting, or `NULL`.
 pub(crate) const DEPLOYMENT_REGISTRATION: &str =
@@ -137,13 +138,20 @@ pub(crate) async fn record(
         registration_revision: search.registration.revision,
         values,
     });
-    let passages = crate::passage_ranking::read_facts(client, &claim.project_scope, question)
-        .await
-        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?
-        .ok_or_else(|| damaged("The Project of the Run is not visible"))?;
-    let nearest = values.map(|_| passages.nearest.as_slice());
+    let Some(live) = Box::pin(crate::agent_run_manuscript::read(client, claim)).await? else {
+        return crate::agent_run_manuscript::refuse(client, claim, &row).await;
+    };
+    let passages = storyos_core::current_passages(&live.readable());
+    let nearest = match question {
+        Some(question) => Some(
+            nearest_passages(client, &claim.project_scope, &passages, question)
+                .await
+                .map_err(complete_unavailable)?,
+        ),
+        None => None,
+    };
     let result =
-        storyos_core::hybrid_search_result(&passages.chapters, nearest, &terms, &row.call_id);
+        storyos_core::hybrid_search_result(&passages, nearest.as_deref(), &terms, &row.call_id);
     resolve(client, claim, &row, Resolution::settled(&result)).await
 }
 

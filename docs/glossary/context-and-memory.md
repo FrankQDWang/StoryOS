@@ -81,7 +81,7 @@ The manuscript text before an Insertion Point in manuscript order: each earlier 
 _Avoid_: Earlier Chapters by number, previous context
 
 **Writing Scope**:
-The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference and each paragraph that the message names by number come in addition, and the text around them does not. A Subrun keeps the scope of the RunStep that started it.
+The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference and each paragraph that the message names by number come in addition, and the text around them does not. A Subrun keeps the scope of the RunStep that started it, or it is a Whole-Book Review. Each manuscript Tool reads only this text, and it resolves the point again at its call.
 _Avoid_: Working Target, search filter, Instruction about spoilers
 
 **Writing Boundary**:

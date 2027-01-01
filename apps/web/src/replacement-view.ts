@@ -112,7 +112,8 @@ export function waitingLine({ chapters, change, keep, unsure }: ReplacementCount
   return `${change === 0 ? "" : `${chapters} 章，要换 ${change} 处。`}${stays === "" ? "" : `${stays}。`}`;
 }
 
-const REASONS = { paragraph_changed: "这一段后来改过", paragraph_new: "这一段是后来写的" } as const;
+const REASONS = { paragraph_changed: "这一段后来改过", paragraph_new: "这一段是后来写的",
+  paragraph_after_caret: "这一段在光标之后，助手没有读" } as const;
 /** The words of the reason of a place for the author. */
 export const reasonOf = ({ reason }: Place): string | undefined =>
   reason === undefined ? undefined : reason.kind === "assistant" ? reason.text : REASONS[reason.kind];

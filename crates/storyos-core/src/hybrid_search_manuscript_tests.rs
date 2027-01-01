@@ -234,6 +234,7 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
                 part: false,
                 text: (*text).to_owned(),
                 digest: format!("sha256:{index}"),
+                end: crate::PassageEnd::Cut,
             })
             .collect(),
     };
@@ -288,18 +289,20 @@ fn a_hybrid_search_records_the_passages_below_the_last_rank_and_each_part_of_a_b
     for _ in 0..8 {
         texts.extend(["潮".to_owned(), "＊".to_owned()]);
     }
-    let chapters = crate::current_passages(&[crate::ReadableChapter {
-        chapter_id: "chapter-1".to_owned(),
-        address: 1,
-        title: "一".to_owned(),
-        revision_id: "revision-1".to_owned(),
-        blocks: (texts.into_iter().enumerate())
-            .map(|(index, text)| ReadableBlock {
-                block_id: format!("b{}", index + 1),
-                text,
-            })
-            .collect(),
-    }]);
+    let chapters = crate::current_passages(&crate::ReadableManuscript::whole(vec![
+        crate::ReadableChapter {
+            chapter_id: "chapter-1".to_owned(),
+            address: 1,
+            title: "一".to_owned(),
+            revision_id: "revision-1".to_owned(),
+            blocks: (texts.into_iter().enumerate())
+                .map(|(index, text)| ReadableBlock {
+                    block_id: format!("b{}", index + 1),
+                    text,
+                })
+                .collect(),
+        },
+    ]));
     let terms = PassageTerms::new(&["潮".to_owned()]).unwrap();
     let unshown = hybrid_search_result(&chapters, None, &terms, "call-1").unshown_blocks;
     let part = |first_char: usize, chars: usize| crate::PartialBlock {

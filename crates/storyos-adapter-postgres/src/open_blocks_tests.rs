@@ -1,5 +1,6 @@
 //! The open set of `propose_edit` (ADR 0117) with real PostgreSQL and the fake model of the tool
-//! loop profile. The Run works on Chapter A; Fog is the second Chapter. Test prefix leads `d7` and `d8`.
+//! loop profile. The Run works on Chapter A. When it reads Fog, Fog is the Chapter
+//! before it. Test prefix leads `d7` and `d8`.
 
 use serde_json::{Value, json};
 use storyos_application::EditorSessionId;
@@ -27,13 +28,16 @@ const UNREAD: &str =
 async fn a_call_after_a_read_changes_a_block_of_the_read_chapter_and_of_the_current_chapter() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "d71", 0xd720).await;
+    let fixture = Fixture::new(&store, &admin, "d71", 0xd720)
+        .await
+        .fog_first(&store, 0xd72f)
+        .await;
     let (a, fog) = (
         fixture.blocks(&admin, &fixture.chapter_a).await,
         fixture.blocks(&admin, &fixture.fog).await,
     );
     let message = format!(
-        "SCRIPT:read_chapter 2\nSCRIPT:propose_block {} {}",
+        "SCRIPT:read_chapter 1\nSCRIPT:propose_block {} {}",
         fog[1], a[0]
     );
     let run_id = fixture.run(&store, "d73", &message).await;
@@ -99,11 +103,14 @@ async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_cha
     let (store, admin) = stores().await;
     let mut results = Vec::new();
     for (lead, suffix, prefix, reads) in [
-        ("d78", 0xd790, "d7b", "2"),
-        ("a51", 0xa520, "a53", "2;2:2-2"),
-        ("d7c", 0xd7d0, "d7e", "2;2"),
+        ("d78", 0xd790, "d7b", "1"),
+        ("a51", 0xa520, "a53", "1;1:2-2"),
+        ("d7c", 0xd7d0, "d7e", "1;1"),
     ] {
-        let fixture = Fixture::new(&store, &admin, lead, suffix).await;
+        let fixture = Fixture::new(&store, &admin, lead, suffix)
+            .await
+            .fog_first(&store, suffix + 8)
+            .await;
         let fog = fixture.blocks(&admin, &fixture.fog).await;
         let message = format!(
             "SCRIPT:read_chapter {reads}\nSCRIPT:propose_block {}",
@@ -171,9 +178,12 @@ async fn the_text_is_the_last_one_that_the_run_got_and_a_changed_block_gives_cha
 async fn a_held_block_of_a_read_chapter_gives_not_opened() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "d88", 0xd890).await;
+    let fixture = Fixture::new(&store, &admin, "d88", 0xd890)
+        .await
+        .fog_first(&store, 0xd89f)
+        .await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
-    let message = format!("SCRIPT:read_chapter 2\nSCRIPT:propose_block {}", fog[0]);
+    let message = format!("SCRIPT:read_chapter 1\nSCRIPT:propose_block {}", fog[0]);
     let first = fixture.run(&store, "d8a", &message).await;
     let second = fixture.run(&store, "d8b", &message).await;
     (fixture.complete_with(&store, &admin, &second, 2, &first)).await;
@@ -199,17 +209,20 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
 async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "399", 0x39f0).await;
+    let fixture = Fixture::new(&store, &admin, "399", 0x39f0)
+        .await
+        .fog_first(&store, 0x39ff)
+        .await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let message = |reads: &str, script: &str| {
         format!("SCRIPT:read_chapter {reads}\nSCRIPT:{script} {}", fog[1])
     };
-    let first = (fixture.run(&store, "39b", &message("2", "propose_block"))).await;
+    let first = (fixture.run(&store, "39b", &message("1", "propose_block"))).await;
     complete(&store, &admin, &fixture.scope, &first).await;
-    let unseen = (fixture.run(&store, "39c", &message("2:1-1", "propose_block"))).await;
+    let unseen = (fixture.run(&store, "39c", &message("1:1-1", "propose_block"))).await;
     complete(&store, &admin, &fixture.scope, &unseen).await;
-    let other = (fixture.run(&store, "39d", &message("2:2-2", "remove_block"))).await;
-    let stale = (fixture.run(&store, "39e", &message("2:2-2;2:1-1", "propose_block"))).await;
+    let other = (fixture.run(&store, "39d", &message("1:2-2", "remove_block"))).await;
+    let stale = (fixture.run(&store, "39e", &message("1:2-2;1:1-1", "propose_block"))).await;
     (fixture.complete_with(&store, &admin, &stale, 2, &other)).await;
 
     assert_eq!(
@@ -238,7 +251,10 @@ async fn a_read_of_a_range_does_not_tell_the_suggestion_of_another_block() {
 async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_suggestion() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "cd9", 0x5610).await;
+    let fixture = Fixture::new(&store, &admin, "cd9", 0x5610)
+        .await
+        .fog_first(&store, 0x561f)
+        .await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let message = |reads: &str| {
         format!(
@@ -246,7 +262,7 @@ async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_sugge
             fog[0]
         )
     };
-    let first = fixture.run(&store, "cdb", &message("2")).await;
+    let first = fixture.run(&store, "cdb", &message("1")).await;
     complete(&store, &admin, &fixture.scope, &first).await;
     let suggestion = async || -> (String, storyos_core::SelectionReference) {
         let row = admin
@@ -271,12 +287,12 @@ async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_sugge
     // The fake adds a sentence to a suggestion that its request gives. A Run with no reference puts
     // back the first text, so each change of a row changes the suggestion.
     for (reads, other, run) in [
-        ("2", None, "562"),
-        ("2;1", Some("cdc"), "cdd"),
-        ("1;2", Some("cde"), "cdf"),
+        ("1", None, "562"),
+        ("1;2", Some("cdc"), "cdd"),
+        ("2;1", Some("cde"), "cdf"),
     ] {
         let other = match other {
-            Some(prefix) => Some(fixture.run(&store, prefix, &message("2")).await),
+            Some(prefix) => Some(fixture.run(&store, prefix, &message("1")).await),
             None => None,
         };
         let run_id = crate::shared_tests::model_gateway::Admission {
@@ -317,9 +333,12 @@ async fn the_newest_of_a_request_and_a_read_gives_the_text_of_a_referenced_sugge
 async fn a_read_chapter_gives_its_open_suggestions_and_a_call_gives_a_new_version_of_one() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "c04", 0x2b90).await;
+    let fixture = Fixture::new(&store, &admin, "c04", 0x2b90)
+        .await
+        .fog_first(&store, 0x2b9f)
+        .await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
-    let message = |script: &str| format!("SCRIPT:read_chapter 2\nSCRIPT:{script} {}", fog[0]);
+    let message = |script: &str| format!("SCRIPT:read_chapter 1\nSCRIPT:{script} {}", fog[0]);
     let first = fixture.run(&store, "c06", &message("propose_block")).await;
     complete(&store, &admin, &fixture.scope, &first).await;
     let second = fixture.run(&store, "c07", &message("remove_block")).await;
@@ -445,12 +464,15 @@ async fn the_result_of_a_proposal_names_the_change_that_a_held_block_refused() {
 async fn a_bundle_of_one_chapter_does_not_open_when_one_of_its_changes_is_refused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "d64", 0xd650).await;
+    let fixture = Fixture::new(&store, &admin, "d64", 0xd650)
+        .await
+        .fog_first(&store, 0xd65f)
+        .await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let first = (fixture.run(&store, "d66", &format!("SCRIPT:propose_block {}", a[0]))).await;
     let message = format!(
-        "SCRIPT:read_chapter 2\nChange them as a bundle.\nSCRIPT:propose_block {} {} {}:{}",
+        "SCRIPT:read_chapter 1\nChange them as a bundle.\nSCRIPT:propose_block {} {} {}:{}",
         a[0], a[1], fixture.fog, fog[0]
     );
     let second = fixture.run(&store, "d67", &message).await;
@@ -485,10 +507,13 @@ async fn a_bundle_of_one_chapter_does_not_open_when_one_of_its_changes_is_refuse
 async fn a_read_with_no_shown_record_leaves_only_the_chapters_of_the_requests_open() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "d85", 0xd860).await;
+    let fixture = Fixture::new(&store, &admin, "d85", 0xd860)
+        .await
+        .fog_first(&store, 0xd86f)
+        .await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
-    let message = format!("SCRIPT:read_chapter 2\nSCRIPT:propose_block {}", a[0]);
+    let message = format!("SCRIPT:read_chapter 1\nSCRIPT:propose_block {}", a[0]);
     let run_id = fixture.run(&store, "d87", &message).await;
     complete(&store, &admin, &fixture.scope, &run_id).await;
     let claim = storyos_application::ClaimedAgentRun {

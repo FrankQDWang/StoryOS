@@ -195,6 +195,7 @@ pub(crate) async fn summary_request(
         tool_outputs,
         unexecuted_call_ids,
         changed_chapters: Vec::new(),
+        later_text: false,
     }))
 }
 

@@ -12,7 +12,9 @@ use storyos_application::{
     PauseAgentRunInput, ProjectScope, StreamStop, complete_agent_run,
 };
 
-use super::tests::{parent, records, scripted, start, subrun_calls, subrun_states, subruns};
+use super::tests::{parent, records, scripted, start, subrun_calls, subrun_states};
+use crate::shared_tests::writing_boundary::subruns;
+
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_steering::{cancellation, steering};
@@ -208,8 +210,11 @@ impl ContractFaultObserver for CancelTwoSubruns<'_> {
             &transaction.client,
             self.parent,
             second.get(/*idx*/ 0),
-            "读",
-            "读第一章",
+            super::SubrunTask {
+                title: "读",
+                brief: "读第一章",
+                whole_book: false,
+            },
         )
         .await
         .unwrap();

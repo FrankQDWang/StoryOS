@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 
 use crate::read_chapter::{block_line, bounded_result};
+use crate::readable_manuscript::TEXT_BEFORE_THE_PLACE;
 use crate::{
-    OmissionReason, PartialBlock, PassageBlock, ReadableBlock, ReadableChapter, ToolResultText,
+    OmissionReason, PartialBlock, PassageBlock, ReadableBlock, ReadableManuscript, ToolResultText,
     cut_passages, exact_matches,
 };
 
@@ -26,8 +27,8 @@ pub const PASSAGE_TERM_LIMIT: usize = 8;
 /// The length limit of one term, in characters.
 pub const PASSAGE_TERM_MAX_CHARS: usize = 64;
 
-const NO_PASSAGE: &str =
-    "No passage of the manuscript holds a term or is near the question, and this is not a failure.";
+const NO_PASSAGE: &str = "No passage of the manuscript text that you can read holds a term or is \
+near the question, and this is not a failure.";
 
 /// One passage of the current cut, with the numbers of its first Block and of its last Block in
 /// the Chapter, from 1.
@@ -41,6 +42,21 @@ pub struct LocatedPassage {
     pub part: bool,
     pub text: String,
     pub digest: String,
+    pub end: PassageEnd,
+}
+
+/// Where a passage ends.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PassageEnd {
+    /// At the end of a Block, or of a part of a Block above the passage limit, and the text after it
+    /// does not change the passage.
+    #[default]
+    Cut,
+    /// It is the last text before a caret, at the end of a Block. The hidden text after the caret decides
+    /// if the index has a vector of this passage, so the vector list never has it.
+    Caret,
+    /// The same, and the caret is in its last Block.
+    CaretInBlock,
 }
 
 /// The current passages of one live Chapter.
@@ -111,12 +127,25 @@ impl PassageTerms {
     }
 }
 
-/// The current cut of each live Chapter, with the number of the first Block and of the last Block
-/// of each passage.
-pub fn current_passages(chapters: &[ReadableChapter]) -> Vec<ChapterPassages> {
-    chapters
-        .iter()
-        .map(|chapter| {
+impl LocatedPassage {
+    /// Whether the caret is in the Block `offset` of the passage.
+    fn ends_in(&self, offset: usize) -> bool {
+        self.end == PassageEnd::CaretInBlock && offset + 1 == self.blocks.len()
+    }
+}
+
+impl ChapterPassages {
+    /// The passages that a vector row can name.
+    pub fn with_vector(&self) -> impl Iterator<Item = (usize, &LocatedPassage)> {
+        (self.passages.iter().enumerate()).filter(|(_, passage)| passage.end == PassageEnd::Cut)
+    }
+}
+
+/// The current cut of each Chapter of `manuscript`, with the number of the first Block and of the last
+/// Block of each passage.
+pub fn current_passages(manuscript: &ReadableManuscript) -> Vec<ChapterPassages> {
+    (manuscript.chapters.iter().enumerate())
+        .map(|(index, chapter)| {
             let blocks: Vec<PassageBlock<'_>> = (chapter.blocks.iter())
                 .map(|block| PassageBlock {
                     block_id: &block.block_id,
@@ -128,7 +157,7 @@ pub fn current_passages(chapters: &[ReadableChapter]) -> Vec<ChapterPassages> {
                     .position(|block| block.block_id == block_id)
                     .map_or(0, |index| index + 1)
             };
-            let passages = cut_passages(&blocks)
+            let mut passages: Vec<LocatedPassage> = cut_passages(&blocks)
                 .into_iter()
                 .map(|passage| {
                     let (first, last) = (
@@ -156,9 +185,18 @@ pub fn current_passages(chapters: &[ReadableChapter]) -> Vec<ChapterPassages> {
                         part,
                         text: passage.text,
                         digest: passage.digest,
+                        end: PassageEnd::Cut,
                     }
                 })
                 .collect();
+            if let Some(last) = passages.last_mut()
+                && manuscript.ends_at_caret(index)
+            {
+                last.end = match manuscript.hidden_rest(index, last.last_block - 1) {
+                    Some(_) => PassageEnd::CaretInBlock,
+                    None => PassageEnd::Caret,
+                };
+            }
             ChapterPassages {
                 chapter_id: chapter.chapter_id.clone(),
                 address: chapter.address,
@@ -204,9 +242,9 @@ pub fn vector_list(chapters: &[ChapterPassages], nearest: &[NearestPassage]) -> 
             .iter()
             .position(|chapter| chapter.chapter_id == row.chapter_id)
             .and_then(|chapter| {
-                (chapters[chapter].passages.iter())
-                    .position(|passage| passage.digest == row.passage_digest)
-                    .map(|passage| PassagePlace { chapter, passage })
+                (chapters[chapter].with_vector())
+                    .find(|(_, passage)| passage.digest == row.passage_digest)
+                    .map(|(passage, _)| PassagePlace { chapter, passage })
             });
         if let Some(place) = place.filter(|place| !places.contains(place)) {
             places.push(place);
@@ -324,10 +362,14 @@ pub fn admit_passage_ranking(
         .map(|place| {
             let chapter = &chapters[place.chapter];
             let passage = &chapter.passages[place.passage];
-            let note = passage.part.then_some("a part of the Block");
             let blocks: String = (passage.blocks.iter().enumerate())
                 .map(|(offset, block)| {
                     let number = passage.first_block + offset;
+                    let note = match passage.part {
+                        _ if passage.ends_in(offset) => Some(TEXT_BEFORE_THE_PLACE),
+                        true => Some("a part of the Block"),
+                        false => None,
+                    };
                     format!(
                         "\n{}\n{}",
                         block_line(number, note, &block.block_id),
@@ -356,9 +398,9 @@ pub fn admit_passage_ranking(
     result.shown_chapters = crate::ShownChapter::each_once(
         ranked[..kept].iter().flat_map(|place| {
             let passage = &chapters[place.chapter].passages[place.passage];
-            (passage.blocks.iter()).map(|block| {
-                let whole = (!passage.part).then_some(block.block_id.as_str());
-                (place.chapter, whole)
+            (passage.blocks.iter().enumerate()).map(|(offset, block)| {
+                let whole = !passage.part && !passage.ends_in(offset);
+                (place.chapter, whole.then_some(block.block_id.as_str()))
             })
         }),
         |chapter| crate::ShownChapter {
@@ -382,19 +424,24 @@ pub fn admit_passage_ranking(
         (chapter.chapter_id.as_str(), chapter.revision_id.as_str())
     };
     let unshown = &mut result.unshown_blocks;
-    for place in ranked[..kept].iter().filter(|place| located(place).part) {
+    for place in ranked[..kept].iter() {
         let passage = located(place);
+        let last = passage.blocks.len().saturating_sub(1);
+        if !passage.part && !passage.ends_in(last) {
+            continue;
+        }
         let (chapter_id, revision_id) = chapter(place.chapter);
         // The parts of a long Block follow each other, and together they are its text.
+        let block = passage.first_block + last;
         let before = (chapters[place.chapter].passages[..place.passage].iter())
-            .filter(|earlier| earlier.part && earlier.first_block == passage.first_block)
+            .filter(|earlier| earlier.part && earlier.first_block == block)
             .map(|earlier| earlier.text.chars().count());
         unshown.partial.push(PartialBlock {
             chapter_id: chapter_id.to_owned(),
             revision_id: revision_id.to_owned(),
-            block: passage.first_block,
+            block,
             first_char: before.sum(),
-            chars: passage.text.chars().count(),
+            chars: (passage.blocks.last()).map_or(0, |block| block.text.chars().count()),
         });
     }
     unshown.omit(

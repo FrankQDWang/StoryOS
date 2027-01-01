@@ -42,7 +42,7 @@ fn replace(block: &str, text: &str) -> AuthorEditPrimitive {
     }
 }
 
-/// The Run reads Fog, which is Chapter 2, in its first response, and then Chapter 1, its open Chapter.
+/// The Run reads Fog, which is Chapter 1, in its first response, and then Chapter 2, its open Chapter.
 /// The author changes Fog during the second request. Each later request has the sentence until the
 /// Run reads Fog again, and the sentence does not send the current input again.
 #[tokio::test]
@@ -50,29 +50,32 @@ fn replace(block: &str, text: &str) -> AuthorEditPrimitive {
 async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::with(&store, &admin, "a32", 0xa330, &["Rain."]).await;
+    let fixture = Fixture::with(&store, &admin, "a32", 0xa330, &["Rain."])
+        .await
+        .fog_first(&store, 0xa33f)
+        .await;
     let (a, fog) = (&fixture.chapter_a, &fixture.fog);
     let blocks = fixture.blocks(&admin, fog).await;
     let mut observed = Vec::new();
     for (row, prefix, suffix, sequence, reads) in [
-        ("no change", "a42", 0xa340, 0, "2;1;1"),
-        ("the shown text", "a43", 0xa343, 3, "2;1;1"),
-        ("a new read", "a44", 0xa346, 4, "2;1;2;1"),
+        ("no change", "a42", 0xa340, 0, "1;2;2"),
+        ("the shown text", "a43", 0xa343, 3, "1;2;2"),
+        ("a new read", "a44", 0xa346, 4, "1;2;1;2"),
         (
             "a paragraph that the read did not show",
             "a45",
             0xa349,
             5,
-            "2:1-1;1",
+            "1:1-1;2",
         ),
         (
             "the kind, the place, and the first line",
             "a46",
             0xa34c,
             6,
-            "2;1",
+            "1;2",
         ),
-        ("a deletion of the Chapter", "a47", 0xa350, 0, "2;1"),
+        ("a deletion of the Chapter", "a47", 0xa350, 0, "1;2"),
     ] {
         let message = format!("SCRIPT:read_chapter {reads}");
         let run_id = fixture.run(&store, prefix, &message).await;
@@ -127,7 +130,7 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
     let first = json!([null, true]);
     let same = json!([null, false]);
     let changed = json!([
-        "The text of Chapter 2 changed after you read it in this conversation: read the Chapter again before \
+        "The text of Chapter 1 changed after you read it in this conversation: read the Chapter again before \
          you use that text.",
         false
     ]);
@@ -160,7 +163,10 @@ async fn a_request_names_each_read_chapter_whose_shown_text_changed() {
 async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let edit = Fixture::new(&store, &admin, "0fb", 0x0fc0).await;
+    let edit = Fixture::new(&store, &admin, "0fb", 0x0fc0)
+        .await
+        .fog_first(&store, 0x0fcf)
+        .await;
     let undo = Fixture::new(&store, &admin, "0fd", 0x0fe0).await;
     // Text follows each open Chapter of this Conversation, so each request has the same Tools and continues
     // the response before it.
@@ -223,14 +229,14 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
 
     // The model reads Fog, and then the author changes Fog.
     let (a, fog) = (&edit.chapter_a, &edit.fog);
-    let run_id = edit.run(&store, "644", "SCRIPT:read_chapter 2").await;
+    let run_id = edit.run(&store, "644", "SCRIPT:read_chapter 1").await;
     complete(&store, &admin, &edit.scope, &run_id).await;
     edit.open(&store, &admin, 0x0fc6, (a, fog)).await;
     let change = vec![replace(&edit.blocks(&admin, fog).await[0], "Mud")];
     let change = (edit.edit(&store, &admin, (3, 0x0fc7), fog, change)).await;
     edit.act(&store, change).await;
     edit.open(&store, &admin, 0x0fc8, (fog, a)).await;
-    let script = "SCRIPT:read_chapter 1;2;1";
+    let script = "SCRIPT:read_chapter 2;1;2";
     let edited = later(&edit, "644", ["645", "646", "647"], a, script).await;
 
     // The second request has the accepted words in its open Chapter, and then the author takes the
@@ -262,18 +268,14 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
 
     let none = json!([null, true]);
     let same = json!([null, false]);
-    let expected = |chapter: u8| {
-        let sentence = format!(
-            "The text of Chapter {chapter} changed after you read it in this conversation: read the \
-             Chapter again before you use that text."
-        );
-        json!([
-            [[sentence, true], [sentence, false], same, same],
-            [none, same],
-            [none]
-        ])
-    };
-    assert_eq!((edited, undone), (expected(2), expected(1)));
+    let sentence = "The text of Chapter 1 changed after you read it in this conversation: read the \
+                    Chapter again before you use that text.";
+    let expected = json!([
+        [[sentence, true], [sentence, false], same, same],
+        [none, same],
+        [none]
+    ]);
+    assert_eq!([edited, undone], [expected.clone(), expected]);
 }
 
 /// A Run loses a response in its work and sends its full input again. The next response of that Run has
@@ -284,7 +286,10 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
 async fn a_run_that_started_again_ends_the_reads_of_the_earlier_runs() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "ba0", 0xbaa0).await;
+    let fixture = Fixture::new(&store, &admin, "ba0", 0xbaa0)
+        .await
+        .fog_first(&store, 0xbaaf)
+        .await;
     let (a, fog) = (&fixture.chapter_a, &fixture.fog);
     let question = "Is the rain heavy?";
     let admit = async |prefix: &str, message: &str| {
@@ -332,16 +337,16 @@ async fn a_run_that_started_again_ends_the_reads_of_the_earlier_runs() {
         )
         .await
     };
-    let first = fixture.run(&store, "be3", "SCRIPT:read_chapter 2").await;
+    let first = fixture.run(&store, "be3", "SCRIPT:read_chapter 1").await;
     complete(&store, &admin, &fixture.scope, &first).await;
     change_fog([0xbaa6, 0xbaa7, 0xbaa8], 3, "Mud").await;
-    let without_fog = restarted("be4", 0xbaa9, 1).await;
+    let without_fog = restarted("be4", 0xbaa9, 2).await;
     let after_without_fog = next("be5").await;
-    let with_fog = restarted("be6", 0xbaaa, 2).await;
+    let with_fog = restarted("be6", 0xbaaa, 1).await;
     change_fog([0xbaab, 0xbaac, 0xbaad], 4, "Ice").await;
     let after_with_fog = next("be7").await;
 
-    let sentence = "The text of Chapter 2 changed after you read it in this conversation: read the \
+    let sentence = "The text of Chapter 1 changed after you read it in this conversation: read the \
                     Chapter again before you use that text.";
     // Each request: its role, its sentence, and whether it continues a response.
     let steps = |before: Value| {

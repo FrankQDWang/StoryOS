@@ -54,6 +54,9 @@ pub(crate) fn subrun_instructions(request: &CreateRequest) -> String {
             }
         }
     }
+    if request.later_text {
+        paragraphs.push(crate::later_text_wire::LATER_TEXT_SUBRUN_INSTRUCTION.to_owned());
+    }
     if has(ContextSourceClass::MemoryIndex) {
         let mut paragraph = MEMORY_INDEX_INSTRUCTION.to_owned();
         for (operation, sentences) in [

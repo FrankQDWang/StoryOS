@@ -6,7 +6,8 @@
 //! its final answer is `SUBRUN_ANSWER_PREFIX` and the result of each `start_subrun` call, one for
 //! each line. `SCRIPT:start_subrun <count>` gets `<count>` such calls in one response, with
 //! the call identifiers `call_start_subrun_0`, `call_start_subrun_1`, and so on. The count is at
-//! most `SUBRUN_SCRIPT_CALLS_MAX`. The script can follow the compaction prefix of the Host fake
+//! most `SUBRUN_SCRIPT_CALLS_MAX`. `SCRIPT:start_subrun task` and `SCRIPT:start_subrun whole_book` get one call
+//! whose brief is the rest of the message, and the second one has `whole_book` true. The script can follow the compaction prefix of the Host fake
 //! (ADR 0093).
 
 use storyos_application::CreateRequest;
@@ -32,14 +33,18 @@ const SUBRUN_SCRIPT_CALLS_MAX: usize = SUBRUN_REQUESTS_MAX as usize + 1;
 
 /// The scripted response of `request`, or `None` when the usual script applies.
 pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
-    let count = call_count(crate::script_message(&request.author_message))?;
+    let message = crate::script_message(&request.author_message);
+    let script = script(message)?;
     match (request.tool_choice, answer(request)) {
         (ToolChoice::None, _) | (_, Some(_)) => None,
         (ToolChoice::Required, None) => {
             let call = |suffix: &str| call(request, suffix);
-            let items = match count {
-                None => vec![call("")],
-                Some(count) => (0..count).map(|index| call(&format!("_{index}"))).collect(),
+            let items = match script {
+                Script::One => vec![call("")],
+                Script::Indexed(count) => {
+                    (0..count).map(|index| call(&format!("_{index}"))).collect()
+                }
+                Script::Task { brief, whole_book } => vec![start(brief, whole_book, "")],
             };
             Some(FakeCreate { items })
         }
@@ -49,14 +54,20 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
 /// The `start_subrun` call of the script with the call identifier suffix `suffix`.
 pub(crate) fn call(request: &CreateRequest, suffix: &str) -> NativeStreamItem {
     let brief = format!("SCRIPT:read_chapter {}", current_chapter(request));
-    let arguments = serde_json::json!({ "title": SUBRUN_SCRIPT_TITLE, "brief": brief }).to_string();
-    function_call(ToolOperation::StartSubrun, suffix, &arguments)
+    start(&brief, false, suffix)
+}
+
+fn start(brief: &str, whole_book: bool, suffix: &str) -> NativeStreamItem {
+    let arguments = serde_json::json!({
+        "title": SUBRUN_SCRIPT_TITLE, "brief": brief, "whole_book": whole_book,
+    });
+    function_call(ToolOperation::StartSubrun, suffix, &arguments.to_string())
 }
 
 /// The final answer of the parent Run of the script after the result of its `start_subrun`
 /// calls, or `None`.
 pub(crate) fn answer(request: &CreateRequest) -> Option<String> {
-    call_count(crate::script_message(&request.author_message))?;
+    script(crate::script_message(&request.author_message))?;
     let answers: Vec<&str> = (request.tool_outputs.iter())
         .filter(|output| output.name == ToolOperation::StartSubrun.function_name())
         .map(|output| output.output.as_str())
@@ -64,14 +75,37 @@ pub(crate) fn answer(request: &CreateRequest) -> Option<String> {
     (!answers.is_empty()).then(|| [&[SUBRUN_ANSWER_PREFIX][..], &answers].concat().join("\n"))
 }
 
-/// The count of `start_subrun` calls of `script`: `Some(None)` for one call with no index,
-/// `Some(Some(count))` for `count` indexed calls, and `None` when the Subrun script does not apply.
-fn call_count(script: &str) -> Option<Option<usize>> {
-    match script.strip_prefix(START_SUBRUN_SCRIPT)? {
-        "" => Some(None),
-        count => {
-            let count = count.strip_prefix(' ')?.parse::<usize>().ok()?;
-            Some(Some((count <= SUBRUN_SCRIPT_CALLS_MAX).then_some(count)?))
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Script<'a> {
+    /// One call with no index.
+    One,
+    /// This count of indexed calls.
+    Indexed(usize),
+    Task {
+        brief: &'a str,
+        whole_book: bool,
+    },
+}
+
+/// The script of `message`, or `None` when the Subrun script does not apply.
+fn script(message: &str) -> Option<Script<'_>> {
+    let rest = message.strip_prefix(START_SUBRUN_SCRIPT)?;
+    if rest.is_empty() {
+        return Some(Script::One);
+    }
+    let rest = rest.strip_prefix(' ')?;
+    match rest.split_once('\n') {
+        Some(("task", brief)) => Some(Script::Task {
+            brief,
+            whole_book: false,
+        }),
+        Some(("whole_book", brief)) => Some(Script::Task {
+            brief,
+            whole_book: true,
+        }),
+        _ => {
+            let count = rest.parse::<usize>().ok()?;
+            (count <= SUBRUN_SCRIPT_CALLS_MAX).then_some(Script::Indexed(count))
         }
     }
 }

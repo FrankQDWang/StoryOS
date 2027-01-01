@@ -26,8 +26,11 @@ pub(crate) async fn execute(
             .into_iter()
             .filter_map(|location| Some((location.block_id, location.block_text?)))
             .collect();
-    let chapters = crate::agent_run_read_chapter::readable_chapters(client, claim).await?;
-    let suggestion = match proposed.admit(&chapters, &read_texts) {
+    let Some(live) = Box::pin(crate::agent_run_manuscript::read(client, claim)).await? else {
+        return crate::agent_run_manuscript::refuse(client, claim, row).await;
+    };
+    let chapters = live.chapters.clone();
+    let suggestion = match proposed.admit(&chapters, &live.readable(), &read_texts) {
         Ok(suggestion) => suggestion,
         Err(refusal) => {
             let result = refusal.result(&row.call_id);

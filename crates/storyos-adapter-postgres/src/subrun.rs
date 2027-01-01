@@ -57,8 +57,11 @@ pub(crate) async fn begin(
     claim: &ClaimedAgentRun,
     row: &ToolCallRow,
 ) -> Result<Option<SubrunWork>, CompleteAgentRunError> {
-    let Ok(ToolIntake::StartSubrun { title, brief }) =
-        storyos_core::START_SUBRUN_TOOL_SPEC.intake(&row.arguments)
+    let Ok(ToolIntake::StartSubrun {
+        title,
+        brief,
+        whole_book,
+    }) = storyos_core::START_SUBRUN_TOOL_SPEC.intake(&row.arguments)
     else {
         return Err(damaged("The start_subrun ToolCall is damaged"));
     };
@@ -131,7 +134,12 @@ pub(crate) async fn begin(
         .await?;
         return Ok(None);
     }
-    let subrun_run_id = start(client, claim, &row.tool_call_id, &title, &brief).await?;
+    let task = SubrunTask {
+        title: &title,
+        brief: &brief,
+        whole_book,
+    };
+    let subrun_run_id = start(client, claim, &row.tool_call_id, task).await?;
     Ok(Some(SubrunWork { subrun_run_id }))
 }
 
@@ -178,14 +186,24 @@ pub(crate) async fn take(
     }))
 }
 
+/// The validated arguments of a `start_subrun` call.
+pub(crate) struct SubrunTask<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) brief: &'a str,
+    pub(crate) whole_book: bool,
+}
+
 /// Writes the queued Subrun of the call `parent_tool_call_id` of the Run of `parent`, its Subrun
 /// Request, and its first RunStep, and gives the identity of the Subrun.
 pub(crate) async fn start(
     client: &Client,
     parent: &ClaimedAgentRun,
     parent_tool_call_id: &str,
-    title: &str,
-    brief: &str,
+    SubrunTask {
+        title,
+        brief,
+        whole_book,
+    }: SubrunTask<'_>,
 ) -> Result<String, CompleteAgentRunError> {
     let scope = &parent.project_scope;
     let run_id = Uuid::now_v7().to_string();
@@ -245,6 +263,7 @@ pub(crate) async fn start(
         insertion_point::writing_scope(client, scope, &working, working.chapter(current), place)
             .await
             .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let writing_scope = storyos_core::subrun_scope(writing_scope, whole_book);
     let chapters = insertion_point::listed_chapters(&working, writing_scope.as_ref());
     let memory_pin = step.memory_revision;
     let memory_index = match memory_pin {

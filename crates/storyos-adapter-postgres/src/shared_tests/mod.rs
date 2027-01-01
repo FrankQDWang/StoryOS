@@ -84,3 +84,4 @@ pub(crate) mod stream_commit_contention;
 pub(crate) mod test_leads;
 pub(crate) mod update_structure;
 pub(crate) mod wake_probe;
+pub(crate) mod writing_boundary;

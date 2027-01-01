@@ -44,10 +44,13 @@ async fn evidence_of(
 async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let fixture = Fixture::new(&store, &admin, "e73", 0xe750).await;
+    let fixture = Fixture::new(&store, &admin, "e73", 0xe750)
+        .await
+        .fog_first(&store, 0xe75f)
+        .await;
     let fog = fixture.blocks(&admin, &fixture.fog).await;
     let message = format!(
-        "SCRIPT:read_chapter 2:1-1;2,2;9\nSCRIPT:propose_block {}",
+        "SCRIPT:read_chapter 1:1-1;1,1;9\nSCRIPT:propose_block {}",
         fog[1]
     );
     let first = fixture.run(&store, "e76", &message).await;
@@ -67,11 +70,8 @@ async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() 
     let a_head = read_head(&admin, &fixture.chapter_a).await.revision_id;
     let fog_head = read_head(&admin, &fixture.fog).await.revision_id;
     assert_eq!(
-        run.scope,
-        AgentTraceScope {
-            manuscript: "project",
-            current_chapter: Some((fixture.chapter_a.clone(), a_head.clone())),
-        }
+        run.scope.current_chapter,
+        Some((fixture.chapter_a.clone(), a_head.clone()))
     );
     let opening = OpeningText {
         decision_position: 0,
@@ -165,7 +165,7 @@ async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() 
 
     // The next Run does not get the result of a read beside the `finish` call of this Run.
     let message =
-        r#"SCRIPT:refuse read_chapter {"chapter":2,"first_block":null,"last_block":null}"#;
+        r#"SCRIPT:refuse read_chapter {"chapter":1,"first_block":null,"last_block":null}"#;
     let beside = fixture.run(&store, "e78", message).await;
     complete(&store, &admin, &fixture.scope, &beside).await;
     let after = admitted(
@@ -173,7 +173,7 @@ async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() 
         &fixture.scope,
         &fixture.chapter_a,
         "e79",
-        "SCRIPT:read_chapter 2",
+        "SCRIPT:read_chapter 1",
         conversation_of("e78"),
     )
     .await;

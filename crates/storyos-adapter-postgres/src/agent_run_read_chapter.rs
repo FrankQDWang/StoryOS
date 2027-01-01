@@ -1,29 +1,11 @@
-//! The in-process execution of a `read_chapter` call (ADR 0095). It reads the live
-//! Chapters of the Project of the Run in manuscript order, with the authoritative head of each,
-//! and it settles the call with the text of the Blocks of the range of the Chapter that has the
-//! address and of their open suggestions, or refuses it with the reason. It writes no Outbound
-//! Disclosure Event.
+//! The in-process execution of a `read_chapter` call (ADR 0095). It settles the call with the text of
+//! the Blocks of the range of the Chapter that has the address and of their open suggestions, or
+//! refuses it with the reason. It writes no Outbound Disclosure Event.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
-use storyos_core::{BlockRange, ReadableChapter, ToolCallState};
+use storyos_core::{BlockRange, ToolCallState};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, resolve};
-
-/// The live Chapters of the Project of the Run in manuscript order, each with the text of each
-/// Block of its authoritative head. The Host Tools of the manuscript read them.
-pub(crate) async fn readable_chapters(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-) -> Result<Vec<ReadableChapter>, CompleteAgentRunError> {
-    let chapters = crate::manuscript_search::read_live_chapter_blocks(
-        client,
-        &claim.project_scope,
-        crate::manuscript_search::LiveChapterReadExtent::AllChapters,
-    )
-    .await
-    .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    Ok(crate::manuscript_search::readable_chapters(chapters))
-}
 
 /// Reads the Blocks `range` of the Chapter with the address `chapter` for the pending call `row`,
 /// and settles or refuses `row`.
@@ -34,8 +16,10 @@ pub(crate) async fn execute(
     chapter: i64,
     range: BlockRange,
 ) -> Result<(), CompleteAgentRunError> {
-    let chapters = readable_chapters(client, claim).await?;
-    let read = chapters.iter().find(|read| read.address == chapter);
+    let Some(live) = Box::pin(crate::agent_run_manuscript::read(client, claim)).await? else {
+        return crate::agent_run_manuscript::refuse(client, claim, row).await;
+    };
+    let read = (live.chapters.iter()).find(|read| read.address == chapter);
     let candidates = match read {
         Some(read) => {
             let texts_of = Some(&[read.chapter_id.as_str()][..]);
@@ -45,16 +29,20 @@ pub(crate) async fn execute(
         }
         None => Vec::new(),
     };
-    let (state, refusal, result) =
-        match storyos_core::admit_chapter_read(&chapters, chapter, range, candidates, &row.call_id)
-        {
-            Ok(result) => (ToolCallState::Settled, None, result),
-            Err(refusal) => (
-                ToolCallState::Refused,
-                Some(refusal.label()),
-                refusal.result(),
-            ),
-        };
+    let (state, refusal, result) = match storyos_core::admit_chapter_read(
+        &live.readable(),
+        chapter,
+        range,
+        candidates,
+        &row.call_id,
+    ) {
+        Ok(result) => (ToolCallState::Settled, None, result),
+        Err(refusal) => (
+            ToolCallState::Refused,
+            Some(refusal.label()),
+            refusal.result(),
+        ),
+    };
     resolve(
         client,
         claim,

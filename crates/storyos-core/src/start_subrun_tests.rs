@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::{
     START_SUBRUN_TOOL_SPEC, SubrunEnd, SubrunRefusal, refused_subrun_call, subrun_refusal,
-    subrun_result,
+    subrun_result, subrun_scope,
 };
 use crate::{AgentRunStatus, IntakeRefusal, SubrunScopes, ToolCallState, ToolIntake, WritingScope};
 
@@ -78,14 +78,17 @@ fn a_subrun_call_is_accepted_only_in_the_bounds_and_a_refusal_gives_the_first_ru
     );
 }
 
-/// The intake takes the two strings, and it refuses another field, a missing field, and a text
+/// The intake takes the two strings and the whole-book Boolean, which a stored call from before it does not
+/// have, and it refuses another field, a missing field, and a text
 /// that the ToolCall record cannot hold.
 #[test]
-fn the_intake_takes_the_title_and_the_brief() {
+fn the_intake_takes_the_title_the_brief_and_the_whole_book() {
     let intake = |arguments| START_SUBRUN_TOOL_SPEC.intake(&arguments);
     assert_eq!(
         (
             intake(json!({"title": "读", "brief": "读第一章"})),
+            intake(json!({"title": "读", "brief": "读", "whole_book": true}))
+                .map(|call| call.arguments()),
             intake(json!({"title": "读"})),
             intake(json!({"title": "读", "brief": "读", "chapter": 1})),
             intake(json!({"title": "读\u{0}", "brief": "读"})),
@@ -93,13 +96,40 @@ fn the_intake_takes_the_title_and_the_brief() {
         (
             Ok(ToolIntake::StartSubrun {
                 title: "读".to_owned(),
-                brief: "读第一章".to_owned()
+                brief: "读第一章".to_owned(),
+                whole_book: false,
             }),
+            Ok(json!({"title": "读", "brief": "读", "whole_book": true})),
             Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::UnstorableText),
         )
     );
+}
+
+/// Only a RunStep that cannot read later text needs the wider scope of a review.
+#[test]
+fn a_whole_book_subrun_is_a_review_only_when_its_parent_cannot_read_later_text() {
+    let insertion_point = crate::InsertionPoint {
+        chapter_id: "chapter-1".to_owned(),
+        base_authoritative_revision_id: "revision-1".to_owned(),
+        place: crate::InsertionPlace::ChapterEnd,
+    };
+    let prefix = Some(WritingScope::PermittedPrefix {
+        insertion_point: insertion_point.clone(),
+    });
+    let no_later = Some(WritingScope::NoLaterText { insertion_point });
+    let review = Some(WritingScope::WholeBookReview);
+    for (parent, whole_book, expected) in [
+        (&prefix, true, &review),
+        (&None, true, &review),
+        (&no_later, true, &no_later),
+        (&prefix, false, &prefix),
+        (&None, false, &None),
+        (&no_later, false, &no_later),
+    ] {
+        assert_eq!(&subrun_scope(parent.clone(), whole_book), expected);
+    }
 }
 
 /// Item 8 of #436: a queued or claimed Subrun gives no result, so the call continues it. A
@@ -169,7 +199,8 @@ fn the_result_is_the_final_answer_or_the_sentence_of_the_end() {
             no_result.clone(),
             Some(
                 "The Subrun has an answer, but it can tell text after the place where the author \
-                 works, so it is not here. The author can read it in the subtask."
+                 works, so it is not here. The author can read it in the subtask. Tell \
+                 the author that the answer is in the subtask, and do not start the same task again."
                     .to_owned()
             ),
             no_result,

@@ -247,11 +247,16 @@ impl<'a, M: ModelProviderAdapter + Sync> AuthorAt<'a, M> {
                         .unwrap();
                 }
                 AuthorAction::CompleteRun { scope, run_id } => {
-                    let (_, admin) = stores().await;
-                    crate::shared_tests::agent_run_propose_edit::complete(
-                        self.store, &admin, scope, run_id,
-                    )
-                    .await;
+                    // Its own task, so the two Runs do not share the stack of the test.
+                    let (scope, run_id) = (scope.clone(), run_id.clone());
+                    let other = tokio::spawn(async move {
+                        let (store, admin) = stores().await;
+                        crate::shared_tests::agent_run_propose_edit::complete(
+                            &store, &admin, &scope, &run_id,
+                        )
+                        .await;
+                    });
+                    other.await.unwrap();
                 }
                 AuthorAction::Sequence(actions) => {
                     for action in actions {

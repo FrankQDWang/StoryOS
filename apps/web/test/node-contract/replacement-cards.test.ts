@@ -46,8 +46,9 @@ describe("the counts of a replacement", () => {
   });
   it("gives the reason of the assistant, or the one of the page for a paragraph with no result", () => {
     const [place] = PLACES.chapters[0]!.blocks[0]!.places;
-    expect([undefined, { kind: "assistant" as const, text: "说的是船" }, { kind: "paragraph_changed" as const }, { kind: "paragraph_new" as const }]
-      .map((reason) => reasonOf({ ...place!, ...reason && { reason } }))).toEqual([undefined, "说的是船", "这一段后来改过", "这一段是后来写的"]);
+    expect([undefined, { kind: "assistant" as const, text: "说的是船" }, { kind: "paragraph_changed" as const }, { kind: "paragraph_new" as const },
+      { kind: "paragraph_after_caret" as const }].map((reason) => reasonOf({ ...place!, ...reason && { reason } })))
+      .toEqual([undefined, "说的是船", "这一段后来改过", "这一段是后来写的", "这一段在光标之后，助手没有读"]);
   });
 });
 

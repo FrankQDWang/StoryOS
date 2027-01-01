@@ -144,7 +144,10 @@ async fn a_change_of_a_changed_or_removed_block_does_not_open() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let sentences = ["One fell.", "Two.", "Three.", "Four.", "Five."];
-    let fixture = Fixture::with(&store, &admin, "74a", 0x74b0, &sentences).await;
+    let fixture = Fixture::with(&store, &admin, "74a", 0x74b0, &sentences)
+        .await
+        .fog_first(&store, 0x74bf)
+        .await;
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let message = format!("SCRIPT:propose_block {}", a.join(" "));
     let run_id = fixture.run(&store, "74c", &message).await;
@@ -161,7 +164,7 @@ async fn a_change_of_a_changed_or_removed_block_does_not_open() {
 
     // The author deletes the Chapter that the Run read.
     let fog = fixture.blocks(&admin, &fixture.fog).await;
-    let message = format!("SCRIPT:read_chapter 2\nSCRIPT:propose_block {}", fog[0]);
+    let message = format!("SCRIPT:read_chapter 1\nSCRIPT:propose_block {}", fog[0]);
     let deleted = fixture.run(&store, "74d", &message).await;
     let input = DeleteChapterInput {
         chapter_id: ChapterId::new(fixture.fog.as_str()),

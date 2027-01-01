@@ -153,9 +153,11 @@ impl ToolIntake {
                 json!({ "intent": intent, "questions": questions })
             }
             ToolIntake::UpdatePlan { steps } => crate::update_plan::arguments(steps),
-            ToolIntake::StartSubrun { title, brief } => {
-                json!({ "title": title, "brief": brief })
-            }
+            ToolIntake::StartSubrun {
+                title,
+                brief,
+                whole_book,
+            } => json!({ "title": title, "brief": brief, "whole_book": whole_book }),
         }
     }
 }

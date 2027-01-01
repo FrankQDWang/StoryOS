@@ -80,7 +80,6 @@ async fn ranked(
     let call_id = "call_hybrid_search_manuscript_0";
     let text = rank_passages(store, scope, &terms, question, call_id)
         .await
-        .unwrap()
         .text;
     match vector {
         true => text,

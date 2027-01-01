@@ -348,8 +348,8 @@ pub use passage_cut::{
 };
 pub use passage_ranking::{
     ChapterPassages, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT, PASSAGE_LIST_LIMIT,
-    PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, PassagePlace, PassageTerms,
-    PassageTermsRefusal, admit_passage_ranking, current_passages, exact_term_list,
+    PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, PassageEnd, PassagePlace,
+    PassageTerms, PassageTermsRefusal, admit_passage_ranking, current_passages, exact_term_list,
     fuse_passage_lists, vector_list,
 };
 pub use project_archive::{
@@ -485,7 +485,7 @@ pub use skill_use::{SkillUse, StoredSkillLoad, skill_uses};
 pub use start_subrun::{
     START_SUBRUN_DESCRIPTION, START_SUBRUN_TOOL_SPEC, SUBRUN_BRIEF_MAX_CHARS, SUBRUN_NO_RESULT,
     SUBRUN_REQUESTS_MAX, SUBRUN_TITLE_MAX_CHARS, SUBRUN_TOO_LONG, SubrunEnd, SubrunRefusal,
-    SubrunScopes, refused_subrun_call, subrun_refusal, subrun_result, subrun_works,
+    SubrunScopes, refused_subrun_call, subrun_refusal, subrun_result, subrun_scope, subrun_works,
 };
 pub use statistics_profile::{
     STATISTICS_COUNTING_PROFILE, TextStatistics, count_stored_text, count_stored_texts,
@@ -948,6 +948,10 @@ pub use limited_block::{BlockExtent, LimitedBlock};
 mod boundary_text;
 pub use boundary_text::{
     BoundaryChapter, BoundaryRequest, BoundaryText, ChapterHead, kept_passages,
+};
+mod readable_manuscript;
+pub use readable_manuscript::{
+    NO_WRITING_PLACE, ReadPlace, ReadableManuscript, no_writing_place_result,
 };
 mod writing_scope;
 pub use writing_scope::{

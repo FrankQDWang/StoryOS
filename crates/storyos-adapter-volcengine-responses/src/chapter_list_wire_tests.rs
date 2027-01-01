@@ -37,7 +37,7 @@ fit after the change, name them in the summary, and say that they stay until the
 
 Then ask one question for each name: can these words mean someone or something else? When they \
 cannot, set places to null: each match then changes. The matches of a search result are the exact \
-count of the manuscript, so you do not need to read the other parts of a result for such a name. \
+count of the text that you can read, so you do not need to read the other parts of a result for such a name. \
 When they can, you must see each match: when a result is not complete, go on with after_block_id. \
 Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
 one result for each match: change, keep, or unsure. Use unsure also when the sentence makes no \
@@ -101,7 +101,8 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
     let list = "{\"volume\":\"Book <One>\"}\n[1,1204,\"The \\\"Harbor\\\"\"]\n\
                 [2,37,\"Fog & rain\",\"current\"]";
     let catalog = "{\"description\":\"Dialogue rules.\",\"name\":\"dialogue\"}";
-    let paragraph = "The section Chapter list has each Chapter of the manuscript in its order. A \
+    let paragraph = "The section Chapter list has each Chapter of the manuscript that you can \
+         read, in its order. A \
          line with a volume gives the title of a Volume before its Chapters. A Chapter line gives \
          the number of the Chapter, its length in characters, and its title. A Chapter with no \
          number in the book, for example a prologue, has a number below 0. That number is only for \
@@ -242,6 +243,43 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
                 "finish"
             ],
         )
+    );
+}
+
+/// With text after the place of the author, the paragraph of the limit comes after the ones of the manuscript
+/// Tools, and the one of the review after it when the request declares `start_subrun`. The paragraph of the
+/// later matches comes after the ones of `propose_replacement`.
+#[tokio::test]
+async fn a_request_with_later_text_has_the_paragraphs_of_its_limit() {
+    use crate::later_text_wire::{
+        LATER_TEXT_INSTRUCTION, LATER_TEXT_REPLACEMENT_INSTRUCTION, WHOLE_BOOK_SUBRUN_INSTRUCTION,
+    };
+    let list = "[1,19,\"Rain\",\"current\"]";
+    let request = CreateRequest {
+        later_text: true,
+        ..current(vec![item(ContextSourceClass::ChapterList, list)])
+    };
+    let mut no_subrun = request.clone();
+    (no_subrun.tool_exposure.tools).retain(|tool| tool.name != "start_subrun");
+    let after_list = async |request| {
+        let body = body(request).await;
+        let instructions = body["instructions"].as_str().unwrap();
+        instructions[instructions.find(READ_CHAPTER).unwrap()..].to_owned()
+    };
+    let expected = |limit: &str| {
+        format!(
+            "{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{limit}\n\n{SETTLED_FACT}\n\n\
+             {PROPOSE_REPLACEMENT}\n\n{LATER_TEXT_REPLACEMENT_INSTRUCTION}\n\n{CONTINUE_SCENE}"
+        )
+    };
+    assert_eq!(
+        [after_list(request).await, after_list(no_subrun).await],
+        [
+            expected(&format!(
+                "{LATER_TEXT_INSTRUCTION}\n\n{WHOLE_BOOK_SUBRUN_INSTRUCTION}"
+            )),
+            expected(LATER_TEXT_INSTRUCTION),
+        ]
     );
 }
 

@@ -17,6 +17,7 @@ fn suggestion() -> ReplacementSuggestion {
         place: PairMatch { pair: 0, start },
         side,
         reason: None,
+        after_caret: false,
     };
     ReplacementSuggestion {
         summary: "都改好了。".to_owned(),

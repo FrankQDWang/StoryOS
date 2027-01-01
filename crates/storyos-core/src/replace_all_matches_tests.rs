@@ -259,6 +259,7 @@ fn two_names() -> ReplacementSuggestion {
                     place: PairMatch { pair: 1, start },
                     side,
                     reason: None,
+                    after_caret: false,
                 })
                 .collect(),
         }],

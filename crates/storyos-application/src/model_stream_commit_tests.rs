@@ -481,6 +481,7 @@ fn create() -> CreateRequest {
         tool_outputs: Vec::new(),
         unexecuted_call_ids: Vec::new(),
         changed_chapters: Vec::new(),
+        later_text: false,
     }
 }
 

@@ -247,10 +247,7 @@ pub(super) async fn read(
     let mut facts = Facts {
         kind: AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?,
         state,
-        scope: AgentTraceScope {
-            manuscript: "project",
-            current_chapter: None,
-        },
+        scope: AgentTraceScope::default(),
         continued_runs: runs.len() - 1,
         opening: Vec::new(),
         requests: Vec::new(),
@@ -401,6 +398,11 @@ impl Facts {
             if self.requests.is_empty() {
                 self.scope.current_chapter =
                     (requirement.chapter_id).zip(requirement.chapter_revision_id);
+            }
+            if (self.scope.writing.last())
+                .is_none_or(|(_, scope)| *scope != requirement.writing_scope)
+            {
+                (self.scope.writing).push((position, requirement.writing_scope));
             }
             let request = senders.remove(&position).unwrap_or(AgentTraceRequest {
                 position,

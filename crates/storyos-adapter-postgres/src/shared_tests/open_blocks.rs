@@ -6,8 +6,9 @@ use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, se
 use crate::shared_tests::chapter_list_context::{admitted, head, select};
 use crate::shared_tests::command_sequence_acceptance::ACCEPT_PROPOSAL;
 use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
-use crate::shared_tests::command_sequence_support::issued;
+use crate::shared_tests::command_sequence_support::{applied, issued};
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
+use crate::shared_tests::update_structure::{settle_update_chapter, tree};
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
@@ -62,6 +63,16 @@ impl Fixture {
         store.apply_author_edit(&write).await.unwrap();
         fixture.open(store, admin, suffix + 5, (fog, a)).await;
         fixture
+    }
+
+    /// Puts Fog before Chapter A, so a Run that works at the end of Chapter A can read it. Fog is then
+    /// Chapter 1, and Chapter A is Chapter 2.
+    pub(crate) async fn fog_first(self, store: &PostgresProjectReader, suffix: u16) -> Self {
+        let revision = tree(store, &self.scope).await.tree_revision;
+        let (scope, suffix) = (&self.scope, format!("{suffix:04x}"));
+        let moved = settle_update_chapter(store, scope, &suffix, &self.fog, "Fog", 1, revision);
+        applied(&moved.await);
+        self
     }
 
     /// The author leaves the open Chapter `from` and opens the Chapter `to`.

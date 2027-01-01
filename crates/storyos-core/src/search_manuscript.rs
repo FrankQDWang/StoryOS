@@ -8,9 +8,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::read_chapter::{block_line, bounded_result};
+use crate::readable_manuscript::TEXT_BEFORE_THE_PLACE;
 use crate::unshown_blocks::cut_chars;
 use crate::{
-    IntakeRefusal, ReadableChapter, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
+    IntakeRefusal, ReadableManuscript, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
 };
 
@@ -31,10 +32,11 @@ pub(crate) const DESCRIPTION: &str = "Finds each place where an exact word or ph
 the manuscript, for example a name. The result gives each Block that has the text. Then read the \
 Blocks near a match with read_chapter.";
 
-const NO_MATCH: &str = "No Block of the manuscript has this exact text, and this is not a failure.";
+const NO_MATCH: &str = "No Block of the manuscript text that you can read has this exact text, and \
+this is not a failure.";
 
-const NO_LATER_MATCH: &str = "No Block after this Block has this exact text, and this is not a \
-failure.";
+const NO_LATER_MATCH: &str = "No Block after this Block in the text that you can read has this exact \
+text, and this is not a failure.";
 
 /// The strict JSON Schema of the arguments.
 pub(crate) fn parameters() -> Value {
@@ -86,8 +88,7 @@ pub(crate) fn intake(arguments: &Value) -> Result<ToolIntake, IntakeRefusal> {
     })
 }
 
-/// Why the Host refused one validated `search_manuscript` call: no live Chapter has the Block to
-/// go on after, at the time of the call.
+/// Why the Host refused one validated `search_manuscript` call: the text that the call can read does not have the Block to go on after.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SearchStartNotFound;
 
@@ -100,9 +101,9 @@ impl SearchStartNotFound {
     /// The result of the refused call: the reason in one sentence.
     pub fn result(self) -> ToolResultText {
         crate::host_tool_result(
-            "The Host refused this call because no Block of the manuscript has this \
-             after_block_id now: search again with after_block_id null, so no result is available, \
-             and this is not an empty result.",
+            "The Host refused this call because no Block of the manuscript text that you can read \
+             has this after_block_id now: search again with after_block_id null, so no result is \
+             available, and this is not an empty result.",
         )
     }
 }
@@ -116,20 +117,20 @@ pub fn exact_matches<'a>(text: &'a str, query: &'a str) -> impl Iterator<Item = 
         .map(|(start, _)| start)
 }
 
-/// The result of a search of `query` in the live Chapters `chapters`, in manuscript order, for
-/// the native call `call_id`. The result has one header line and then each Block that has a
-/// match, below the line of its Chapter, from the start of the manuscript or after the Block
+/// The result of a search of `query` in `manuscript`, in manuscript order, for the native call
+/// `call_id`. The result has one header line and then each Block that has a match, below the line of its Chapter, from the start of the manuscript or after the Block
 /// `after_block_id`, while the `tool_result` item of the call, with its boundary and its escape,
-/// fits in the item limit. The header has the counts of the whole manuscript. When a later Block
+/// fits in the item limit. The header has the counts of all of `manuscript`. When a later Block
 /// has a match, the last line gives the Block that the next search goes on after. When the first
 /// Block does not fit with that line, the result has only the first Block and the line, and the
 /// bounded projection cuts it.
 pub fn admit_manuscript_search(
-    chapters: &[ReadableChapter],
+    manuscript: &ReadableManuscript,
     query: &str,
     after_block_id: Option<&str>,
     call_id: &str,
 ) -> Result<ToolResultText, SearchStartNotFound> {
+    let chapters = &manuscript.chapters;
     // Each Block with a match: the index of its Chapter, its index, and its count of matches.
     let mut hits: Vec<(usize, usize, usize)> = Vec::new();
     // The count of the first hits that the result does not have.
@@ -173,9 +174,17 @@ pub fn admit_manuscript_search(
         1 => "1 match".to_owned(),
         count => format!("{count} matches"),
     };
+    let line = |hit: (usize, usize, usize)| {
+        let (chapter, block, count) = hit;
+        let note = match manuscript.hidden_rest(chapter, block) {
+            Some(_) => format!("{}, {TEXT_BEFORE_THE_PLACE}", matches(count)),
+            None => matches(count),
+        };
+        block_line(block + 1, Some(&note), &readable(hit).block_id)
+    };
     let parts: Vec<String> = (hits.iter().enumerate())
         .map(|(index, &hit)| {
-            let (chapter, block, count) = hit;
+            let chapter = hit.0;
             let read = &chapters[chapter];
             let chapter_line = match index == 0 || hits[index - 1].0 != chapter {
                 true => format!(
@@ -189,9 +198,7 @@ pub fn admit_manuscript_search(
                 ),
                 false => String::new(),
             };
-            let readable = readable(hit);
-            let line = block_line(block + 1, Some(&matches(count)), &readable.block_id);
-            format!("{chapter_line}\n{line}\n{}", readable.text)
+            format!("{chapter_line}\n{}\n{}", line(hit), readable(hit).text)
         })
         .collect();
     // An incomplete result keeps one Block or more.
@@ -205,25 +212,29 @@ pub fn admit_manuscript_search(
     };
     let (mut result, kept) = bounded_result(&parts, header, more, call_id);
     // The projection cuts one Block that is over the limit, and a part is no read of the Block.
-    let (chapter, block, count) = hits[0];
-    let first = readable(hits[0]);
-    let line = block_line(block + 1, Some(&matches(count)), &first.block_id);
-    let cut = cut_chars(&result.text, &line, first.text.chars().count(), call_id);
+    let chars = |hit| readable(hit).text.chars().count();
+    let cut = cut_chars(&result.text, &line(hits[0]), chars(hits[0]), call_id);
+    // The Block of the caret is the last one of the manuscript here.
+    let last = hits[kept - 1];
+    let part = (cut.map(|cut| (hits[0], cut)))
+        .or_else(|| (manuscript.hidden_rest(last.0, last.1)).map(|_| (last, chars(last))));
     result.shown_chapters = crate::ShownChapter::each_once(
         (hits[..kept].iter()).map(|&hit| {
-            let whole = cut.is_none().then_some(readable(hit).block_id.as_str());
-            (hit.0, whole)
+            let whole = part.is_none_or(|(part, _)| part != hit);
+            (hit.0, whole.then_some(readable(hit).block_id.as_str()))
         }),
         |chapter| crate::ShownChapter::of(&chapters[chapter]),
     );
     let unshown = &mut result.unshown_blocks;
-    unshown.partial.extend(cut.map(|chars| crate::PartialBlock {
-        chapter_id: chapters[chapter].chapter_id.clone(),
-        revision_id: chapters[chapter].revision_id.clone(),
-        block: block + 1,
-        first_char: 0,
-        chars,
-    }));
+    unshown.partial.extend(
+        part.map(|((chapter, block, _), chars)| crate::PartialBlock {
+            chapter_id: chapters[chapter].chapter_id.clone(),
+            revision_id: chapters[chapter].revision_id.clone(),
+            block: block + 1,
+            first_char: 0,
+            chars,
+        }),
+    );
     unshown.omit(
         crate::OmissionReason::ResultLimit,
         (hits[kept..].iter()).map(|&(chapter, block, _)| (chapter, block + 1)),

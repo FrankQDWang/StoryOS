@@ -142,7 +142,8 @@ suggestion, so do not say that the text is already changed. Do not repeat the ca
     plan is for the author to see: it gives you no permission, and it does not wait for an \
     approval.\n\nYou can give one reading task to a Subrun with start_subrun. A Subrun is a \
     helper with a new context: it sees only the brief that you write, and not this \
-    conversation. It can read the manuscript and the memory, and it can change nothing. Use it \
+    conversation. It can read the manuscript text that you can read, and the memory, and it \
+    can change nothing. Use it \
     when a question needs the reading of several Chapters and you need only the answer, so that \
     the Chapter texts do not fill your context. Write a brief that is complete by itself: the \
     question, the Chapters to read, and the form of the answer. You get the final answer of the \

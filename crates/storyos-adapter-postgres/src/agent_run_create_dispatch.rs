@@ -282,6 +282,7 @@ pub(crate) async fn create_request(
         tool_outputs,
         unexecuted_call_ids,
         changed_chapters: input.changed_chapters,
+        later_text: input.later_text,
     }
     .with_sent_input())
 }
@@ -295,6 +296,7 @@ pub(crate) struct RecordInput {
     pub earlier_turns: Option<storyos_core::EarlierTurns>,
     pub selection_references: Vec<storyos_core::AdmittedSelection>,
     pub changed_chapters: Vec<i64>,
+    pub later_text: bool,
 }
 
 pub(crate) fn record_input(
@@ -341,6 +343,10 @@ pub(crate) fn record_input(
             .collect(),
         earlier_turns: storyos_core::earlier_turns_of(&assembly, held_turns),
         changed_chapters: storyos_core::changed_chapters_of(&assembly, held_turns).to_vec(),
+        later_text: matches!(
+            assembly.operation_requirement.writing_scope,
+            Some(storyos_core::WritingScope::PermittedPrefix { .. })
+        ),
         selection_references,
     }
 }

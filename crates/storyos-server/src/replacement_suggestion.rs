@@ -307,6 +307,9 @@ fn place_inspect(place: ShownPlace) -> contracts::ReplacementPlaceInspect {
             ShownReason::Assistant(text) => contracts::ReplacementPlaceReason::Assistant { text },
             ShownReason::ParagraphChanged => contracts::ReplacementPlaceReason::ParagraphChanged,
             ShownReason::ParagraphNew => contracts::ReplacementPlaceReason::ParagraphNew,
+            ShownReason::ParagraphAfterCaret => {
+                contracts::ReplacementPlaceReason::ParagraphAfterCaret
+            }
         }),
         chosen: place.chosen,
     }

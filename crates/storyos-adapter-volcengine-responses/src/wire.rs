@@ -1,6 +1,9 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
 use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
+use crate::later_text_wire::{
+    LATER_TEXT_INSTRUCTION, LATER_TEXT_REPLACEMENT_INSTRUCTION, WHOLE_BOOK_SUBRUN_INSTRUCTION,
+};
 use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
 use crate::stated_facts_wire::STATED_FACTS_INSTRUCTION;
 use crate::story_knowledge_wire::{
@@ -199,8 +202,8 @@ you send to a function.";
 
 /// The paragraph of the current mapping for a request with a `chapter_list` item (ADR 0095).
 pub(crate) const CHAPTER_LIST_INSTRUCTION: &str = "\
-The section Chapter list has each Chapter of the manuscript in its order. A line with a volume \
-gives the title of a Volume before its Chapters. A Chapter line gives the number of the \
+The section Chapter list has each Chapter of the manuscript that you can read, in its order. A line \
+with a volume gives the title of a Volume before its Chapters. A Chapter line gives the number of the \
 Chapter, its length in characters, and its title. A Chapter with no number in the book, for \
 example a prologue, has a number below 0. That number is only for the functions: in each text \
 for the author, name this Chapter by its title. The Working text is the Chapter with the mark \
@@ -249,7 +252,7 @@ fit after the change, name them in the summary, and say that they stay until the
 
 Then ask one question for each name: can these words mean someone or something else? When they \
 cannot, set places to null: each match then changes. The matches of a search result are the exact \
-count of the manuscript, so you do not need to read the other parts of a result for such a name. \
+count of the text that you can read, so you do not need to read the other parts of a result for such a name. \
 When they can, you must see each match: when a result is not complete, go on with after_block_id. \
 Read each match in its paragraph, then in the paragraphs around it, then in the Chapter, and give \
 one result for each match: change, keep, or unsure. Use unsure also when the sentence makes no \
@@ -363,7 +366,7 @@ is for the author to see: it gives you no permission, and it does not wait for a
 pub(crate) const START_SUBRUN_INSTRUCTION: &str = "\
 You can give one reading task to a Subrun with start_subrun. A Subrun is a helper with a new \
 context: it sees only the brief that you write, and not this conversation. It can read the \
-manuscript and the memory, and it can change nothing. Use it when a question needs the reading of \
+manuscript text that you can read, and the memory, and it can change nothing. Use it when a question needs the reading of \
 several Chapters and you need only the answer, so that the Chapter texts do not fill your \
 context. Write a brief that is complete by itself: the question, the Chapters to read, and the \
 form of the answer. You get the final answer of the Subrun as the result of the call. When the \
@@ -501,12 +504,25 @@ pub(crate) fn create_body(
         true => format!("{instructions}\n\n{SEARCH_MANUSCRIPT_INSTRUCTION}"),
         false => instructions,
     };
+    let instructions = match request.later_text {
+        true => format!("{instructions}\n\n{LATER_TEXT_INSTRUCTION}"),
+        false => instructions,
+    };
+    let instructions =
+        match request.later_text && declares(storyos_core::ToolOperation::StartSubrun) {
+            true => format!("{instructions}\n\n{WHOLE_BOOK_SUBRUN_INSTRUCTION}"),
+            false => instructions,
+        };
     let instructions = match read_chapter {
         true => format!("{instructions}\n\n{SETTLED_FACT_INSTRUCTION}"),
         false => instructions,
     };
     let instructions =
         match read_chapter && declares(storyos_core::ToolOperation::ProposeReplacement) {
+            true if request.later_text => format!(
+                "{instructions}\n\n{PROPOSE_REPLACEMENT_INSTRUCTION}\n\n\
+                 {LATER_TEXT_REPLACEMENT_INSTRUCTION}"
+            ),
             true => format!("{instructions}\n\n{PROPOSE_REPLACEMENT_INSTRUCTION}"),
             false => instructions,
         };

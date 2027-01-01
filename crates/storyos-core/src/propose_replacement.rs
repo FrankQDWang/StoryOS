@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use crate::read_chapter::bounded_result;
 use crate::{
     IntakeRefusal, JudgedBlock, PairMatch, PlaceResult, PlaceSide, ReadableBlock, ReadableChapter,
-    ReplacementPair, ReplacementSuggestion, SuggestedPair, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake,
-    ToolOperation, ToolResultText, ToolSpec, pair_matches,
+    ReadableManuscript, ReplacementPair, ReplacementSuggestion, SuggestedPair,
+    TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation, ToolResultText, ToolSpec, pair_matches,
 };
 
 pub const PROPOSE_REPLACEMENT_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -218,8 +218,8 @@ impl ReplacementRefusal {
             }
             Self::RepeatedWords(text) => format!("two pairs have the words {}", quoted(text)),
             Self::NoMatch(text) => format!(
-                "the manuscript has no match of the words {} that is not a part of longer words of \
-                 another pair",
+                "the manuscript text that you can read has no match of the words {} that is not a \
+                 part of longer words of another pair",
                 quoted(text)
             ),
             Self::Places(faults) => return faults.result(call_id),
@@ -247,9 +247,9 @@ impl PlaceFaults {
         let head = |_: usize| {
             format!(
                 "The Host refused this call because the results are not equal to the matches in the \
-                 manuscript, so the author sees no replacement. {} matches have no result, {} \
-                 results name no match, and {} matches have two results. Correct these places, and \
-                 call again with the result of each match:",
+                 text that you can read, so the author sees no replacement. {} matches have no \
+                 result, {} results name no match, and {} matches have two results. Correct these \
+                 places, and call again with the result of each match:",
                 self.missing.len(),
                 self.unknown.len(),
                 self.repeated.len()
@@ -280,20 +280,22 @@ impl ProposedReplacement {
         json!({ "summary": self.summary, "pairs": self.pairs })
     }
 
-    /// The record of the call against the live Chapters `chapters`. For each name with doubt, the
-    /// results must be equal to the matches that the replacement finds. A result for words inside the
-    /// longer words of another pair has no effect. `read_texts` has the text of each Block as the Run
-    /// got it last: a result for a Block that changed after it is for that earlier text.
+    /// The record of the call against the live Chapters `chapters`, of which the call can read `readable`.
+    /// For each name with doubt, the results must be equal to the matches in `readable`, and each other match
+    /// of `chapters` waits for the author. A result for words inside the longer words of another pair has no
+    /// effect. `read_texts` has the text of each Block as the Run got it last: a result for a Block that
+    /// changed after it is for that earlier text.
     pub fn admit(
         &self,
         chapters: &[ReadableChapter],
+        readable: &ReadableManuscript,
         read_texts: &HashMap<String, String>,
     ) -> Result<ReplacementSuggestion, ReplacementRefusal> {
         let pairs = self.valid_pairs()?;
         let mut found_pairs = vec![false; pairs.len()];
         let mut matches: BTreeMap<(&str, usize), Vec<PairMatch>> = BTreeMap::new();
         let mut blocks: Vec<(i64, usize, &ReadableBlock)> = Vec::new();
-        for read in chapters {
+        for read in &readable.chapters {
             for (block, readable) in read.blocks.iter().enumerate() {
                 let found = pair_matches(&readable.text, &pairs);
                 if !found.is_empty() {
@@ -354,6 +356,7 @@ impl ProposedReplacement {
                         place,
                         side,
                         reason: reason.flatten(),
+                        after_caret: false,
                     };
                     if results.insert((block_id, index, start), result).is_some() {
                         faults.repeated.push(line(Some(number)));
@@ -361,43 +364,52 @@ impl ProposedReplacement {
                 }
             }
         }
-        let mut judged = Vec::new();
         for (chapter, position, block) in &blocks {
             let block_id = block.block_id.as_str();
-            let mut of_block = Vec::new();
             for (index, proposed) in self.pairs.iter().enumerate() {
-                if proposed.places.is_none() {
-                    continue;
-                }
                 let found = matches
                     .get(&(block_id, index))
-                    .map_or(&[][..], Vec::as_slice);
-                for place in found {
-                    match results.remove(&(block_id, index, place.start)) {
-                        Some(result) => of_block.push(result),
-                        None => {
-                            let number = match_number(&block.text, &proposed.text, place.start);
-                            faults.missing.push(format!(
-                                "{} in Chapter {chapter}, block {position}, block_id {block_id}, \
-                                 match {number}",
-                                Value::from(&*proposed.text)
-                            ));
-                        }
+                    .filter(|_| proposed.places.is_some());
+                for place in found.into_iter().flatten() {
+                    if !results.contains_key(&(block_id, index, place.start)) {
+                        let number = match_number(&block.text, &proposed.text, place.start);
+                        faults.missing.push(format!(
+                            "{} in Chapter {chapter}, block {position}, block_id {block_id}, \
+                             match {number}",
+                            Value::from(&*proposed.text)
+                        ));
                     }
                 }
-            }
-            if !of_block.is_empty() {
-                let read_text = read_texts.get(block_id).unwrap_or(&block.text);
-                judged.push(JudgedBlock {
-                    block_id: block_id.to_owned(),
-                    text_digest: crate::block_text_digest(read_text),
-                    results: of_block,
-                });
             }
         }
         if !faults.is_empty() {
             return Err(ReplacementRefusal::Places(faults));
         }
+        let judged = (chapters.iter().flat_map(|chapter| &chapter.blocks))
+            .filter_map(|block| {
+                let block_id = block.block_id.as_str();
+                let mut of_block: Vec<PlaceResult> = (pair_matches(&block.text, &pairs)
+                    .into_iter())
+                .filter(|place| self.pairs[place.pair].places.is_some())
+                .map(|place| {
+                    let result = results.remove(&(block_id, place.pair, place.start));
+                    result.unwrap_or(PlaceResult {
+                        place,
+                        side: PlaceSide::Unsure,
+                        reason: None,
+                        after_caret: true,
+                    })
+                })
+                .collect();
+                of_block.sort_by_key(|result| (result.place.pair, result.place.start));
+                let read_text = read_texts.get(block_id).unwrap_or(&block.text);
+                (!of_block.is_empty()).then(|| JudgedBlock {
+                    block_id: block_id.to_owned(),
+                    text_digest: crate::block_text_digest(read_text),
+                    results: of_block,
+                })
+            })
+            .collect();
         let mut suggestion = ReplacementSuggestion {
             summary: self.summary.clone(),
             pairs: (pairs.into_iter().zip(&self.pairs))

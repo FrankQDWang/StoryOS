@@ -41,7 +41,10 @@ def evidence(record):
     scope, first, cost = record["scope"], record["first_paragraph"], record["cost"]
     lines = [f"manuscript_evidence {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
              f"model_turns={record['model_turns']} continued_runs={record['continued_runs']}",
-             "scope " + fields(scope, ("manuscript", "current_chapter_id", "current_revision_id"))]
+             "scope " + fields(scope, ("current_chapter_id", "current_revision_id"))]
+    lines += [f"readable {item['position']} manuscript={item['manuscript']} "
+              f"insertion_point={json.dumps(item['insertion_point'], separators=(',', ':')) if item['insertion_point'] else '-'}"
+              for item in scope["writing"]]
     lines += ["request " + fields(item, ("position", "attempt_id", "request", "text_items")) for item in record["requests"]]
     lines += ["opening " + fields(item, ("position", "chapter_id", "revision_id", "blocks", "chars"))
               for item in record["opening"]]

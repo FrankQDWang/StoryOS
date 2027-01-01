@@ -17,7 +17,8 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::{admitted, replace_text, select};
 use crate::shared_tests::command_sequence_support::stores;
 
-const NO_MATCH: &str = "No Block of the manuscript has this exact text, and this is not a failure.";
+const NO_MATCH: &str = "No Block of the manuscript text that you can read has this exact text, and \
+    this is not a failure.";
 
 /// The header line of a result: the query, the count of matches, whether the search is
 /// complete, the count of the Blocks with a match, and the count of the returned Blocks.

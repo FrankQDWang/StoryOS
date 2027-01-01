@@ -29,7 +29,7 @@ fn results() -> Results {
         revision_id: "revision-1".to_owned(),
         blocks: vec![block(1, "林舟在渡口。林舟不上船。"), block(2, "林舟走了。")],
     };
-    let chapters = std::slice::from_ref(&chapter);
+    let manuscript = crate::ReadableManuscript::whole(vec![chapter]);
     let passages = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
         address: 1,
@@ -42,6 +42,7 @@ fn results() -> Results {
             part: false,
             text: "林雪在渡口等船。".to_owned(),
             digest: "sha256:0".to_owned(),
+            end: crate::PassageEnd::Cut,
         }],
     };
     let terms = PassageTerms::new(&["林雪".to_owned()]).unwrap();
@@ -71,10 +72,16 @@ fn results() -> Results {
         intent: None,
     };
     Results {
-        read: crate::admit_chapter_read(chapters, 1, BlockRange::default(), Vec::new(), "call-1")
-            .unwrap()
-            .text,
-        keyword: crate::admit_manuscript_search(chapters, "林舟", None, "call-2")
+        read: crate::admit_chapter_read(
+            &manuscript,
+            1,
+            BlockRange::default(),
+            Vec::new(),
+            "call-1",
+        )
+        .unwrap()
+        .text,
+        keyword: crate::admit_manuscript_search(&manuscript, "林舟", None, "call-2")
             .unwrap()
             .text,
         hybrid: crate::hybrid_search_result(&[passages], None, &terms, "call-3").text,

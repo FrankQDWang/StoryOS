@@ -1,7 +1,9 @@
 //! The Insertion Point of a Run in the current text of its Chapter.
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{ChapterListEntry, GivenPlace, InsertionPoint, WritingPlace, WritingScope};
+use storyos_core::{
+    ChapterListEntry, GivenPlace, InsertionPoint, ManuscriptBlock, WritingPlace, WritingScope,
+};
 
 use crate::create_agent_run::agent_run_database_error;
 use crate::listed_chapters::{ListedChapter, WorkingChapters};
@@ -19,14 +21,31 @@ pub(crate) async fn follow(
     let Some(chapter) = working.chapter(&point.chapter_id) else {
         return Ok(None);
     };
-    let (head, revision) = (&chapter.blocks, &point.base_authoritative_revision_id);
-    if *revision == chapter.head_revision_id {
+    follow_to_head(
+        client,
+        scope,
+        point,
+        &chapter.head_revision_id,
+        &chapter.blocks,
+    )
+    .await
+    .map_err(agent_run_database_error)
+}
+
+/// Moves `point` to the head `head_revision_id` of its Chapter, with the Blocks `head`.
+pub(crate) async fn follow_to_head(
+    client: &Client,
+    scope: &ProjectScope,
+    point: &InsertionPoint,
+    head_revision_id: &str,
+    head: &[ManuscriptBlock],
+) -> Result<Option<InsertionPoint>, tokio_postgres::Error> {
+    let revision = &point.base_authoritative_revision_id;
+    if *revision == head_revision_id {
         return Ok(point.follow(head, revision, head));
     }
-    let base = stored_revision_blocks(client, scope, &point.chapter_id, revision)
-        .await
-        .map_err(agent_run_database_error)?;
-    Ok(base.and_then(|base| point.follow(&base, &chapter.head_revision_id, head)))
+    let base = stored_revision_blocks(client, scope, &point.chapter_id, revision).await?;
+    Ok(base.and_then(|base| point.follow(&base, head_revision_id, head)))
 }
 
 /// The Writing Scope of a RunStep at the `given` place. `None`: the Current Chapter left the

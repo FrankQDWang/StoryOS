@@ -44,6 +44,21 @@ pub(crate) fn subrun() -> CreateRequest {
     }
 }
 
+/// A Subrun that cannot read the later text knows it from one paragraph after the ones of its Tools. A
+/// review has no such paragraph, as the next test shows.
+#[tokio::test]
+async fn a_subrun_with_later_text_knows_its_limit() {
+    let request = CreateRequest {
+        later_text: true,
+        ..subrun()
+    };
+    let body = body(request).await;
+    let paragraph = crate::later_text_wire::LATER_TEXT_SUBRUN_INSTRUCTION;
+    let place =
+        format!("as the result of read_chapter is.\n\n{paragraph}\n\nThe section Memory index");
+    assert!(body["instructions"].as_str().unwrap().contains(&place));
+}
+
 /// The names of the Tools that `body` declares, in order.
 fn names(body: &serde_json::Value) -> Vec<&str> {
     (body["tools"].as_array().into_iter().flatten())
@@ -99,7 +114,8 @@ language of the manuscript.
 You have at most 12 steps for this task. The last step is only for your final answer: StoryOS \
 executes no function call of the last step.
 
-The section Chapter list has each Chapter of the manuscript in its order. A line with a volume gives \
+The section Chapter list has each Chapter of the manuscript that you can read, in its order. A line \
+with a volume gives \
 the title of a Volume before its Chapters. A Chapter line gives the number of the Chapter, its length \
 in characters, and its title. A Chapter with no number in the book, for example a prologue, has a number \
 below 0. That number is only for the functions: in each text for the author, name this Chapter by its \
