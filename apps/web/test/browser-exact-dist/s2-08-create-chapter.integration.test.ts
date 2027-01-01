@@ -20,6 +20,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 import { manuscriptBody, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 let applicationFrame: HTMLIFrameElement | undefined;
 
@@ -33,7 +34,7 @@ afterEach(async () => {
 
 function chapterTitles(root: Element | null | undefined): string[] {
   return [...(root?.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) [data-chapter-title]') ?? [])]
-    .map((node) => node.textContent?.trim() ?? "");
+    .map((node) => withoutNumber(node.textContent?.trim()) ?? "");
 }
 
 /**
@@ -48,8 +49,8 @@ async function typeIntoNew(frame: HTMLIFrameElement, title: string, text: string
     const selection = realm.getSelection();
     return {
       state: root.getAttribute("data-boot-state"),
-      heading: root.querySelector("h2")?.textContent,
-      marked: root.querySelector('nav[aria-label="稿件目录"] button[aria-current="true"]')?.textContent,
+      heading: withoutNumber(root.querySelector("h2")?.textContent),
+      marked: withoutNumber(root.querySelector('nav[aria-label="稿件目录"] button[aria-current="true"]')?.textContent),
       body: editor === null ? undefined : manuscriptBody(editor),
       editable: editor !== null && manuscriptIsEditable(editor),
       caret: editor !== null && realm.document.activeElement === editor && selection?.isCollapsed === true
@@ -79,7 +80,7 @@ async function afterNewLoad(frame: HTMLIFrameElement): Promise<{ shown: string[]
   const root = appRoot(frame);
   const projectId = root.querySelector("[data-project-id]")!.getAttribute("data-project-id")!;
   const chapters = [...root.querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
-    .map((button) => [button.textContent ?? "", button.getAttribute("data-chapter-id")!] as const);
+    .map((button) => [withoutNumber(button.textContent), button.getAttribute("data-chapter-id")!] as const);
   const reloaded = await reloadProject(frame, projectId);
   const realm = applicationWindow(frame);
   const stored: Record<string, string> = {};
@@ -88,7 +89,7 @@ async function afterNewLoad(frame: HTMLIFrameElement): Promise<{ shown: string[]
       chapterId });
     stored[title] = read.chapter.current_revision.blocks.map((block) => block.text).join("\n");
   }
-  return { shown: [reloaded.querySelector("h2")?.textContent ?? "",
+  return { shown: [withoutNumber(reloaded.querySelector("h2")?.textContent) ?? "",
     manuscriptBody(reloaded.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)], stored };
 }
 
@@ -173,8 +174,8 @@ it("the author creates Chapters from the Volume row of an empty Project and from
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="before"]')!.click();
   await expect.poll(() => documentRoot.querySelector(".inline-chapter-creation")?.tagName).toBe("LI");
   const inline = documentRoot.querySelector(".inline-chapter-creation")!;
-  expect(inline.previousElementSibling?.querySelector("[data-chapter-title]")?.textContent).toBe("Chapter A");
-  expect(inline.nextElementSibling?.querySelector("[data-chapter-title]")?.textContent).toBe("Chapter B");
+  expect(withoutNumber(inline.previousElementSibling?.querySelector("[data-chapter-title]")?.textContent)).toBe("Chapter A");
+  expect(withoutNumber(inline.nextElementSibling?.querySelector("[data-chapter-title]")?.textContent)).toBe("Chapter B");
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-inline-title.png" });
   await create(frame, "Chapter C", ["Chapter A", "Chapter C", "Chapter B"]);
   await typeIntoNew(frame, "Chapter C", "Charlie.");
@@ -242,7 +243,7 @@ it("a Chapter created during a Chapter switch takes letters at once, and opens a
   // The creation answered while the Set Current Chapter of the switch waits. The tree shows the new Chapter at once.
   await expect.poll(() => root.querySelector("form[data-create-chapter]")).toBeNull();
   await expect.poll(() => chapterTitles(root)).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
-  const shown = () => ({ heading: root.querySelector("h2")?.textContent,
+  const shown = () => ({ heading: withoutNumber(root.querySelector("h2")?.textContent),
     body: manuscriptBody(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!) });
   await expect.poll(shown).toEqual({ heading: "Chapter C", body: "" });
   // The page made the first Block of the Server itself: its identity, its kind, no text, and no setting of its first line.

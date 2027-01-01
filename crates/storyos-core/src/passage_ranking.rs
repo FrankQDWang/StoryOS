@@ -46,6 +46,8 @@ pub struct LocatedPassage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChapterPassages {
     pub chapter_id: String,
+    /// The address of the Chapter in the Host Tools (`ChapterTitle`).
+    pub address: i64,
     pub title: String,
     /// The head revision of the Chapter that the passages come from.
     pub revision_id: String,
@@ -158,6 +160,7 @@ pub fn current_passages(chapters: &[ReadableChapter]) -> Vec<ChapterPassages> {
                 .collect();
             ChapterPassages {
                 chapter_id: chapter.chapter_id.clone(),
+                address: chapter.address,
                 title: chapter.title.clone(),
                 revision_id: chapter.revision_id.clone(),
                 passages,
@@ -334,7 +337,7 @@ pub fn admit_passage_ranking(
                 })
                 .collect();
             let line = crate::project_archive::canonical_json(&json!({
-                "chapter": place.chapter + 1,
+                "chapter": chapter.address,
                 "title": chapter.title,
                 "chapter_id": chapter.chapter_id,
                 "revision_id": chapter.revision_id,

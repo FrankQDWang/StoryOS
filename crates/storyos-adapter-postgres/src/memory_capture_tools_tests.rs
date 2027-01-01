@@ -84,7 +84,7 @@ async fn the_first_request_of_a_capture_sends_its_reference_items() {
     run_capture(&store, &admin, &empty, &only_input.run_id).await;
 
     let chapters = json!({"source_class": "chapter_list",
-                          "content": "{\"volume\":\"Volume A\"}\n[1,0,\"Chapter A\"]"});
+                          "content": "{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Chapter A\"]"});
     let input = json!({"source_class": "memory_capture_input", "content": input});
     assert_eq!(
         [

@@ -1,7 +1,5 @@
 //! The Chapters and the Volumes that the author deleted and can restore.
 
-use std::collections::BTreeMap;
-
 use storyos_application::{
     ChapterId, DeletedChapter, DeletedManuscript, DeletedVolume, ProjectReadError, ProjectScope,
     VolumeId,
@@ -59,9 +57,7 @@ pub(crate) async fn read_deleted_manuscript(
         ),
         read_removed_chapters(client, scope),
     );
-    let mut lengths: BTreeMap<String, u64> = (chapters?.into_iter())
-        .map(|chapter| (chapter.entry.chapter_id, chapter.entry.length))
-        .collect();
+    let mut lengths = chapters?;
     let mut deleted = DeletedManuscript::default();
     for item in items.map_err(read_error)? {
         let id: String = item.get(/*idx*/ 0);

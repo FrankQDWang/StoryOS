@@ -195,8 +195,8 @@ pub struct OperationRequirementRecord {
     /// The Memory revision that the Run pinned. Each RunStep of the Run copies it, and its Memory
     /// Index lists the entries at this revision (ADR 0094).
     pub memory_revision: Option<u64>,
-    /// The numbers of the Chapters that the Run read and whose text changed after it (ADR 0173).
-    pub changed_chapters: Vec<usize>,
+    /// The addresses of the Chapters that the Run read and whose text changed after it (ADR 0173).
+    pub changed_chapters: Vec<i64>,
     pub instruction: InstructionBindingInput,
     pub destination_identity: String,
     pub item_token_limit: u64,

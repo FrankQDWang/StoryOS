@@ -20,6 +20,7 @@ import {
   submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -138,7 +139,7 @@ it("takes a rename and the letters before and after it back in the order of the 
   const { frame } = await openChapterEditor("StoryOS exact-dist undo order", "Undo Order Novel");
   const root = appRoot(frame);
   const editor = manuscriptEditor(root, applicationWindow(frame));
-  const shown = () => [root.querySelector("[data-chapter-title]")?.textContent?.trim(), manuscriptBody(editor)];
+  const shown = () => [withoutNumber(root.querySelector("[data-chapter-title]")?.textContent?.trim()), manuscriptBody(editor)];
   const title = shown()[0]!;
   editor.focus();
   focusManuscriptEnd(editor, applicationWindow(frame));
@@ -210,10 +211,10 @@ it("gives a deleted Chapter back at its place after two Chapters were created be
   const frame = await openApplicationFrame("StoryOS exact-dist undo place");
   await openProjectWithChapters(frame, "Undo Place Novel", ["A", "B", "C", "D"]);
   const root = appRoot(frame);
-  const shown = () => [...root.querySelectorAll("[data-chapter-title]")].map((title) => title.textContent?.trim());
+  const shown = () => [...root.querySelectorAll("[data-chapter-title]")].map((title) => withoutNumber(title.textContent?.trim()));
   const row = (title: string) => {
     const item = [...root.querySelectorAll("li[data-chapter-id]")]
-      .find((chapter) => chapter.querySelector("[data-chapter-title]")?.textContent?.trim() === title)!;
+      .find((chapter) => withoutNumber(chapter.querySelector("[data-chapter-title]")?.textContent?.trim()) === title)!;
     return `li[data-chapter-id="${item.getAttribute("data-chapter-id")}"]`;
   };
   await expect.poll(shown).toEqual(["A", "B", "C", "D"]);

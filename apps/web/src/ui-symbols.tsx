@@ -79,7 +79,7 @@ export const AppearanceSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M13.2 9.7A5.6 5.6 0 0 1 6.3 2.8a5.6 5.6 0 1 0 6.9 6.9z" {...line} />
 </svg>;
 
-/** 外观: a drop of ink. The ink has the accent of the look (appearance-rows.css). */
+/** 外观: a drop of ink. The ink has the accent of the look (ui-base.css). */
 export const DropSymbol = () => <svg {...symbol} width="17" height="17">
   <path className="look-accent" d="M3.37 9.29C4.87 9.58 6.4 10.03 8 9.4 9.53 8.8 11 8.53 12.44 8.58L12.7 10a4.7 4.7 0 0 1-9.4 0z"
     fill="currentColor" />

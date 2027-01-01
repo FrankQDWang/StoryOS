@@ -22,6 +22,7 @@ import {
   openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -48,7 +49,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   await openProjectWithChapters(frame, "Save Truth Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
-  expect(root.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(root.querySelector("h2")?.textContent)).toBe("Chapter A");
   expect(saveNode(root)?.getAttribute("data-save-state")).toBe("saved");
   expect(saveNode(root)?.textContent).toBe("");
   expect(saveNode(root)?.textContent).not.toContain("需要处理");
@@ -82,7 +83,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   await expect.poll(() => {
     const nextRoot = appRoot(frame);
     const nextEditor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return nextRoot.querySelector("h2")?.textContent === "Chapter B"
+    return withoutNumber(nextRoot.querySelector("h2")?.textContent) === "Chapter B"
       && nextEditor !== null
       && nextEditor !== undefined
       && manuscriptIsEditable(nextEditor);
@@ -104,7 +105,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   await expect.poll(() => {
     const editor = switchedRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
     return {
-      title: switchedRoot.querySelector("h2")?.textContent,
+      title: withoutNumber(switchedRoot.querySelector("h2")?.textContent),
       body: editor === null ? undefined : manuscriptBody(editor),
       editable: editor !== null && manuscriptIsEditable(editor),
     };
@@ -128,7 +129,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
     frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
   ).toBe("project-ready");
   const reopenedRoot = appRoot(frame);
-  expect(reopenedRoot.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(reopenedRoot.querySelector("h2")?.textContent)).toBe("Chapter A");
   expect(manuscriptBody(manuscriptEditor(reopenedRoot, applicationWindow(frame))))
     .toBe("Alpha prose");
   await waitSaveState(reopenedRoot);

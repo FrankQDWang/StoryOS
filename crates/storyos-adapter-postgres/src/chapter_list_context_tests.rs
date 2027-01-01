@@ -28,7 +28,7 @@ use crate::shared_tests::model_gateway::{ReplacedInputLabel, assisted_chapter, s
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 /// The list of the fixture Project: one Volume with its Chapter, the Current Chapter of the Run.
-const FIXTURE_LIST: &str = "{\"volume\":\"Volume A\"}\n[1,0,\"Chapter A\",\"current\"]";
+const FIXTURE_LIST: &str = "{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Chapter A\",\"current\"]";
 
 /// The author message of a Run with two RunSteps. The Host refuses the `look_up_notes` call of
 /// the first response, so its `finish` call does not count, and the second response ends the Run.
@@ -227,7 +227,7 @@ async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a
 
     // The next RunStep assembles the list from the manuscript at that time. Its input digest is
     // different, so its request sends the current input again with the replaced input label.
-    let with_new = format!("{FIXTURE_LIST}\n[2,0,\"Fog\"]");
+    let with_new = format!("{FIXTURE_LIST}\n[2,0,\"第2章 Fog\"]");
     assert_eq!(
         (sent(&admin, &renamed).await, sent(&admin, &extended).await),
         (
@@ -236,7 +236,7 @@ async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a
                 [
                     "decision",
                     1,
-                    ["{\"volume\":\"Volume A\"}\n[1,0,\"Harbor\",\"current\"]"],
+                    ["{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Harbor\",\"current\"]"],
                     true
                 ]
             ]),
@@ -313,7 +313,8 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
 
     // The head of the other Chapter moves, and its length stays. The list text stays, so the
     // request of RunStep 1 continues with an unchanged input and sends no list (ADR 0085).
-    let list = "{\"volume\":\"Volume A\"}\n[1,0,\"Chapter A\",\"current\"]\n[2,5,\"Fog\"]";
+    let list =
+        "{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Chapter A\",\"current\"]\n[2,5,\"第2章 Fog\"]";
     assert_ne!(head(&admin, &edited).await.0, before);
     assert_eq!(
         (recorded(&admin, &run_id).await, sent(&admin, &run_id).await),
@@ -348,7 +349,9 @@ async fn the_list_of_a_run_has_only_the_chapters_of_its_own_project() {
         ),
         (
             json!([item(FIXTURE_LIST)]),
-            json!([item("{\"volume\":\"Volume A\"}\n[1,0,\"Fog\",\"current\"]")]),
+            json!([item(
+                "{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Fog\",\"current\"]"
+            )]),
         )
     );
 }
@@ -424,7 +427,7 @@ async fn a_run_start_on_a_legacy_chapter_records_its_upgraded_block_and_length()
         (recorded(&admin, &run_id).await[0][1].clone(), &targets[0]),
         (
             json!([item(
-                "{\"volume\":\"Volume A\"}\n[1,5,\"Chapter A\",\"current\"]"
+                "{\"volume\":\"Volume A\"}\n[1,5,\"第1章 Chapter A\",\"current\"]"
             )]),
             &targets[1]
         )

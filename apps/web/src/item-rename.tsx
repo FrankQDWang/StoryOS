@@ -1,5 +1,6 @@
 import { type ClipboardEvent, type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject, useState } from "react";
 
+import { chapterNameOf, numberOnly, type ShownTitle } from "./chapter-number.ts";
 import { givesKeyToComposition } from "./composing.ts";
 import { useTitleField } from "./title-field-focus.ts";
 import type { TreeItem } from "./tree-acts.ts";
@@ -14,13 +15,14 @@ export interface FieldAbove { ref: RefObject<HTMLTextAreaElement | null>; typed:
 
 /**
  * The rename of a Chapter or a Volume at its place: in its row of the tree, or `above` the text. Enter or a blur saves the
- * title, a blank title sends nothing, and Esc gives up, but not during an IME composition. After Enter and Esc, `focusText`
- * gives the focus to the text. A failed rename opens the field again with the typed title.
+ * title, and Esc gives up, but not during an IME composition. The field of a Chapter has only its name, and a blank one
+ * takes the name away. A blank title of a Volume sends nothing. After Enter and Esc, `focusText` gives the focus to the
+ * text. A failed rename opens the field again with the typed title.
  */
 export function useItemRename({ item, target, title, acts, focusText, above, shownAbove = false }: {
   item: TreeItem;
   target: string;
-  title: string;
+  title: ShownTitle;
   acts: TreeItemActs;
   focusText: (() => void) | undefined;
   above?: FieldAbove;
@@ -30,22 +32,26 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
   const { changes, memory } = acts;
   const kept = memory.failures.get(target);
   const failure = kept?.above === true && shownAbove || above !== undefined && kept?.above !== true ? undefined : kept;
-  // The open field, with the text that it starts with when that is not the title.
+  // The open field, with the text that it starts with when that is not the name.
   const [begun, setBegun] = useState<{ typed?: string } | undefined>(above?.typed === undefined ? undefined : { typed: above.typed });
   const editing = begun !== undefined || failure?.title !== undefined;
   const focus = useTitleField(editing, focusText);
   const close = () => { memory.fail(target, undefined); setBegun(undefined); };
   const submit = (typed: string, byKey = false) => {
-    const after = typed.trim();
+    const text = typed.trim();
+    // A name can look like a number: 第三章 第一回 has the name 第一回.
+    const same = text === title.name || chapterNameOf(text) === title.name;
+    const after = item === "volume" ? text : same ? title.stored : text || numberOnly(title.number ?? 1);
     // The queue takes no act before the page has the tree, so the field keeps its letters until then.
-    if (!after || changes.refuses() || changes.tree === undefined && after !== title) return;
+    if (!after || changes.refuses() || changes.tree === undefined && after !== title.stored) return;
     if (byKey) focus.closesByKey();
     close();
-    sendItemAct(acts, { kind: "rename", item, target, before: title, after }, { title: typed, above: above !== undefined });
+    sendItemAct(acts, { kind: "rename", item, target, before: title.stored, after }, { title: typed, above: above !== undefined });
   };
   const name = `${item}-title`;
-  const field = { name, "aria-label": TITLE_LABELS[item], required: true, maxLength: 1024,
-    defaultValue: begun?.typed ?? failure?.title ?? title,
+  const field = { name, "aria-label": TITLE_LABELS[item], maxLength: 1024,
+    ...item === "volume" ? { required: true } : { placeholder: "章节名" },
+    defaultValue: begun?.typed ?? failure?.title ?? title.name,
     onBlur: ({ currentTarget }: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (leftField(currentTarget)) submit(currentTarget.value);
     },
@@ -64,14 +70,13 @@ export function useItemRename({ item, target, title, acts, focusText, above, sho
       submit(String(new FormData(event.currentTarget).get(name) ?? ""), true);
     }}>
     {above === undefined
-      ? <label><input {...field} autoFocus={failure?.focus ?? true} onFocus={failure?.title === undefined ? focus.selectsTitle : undefined} /></label>
+      ? <label>{title.number === undefined ? null : <span className="title-number">{numberOnly(title.number)}</span>}<input {...field} autoFocus={failure?.focus ?? true} onFocus={failure?.title === undefined ? focus.selectsTitle : undefined} /></label>
       : <textarea {...field} ref={above.ref} rows={1} onPaste={pastesOneLine} onInput={(event) => { above.onTyped(oneLine(event)); }} />}
   </form>;
   return { editing, form, failure, submit,
     /** Closes a field of the author, and keeps a title that a failed rename gave back. */
     leaves: () => { setBegun(undefined); },
-    /** `typed` is the text that the field starts with in the place of the title. */
-    begin: (typed?: string) => { memory.fail(target, undefined); setBegun(typed === undefined ? {} : { typed }); } };
+    begin: () => { memory.fail(target, undefined); setBegun({}); } };
 }
 
 /** A paste with a line feed goes in as one line, as in a field of one line, and it is one step of the undo of the field. */

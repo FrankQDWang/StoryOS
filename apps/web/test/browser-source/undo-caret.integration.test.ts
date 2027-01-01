@@ -7,6 +7,7 @@ import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2609: an Author Undo that opens a Chapter puts the caret at the start of its text.
 useArrivalWorkspace();
@@ -17,7 +18,7 @@ const click = async (selector: string) => {
   await expect.poll(() => element(selector)).not.toBeNull();
   await userEvent.click(element(selector)!);
 };
-const chapters = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent?.trim());
+const chapters = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent?.trim()));
 const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
 const inEditor = () => document.activeElement?.closest(EDITOR) != null;
 const inText = () => element(EDITOR)!.contains(document.activeElement);

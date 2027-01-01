@@ -497,7 +497,7 @@ export type MemoryWriteActionInspect = "create" | "change" | "delete";
 
 export type SkillUseInspect = { "provenance": "author_selected", name: string, } | { "provenance": "agent_selected", name: string, reason: string, };
 
-export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, memory_entry_id?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, sources?: Array<WebSourceInspect>, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, } | { "kind": "change_proposal", state: ToolUseStateInspect, } | { "kind": "research_result", state: ToolUseStateInspect, };
+export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number?: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, memory_entry_id?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, sources?: Array<WebSourceInspect>, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, } | { "kind": "change_proposal", state: ToolUseStateInspect, } | { "kind": "research_result", state: ToolUseStateInspect, };
 
 export type ToolUseStateInspect = "working" | "done";
 
@@ -573,7 +573,7 @@ export type GetProjectConversationRequest = { through_run_id?: string | null, };
 
 export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, ended_at?: string, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, plan?: Array<PlanStepInspect>, timeline?: Array<RunTimelineItemInspect>, unknown_calls?: Array<UnknownResearchCallInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
 
-export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, branched_from?: ConversationBranchPoint, };
+export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, newest_run: GetAgentRunResponse, branched_from?: ConversationBranchPoint, };
 
 export type SteerAgentRunInput = { conversation_id: string, author_message: AuthorMessage, selection_references?: Array<SelectionReference>, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 

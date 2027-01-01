@@ -77,9 +77,10 @@ import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { CREATE_UNCONFIRMED_SENTENCE, ManuscriptTree } from "./manuscript-tree.tsx";
-import { type AuthorAct, changesTree, leavesOf, nextAfterDelete, type ReplaceAct, type TreeItem } from "./tree-acts.ts";
+import { type AuthorAct, changesTree, hasChapter, leavesOf, nextAfterDelete, type ReplaceAct, type TreeItem } from "./tree-acts.ts";
 import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { useTreeItemMemory } from "./tree-item-acts.ts";
+import { chapterTitles, type ShownTitle, storedTitle } from "./chapter-number.ts";
 import { ChapterTitle, type ChapterTitles, type OpenTitleField, titleComposed, TitleFailure } from "./chapter-title.tsx";
 import { sendTreeCommand } from "./tree-command.ts";
 import { sessionWithState } from "./text-save.ts";
@@ -236,7 +237,9 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The tree with the change that the Server did not confirm, for the labels of new Selection References. */
   shownTree: GetManuscriptTreeResponse | undefined;
   /** The latest name that the tree had for each Chapter. */
-  chapterNames: ReadonlyMap<string, string>;
+  chapterNames: ReadonlyMap<string, ShownTitle>;
+  /** The stored title of a Chapter shows only when no tree read can give its number. */
+  numbersUnknown: boolean;
   treeChanges: TreeChanges;
   titles: ChapterTitles;
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
@@ -330,8 +333,6 @@ const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGE
 /** The sentence of a delete or a restore that did not apply. */
 const notApplied = (verb: "删除" | "恢复", item: TreeItem, { kind }: ActEnd): string => kind === "historical"
   ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : `无法${verb}${item === "chapter" ? "章节" : "卷"}。`;
-const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
-  tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string) => `无法撤销：最近的修改在《${title}》里，请先到那一章撤销。`;
 /** The sentence above the Chapter title. One of an Undo or of a jump to a change shows until the next act of the author. */
 type ShownSentence = { text: string; untilAct: boolean };
@@ -448,32 +449,32 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
   // before it. A Chapter keeps the latest name that the tree had for it, because it leaves the tree at the click of its
   // delete.
-  const [chapterNames] = useState(() => new Map<string, string>());
-  for (const chapter of shownTree?.volumes.flatMap((volume) => volume.chapters) ?? []) {
-    chapterNames.set(chapter.chapter_id, chapter.title);
-  }
+  const [chapterNames] = useState(() => new Map<string, ShownTitle>());
+  const shownTitles = useMemo(() => chapterTitles(shownTree ?? { volumes: [] }), [shownTree]);
+  for (const [chapterId, title] of shownTitles) chapterNames.set(chapterId, title);
+  const [treeReadFailed, setTreeReadFailed] = useState(false);
+  const numbersUnknown = tree === undefined && !treeReadFailed;
   const currentChapterId = openChapterOf(state);
   /** The Chapter that the author sees as the open one. */
   const seenChapterId = arriving?.chapterId ?? status.chapterId;
   const seenText = arriving?.blocks() !== undefined ? arriving : { chapterId: status.shown.chapterId, title: status.shown.title };
-  useTabTitle(workspaceTabTitle(name.title, noChapter ? undefined : chapterNames.get(seenText.chapterId) ?? seenText.title));
+  useTabTitle(workspaceTabTitle(name.title, noChapter ? undefined : chapterNames.get(seenText.chapterId)?.shown ?? (numbersUnknown ? undefined : seenText.title)));
   // A read-only tab only shows the Chapter (ADR 0166).
   const opensChapters = state.editor.kind === "editor-ready" || inOtherTab(state);
   const chapterPointer = (chapterId: string, inside: boolean) => {
     // The Server does not have a new Chapter, or one that ⌘Z shows again, before its answer.
-    if (opensChapters && chapterName(tree, chapterId) !== undefined) copies.pointer(chapterId, inside);
+    if (opensChapters && hasChapter(tree, chapterId)) copies.pointer(chapterId, inside);
   };
   /** A match or a change in the open Chapter needs no read. */
   const rowPointer = (chapterId: string, inside: boolean) => { chapterPointer(chapterId, inside && chapterId !== seenChapterId); };
-  const chapterTitles = new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
-    [chapter.chapter_id, chapter.title])));
+  const titleTexts = new Map([...shownTitles].map(([chapterId, { shown }]) => [chapterId, shown]));
   const saved = { tree: tree?.tree_revision,
     ...status.revision === undefined ? {} : { [status.revision.chapterId]: status.revision.id }, acts: String(actEnds) };
   // The open Chapter can also be one that the author deleted a moment before.
   const textUnknown = arriving !== undefined || titleShown({ confirmed: tree, entries }, seenChapterId) === undefined;
-  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, columns,
+  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles: titleTexts, columns,
     onDrawer: () => { replacements.host.closes(); },
-    isDeleted: (chapterId) => chapterNames.has(chapterId) && chapterName(shownTree, chapterId) === undefined,
+    isDeleted: (chapterId) => chapterNames.has(chapterId) && !hasChapter(shownTree, chapterId),
     currentChapterId: seenChapterId, saved, onSelectMatch: (place) => { editor.current?.showPlace(place); }, onChapterPointer: rowPointer,
     replace: state.editor.kind !== "editor-ready" || !editsProject(projectId) ? undefined : {
       queue: props.authorQueue, acts: histories.acts,
@@ -487,7 +488,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     timers: props.searchTimers });
   const notChosen = (end: ActEnd) => { if (end.kind !== "applied") editor.current?.showRecovery("无法保存这次选择。"); };
   const replacements = useReplacements({ projectId, baseUrl, fetchImpl, queue: props.authorQueue, acts: histories.acts,
-    saved: JSON.stringify(saved), chapterTitles, currentChapterId: seenChapterId,
+    saved: JSON.stringify(saved), chapterTitles: titleTexts, currentChapterId: seenChapterId,
     waits: state.editor.kind !== "editor-ready" || textUnknown,
     onShowPlace: (place) => { editor.current?.showPlace(place); }, onOpen: search.closeDrawer,
     press: {
@@ -519,7 +520,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       // An open whose first read is older than the shown tree gets the shown tree, which is not the tree of its read.
       setTreeOpen((now) => now !== undefined && now.index > index ? now
         : taken || (first && now?.index !== index) ? { open, first: first && taken, index } : now);
-    }).catch(() => { changes.readFailed(sequence); });
+    }).catch(() => {
+      setTreeReadFailed(true);
+      changes.readFailed(sequence);
+    });
   };
   const readTree = () => showTree(startTreeRead({ baseUrl, projectId,
     fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }));
@@ -561,7 +565,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { sources } = props.settingsControl;
   useEffect(() => {
     const open = (chapterId: string): OpenResult => {
-      if (chapterName(shownTree, chapterId) === undefined) return { opened: false, sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE };
+      if (!hasChapter(shownTree, chapterId)) return { opened: false, sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE };
       if (editor.current?.takesSelection() !== true) return { opened: false, sentence: CHAPTER_BUSY_SENTENCE };
       if (seenChapterId !== chapterId) {
         const selection = { ...CHAPTER_START };
@@ -651,7 +655,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       )}
       more={<ManuscriptMore controls={shownControls} />}
       editor={<>
-        <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
+        <ProjectEditorView key={editorKey} {...props} tree={tree} noChapter={noChapter} shownTree={shownTree} chapterNames={chapterNames} numbersUnknown={numbersUnknown} treeChanges={changes}
           titles={{ acts: { changes, memory, onUpdated: readTree }, focusText, openField: props.openField }}
           treeOpen={treeOpen}
           historyControls={historyControls}
@@ -691,7 +695,7 @@ const actsEnd = (queue: AuthorQueue) => new Promise<void>((resolve) => {
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, shows, proposalFocus, setProposalFocus, focusSettled,
-  proposalLocatorStore, tree, noChapter, shownTree, chapterNames, treeChanges, titles, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
+  proposalLocatorStore, tree, noChapter, shownTree, chapterNames, numbersUnknown, treeChanges, titles, authorQueue, treeOpen, handle, partChapterRef, historyControls, shownWork, histories, actBegins,
   onStatus, onUndoTree, arrivals, openPauses, opensWithLetters,
   copies, textChanges,
   paragraphFirstLine, onProjectActivity,
@@ -1147,7 +1151,7 @@ function ProjectEditorView({
     // Its open waits for the delete, so its reads go before that.
     if (press === undefined && !ofUndo && deleteWaits()) copies.read(chapterId);
     arrivals.show(press !== undefined ? { ...press, left }
-      : { chapterId, ofUndo, left, title: chapterNames.get(chapterId) ?? copies.get(chapterId)?.title ?? "", copies,
+      : { chapterId, ofUndo, left, title: chapterNames.get(chapterId)?.stored ?? copies.get(chapterId)?.title ?? "", copies,
         blocks: chapterId === currentChapterId ? writing && editorParagraphs(writing.snapshot().projection.blocks) : undefined });
   };
   /**
@@ -1655,7 +1659,7 @@ function ProjectEditorView({
     flushSync(() => { editorState.texts.installs(session); });
   };
   const notReplaced: ProjectEditorHandle["notReplaced"] = async (end) => {
-    const [large, unsaved] = "treeRead" in end ? [chapterNames.get(end.tooLarge ?? ""), chapterNames.get(end.unsavedIn ?? "")] : [];
+    const [large, unsaved] = "treeRead" in end ? [chapterNames.get(end.tooLarge ?? "")?.shown, chapterNames.get(end.unsavedIn ?? "")?.shown] : [];
     showUntilAct(end.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
       : large !== undefined ? `无法替换：《${large}》会超过长度上限。`
       : unsaved !== undefined ? `无法替换：《${unsaved}》还有没保存的文字，先打开那一章。` : "无法替换。");
@@ -1784,7 +1788,8 @@ function ProjectEditorView({
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
   const shownText = arriving?.blocks() === undefined ? undefined : arriving;
   const shownChapterId = shownText?.chapterId ?? selectedChapterId;
-  const shownTitle = chapterNames.get(shownChapterId) ?? shownText?.title ?? selectedChapter.chapter.title;
+  const title = chapterNames.get(shownChapterId);
+  const shownTitle = title?.stored ?? shownText?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
     onStatus({ chapterId: partChapterId, canSubmit, waitsForSave, textSavesSlowly: saveWait.slowText,
       shown: { chapterId: shownChapterId, title: shownTitle },
@@ -1809,7 +1814,8 @@ function ProjectEditorView({
         <TitleFailure chapterId={shownChapterId} acts={titles.acts} />
         {readOnlyTab || readOnlyPart ? <ReadOnlyLine projectId={projectId} /> : null}
       </div>
-      <ChapterTitle key={shownChapterId} {...titles} chapterId={shownChapterId} title={shownTitle} />
+      <ChapterTitle key={shownChapterId} {...titles} chapterId={shownChapterId}
+        title={title ?? storedTitle(shownTitle)} unknown={title === undefined && numbersUnknown} />
       <ParagraphFirstLine.Provider value={paragraphFirstLine}>
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
@@ -1856,7 +1862,7 @@ function ProjectEditorView({
           suggestions={copies.suggestions(selectedChapter.chapter.chapter_id)}
           onSuggestionsRead={(read) => { copies.keepSuggestions(selectedChapter.chapter.chapter_id, read); }}
           onSuggestionsDrop={copies.dropSuggestions}
-          onNotSent={(chapterId) => { if (chapterName(shownTree, chapterId) !== undefined) decisionNotSent(); }}
+          onNotSent={(chapterId) => { if (hasChapter(shownTree, chapterId)) decisionNotSent(); }}
           onSuggestionsChange={() => {
             copies.proposalsChanged();
           }}
@@ -2144,8 +2150,8 @@ function EmptyProjectReadyView({
   const memory = useTreeItemMemory(changes.shown);
   const titles: ChapterTitles = { acts: { changes, memory, onUpdated: () => {} }, openField,
     focusText: () => { arriving?.controls.current?.focus?.(); } };
-  const newTitle = arriving && (chapterName(changes.shown, arriving.chapterId) ?? arriving.title);
-  useTabTitle(workspaceTabTitle(name.title, newTitle));
+  const newTitle = arriving && (chapterTitles(changes.shown).get(arriving.chapterId) ?? storedTitle(arriving.title));
+  useTabTitle(workspaceTabTitle(name.title, newTitle?.shown));
   const saveState = saveStateWith(arriving, textsView?.saveState ?? "saved");
   const saveWait = useSaveWait({ saving: saveState === "saving", textWaits: textsView?.textWaits === true,
     onlyOnPage: textsView?.onlyOnPage === true, revision: "", settlements: textsView?.ends ?? 0 });
@@ -2204,8 +2210,8 @@ function EmptyProjectReadyView({
           {arriving === undefined ? null : <TitleFailure chapterId={arriving.chapterId} acts={titles.acts} />}
           {readOnly ? <ReadOnlyLine projectId={project.project.project_id} /> : null}
         </div> : null}
-        {arriving === undefined ? <NoChapterLine /> : <>
-          <ChapterTitle key={arriving.chapterId} {...titles} chapterId={arriving.chapterId} title={newTitle ?? ""} />
+        {arriving === undefined || newTitle === undefined ? <NoChapterLine /> : <>
+          <ChapterTitle key={arriving.chapterId} {...titles} chapterId={arriving.chapterId} title={newTitle} />
           <ParagraphFirstLine.Provider value={paragraphFirstLine}>
             <ArrivingEditor key={arriving.chapterId} arriving={arrivingView(arriving)} presses={presses}
               onFailure={() => { undo.tell(AUTHOR_UNDO_UNCHANGED_MESSAGE); }}

@@ -1,42 +1,38 @@
-const DIGITS = "零一二三四五六七八九";
-const UNITS = ["", "十", "百", "千", "万"];
+/** The live Chapters of a book, in its order. */
+export type ChapterOrder = { volumes: readonly { chapters: readonly { chapter_id: string; title: string }[] }[] };
 
-/** `value`, of five digits at most, in its usual Chinese form. */
-function inChinese(value: number): string {
-  const digits = [...String(value)].map(Number);
-  return digits.map((digit, index) => digit === 0 ? "零" : `${DIGITS[digit]}${UNITS[digits.length - 1 - index]}`)
-    .join("").replace(/零+/g, "零").replace(/(?!^)零$/, "").replace(/^一十/, "十");
+/** What a reader shows for a Chapter. The stored title stays as the author typed it. */
+export interface ShownTitle {
+  /** Its title as the Server has it. */
+  readonly stored: string;
+  /** Its place among the numbered Chapters. A 楔子 or a 番外 has none. */
+  readonly number: number | undefined;
+  /** The title with no number, or nothing. */
+  readonly name: string;
+  readonly shown: string;
 }
 
-/** The value of `text`, or undefined when it is not the usual form of a number, for example 一二三. */
-function fromChinese(text: string): number | undefined {
-  let [value, digit] = [0, 0];
-  for (const letter of text) {
-    const unit = UNITS.indexOf(letter);
-    if (unit < 0) digit = DIGITS.indexOf(letter);
-    else {
-      value += (digit || 1) * 10 ** unit;
-      digit = 0;
-    }
-  }
-  value += digit;
-  return inChinese(value) === text ? value : undefined;
-}
+// The same rule as `crates/storyos-core/src/chapter_title.rs`. `fixtures/chapter-titles/books.json` tests both.
+// 第一回合 and 第一节课 are names.
+const TYPED_NUMBER = /^第(?:\d+|[零〇一二两三四五六七八九十百千万]+)(?:章|[回节](?=$|[\p{White_Space}：:、.·\-—]))[\p{White_Space}：:、.·\-—]*/u;
+// The white space of Rust: `\s` and `trim` also take U+FEFF.
+const SPACES_AROUND = /^\p{White_Space}+|\p{White_Space}+$/gu;
+const NO_NUMBER = /^(?:番外|(?:楔子|序章|序言|序幕|序|引子|前言|后记|尾声)(?![\p{Alphabetic}\p{N}]))/u;
 
-/** The number that starts the title of a Chapter, as 第3章 or 第十二回. */
-function numberOf(title = "") {
-  const [whole, arabic, chinese, unit] = /^第(?:(\d+)|([零一二三四五六七八九十百千万]+))([章回节])/.exec(title) ?? [];
-  const value = arabic === undefined ? fromChinese(chinese ?? "") : Number(arabic);
-  return value === undefined ? undefined
-    : { value, alone: whole === title, write: (next: number) => `第${arabic === undefined ? inChinese(next) : String(next).padStart(arabic.length, "0")}${unit}` };
-}
+export const chapterNameOf = (title: string): string => title.replace(SPACES_AROUND, "").replace(TYPED_NUMBER, "");
+/** The title that is stored for a Chapter with no name. No reader shows its number. */
+export const numberOnly = (number: number): string => `第${number}章`;
 
-/** True for a title with a number and no name, as 第1章. */
-export const isOnlyNumber = (title: string): boolean => numberOf(title)?.alone === true;
+/** The title of a Volume, or of a Chapter that the page does not find in its tree. */
+export const storedTitle = (stored: string): ShownTitle => ({ stored, number: undefined, name: stored, shown: stored });
 
-/** The start of the title of a new Chapter between the titles `before` and `after`: the next number and one space, or nothing. */
-export function nextNumber(before: string | undefined, after: string | undefined): string {
-  const last = numberOf(before);
-  if (last === undefined || numberOf(after)?.value === last.value + 1) return "";
-  return `${last.write(last.value + 1)} `;
+/** The titles of the live Chapters, by their ids. */
+export function chapterTitles({ volumes }: ChapterOrder): ReadonlyMap<string, ShownTitle> {
+  let numbered = 0;
+  return new Map(volumes.flatMap(({ chapters }) => chapters.map(({ chapter_id: id, title: stored }) => {
+    const name = chapterNameOf(stored);
+    const number = NO_NUMBER.test(name) ? undefined : numbered += 1;
+    return [id, { stored, number, name,
+      shown: number === undefined ? name : name === "" ? numberOnly(number) : `${numberOnly(number)} ${name}` }] as const;
+  })));
 }

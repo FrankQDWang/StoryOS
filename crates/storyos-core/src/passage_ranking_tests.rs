@@ -14,9 +14,10 @@ fn place(chapter: usize, passage: usize) -> PassagePlace {
 }
 
 /// A Chapter whose passages have the texts `texts`, one Block for each passage.
-fn chapter(title: &str, texts: &[&str]) -> ChapterPassages {
+fn chapter(address: i64, title: &str, texts: &[&str]) -> ChapterPassages {
     ChapterPassages {
         chapter_id: format!("chapter-{title}"),
+        address,
         title: title.to_owned(),
         revision_id: format!("revision-{title}"),
         passages: (texts.iter().enumerate())
@@ -84,6 +85,7 @@ fn each_passage_has_its_blocks_and_the_numbers_of_its_first_and_last_block() {
     let long = "长".repeat(PASSAGE_CHARACTER_LIMIT + 1);
     let chapters = [ReadableChapter {
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
         blocks: vec![
@@ -149,8 +151,12 @@ fn each_passage_has_its_blocks_and_the_numbers_of_its_first_and_last_block() {
 #[test]
 fn the_exact_term_list_orders_by_terms_then_matches_then_manuscript_order() {
     let chapters = [
-        chapter("一", &["林雪走过渡口。", "风很大。", "林雪，林雪，林雪。"]),
-        chapter("二", &["林雪在渡口等船。", "渡口没有人。", "林雪。"]),
+        chapter(
+            1,
+            "一",
+            &["林雪走过渡口。", "风很大。", "林雪，林雪，林雪。"],
+        ),
+        chapter(2, "二", &["林雪在渡口等船。", "渡口没有人。", "林雪。"]),
     ];
 
     let list = exact_term_list(&chapters, &terms(&["林雪", "渡口"]));
@@ -174,7 +180,7 @@ fn the_exact_term_list_orders_by_terms_then_matches_then_manuscript_order() {
 #[test]
 fn each_list_has_at_most_the_list_limit() {
     let texts = vec!["灯塔"; PASSAGE_LIST_LIMIT + 1];
-    let chapters = [chapter("一", &texts)];
+    let chapters = [chapter(1, "一", &texts)];
     let nearest: Vec<NearestPassage> = (0..=PASSAGE_LIST_LIMIT)
         .map(|index| NearestPassage {
             chapter_id: "chapter-一".to_owned(),
@@ -195,7 +201,7 @@ fn each_list_has_at_most_the_list_limit() {
 /// row of one passage are not in the vector list. The other rows keep their distance order.
 #[test]
 fn the_vector_list_keeps_only_the_rows_of_current_passages() {
-    let chapters = [chapter("一", &["甲", "乙"]), chapter("二", &["丙"])];
+    let chapters = [chapter(1, "一", &["甲", "乙"]), chapter(2, "二", &["丙"])];
     let row = |chapter: &str, digest: &str| NearestPassage {
         chapter_id: format!("chapter-{chapter}"),
         passage_digest: format!("sha256:{digest}"),
@@ -258,8 +264,8 @@ fn two_exactly_equal_scores_go_in_manuscript_order() {
 #[test]
 fn the_result_has_one_header_and_the_chapter_line_and_blocks_of_each_passage() {
     let mut chapters = [
-        chapter("一", &["潮水退去。\n灯塔亮了。"]),
-        chapter("二", &["林雪。", "长长"]),
+        chapter(1, "一", &["潮水退去。\n灯塔亮了。"]),
+        chapter(2, "二", &["林雪。", "长长"]),
     ];
     chapters[0].passages[0].last_block = 2;
     chapters[0].passages[0].blocks = vec![block("b1", "潮水退去。"), block("b2", "灯塔亮了。")];
@@ -304,7 +310,7 @@ fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let result = |first: &str, second: &str| {
         admit_passage_ranking(
-            &[chapter("一", &[first, second])],
+            &[chapter(1, "一", &[first, second])],
             &[place(0, 0), place(0, 1)],
             &terms(&[]),
             None,
@@ -347,9 +353,9 @@ fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
 fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
     let fills = "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap());
     let chapters = [
-        chapter("一", &["潮水退去。", "风很大。"]),
-        chapter("二", &["林雪。"]),
-        chapter("三", &[&fills]),
+        chapter(1, "一", &["潮水退去。", "风很大。"]),
+        chapter(2, "二", &["林雪。"]),
+        chapter(3, "三", &[&fills]),
     ];
     let shown = |title: &str, blocks: &[&str]| ShownChapter {
         chapter_id: format!("chapter-{title}"),
@@ -377,6 +383,7 @@ fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
     let long = "潮".repeat(crate::PASSAGE_CHARACTER_LIMIT + 1);
     let cut = current_passages(&[ReadableChapter {
         chapter_id: "chapter-一".to_owned(),
+        address: 1,
         title: "一".to_owned(),
         revision_id: "revision-一".to_owned(),
         blocks: vec![block("b1", &long), block("b2", "风很大。")],

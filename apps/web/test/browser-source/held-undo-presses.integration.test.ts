@@ -13,6 +13,7 @@ import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, PART, READY, body, buttons, count, end, fromRun, heldUndo, opens, redo, rename, serverText, start, undo }
   from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // ADR 0164: a press of ⌘Z for an act with no answer goes after it, and 正在撤销… shows.
 useDecisionPage();
@@ -22,7 +23,7 @@ const VOLUMES = `POST ${P}/volumes`;
 const UNDOING = "正在撤销…";
 const UNCHANGED = "这次没有撤销，请稍后再试。";
 const titles = () => [...document.querySelectorAll(".tree-panel [data-volume-title], .tree-panel [data-chapter-title]")]
-  .map((item) => item.textContent);
+  .map((item) => withoutNumber(item.textContent));
 const TREE = ["Volume A", "Chapter A", "Chapter B", "Chapter C"];
 const RENAMED = ["Volume A", "Chapter A", "Chapter B!", "Chapter C"];
 const treeRests = () => expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
@@ -420,7 +421,7 @@ it.each([
   expect(document.activeElement).toBe(field);
 });
 
-const LEFT = "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。";
+const LEFT = "无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。";
 /** Chapter B has a step, and Chapter A shows. */
 const stepInB = async (prepare?: (server: Workspace["server"]) => void) => {
   const workspace = await start(ONE, prepare);

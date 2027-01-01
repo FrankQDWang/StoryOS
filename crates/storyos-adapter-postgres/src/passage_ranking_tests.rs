@@ -131,7 +131,7 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
     let nothing = rank(&store, &chapter.scope, &[], None).await;
 
     let line = format!(
-        "{{\"chapter\":1,\"chapter_id\":\"{}\",\"revision_id\":\"{}\",\"title\":\"{}\"}}",
+        "{{\"chapter\":1,\"chapter_id\":\"{}\",\"revision_id\":\"{}\",\"title\":\"第1章 {}\"}}",
         chapter.chapter_id,
         chapter.head,
         title(&admin, &chapter.chapter_id).await

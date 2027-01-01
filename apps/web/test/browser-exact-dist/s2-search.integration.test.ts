@@ -12,6 +12,7 @@ import {
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
 import { searchManuscriptFor, showMatches, typeSearch } from "../support/manuscript-search.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TOKEN_A = "AlphaSearch";
@@ -56,7 +57,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   await expect.poll(() => {
     const nextRoot = appRoot(frame);
     const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return nextRoot.querySelector("h2")?.textContent === "Chapter B"
+    return withoutNumber(nextRoot.querySelector("h2")?.textContent) === "Chapter B"
       && editor !== null
       && manuscriptIsEditable(editor);
   }, { timeout: 15_000 }).toBe(true);
@@ -71,7 +72,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   expect(currentHit.getAttribute("data-search-watermark")).toMatch(/^[1-9][0-9]*$/);
   const [currentMatch] = await showMatches(appRoot(frame));
   expect({ line: appRoot(frame).querySelector("[data-search-status]")?.textContent,
-    group: appRoot(frame).querySelector("[data-search-heading]")?.textContent }).toEqual({ line: "1 章，1 处", group: "Chapter B1 处" });
+    group: appRoot(frame).querySelector("[data-search-heading]")?.textContent }).toEqual({ line: "1 章，1 处", group: "第2章 Chapter B1 处" });
   expect(currentMatch?.getAttribute("data-chapter-id")).toBe(chapterBId);
   expect(currentMatch?.getAttribute("data-block-id")).toMatch(UUID);
   expect(currentMatch?.getAttribute("data-range-start")).toBe("0");
@@ -108,9 +109,9 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   // The row shows the text of the match, and a click selects the match in Chapter A, which the editor does not show.
   expect({ title: appRoot(frame).querySelector("[data-search-heading]")?.textContent,
     line: result?.querySelector("[data-search-text]")?.textContent, marked: result?.querySelector("mark")?.textContent })
-    .toEqual({ title: "Chapter A1 处", line: TEXT_A, marked: TOKEN_A });
+    .toEqual({ title: "第1章 Chapter A1 处", line: TEXT_A, marked: TOKEN_A });
   result?.click();
-  await expect.poll(() => ({ title: appRoot(frame).querySelector("h2")?.textContent,
+  await expect.poll(() => ({ title: withoutNumber(appRoot(frame).querySelector("h2")?.textContent),
     selected: frame.contentWindow?.getSelection()?.toString() }), { timeout: 15_000 })
     .toEqual({ title: "Chapter A", selected: TOKEN_A });
 
@@ -134,7 +135,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   await expect.poll(() => {
     const next = appRoot(frame);
     return next.querySelector("nav[aria-busy]") === null && next.querySelector(`[data-chapter-id="${chapterBId}"]`) === null
-      && next.querySelector("h2")?.textContent === "Chapter A";
+      && withoutNumber(next.querySelector("h2")?.textContent) === "Chapter A";
   }, { timeout: 15_000 }).toBe(true);
 
   const afterDelete = await search(frame, TOKEN_B);

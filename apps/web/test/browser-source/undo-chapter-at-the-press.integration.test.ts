@@ -7,6 +7,7 @@ import { CHAPTER_C, openProposals, openWorkspace, P, UNDO, useArrivalWorkspace }
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { eachFrame, frameOfUndo, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // ADR 0168: ⌘Z of a new Chapter, or of the delete of the open one, shows the Chapter that its result opens at the press.
 useArrivalWorkspace();
@@ -19,7 +20,7 @@ const click = async (selector: string) => {
   await expect.poll(() => document.querySelector(selector)).not.toBeNull();
   await userEvent.click(document.querySelector(selector)!);
 };
-const rows = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
+const rows = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent));
 const undoing = () => document.body.textContent.includes("正在撤销");
 const seen = (page: Page) => ({ title: page.shown().title, body: page.shown().body, editable: page.shown().editable, rows: rows(), undoing: undoing(),
   inText: document.activeElement === page.editor() });

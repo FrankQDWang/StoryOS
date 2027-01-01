@@ -16,6 +16,7 @@ import {
   openApplicationFrame,
   openProjectWithChapters,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -25,7 +26,7 @@ afterEach(async () => {
 
 function chapterTitles(root: Element | null | undefined): string[] {
   return [...(root?.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) [data-chapter-title]') ?? [])]
-    .map((node) => node.textContent?.trim() ?? "");
+    .map((node) => withoutNumber(node.textContent?.trim()) ?? "");
 }
 
 async function waitSaveState(frame: HTMLIFrameElement): Promise<void> {
@@ -58,9 +59,9 @@ async function typeThroughSaving(frame: HTMLIFrameElement, text: string): Promis
 }
 
 function currentChapterRow(frame: HTMLIFrameElement): Element | undefined {
-  const heading = frame.contentDocument?.querySelector("h2")?.textContent;
+  const heading = withoutNumber(frame.contentDocument?.querySelector("h2")?.textContent);
   return [...(frame.contentDocument?.querySelectorAll("li[data-chapter-id]") ?? [])]
-    .find((item) => item.querySelector("[data-chapter-title]")?.textContent?.trim() === heading);
+    .find((item) => withoutNumber(item.querySelector("[data-chapter-title]")?.textContent?.trim()) === heading);
 }
 
 async function confirmCurrentDelete(frame: HTMLIFrameElement): Promise<void> {
@@ -98,7 +99,7 @@ it("the author confirms Chapter removal, keeps the next current Chapter, then op
     const save = root?.querySelector("[data-save-state]");
     return root?.getAttribute("data-boot-state") === "project-ready"
       && chapterTitles(root).join("\n") === "Chapter B\nChapter C"
-      && root?.querySelector("h2")?.textContent === "Chapter B"
+      && withoutNumber(root?.querySelector("h2")?.textContent) === "Chapter B"
       && manuscriptIsEditable(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) ?? root)
       && save?.getAttribute("data-save-state") !== "saving"
       && save?.getAttribute("data-unsettled-intent-count") === "0";
@@ -114,7 +115,7 @@ it("the author confirms Chapter removal, keeps the next current Chapter, then op
     const save = root?.querySelector("[data-save-state]");
     return root?.getAttribute("data-boot-state") === "project-ready"
       && chapterTitles(root).join("\n") === "Chapter C"
-      && root?.querySelector("h2")?.textContent === "Chapter C"
+      && withoutNumber(root?.querySelector("h2")?.textContent) === "Chapter C"
       && manuscriptIsEditable(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) ?? root)
       && save?.getAttribute("data-save-state") !== "saving"
       && save?.getAttribute("data-unsettled-intent-count") === "0";
@@ -148,7 +149,7 @@ it("the author confirms Chapter removal, keeps the next current Chapter, then op
   const shown = () => {
     const root = page().querySelector("#app");
     const own = root?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return { titles: chapterTitles(root), open: root?.querySelector("h2")?.textContent, text: own ? manuscriptBody(own) : undefined,
+    return { titles: chapterTitles(root), open: withoutNumber(root?.querySelector("h2")?.textContent), text: own ? manuscriptBody(own) : undefined,
       editable: own ? manuscriptIsEditable(own) : false, list: root?.querySelector("[data-recently-deleted-expand]")?.textContent };
   };
   restore(2);

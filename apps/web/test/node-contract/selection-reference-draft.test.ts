@@ -40,7 +40,7 @@ function reference(block: string, start: number, end: number, revision = REVISIO
 }
 
 const entry = (value: ChapterTextReference): Omit<DraftReference, "key"> =>
-  ({ reference: value, label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 2, last: 2 } }, moved: false });
+  ({ reference: value, label: { chapter: "第1章 渡口", part: { kind: "paragraphs", first: 2, last: 2 } }, moved: false });
 /** Adds one reference and returns its key, or undefined when the draft has it or cannot hold it. */
 const add = (project: ReturnType<typeof scope>, value: ChapterTextReference) =>
   addDraftReferences(project, [entry(value)])?.[0];
@@ -81,7 +81,7 @@ test("an author edit moves a tracked reference, and the saved Revision becomes i
   trackDraftReferences(project, CHAPTER, tracked, before.tr.insertText("冬", 7), tree);
   assert.deepEqual(draftEntries(project).map(({ reference: value, label, moved }) => ({ value, label, moved })),
     [{ value: reference(SECOND!, 3, 5), moved: true,
-      label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 2, last: 2 } } }]);
+      label: { chapter: "第1章 渡口", part: { kind: "paragraphs", first: 2, last: 2 } } }]);
   rebaseDraftReferences(project, CHAPTER, tracked, NEXT);
   assert.deepEqual(draftEntries(project).map((item) => [item.reference, item.moved]),
     [[reference(SECOND!, 3, 5, NEXT), false]]);
@@ -148,7 +148,7 @@ function candidateEntry(start: number, end: number): Omit<DraftReference, "key">
   return { reference: { kind: "proposal_candidate_text", chapter_id: CHAPTER, proposal_id: PROPOSAL,
     operation_id: OPERATION, revision_id: CANDIDATE_REVISION, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
     start_offset: start, end_offset: end }, candidate: { blockId: FIRST! },
-  label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 }, candidate: true }, moved: false };
+  label: { chapter: "第1章 渡口", part: { kind: "paragraphs", first: 1, last: 1 }, candidate: true }, moved: false };
 }
 
 test("a candidate reference moves with candidate edits and becomes Chapter text when the author accepts it", () => {
@@ -167,7 +167,7 @@ test("a candidate reference moves with candidate edits and becomes Chapter text 
   acceptDraftCandidates(project, receiptOf(NEXT_CANDIDATE), new Map([[OPERATION!, "雨停大了。"]]), NEXT);
   assert.deepEqual(draftEntries(project).map(({ reference: value, label, moved, candidate }) =>
     ({ value, label, moved, candidate })), [{ value: reference(FIRST!, 2, 4, NEXT), moved: false, candidate: undefined,
-    label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
+    label: { chapter: "第1章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
 });
 
 test("an accepted candidate reference keeps the accepted Revision when a hydrate of the older Revision comes first", () => {
@@ -234,7 +234,7 @@ test("a reference across a line feed becomes Chapter text in an editor of the ac
     paragraphs([FIRST!, "雨停了。"], [ADDED, "风起了。"], [SECOND!, "船夫在等着。"]).doc)!, tree);
   assert.deepEqual(draftEntries(project).map(({ reference: value, label, split }) => ({ value, label, split })), [{
     value: { ...reference(FIRST!, 2, 1, NEXT), end: { manuscript_block_id: ADDED, offset: 1 } }, split: undefined,
-    label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 2 } } }]);
+    label: { chapter: "第1章 渡口", part: { kind: "paragraphs", first: 1, last: 2 } } }]);
   assert.deepEqual(trackableDraftReferences(project, CHAPTER, NEXT), [key]);
 });
 

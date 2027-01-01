@@ -2,7 +2,8 @@ import { beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { BLOCK, CHAPTER } from "./scenario.ts";
-import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { openWorkspace, searchMatch, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { openSearch, typeSearch } from "../support/manuscript-search.ts";
 import { BLOCK_IDS, blocks, candidateOf, showEditor, unmountEditor } from "./manuscript-editor-harness.ts";
 
 useArrivalWorkspace();
@@ -22,19 +23,23 @@ it("marks the target of a jump for 1.8 s, with no change of the document and no 
     : `018f0000-0000-7001-8000-0000002321${(index + 0x40).toString(16)}` }));
   const workspace = await openWorkspace((server) => {
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: texts.join("\n"), blocks };
+    server.search = [searchMatch(CHAPTER, blocks[12]!.manuscript_block_id, 2, 4)];
   });
+  workspace.holdPauses();
+  typeSearch(await openSearch(workspace.root), "江上");
+  workspace.pause();
+  await expect.poll(() => document.querySelector("[data-search-outcome]")).not.toBeNull();
   const before = { text: workspace.editor().textContent, saveState: workspace.saveState(),
     requests: workspace.server.requests.length };
-  await userEvent.hover(document.querySelector(".paragraph-rail-lines")!);
-  await userEvent.click(document.querySelectorAll("[data-paragraph-rail-card] button")[12]!);
+  await userEvent.keyboard("{Enter}{Enter}");
   const marked = () => workspace.editor().children[12]!.classList.contains("landing-mark");
-  const shown = marked();
+  await expect.poll(marked).toBe(true);
   await expect.poll(marked, { timeout: 3_000 }).toBe(false);
   // A save sends an Author Edit, which is a POST request.
-  expect({ shown, text: workspace.editor().textContent, saveState: workspace.saveState(),
+  expect({ text: workspace.editor().textContent, saveState: workspace.saveState(),
     posts: workspace.server.requests.slice(before.requests).filter((request) => request.startsWith("POST")),
     unexpected: workspace.server.unexpected })
-    .toEqual({ shown: true, text: before.text, saveState: before.saveState, posts: [], unexpected: [] });
+    .toEqual({ text: before.text, saveState: before.saveState, posts: [], unexpected: [] });
 });
 
 it("marks the candidate of each jump one time, on its text, and not again after a moment with no input", async () => {

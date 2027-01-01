@@ -121,6 +121,9 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
     let mut expected = Vec::new();
     for (scope, conversation_id, runs) in [&two, &eight] {
         let (read, waits) = counted_read(scope, conversation_id).await;
+        let current = AgentRunReadSelection::Current;
+        let newest = store.read_agent_run(scope, &runs[runs.len() - 1], &current);
+        assert_eq!(Some(read.newest_run), newest.await.unwrap());
         let shown = (read.newest_first.into_iter())
             .map(|run| (run.run_id, run.shown))
             .collect::<Vec<_>>();
@@ -134,7 +137,9 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
             .count();
         observed.push((shown, proposals, read.older, waits));
         // BEGIN, the Project Scope, the Run rows, the first group, the second group (the
-        // Proposal locations of each Run after the first one), and COMMIT.
+        // Proposal locations of each Run after the first one), and COMMIT. The Run read of the
+        // newest Run goes beside the two groups (ADR 0175). Its second group goes after them, as
+        // one more round trip that this count does not show.
         let reads = run_reads(&store, scope, runs).await;
         expected.push((reads, runs.len() - 1, false, 6));
     }
@@ -261,8 +266,8 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             search("Lin"),
             ToolUse::ChapterRead {
                 state: done,
-                number: 1,
-                read: Some((chapter_id, "Chapter A".to_owned()))
+                number: Some(1),
+                read: Some((chapter_id, "第1章 Chapter A".to_owned()))
             },
             search("Fog"),
         ]

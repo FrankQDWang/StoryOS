@@ -384,8 +384,8 @@ async fn an_edit_of_a_chapter_does_not_change_a_capture() {
         .collect();
     // The pinned input keeps the Chapter list of the start: 8 characters before the edit.
     let chapters = r#"{"volume":"Volume A"}
-[1,8,"Chapter A"]
-[2,0,"Fog"]"#;
+[1,8,"第1章 Chapter A"]
+[2,0,"第2章 Fog"]"#;
     assert_eq!(inputs, vec![json!([input, chapters]); 2]);
     let read: String = admin
         .query_one(

@@ -60,7 +60,7 @@ export async function verifyProductionSubrunJourney(context: BrowserContext): Pr
     await line.click();
     const drawer = page.getByRole("dialog", { name: "子任务记录" });
     await expect(drawer.locator("section")).toHaveText([
-      `指令${subrun.brief}`, "过程读取 Chapter A", `结论${subrun.answer}`]);
+      `指令${subrun.brief}`, "过程读取 第1章 Chapter A", `结论${subrun.answer}`]);
     assert.deepEqual(errors, []);
 
     await assertProjectReceipts([setup.projectId], { projects: 1, receipts: { createProject: 1, updateProjectAssistance: 1,

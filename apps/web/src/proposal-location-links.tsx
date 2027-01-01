@@ -5,6 +5,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { isOpenChange } from "./assistant-run-outcome.ts";
 import type { ChapterCopies } from "./chapter-copies.ts";
+import { chapterTitles } from "./chapter-number.ts";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 import { useReadOnlyTab } from "./read-only-line.tsx";
@@ -38,11 +39,11 @@ export function ProposalLocationLinks({ locations, tree, decided, suggestions, o
 }) {
   const readOnly = useReadOnlyTab();
   useSyncExternalStore(suggestions?.subscribe ?? ignoreChanges, () => suggestions?.version());
+  const titles = tree && chapterTitles(tree);
   return <div className="proposal-locations">
     {locations.map((location, index) => {
       const outcome = location.outcome;
-      const chapter = tree?.volumes.flatMap(volume => volume.chapters)
-        .find(item => item.chapter_id === location.chapter_id)?.title ?? "";
+      const chapter = titles?.get(location.chapter_id)?.shown ?? "";
       if (outcome.kind === "refused") {
         return <p key={`${location.chapter_id}:${location.manuscript_block_id}`}>
           <span className="location-title">{`${chapter} · 没有改的一处`}</span>

@@ -176,7 +176,7 @@ pub fn admit_manuscript_search(
                 true => format!(
                     "\n{}",
                     crate::project_archive::canonical_json(&json!({
-                        "chapter": chapter + 1,
+                        "chapter": read.address,
                         "title": read.title,
                         "chapter_id": read.chapter_id,
                         "revision_id": read.revision_id,

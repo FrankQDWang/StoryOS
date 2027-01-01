@@ -51,7 +51,7 @@ function toolUseWords(use: ToolUseInspect): string {
   const working = use.state === "working";
   switch (use.kind) {
     case "chapter_read":
-      return working ? `正在读第 ${use.number} 章` : `读了「${use.title ?? ""}」`;
+      return working ? use.number === undefined ? "正在读一章" : `正在读第 ${use.number} 章` : `读了「${use.title ?? ""}」`;
     case "keyword_search":
       return working ? `正在全书搜索「${use.query}」` : `在全书中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
     case "hybrid_search":

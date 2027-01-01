@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { chapterTitles } from "./chapter-number.ts";
 import { BoxCheckSymbol, BoxPartSymbol, FoldSymbol } from "./ui-symbols.tsx";
 
 /**
@@ -31,6 +32,7 @@ export function ExportChapterList({ rows, selected, locked, onSelected, open, on
     }
     onSelected(next);
   };
+  const titles = chapterTitles({ volumes: rows });
   return (
     <div ref={list} className="export-list soft-edge">
       {rows.map((volume) => {
@@ -57,7 +59,7 @@ export function ExportChapterList({ rows, selected, locked, onSelected, open, on
             </div>
             {expanded ? volume.chapters.map((chapter) => (
               <div key={chapter.chapter_id} className="export-row export-chapter-row" data-export-chapter={chapter.chapter_id}>
-                <Check title={chapter.title} locked={locked} checked={selected.has(chapter.chapter_id)} mixed={false}
+                <Check title={titles.get(chapter.chapter_id)!.shown} locked={locked} checked={selected.has(chapter.chapter_id)} mixed={false}
                   onChange={(on) => change([chapter.chapter_id], on)} />
               </div>
             )) : null}

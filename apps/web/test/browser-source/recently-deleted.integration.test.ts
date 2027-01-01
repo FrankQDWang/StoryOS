@@ -9,6 +9,7 @@ import { editInOtherTab } from "./other-page-lock.ts";
 import { editsProject } from "../../src/project-edit-lock.ts";
 import { CHAPTER, PROJECT } from "./scenario.ts";
 import { rename } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The way back for a deleted Chapter: the row with 撤销 after a delete, and 最近删除 at the end of the contents.
 useDecisionPage();
@@ -19,8 +20,8 @@ const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(sel
 /** The titles of the Chapters, with the Volume before each Chapter that is not in the first one. */
 const titles = () => all("[data-chapter-title]").map((item) => {
   const volume = item.closest<HTMLElement>("li[data-volume-id]")!;
-  return volume.dataset.volumeId === VOLUME ? item.textContent
-    : `${volume.querySelector("[data-volume-title]")!.textContent}: ${item.textContent}`;
+  return volume.dataset.volumeId === VOLUME ? withoutNumber(item.textContent)
+    : `${volume.querySelector("[data-volume-title]")!.textContent}: ${withoutNumber(item.textContent)}`;
 });
 const volumes = () => all("[data-volume-title]").map((item) => item.textContent);
 /** The row below the tree. */
@@ -63,8 +64,8 @@ it("shows the row at the click of a delete, and 撤销 gives the Chapter back at
   const remove = `DELETE ${P}/chapters/${CHAPTER_B}`;
   workspace.server.hold(remove);
   await deletes(CHAPTER_B);
-  await expect.poll(seen).toEqual({ titles: ["Chapter A", "Chapter C"], row: "已删除“Chapter B”。撤销", list: "最近删除 · 1" });
-  await expect.poll(() => element("[data-last-delete-status]")!.textContent).toBe("已删除“Chapter B”。");
+  await expect.poll(seen).toEqual({ titles: ["Chapter A", "Chapter C"], row: "已删除“第2章 Chapter B”。撤销", list: "最近删除 · 1" });
+  await expect.poll(() => element("[data-last-delete-status]")!.textContent).toBe("已删除“第2章 Chapter B”。");
   // The list is closed at first. Until the answer it has no count.
   expect(listed()).toEqual([]);
   await expand();
@@ -75,7 +76,7 @@ it("shows the row at the click of a delete, and 撤销 gives the Chapter back at
   // Text is no command of the tree.
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.saveState).toBe("saved");
-  expect(row()).toBe("已删除“Chapter B”。撤销");
+  expect(row()).toBe("已删除“第2章 Chapter B”。撤销");
   workspace.server.hold(restoreOf(CHAPTER_B));
   await click("[data-undo-delete]");
   await expect.poll(seen).toEqual({ titles: NAMES, row: undefined, list: undefined });
@@ -93,15 +94,15 @@ const NEXT_ACTS: Record<string, readonly [(workspace: Workspace) => Promise<unkn
     await userEvent.keyboard("New{Enter}");
   }, undefined],
   "the open of another Chapter": [(workspace) => userEvent.click(workspace.button(CHAPTER_B)), undefined],
-  "the open Chapter": [(workspace) => userEvent.click(workspace.button(CHAPTER)), "已删除“Chapter C”。撤销"],
+  "the open Chapter": [(workspace) => userEvent.click(workspace.button(CHAPTER)), "已删除“第3章 Chapter C”。撤销"],
   "a reload": [(workspace) => workspace.reload(), undefined],
-  "a second delete": [() => deletes(CHAPTER_B), "已删除“Chapter B”。撤销"],
+  "a second delete": [() => deletes(CHAPTER_B), "已删除“第2章 Chapter B”。撤销"],
 };
 it.each(Object.keys(NEXT_ACTS))("shows or ends the row at %s", async (name) => {
   const [does, expected] = NEXT_ACTS[name]!;
   const workspace = await page();
   await deletes(CHAPTER_C);
-  await expect.poll(row).toBe("已删除“Chapter C”。撤销");
+  await expect.poll(row).toBe("已删除“第3章 Chapter C”。撤销");
   await quiet();
   await does(workspace);
   await expect.poll(row).toBe(expected);
@@ -195,11 +196,11 @@ it("keeps the next Chapter open after the restore of the open one, and opens the
   const workspace = await page();
   await workspace.typeAtEnd("!");
   await deletes(CHAPTER);
-  await expect.poll(() => [row(), titles()]).toEqual(["已删除“Chapter A”。撤销", ["Chapter B", "Chapter C"]]);
+  await expect.poll(() => [row(), titles()]).toEqual(["已删除“第1章 Chapter A”。撤销", ["Chapter B", "Chapter C"]]);
   await quiet();
   await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
   // The open of the next Chapter is not the author's, so the row stays.
-  expect(row()).toBe("已删除“Chapter A”。撤销");
+  expect(row()).toBe("已删除“第1章 Chapter A”。撤销");
   workspace.server.hold(restoreOf(CHAPTER));
   await click("[data-undo-delete]");
   await expect.poll(titles).toEqual(NAMES);
@@ -217,7 +218,7 @@ it.each(["撤销", "a reload and 恢复"])("opens the only Chapter again with %s
   await deletes(CHAPTER_C);
   await expect.poll(() => element(".no-chapter-line")).not.toBeNull();
   await quiet();
-  expect(seen()).toEqual({ titles: [], row: "已删除“Chapter C”。撤销", list: "最近删除 · 1" });
+  expect(seen()).toEqual({ titles: [], row: "已删除“第1章 Chapter C”。撤销", list: "最近删除 · 1" });
   if (way === "撤销") await click("[data-undo-delete]");
   else {
     await workspace.reload();
@@ -265,6 +266,19 @@ it("gives an empty Volume back, and a Volume with its Chapter", async () => {
   await expect.poll(() => [volumes(), expander()]).toEqual([["Volume A"], "最近删除 · 1"]);
   await quiet();
   expect([volumes(), restores(workspace).length, sentence()]).toEqual([["Volume A"], 2, undefined]);
+});
+
+it("has a deleted Chapter by its name with no number, and one with no name as 未命名章节", async () => {
+  await page((server) => {
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, title: "第九章 渡口" };
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, title: "第3章" };
+  });
+  await deletes(CHAPTER_B);
+  await deletes(CHAPTER_C);
+  await quiet();
+  expect(row()).toBe("已删除“第2章”。撤销");
+  await expand();
+  expect(listed().map(([title]) => title)).toEqual(["未命名章节", "渡口"]);
 });
 
 it("restores one Chapter at a double click", async () => {
@@ -434,11 +448,11 @@ it("cuts a long title, and the two controls keep their place", async () => {
   await quiet();
   await expand();
   const panel = element(".tree-panel")!.getBoundingClientRect();
-  for (const [text, control] of [["[data-last-delete] > span > span", "[data-undo-delete]"],
-    ["[data-deleted-chapter] > span", "[data-restore-chapter]"]] as const) {
+  for (const [text, control, full] of [["[data-last-delete] > span > span", "[data-undo-delete]", `第3章 ${title}`],
+    ["[data-deleted-chapter] > span", "[data-restore-chapter]", title]] as const) {
     const [cut, button] = [element(text)!, element(control)!];
     const box = button.getBoundingClientRect();
-    expect([cut.title, cut.scrollWidth > cut.clientWidth, getComputedStyle(cut).textOverflow]).toEqual([title, true, "ellipsis"]);
+    expect([cut.title, cut.scrollWidth > cut.clientWidth, getComputedStyle(cut).textOverflow]).toEqual([full, true, "ellipsis"]);
     expect([box.height, box.right < panel.right, cut.getBoundingClientRect().right <= box.left]).toEqual([28, true, true]);
   }
 });

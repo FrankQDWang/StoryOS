@@ -2,12 +2,14 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { ACTIVITY, CHAPTER_B, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { NEW, OLD, PART, REMOVE, RENAME_B, UNCHANGED, accepted, body, createsD, deletesC, heldUndo, letter, noCardOnce, opens, rename, rests, serverText, start,
   undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2676: each ⌘Z that goes to the Server is one request, and its answer has the state of the Editor Session.
 useDecisionPage();
@@ -49,13 +51,9 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>]>([
 });
 
 const [TREE, STATISTICS, CARDS] = [`GET ${P}/manuscript/tree`, `GET ${P}/manuscript/statistics`, `GET ${P}/chapters/${CHAPTER}/open-proposals`];
-const inMenuOf = async (chapterId: string, row: string) => {
-  await click(`[data-chapter-menu="${chapterId}"]`);
-  await click(row);
-};
 it.each<{ act: string; fields?: object; acts: () => Promise<unknown>; sent: string[]; next?: string[] }>([
   { act: "a rename", acts: () => rename(), sent: [RENAME_B, TREE, STATISTICS] },
-  { act: "a move", acts: () => inMenuOf(CHAPTER_B, '[data-chapter-move="down"]'), sent: [RENAME_B, TREE, STATISTICS] },
+  { act: "a move", acts: () => movesChapter(CHAPTER_B, "after", CHAPTER_C), sent: [RENAME_B, TREE, STATISTICS] },
   { act: "a delete of another Chapter", acts: deletesC, sent: [REMOVE, TREE, STATISTICS] },
   { act: "a create of a Volume", acts: async () => {
     await click("[data-add-chapter]");
@@ -91,14 +89,14 @@ it("sends one request for each act of a press that goes on below a card that can
   await rejected(workspace);
   noCardOnce(workspace.server);
   expect(await press(workspace)).toEqual({ requests: [UNDO, UNDO], alert: undefined });
-  expect(workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  expect(withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B");
 });
 
 it("sends no request when the latest action is a 拒绝 of another Chapter", async () => {
   const workspace = await start();
   await rejected(workspace);
   await opens(workspace, "Chapter B");
-  expect(await press(workspace)).toEqual({ requests: [], alert: laterIn("Chapter A") });
+  expect(await press(workspace)).toEqual({ requests: [], alert: laterIn("第1章 Chapter A") });
 });
 
 // The Server takes nothing back below the act of the other tab. A step of the text is an edit of this page, so it still goes back.

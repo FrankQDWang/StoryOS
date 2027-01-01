@@ -6,6 +6,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2577: the ⋯ of the manuscript has 撤销 and 重做, with the effect of the keys.
 useDecisionPage();
@@ -148,7 +149,7 @@ it("has 撤销 disabled after a letter and its deletion, with no action before t
 it("follows the state in an open menu", async () => {
   const workspace = await start();
   await rename();
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
+  await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B!");
   await click(MORE);
   await follows(true, false);
   await userEvent.keyboard("{Escape}");
@@ -159,7 +160,7 @@ it("follows the state in an open menu", async () => {
   await click(MORE);
   await follows(false, false);
   workspace.server.release(UNDO);
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B");
   await userEvent.keyboard("{Escape}");
   await typeAtEnd("a");
   await saved(workspace, "Basea");
@@ -223,9 +224,9 @@ it("takes a rename back through the Server, and the caret stays", async () => {
   await userEvent.keyboard("{ArrowRight}");
   await rename();
   await expect.poll(() => [workspace.server.answered.includes(RENAME_B),
-    workspace.button(CHAPTER_B).textContent]).toEqual([true, "Chapter B!"]);
+    withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual([true, "Chapter B!"]);
   await choose("undo");
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B");
   await userEvent.keyboard("x");
   await saved(workspace, "Bxase");
 });
@@ -358,7 +359,7 @@ it("has 撤销 while an Author Undo runs, and while a step waits for the candida
 it("has 撤销 until the tree shows the undo of a rename, and then", async () => {
   const workspace = await start();
   const tree = `GET ${P}/manuscript/tree`;
-  const titleB = () => element(`[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent;
+  const titleB = () => withoutNumber(element(`[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent);
   await typeAtEnd("a");
   await saved(workspace, "Basea");
   await rename();
@@ -384,7 +385,7 @@ it("has 撤销 when the latest change is in another Chapter, and shows its sente
     .toEqual(["Chapter B", false, true]);
   await shows(true, false);
   await choose("undo");
-  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。");
   await shows(true, false);
 });
 
@@ -401,7 +402,7 @@ it("has 撤销 after a redo in another Chapter, and names that Chapter", async (
     .toEqual(["Chapter B", false, true]);
   await shows(true, false);
   await choose("undo");
-  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。");
   await shows(true, false);
 });
 

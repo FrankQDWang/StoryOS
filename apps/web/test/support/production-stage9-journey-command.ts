@@ -108,7 +108,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     };
     await shownPlan(["in_progress", "pending", "pending"]);
     await expect(turn.locator("[data-assistant-work] + .assistant-turn-end > [data-assistant-plan]")).toHaveCount(1);
-    await expect(turn.locator("[data-assistant-run-status] .work-text")).toHaveText("正在处理…");
+    await expect(turn.locator("[data-assistant-run-status] .work-text")).toHaveText("正在思考…");
     await release();
     const planRun = await settleRun(server.baseUrl, setup, plan.runId);
     assert.equal(planRun.status, "completed");
@@ -163,7 +163,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     assert.ok(subrun.state === "completed" && subrun.answer !== undefined);
     await shown(state, `已完成 · ${subrun.step_count} 步`);
     await expect(drawer).toBeVisible();
-    await shownSections([["指令", brief], ["过程", "读取 Chapter A"], ["结论", subrun.answer]]);
+    await shownSections([["指令", brief], ["过程", "读取 第1章 Chapter A"], ["结论", subrun.answer]]);
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
     await ended(delegated.runId);

@@ -12,6 +12,7 @@ import { PLACES } from "./replacement-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { named, rows, TEXT } from "./search-manuscript-page.ts";
 import { body, count, eachFrame, end, opens, redo, rename, rests, serverText, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // 全部替换 of the search (issue 2653). The paragraph `BLOCK` of Chapter A has the open suggestion of `start`.
 useDecisionPage();
@@ -403,7 +404,7 @@ it("does not go while letters from before the load wait for the open of their Ch
   await workspace.opened("Chapter B");
   await writes({ ...workspace, root: document.body });
   await press();
-  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《Chapter A》还有没保存的文字，先打开那一章。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《第1章 Chapter A》还有没保存的文字，先打开那一章。");
   expect([body(workspace), count(workspace, REPLACE), workspace.server.texts[CHAPTER]!.body]).toEqual(["林舟和林舟", 0, TEXT]);
 });
 
@@ -645,7 +646,7 @@ it("names the Chapter that would be too long, and keeps the list and the two fie
   await writes(workspace);
   workspace.server.tooLarge = CHAPTER_B;
   await press();
-  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《Chapter B》会超过长度上限。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法替换：《第2章 Chapter B》会超过长度上限。");
   await expect.poll(() => [body(workspace), status(), field().value, all()?.disabled]).toEqual([TEXT, "2 章，3 处", "林晚", false]);
 });
 
@@ -661,7 +662,7 @@ it("gives the count back at a new search text", async () => {
 
 // A drag of a Chapter and an edit of the title above the text are acts of the same queue (#2658).
 const patch = (chapterId: string) => `PATCH ${P}/chapters/${chapterId}`;
-const chapters = () => [...document.querySelectorAll("nav [data-chapter-title]")].map((title) => title.textContent);
+const chapters = () => [...document.querySelectorAll("nav [data-chapter-title]")].map((title) => withoutNumber(title.textContent));
 const sent = ({ server }: Workspace) => server.requests.filter((name) => name === REPLACE || name.startsWith("PATCH "));
 const line = () => element(".chapter-drop-line")?.getBoundingClientRect().top;
 /** Presses Chapter C and moves the pointer to the upper half of Chapter B. */

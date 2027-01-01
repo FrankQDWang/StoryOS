@@ -288,7 +288,7 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   if (earlierCount > 0) {
     const earlier = await openTab(context, errors);
     await earlier.goto(workspace);
-    await chapterShown(earlier, "Chapter A");
+    await chapterShown(earlier, "第1章 Chapter A");
     await decide(earlier, project, proposals, history.earlier[1]);
     await earlier.close();
   }
@@ -296,7 +296,7 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   // the tab has that Conversation.
   const page = await openTab(context, errors);
   await page.goto(workspace);
-  await chapterShown(page, "Chapter A");
+  await chapterShown(page, "第1章 Chapter A");
   const tabProposals: string[] = [];
   const runs: string[] = [];
   for (let index = earlierCount; index < decided; index += 1) {
@@ -380,7 +380,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
   // complete record.
   const loaded = async () => {
     record.current().loadedRun = runs.at(-1)!;
-    await chapterShown(page, "Chapter A");
+    await chapterShown(page, "第1章 Chapter A");
     await conversationShown(runs);
   };
   const suggestion = async (block: string) => {
@@ -399,9 +399,9 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     });
     await step(async () => {
       await selectChapter(page, second);
-      await chapterShown(page, "Chapter 2");
+      await chapterShown(page, "第2章 Chapter 2");
       await selectChapter(page, setup.chapterId);
-      await chapterShown(page, "Chapter A");
+      await chapterShown(page, "第1章 Chapter A");
     });
     await step(async () => {
       const saved = page.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits")

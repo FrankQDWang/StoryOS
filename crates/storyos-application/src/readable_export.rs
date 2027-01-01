@@ -32,11 +32,18 @@ pub struct ReadableExportSelectionChanged;
 /// A selection that is not a set of live Chapters refuses the export before its Admission.
 pub type ExportHumanReadableManuscriptError = RefusableCommandError<ReadableExportSelectionChanged>;
 
-/// The live tree with only the Chapters of `extent`, and only the Volumes that keep a Chapter.
+/// The live tree with only the Chapters of `extent`, and only the Volumes that keep a Chapter. Each
+/// Chapter has its shown title, with its number in the whole book.
 pub fn tree_of_readable_export_extent(
-    tree: CanonicalManuscriptTree,
+    mut tree: CanonicalManuscriptTree,
     extent: &ReadableExportExtent,
 ) -> Result<CanonicalManuscriptTree, ReadableExportSelectionChanged> {
+    let chapters = || tree.volumes.iter().flat_map(|volume| &volume.chapters);
+    let titles = storyos_core::chapter_titles(chapters().map(|chapter| &*chapter.title));
+    let chapters = (tree.volumes.iter_mut()).flat_map(|volume| &mut volume.chapters);
+    for (chapter, title) in chapters.zip(titles) {
+        chapter.title = title.shown;
+    }
     let ids = match extent {
         ReadableExportExtent::EachChapter => return Ok(tree),
         ReadableExportExtent::SelectedChapters(ids) => ids,

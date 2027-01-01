@@ -125,25 +125,11 @@ function heldParts(state: EditorState) {
 /** The part of a Block that an Author Undo gives back and that the document does not have. */
 const RETURNED = -1;
 
-/** A paragraph that the page shows: the part `part` of the Block at `position`. Part 0 shows in the Block. */
-export interface ShownBlock { position: number; part: number; blockId: string | undefined; heading: boolean; text: string }
-
-/** The paragraphs that the page shows, as `heldParts` gives them. */
-export function shownBlocks(state: EditorState): ShownBlock[] {
-  const shown: ShownBlock[] = heldParts(state).flatMap(({ node, position, blockId, parts }) => (parts ?? [node.textContent])
-    .map((text, part) => ({ position, part, blockId, heading: part === 0 && node.type.name === "heading", text })));
-  for (const item of heldBlocksKey.getState(state) ?? []) {
-    if (!("after" in item)) continue;
-    const at = shown.map((block) => String(block.blockId ?? state.doc.nodeAt(block.position)?.attrs.id)).lastIndexOf(String(item.after));
-    shown.splice(at + 1, 0, { position: shown[at]?.position ?? 0, part: RETURNED, blockId: item.blockId, heading: item.heading, text: item.text });
-  }
-  return shown;
-}
-
-/** The element of a paragraph of `shownBlocks`: the Block, or the paragraph that shows a later part. */
-export function shownElement(view: EditorView, block: ShownBlock): Node | null {
-  return block.part === 0 ? view.nodeDOM(block.position)
-    : view.dom.querySelector(`[data-accepted-part="${block.blockId}:${block.part}"]`);
+/** The element of the Block `owner`, also of one that an Author Undo gives back. */
+export function shownElement(view: EditorView, owner: string): Node | null {
+  let at: number | undefined;
+  view.state.doc.forEach((node, position) => { if (node.type.name !== "blockProposal" && node.attrs.id === owner) at = position; });
+  return at === undefined ? view.dom.querySelector(`[data-accepted-part="${owner}:${RETURNED}"]`) : view.nodeDOM(at);
 }
 
 /** The decorations of the held Blocks of `heldParts`. A hidden Block, and the saved text of a held Block, do not show. */

@@ -37,11 +37,11 @@ it("shows each place by Chapter, and 不换 of one place changes the counts and 
   await drawn();
   const chapters = () => [...document.querySelectorAll("[data-replacement-chapter] > button")].map((each) => [each.textContent, each.getAttribute("aria-expanded")]);
   expect([chapters(), rows(), document.querySelectorAll("[data-replacement-list] h3").length, foot(), labels()]).toEqual([
-    [["Chapter A2 处", "true"], ["Chapter B2 处", "true"]],
+    [["第1章 Chapter A2 处", "true"], ["第2章 Chapter B2 处", "true"]],
     ["林舟林晚看林舟", "林舟看林舟林晚", "林舟林晚和林舟", "林舟和林舟林晚"], 0, "2 章，4 处全部替换", [["全部替换", true], ["全部替换", true]]]);
   await presses(1, "不换");
   expect([sides(), rows()[1], foot(), labels(), status(), chapters()]).toEqual([["change", "keep", "change", "change"], "林舟看林舟",
-    "要换 3 处，1 处不动替换 3 处", [["替换 3 处", true], ["替换 3 处", true]], "2 章，4 处", [["Chapter A1 处", "true"], ["Chapter B2 处", "true"]]]);
+    "要换 3 处，1 处不动替换 3 处", [["替换 3 处", true], ["替换 3 处", true]], "2 章，4 处", [["第1章 Chapter A1 处", "true"], ["第2章 Chapter B2 处", "true"]]]);
   await presses(1, "换");
   expect([sides(), labels()]).toEqual([["change", "change", "change", "change"], [["全部替换", true], ["全部替换", true]]]);
   for (const at of [0, 1, 2, 3]) await presses(at, "不换");
@@ -94,7 +94,7 @@ it("keeps each place of a paragraph that the author edits after 不换, before a
   workspace.server.release(REPLACE);
   await expect.poll(() => texts(workspace)).toEqual(["Base\n林舟看林舟又\nThird", "林晚和林晚"]);
   await rests(workspace);
-  expect(status()).toBe("已替换 2 处。");
+  await expect.poll(status).toBe("已替换 2 处。");
 });
 
 it("shows the reason at the places of an edited paragraph, and gives the choices back with its text (S7)", async () => {
@@ -138,7 +138,7 @@ it("gives a place in a paragraph with an open suggestion no choice, counts it as
   await presses(1, "不换");
   expect(held()).toEqual(["这一段有待处理的建议", 0]);
   expect([rows()[0], foot(), labels()[0], [...document.querySelectorAll(".replacement-chapter")].map((each) => each.textContent)])
-    .toEqual(["林舟", "要换 3 处，2 处不动替换 3 处", ["替换 3 处", true], ["Chapter A1 处", "Chapter B2 处"]]);
+    .toEqual(["林舟", "要换 3 处，2 处不动替换 3 处", ["替换 3 处", true], ["第1章 Chapter A1 处", "第2章 Chapter B2 处"]]);
   await userEvent.click(drawer()!.querySelector("[data-replace-all]")!);
   await expect.poll(() => [status(), element("[data-replace-kept]")?.textContent])
     .toEqual(["已替换 3 处。", "还有 1 处没换：那一段有待处理的建议，接受或拒绝之后可以再换。逐处查看"]);

@@ -9,6 +9,7 @@ fn chapter() -> ChapterListEntry {
         volume_order: 1,
         volume_title: "Volume one".to_owned(),
         chapter_id: "chapter-1".to_owned(),
+        address: 1,
         title: "The river".to_owned(),
         length: 12,
     }

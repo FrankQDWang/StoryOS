@@ -11,6 +11,7 @@ import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 import { renames } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2561: the cards of the candidates stay while the author types in another paragraph and the page saves it. The
 // author types in Third, below the cards.
@@ -380,7 +381,7 @@ it.each(DECISIONS)("sends a %s that the author pressed while an Author Undo wait
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  await expect.poll(() => withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe("Chapter B");
   await userEvent.click(button(control)!);
   expect(commands).toEqual([]);
   server.release(AUTHOR_EDITS);

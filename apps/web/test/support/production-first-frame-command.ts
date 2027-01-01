@@ -64,9 +64,32 @@ export async function verifyProductionFirstFrame(context: BrowserContext): Promi
       assert.deepEqual([night[0], day[0], system], ["moon", "folio", night]);
       assert.notEqual(night[1], day[1]);
     }
+    await showTheDropUntilThePage(context, `${baseUrl}/projects/${projectId}`);
     await chooseFontOfTheServer(context, `${baseUrl}/projects/${projectId}`);
   } finally {
     await stopStoryOSServer(server);
+  }
+}
+
+/** A page load shows the drop with no word, until the page is there. */
+async function showTheDropUntilThePage(context: BrowserContext, address: string): Promise<void> {
+  const page = await context.newPage();
+  try {
+    page.setDefaultTimeout(10_000);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/**", async (route) => { await held; await route.continue(); });
+    const asked = page.waitForRequest("**/api/**");
+    await page.goto(address);
+    await asked;
+    const drop = page.getByRole("img", { name: "正在打开" });
+    await expect(drop).toBeVisible();
+    assert.equal((await page.locator("body").innerText()).trim(), "");
+    release();
+    await page.locator(".editor-panel h2").waitFor();
+    await expect(drop).toBeHidden();
+  } finally {
+    await page.close();
   }
 }
 

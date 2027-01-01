@@ -4,7 +4,6 @@ import { userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -17,6 +16,7 @@ import { RELEASE_1_PROTOCOL_PROFILE }
 import { addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey }
   from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
@@ -148,8 +148,8 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
     });
   await act(async () => { panelHost.root.render(element); });
   const shown = () => host.querySelector("[data-writing-assistant]")!;
-  await expect.poll(() => [shown().getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
-    .toEqual(["available", true]);
+  await expect.poll(() => [shown().getAttribute("data-assistant-availability"), requests.includes(SKILLS),
+    requests.includes(CONVERSATIONS)]).toEqual(["available", true, true]);
   requests.length = 0;
   read.clear();
   opened = true;
@@ -199,22 +199,22 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   };
 }
 
-it("sends the command, then the Run read and the Run Watch, and no assistance read", async () => {
+it("sends the command, then the Run read, one read of the list, and the Run Watch, and no assistance read", async () => {
     const panel = await openPanel();
     await panel.send();
     await expect.poll(() => panel.view().dispatch).toBe("queued");
-    await expect.poll(() => panel.requests.length).toBe(3);
+    await expect.poll(() => panel.requests.length).toBe(4);
 
-    expect(panel.requests).toEqual([CREATE, RUN, `${RUN}/watch`]);
+    expect(panel.requests).toEqual([CREATE, RUN, CONVERSATIONS, `${RUN}/watch`]);
   });
 
 // ADR 0112: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
 // status 401 gives P2, and the panel sends no more request for the Run.
 it.each([
   ["no answer, waits 1 s, and then reads the Run again", () => { throw new TypeError("Failed to fetch"); }, 1_000,
-    [CREATE, RUN, RUN], "无法确认请求结果，请稍后检查。"],
+    [CREATE, RUN, CONVERSATIONS, RUN], "无法确认请求结果，请稍后检查。"],
   ["the status 401, shows P2 and sends no more request for the Run", () => problem("authentication_required", 401),
-    60_000, [CREATE, RUN], "登录状态已过期，请重新加载页面。"],
+    60_000, [CREATE, RUN, CONVERSATIONS], "登录状态已过期，请重新加载页面。"],
 ] as const)("after a Run read after the send that gets %s", async (_, answer, later, requests, status) => {
   const panel = await openPanel({ answers: { [RUN]: answer }, held: [CREATE] });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -233,7 +233,7 @@ it.each([
   await settle();
 
   expect({ shown, early, later: panel.requests, status: panel.view().status })
-    .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: requests, status });
+    .toEqual({ shown: [CREATE, RUN, CONVERSATIONS], early: [CREATE, RUN, CONVERSATIONS], later: requests, status });
 });
 
 const WATCH = `${RUN}/watch`;
@@ -248,11 +248,11 @@ it("reads the admitted Run one time and opens one Run Watch at the admission of 
 
   await panel.release(CREATE);
   await drained();
-  await expect.poll(() => panel.requests).toEqual([CREATE, RUN, WATCH]);
+  await expect.poll(() => panel.requests).toEqual([CREATE, RUN, CONVERSATIONS, WATCH]);
   await drained();
 
   expect({ requests: panel.requests, open: panel.watch.open, status: panel.view().status })
-    .toEqual({ requests: [CREATE, RUN, WATCH], open: 1, status: null });
+    .toEqual({ requests: [CREATE, RUN, CONVERSATIONS, WATCH], open: 1, status: null });
 });
 
 it("sends the command at the click, with the key of the stored request record", async () => {
@@ -284,8 +284,7 @@ it.each([
   expect({ reading, requests: panel.requests, view: panel.view() }).toEqual({
     reading: { availability: "available", dispatch: "sending", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
-    // The panel is empty again, so it reads the last Conversation.
-    requests: [CREATE, ASSISTANCE, CONVERSATIONS],
+    requests: [CREATE, ASSISTANCE],
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
   });
@@ -352,16 +351,13 @@ it("reads the newest path and gives the message back when a late 409 comes after
   async () => {
     const conversationId = CONVERSATION;
     const later = "018f0000-0000-7001-8000-000000240e01";
-    const LATER_RUN = `GET ${P}/agent-runs/${later}`;
     const decision = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000240e02", selected: true,
       text: "Later answer.", continuation: { kind: "absent" } };
     const panel = await openedAgain(() => problem("run_has_following_turn", 409), { answers: {
-      [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined : jsonResponse({
-        ...conversationFixture, project_scope: scope, conversation_id: conversationId, completeness: "complete",
-        runs: [{ ...conversationFixture.runs[0], run_id: later, conversation_id: conversationId, chapter_id: CHAPTER,
-          author_message: "Later.", status: "completed", results: [], decision }] }),
-      [LATER_RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: later,
-        conversation_id: conversationId, status: "completed", results: [], decision }) } });
+      [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined
+        : jsonResponse(conversationAnswer(scope, [{ message: "Later.", chapterId: CHAPTER, read: { ...agentRunFixture,
+          project_scope: scope, run_id: later, conversation_id: conversationId, status: "completed",
+          results: [{ kind: "answer", decision_id: decision.decision_id, text: decision.text }], decision } }])) } });
     // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays. It is of
     // a Run that the panel does not show, so it does not apply here (#2408).
     const resend = JSON.stringify({ kind: "guidance", resend: true, scope,
@@ -381,7 +377,7 @@ it("reads the newest path and gives the message back when a late 409 comes after
         resend: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) }).toEqual({
         view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
           status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
-        reads: [OPEN, LATER_RUN, CLOSE].sort(),
+        reads: [OPEN, CLOSE].sort(),
         resend });
     } finally {
       sessionStorage.removeItem(`run_control:${OWNER}:${PROJECT}`);
@@ -475,12 +471,12 @@ function seen() {
   };
 }
 /** The exchange of `MESSAGE` with its reference and its Skill, as it shows from the click. */
-const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], processing: "正在处理…" };
+const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], processing: "正在思考…" };
 /** The page before the click: no exchange, and the message with its chips in the composer. */
 const BEFORE = { current: null, history: [], text: MESSAGE, chips: [REFERENCE_LABEL, SKILL.reference.name],
   status: null };
 
-it("shows the message, its labels, and 正在处理… at the click, and keeps the composer empty to the admission",
+it("shows the message, its labels, and 正在思考… at the click, and keeps the composer empty to the admission",
   async () => {
     const panel = await openPanel({ skills: [SKILL], held: [CREATE] });
     await panel.sendWithSkill();
@@ -516,7 +512,7 @@ it("shows the earlier exchange above the new message at the click in a Conversat
   await expect.poll(() => seen().status).toBe(REFUSED);
 
   expect({ clicked, failed: seen() }).toEqual({
-    clicked: { current: { message: "Again.", labels: [], processing: "正在处理…" }, history: [MESSAGE], text: "",
+    clicked: { current: { message: "Again.", labels: [], processing: "正在思考…" }, history: [MESSAGE], text: "",
       chips: [], status: null },
     failed: { current: earlier, history: [], text: "Again.", chips: [], status: REFUSED },
   });
@@ -583,7 +579,7 @@ it("tells after 30 seconds that a send has no answer, and 停止 gives the messa
     await userEvent.click(button(STOP));
 
     expect({ early, late, same, typing, stopped: seen(), dispatch: panel.view().dispatch }).toEqual({
-      early: { line: "正在处理…", shimmer: true, stop: true },
+      early: { line: "正在思考…", shimmer: true, stop: true },
       late: { line: "暂时连不上，连上后会自动发出。", shimmer: false, stop: true }, same: true,
       typing: { send: false, stop: true },
       stopped: { ...BEFORE, text: `${MESSAGE}\nMore.` }, dispatch: "idle" });
@@ -650,7 +646,7 @@ it("sends the exact requests of a send: their order, methods, URLs, bodies, and 
   const panel = await openPanel({ skills: [SKILL] });
   await panel.sendWithSkill();
   await expect.poll(() => panel.view().dispatch).toBe("queued");
-  await expect.poll(() => panel.sent.length).toBe(3);
+  await expect.poll(() => panel.sent.length).toBe(4);
   const command = panel.sent.find((request) => request.url === `${P}/agent-runs`)!;
   const body = command.body as CreateAgentRunRequest;
 
@@ -672,6 +668,7 @@ it("sends the exact requests of a send: their order, methods, URLs, bodies, and 
           correlation_id: body.create_agent_run_input.correlation_id,
         } } },
       { method: "GET", url: RUN.slice(4), key: null, body: null },
+      { method: "GET", url: CONVERSATIONS.slice(4), key: null, body: null },
       { method: "GET", url: `${RUN.slice(4)}/watch`, key: null, body: null },
     ],
   });

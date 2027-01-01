@@ -138,10 +138,10 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await page.locator("[data-memory-list] li:has([data-memory-item])")
       .locator("xpath=preceding-sibling::li[@data-memory-group][1]").getAttribute("data-memory-group"), "foreshadowing");
     const chapterOrigin = page.locator('[data-memory-file] a[data-memory-entry-origin="chapter"]');
-    await expect(chapterOrigin).toHaveText("来自章节《Chapter B》");
+    await expect(chapterOrigin).toHaveText("来自章节《第2章 Chapter B》");
     assert.equal(await chapterOrigin.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     await chapterOrigin.click();
-    await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
+    await expect(page.locator(".editor-panel h2")).toHaveText("第2章 Chapter B");
     // The Chapter opens with no page load, so the journey waits for the end of its switch (ADR 0168).
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]'
       + '[data-arrival-no-open-suggestion=""]').waitFor();
@@ -157,7 +157,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await expect(flag.locator("strong")).toHaveText("可能已过时");
     await expect(flag.locator("[data-memory-flag-reason]")).toHaveText(FLAG_REASON);
     const flagSource = flag.locator('a[data-memory-flag-source="chapter"]');
-    await expect(flagSource).toHaveText("来自章节《Chapter B》");
+    await expect(flagSource).toHaveText("来自章节《第2章 Chapter B》");
     assert.equal(await flagSource.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     assert.equal(await entry.locator(".memory-entry-text").textContent(), TEXT);
 

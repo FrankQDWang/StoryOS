@@ -282,8 +282,8 @@ const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown, target?: s
   "a row of the menu at the pointer": [async () => {
     await userEvent.click(element(`li[data-chapter-id="${CHAPTER}"]`)!, { button: "right" });
     await expect.poll(openRows).not.toEqual([]);
-  }, () => { nativeClick("[data-chapter-move=down], [data-menu-row=delete], [data-chapter-placement=after]"); nativeClick("[data-confirm-delete-chapter]"); },
-  "[data-chapter-move=down]"],
+  }, () => { nativeClick("[data-begin-rename-chapter], [data-menu-row=delete], [data-chapter-placement=after]"); nativeClick("[data-confirm-delete-chapter]"); },
+  "[data-menu-row=delete]"],
   "a new Volume": [async () => {
     await click("[data-add-chapter]");
     await click("[data-create-volume-action]");

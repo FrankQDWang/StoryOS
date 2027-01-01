@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -16,6 +15,7 @@ import {
   type DraftReference,
 } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel, type AssistantContext } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { openPanelHost, seedProseRequest, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
@@ -90,12 +90,9 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
       completeness: "complete", conversations: [{ conversation_id: OTHER, label: "另一个对话",
         first_run_created_at: "2026-11-27T09:00:00.000Z", newest_run_created_at: "2026-11-27T09:00:00.000Z",
         newest_run_status: "completed" }] });
-    if (request === `GET ${PREFIX}/conversations/${OTHER}`) return jsonResponse({ ...conversationFixture,
-      project_scope: scope, conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN,
-        author_message: "另一个问题", chapter_id: CHAPTER, status: "completed", created_at: "2026-11-27T09:30:00.000Z",
-        decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] });
-    if (request === `GET ${PREFIX}/agent-runs/${OTHER_RUN}`) return jsonResponse({ ...agentRunFixture,
-      project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed", decision: { kind: "absent" } });
+    if (request === `GET ${PREFIX}/conversations/${OTHER}`) return jsonResponse(conversationAnswer(scope, [{
+      message: "另一个问题", chapterId: CHAPTER, read: { ...agentRunFixture, project_scope: scope, run_id: OTHER_RUN,
+        conversation_id: OTHER, status: "completed", decision: { kind: "absent" } } }]));
     if (request === `GET ${PREFIX}/agent-runs/${RUN}` && heldRead !== undefined && settled) {
       const first = heldRead;
       heldRead = undefined;

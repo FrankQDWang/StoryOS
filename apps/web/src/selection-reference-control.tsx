@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import type { Editor } from "@tiptap/core";
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ChapterOrder } from "./chapter-number.ts";
 import { readManuscriptParagraphs } from "./manuscript-doc.ts";
 import { MANUSCRIPT_CLIPBOARD_TYPE } from "./manuscript-tiptap-adapter.ts";
-import { referenceLabel, selectionReferences, type ChapterOrder } from "./selection-reference.ts";
+import { referenceLabel, selectionReferences } from "./selection-reference.ts";
 import { copiedReferences, REFERENCE_CLIPBOARD_TYPE, type DraftReference } from "./selection-reference-draft.ts";
 
 /** The Chapter of the editor document and its Revision, for the references of the next message (ADR 0062). */

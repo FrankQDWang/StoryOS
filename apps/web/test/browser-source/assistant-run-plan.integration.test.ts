@@ -6,7 +6,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
@@ -67,6 +67,7 @@ async function renderPanel(run: string, reads: readonly object[]) {
   const routes = new Map<string, () => Promise<Response>>([
     [`GET ${project}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
+    [`GET ${project}/conversations`, async () => jsonResponse(noConversations(scope))],
     [`GET ${project}/agent-runs/${run}`, async () => jsonResponse({ ...reads[0], run_id: run })],
   ]);
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -147,8 +148,8 @@ it("replaces the list with the plan of a later event and sends no other request"
   }
 
   const sequence = (run: string) => [`GET ${project}/assistance`, `GET ${project}/skills`,
-    `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`];
-  expect([lists, withPlan.requests, noPlan.requests, withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
+    `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`, `GET ${project}/conversations`].sort();
+  expect([lists, withPlan.requests.sort(), noPlan.requests.sort(), withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
     noPlan.watch.open]).toEqual([[expectedPlan(first), expectedPlan(MIXED), [], 0], sequence(RUNS[1]!),
     sequence(RUNS[2]!), [], [], 0, 0]);
 });

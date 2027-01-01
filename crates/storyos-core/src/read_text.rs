@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{GotChapterBlocks, ShownChapter};
 
-/// A live Chapter with its number in the Chapter list.
+/// A live Chapter with its address in the Host Tools (`ChapterTitle`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NumberedHead {
-    pub number: usize,
+    pub address: i64,
     pub chapter_id: String,
     pub revision_id: String,
 }
@@ -97,14 +97,14 @@ pub fn compared_revisions<'a>(
     compared
 }
 
-/// The numbers of the Chapters of `heads` with a shown text that is not the text now. An added
+/// The addresses of the Chapters of `heads` with a shown text that is not the text now. An added
 /// paragraph changes the text of a whole read. A deleted paragraph counts until a newer read is of a
 /// Revision without it. A place and a form are not the text.
 pub fn changed_chapters(
     shown: &[ShownChapter],
     heads: &[NumberedHead],
     texts: &[GotChapterBlocks],
-) -> Vec<usize> {
+) -> Vec<i64> {
     let latest = latest_reads(shown);
     let changed = |head: &&NumberedHead| {
         let reads = of_chapter(&latest, &head.chapter_id);
@@ -124,14 +124,14 @@ pub fn changed_chapters(
     };
     (heads.iter())
         .filter(changed)
-        .map(|head| head.number)
+        .map(|head| head.address)
         .collect()
 }
 
-/// The sentence that a request sends for the Chapters `numbers` of `changed_chapters`.
-pub fn changed_chapters_sentence(numbers: &[usize]) -> String {
-    let chapters: Vec<String> = (numbers.iter())
-        .map(|number| format!("Chapter {number}"))
+/// The sentence that a request sends for the Chapters `addresses` of `changed_chapters`.
+pub fn changed_chapters_sentence(addresses: &[i64]) -> String {
+    let chapters: Vec<String> = (addresses.iter())
+        .map(|address| format!("Chapter {address}"))
         .collect();
     format!(
         "The text of {} changed after you read it in this work: read the Chapter again before you \

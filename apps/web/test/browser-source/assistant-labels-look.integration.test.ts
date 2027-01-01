@@ -9,7 +9,7 @@ import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 import { authorCanSend } from "./send-control.ts";
 
@@ -43,6 +43,7 @@ async function openPanel({ width = 390, height = 640, labels = [] as string[], s
   const routes: Record<string, () => Response> = {
     [`GET ${PREFIX}/assistance`]: () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
     [`GET ${PREFIX}/skills`]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: SKILLS }),
+    [`GET ${PREFIX}/conversations`]: () => jsonResponse(noConversations(scope)),
     [`GET ${PREFIX}/agent-runs/${RUN}`]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN,
       status: "completed", results: [{ kind: "answer", decision_id: "018f0000-0000-7001-8000-000000023415",
         text: ANSWER }], decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000023415",

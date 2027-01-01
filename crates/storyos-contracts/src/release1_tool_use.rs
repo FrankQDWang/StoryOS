@@ -26,11 +26,13 @@ pub struct WebSourceInspect {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ToolUseInspect {
-    /// A `read_chapter` call. `number` is the Chapter in the Chapter list of the Run, and the
-    /// title is the title at the time of the read.
+    /// A `read_chapter` call. `number` is the one of the Chapter in the book, when it has one, and
+    /// the title is the title at the time of the read.
     ChapterRead {
         state: ToolUseStateInspect,
-        number: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        number: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         chapter_id: Option<String>,

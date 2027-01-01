@@ -17,6 +17,7 @@ import {
   typeIntoCurrent,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // A Set Current Chapter command whose response and the response of its repeat are lost, with the real Server (#1925,
 // ADR 0168).
@@ -41,7 +42,7 @@ it("reads the Project after two lost responses of an applied Set Current Chapter
     await typeIntoCurrent(frame, "Alpha");
     const shown = (realm = applicationWindow(frame)) => {
       const editor = manuscriptEditor(root(), realm);
-      return { title: root().querySelector(".editor-panel h2")?.textContent, body: manuscriptBody(editor),
+      return { title: withoutNumber(root().querySelector(".editor-panel h2")?.textContent), body: manuscriptBody(editor),
         editable: manuscriptIsEditable(editor), alert: root().querySelector('.editor-panel [role="alert"]')?.textContent,
         arriving: root().querySelector("[data-arrival-no-open-suggestion]")
           ?.getAttribute("data-arrival-no-open-suggestion") };
@@ -60,7 +61,7 @@ it("reads the Project after two lost responses of an applied Set Current Chapter
     const loaded = applicationWindow(frame);
     const read = await getChapter({ baseUrl: loaded.location.origin, projectId, chapterId: b,
       fetchImpl: loaded.fetch.bind(loaded) });
-    expect({ title: reloaded.querySelector(".editor-panel h2")?.textContent,
+    expect({ title: withoutNumber(reloaded.querySelector(".editor-panel h2")?.textContent),
       body: manuscriptBody(manuscriptEditor(reloaded, loaded)),
       stored: read.chapter.current_revision.blocks.map((block) => block.text) })
       .toEqual({ title: "Chapter B", body: "x", stored: ["x"] });

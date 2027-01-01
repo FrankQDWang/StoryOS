@@ -39,7 +39,7 @@ const ENDS: Record<string, (server: Server, way: Way) => void> = {
   "is refused": (server, way) => reroute(server, ROUTES[way], async (_before, init) => jsonResponse(way === "accept"
     ? await acceptanceAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "not_eligible" })
     : await rejectionAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "not_eligible" }))),
-  "gets no answer": (server, way) => { reroute(server, ROUTES[way], lostAnswer); shortLimits(); },
+  "gets no answer": (server, way) => { reroute(server, ROUTES[way], lostAnswer); },
 };
 const ROWS = [...(["accept", "reject"] as const).flatMap((way) => ["is applied", "is refused", "gets no answer"].map((end) => [way, end] as const)),
   ["accept", "is applied, with a new editor part"] as const];
@@ -56,6 +56,8 @@ it.each(ROWS)(
     await types("c");
     // Only the letter from before the press goes before the answer.
     expect([other()!.textContent, server.editRequests.length]).toEqual(["Second new.abc", 1]);
+    // Before this, a short limit can end the decision while the test types.
+    if (end === "gets no answer") shortLimits();
     server.release(ROUTES[way]);
     await types("d");
     const all = [...end.startsWith("is applied") ? [] : ["First new."], "Second new.abcd"];
@@ -184,7 +186,6 @@ it.each([503, 404])("keeps each letter in the other change when the read after a
 it.each(["accept", "reject"] as const)("puts a letter in the other change during ⌘Z of a %s with no answer into the list", async (way) => {
   const workspace = await open();
   const { server } = workspace;
-  shortLimits();
   await press(way);
   await saves(workspace, ["Second new."]);
   server.lostUndo = 3;
@@ -194,6 +195,7 @@ it.each(["accept", "reject"] as const)("puts a letter in the other change during
   await types("b");
   expect(other()!.textContent).toBe("Second new.b");
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  shortLimits();
   server.release(UNDO);
   await expect.poll(() => [texts(), workspace.saveState(), lists()], { timeout: 10_000 })
     .toEqual([["First new.", "Second new."], "saved", ["Second new.b"]]);
