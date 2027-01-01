@@ -259,6 +259,19 @@ it("sends no point when the page moves its caret out of a paragraph that an acce
   expect(await sends(page)).toEqual(none());
 });
 
+it.each([["in it", 0, 0], ["in the next one", 1, 4]] as const)("keeps the caret of the author in the next editor after an accepted removal of a paragraph: %s", async (_name, index, offset) => {
+  const page = await start((server) => {
+    suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK, operation_kind: "removal", candidate_text: "" }] });
+    server.noSessionState = true;
+  });
+  await goesTo(page, index, 4);
+  const before = page.editor();
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [page.shown().body, page.editor() === before, page.shown().editable, page.saveState()]).toEqual([TEXTS[1], false, true, "saved"]);
+  await frames(5);
+  expect(await sends(page)).toEqual(at(SECOND, offset));
+});
+
 it.each(["a caret of the author", "no caret of the author"])("keeps %s in the next editor after 接受", async (kind) => {
   const page = await start((server) => {
     suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK }] });
