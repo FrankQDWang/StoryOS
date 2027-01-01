@@ -351,25 +351,26 @@ async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
     fixture.open(&store, &admin, 0xd9cf, (chapter_a, fog)).await;
     let same = talk.run("dc0", fog, &change("2-2", &a[2])).await;
 
+    let edit = async |sequence, suffix, block: &str| {
+        let edit = vec![replace(block, (0, 0), "Now ")];
+        let edit = (fixture.edit(&store, &admin, (sequence, suffix), chapter_a, edit)).await;
+        fixture.act(&store, edit).await;
+        read_head(&admin, chapter_a).await.revision_id
+    };
+    fixture.open(&store, &admin, 0xdd90, (fog, chapter_a)).await;
+    let second_head = edit(6, 0xdd91, &a[0]).await;
+    let message = format!("SCRIPT:propose_block {}", a[0]);
+    let own = (caret(&second_head, &a[0]), None);
+    let own = talk.run_at("dca", chapter_a, &message, own).await;
     let other = Talk {
         conversation: "dd2",
         ..talk
     };
-    fixture.open(&store, &admin, 0xdd90, (fog, chapter_a)).await;
-    other
-        .run_at("dd2", chapter_a, question, (caret(&head, &a[0]), None))
-        .await;
-    for (sequence, suffix, block) in [(6, 0xdd91, &a[0]), (7, 0xdd92, &a[3])] {
-        let edit = vec![replace(block, (0, 0), "Now ")];
-        let edit = (fixture.edit(&store, &admin, (sequence, suffix), chapter_a, edit)).await;
-        fixture.act(&store, edit).await;
-    }
-    let new_head = read_head(&admin, chapter_a).await.revision_id;
-    let message = format!("SCRIPT:propose_block {}", a[3]);
-    let own = (caret(&new_head, &a[3]), None);
-    let own = talk.run_at("dca", chapter_a, &message, own).await;
+    let last = (caret(&second_head, &a[3]), None);
+    other.run_at("dd2", chapter_a, question, last).await;
+    let third_head = edit(7, 0xdd92, &a[3]).await;
     fixture.open(&store, &admin, 0xdd93, (chapter_a, fog)).await;
-    let only_part = other.run("dd3", fog, &change("2-2", &a[0])).await;
+    let only_part = other.run("dd3", fog, &change("2-2", &a[3])).await;
 
     // The Chapters that the first request of each Run names, because the model has an old text of them.
     let told = json_of(
@@ -397,8 +398,8 @@ async fn a_part_of_a_block_in_an_earlier_run_is_no_read_of_it() {
             (vec![refused(1, "changed_head", CHANGED)], vec![]),
             opens(1, &head, &a[1]),
             opens(1, &head, &a[2]),
-            opens(0, &new_head, &a[3]),
-            opens(1, &new_head, &a[0]),
+            opens(0, &second_head, &a[0]),
+            opens(1, &third_head, &a[3]),
         ]
     );
 }
