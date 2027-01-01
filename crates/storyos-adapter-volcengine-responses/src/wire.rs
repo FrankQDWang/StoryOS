@@ -1,6 +1,7 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
 use crate::continue_scene_wire::CONTINUE_SCENE_INSTRUCTION;
+use crate::settled_fact_wire::SETTLED_FACT_INSTRUCTION;
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
@@ -491,6 +492,10 @@ pub(crate) fn create_body(
     let instructions = match read_chapter && declares(storyos_core::ToolOperation::SearchManuscript)
     {
         true => format!("{instructions}\n\n{SEARCH_MANUSCRIPT_INSTRUCTION}"),
+        false => instructions,
+    };
+    let instructions = match read_chapter {
+        true => format!("{instructions}\n\n{SETTLED_FACT_INSTRUCTION}"),
         false => instructions,
     };
     let instructions =
