@@ -1,11 +1,10 @@
 import { expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, READ_B, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 import { cards, click, ONE, RECOVERY, useDecisionPage } from "./decision-page.ts";
 import { createsD, rename, start, undo } from "./undo-decision-page.ts";

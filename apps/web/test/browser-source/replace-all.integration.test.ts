@@ -9,7 +9,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, REPLACE, SEARCH, SWITCH, UNDO, a
 import { ONE, ROUTES, cards, click, element, lostAnswer, useDecisionPage, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { PLACES } from "./replacement-page.ts";
-import { BLOCK, CHAPTER } from "./scenario.ts";
+import { CHAPTER } from "./scenario.ts";
 import { named, rows, TEXT } from "./search-manuscript-page.ts";
 import { body, count, eachFrame, end, opens, redo, rename, rests, serverText, start, undo } from "./undo-decision-page.ts";
 import { withoutNumber } from "../support/chapter-name.ts";

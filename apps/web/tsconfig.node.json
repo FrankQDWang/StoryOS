@@ -9,6 +9,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "test/node-contract/**/*.ts",
+    "test/node-contract/**/*.tsx",
     "test/node-postgresql/**/*.ts",
     "test/node-process-cut/**/*.ts",
     "test/support/api-proxy.ts",

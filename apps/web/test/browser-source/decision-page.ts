@@ -38,7 +38,6 @@ export const SESSION = { partition: { project_scope: SCOPE }, session: { base_sn
 export const SECOND = "018f0000-0000-7001-8000-0000000000b2";
 export const THIRD = "018f0000-0000-7001-8000-0000000000b3";
 export const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
-export const R2 = "018f0000-0000-7001-8000-000000256201";
 export const decisionOf = (path: string) => `POST ${P}/proposals/${PROPOSAL}/${path}`;
 export const ROUTES = { accept: decisionOf("acceptances"), reject: decisionOf("rejections"), withdraw: decisionOf("withdrawals") };
 export const CONDITION = "018f0000-0000-7001-8000-000000256202";
@@ -230,7 +229,6 @@ export function suggest(server: Server, fields: object) {
     const [prior, head] = [server.texts[CHAPTER]!, list];
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
-    const { revision } = server.texts[CHAPTER]!;
     // Each line of a candidate with text is a paragraph (`split_accepted_candidate`), and a removal has none. Each
     // Acceptance gives its new paragraphs new identities.
     const next = prior.blocks!.flatMap((block) => {

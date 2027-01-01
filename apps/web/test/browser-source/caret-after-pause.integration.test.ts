@@ -2,10 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, JUMP, SWITCH, UNDO, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { SECOND, click } from "./decision-page.ts";
+import { CHAPTER_B, P, READ_B, READ_C, JUMP, SWITCH, UNDO, openWorkspace, searchMatch, suggestFromRun, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { click } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
+import { BLOCK, jsonResponse } from "./scenario.ts";
 import { createsD, heldUndo, shortLimits, undo } from "./undo-decision-page.ts";
 
 // The page stops the input of an editor for a command or an open, and gives it back to the same editor.

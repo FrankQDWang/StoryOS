@@ -1,5 +1,4 @@
 import type { Editor } from "@tiptap/core";
-import type { Node } from "@tiptap/pm/model";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 
 import { openCandidatesKey } from "./candidate-input-rule.ts";

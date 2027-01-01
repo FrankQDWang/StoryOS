@@ -18,7 +18,6 @@ import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, keepsEdits, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
-import { REVISION } from "./scenario.ts";
 
 // The first line of a paragraph in the editor (ADR 0126; docs/design/ui-standards.md, "Manuscript"). The stored values
 // with the real Server are in the exact-dist journey of #2365.
@@ -90,7 +89,7 @@ function recordEdits(editor: HTMLElement) {
 async function caretAt(editor: HTMLElement, index: number, offset: number) {
   const tiptap = tiptapOf(editor);
   let position = 0;
-  tiptap.state.doc.forEach((node, start, childIndex) => { if (childIndex === index) position = start + 1 + offset; });
+  tiptap.state.doc.forEach((_node, start, childIndex) => { if (childIndex === index) position = start + 1 + offset; });
   editor.focus();
   tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position)));
   const text = shownBlocks(editor)[index]!.firstChild;

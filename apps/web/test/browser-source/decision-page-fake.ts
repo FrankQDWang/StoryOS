@@ -1,17 +1,15 @@
 import { act } from "react";
-import { expect } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { digestApplyAuthorEdit, RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditRequest, AuthorEditPrimitive }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { refusedSave, sha256 } from "./chapter-arrival-harness.ts";
-import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
+import { page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList } from "./scenario.ts";
 import { withCandidateState } from "./revised-response.ts";
 
@@ -85,7 +83,6 @@ const REASONS: Record<Route, Record<string, readonly string[]>> = {
   withdrawals: { conflicted: ["changed_head"], refused: ["wrong_scope", "wrong_admission", "stale_proposal_revision"],
     no_effect: ["terminal_supersession", "closure_not_open"] },
 };
-const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
 /** The Validation Receipt of the Proposal Revision `revisionId` that an Author Edit or another source made. */
 export const receiptOf = (revisionId: string) => revisionId.replace(/^018f0000/, "018f0001");
 /**

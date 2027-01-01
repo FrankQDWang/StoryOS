@@ -122,7 +122,6 @@ async function heldReads({ server }: Workspace) {
   await expect.poll(() => reads.map(server.isHeld)).toEqual([true, true]);
   return () => { for (const name of reads) server.release(name); };
 }
-const ACCEPTED = (workspace: Workspace) => [document.querySelector("[data-accepted-text]")?.textContent, cards()];
 
 it("does ⌘Z during 接受 at the press, with a candidate from a Run of this page", async () => {
   const workspace = await start(ONE, fromRun);

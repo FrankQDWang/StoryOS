@@ -311,7 +311,7 @@ it.each(FIELDS)("undoes and redoes the text of %s", async (_name, open, prepare)
 
 // Chrome has one undo list for the page: its undo goes to the field of the latest step and takes the focus there.
 it("changes no other text field by ⌘Z and ⌘⇧Z in a field with no step of its own", async () => {
-  const workspace = await typed();
+  await typed();
   await click('textarea[name="assistant-message"]');
   const input = focused() as HTMLTextAreaElement;
   await userEvent.keyboard("mno");
@@ -350,11 +350,6 @@ const openCard = async () => {
   await click("[data-export-entry]");
   await expect.poll(() => element("dialog:modal")).not.toBeNull();
   focused().blur();
-};
-const decides = (control: string, name: string): Place => async (workspace) => {
-  workspace.server.hold(name);
-  await click(`[data-proposal-${control}]`);
-  await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
 };
 it.each<[string, Place]>([
   ["a menu is open", async () => {
