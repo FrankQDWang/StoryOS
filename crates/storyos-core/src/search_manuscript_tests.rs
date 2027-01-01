@@ -419,7 +419,8 @@ fn shown(title: &str, blocks: &[&str]) -> ShownChapter {
 }
 
 /// ADR 0117: the result names, once each and in result order, the Chapters of the Blocks that
-/// it shows, with these Blocks. A Chapter whose Blocks the item limit cuts off is not in the list.
+/// it shows, with these Blocks. A Chapter whose Blocks the item limit cuts off is not in the list, and
+/// a Block that the projection cuts is no read of the Block.
 #[test]
 fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
     let chapters = [
@@ -454,9 +455,46 @@ fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
                 shown("Harbor", &["Harbor-1", "Harbor-2"]),
                 shown("Fog", &["Fog-1"])
             ],
-            vec![shown("Harbor", &["Harbor-1"])],
+            vec![shown("Harbor", &[])],
             vec![shown("Fog", &["Fog-1"])],
             vec![]
         )
     );
+}
+
+/// The record of a result names each found Block that the result does not show as a whole: the later
+/// hits by their numbers, and the part of the one Block that the projection cuts.
+#[test]
+fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
+    let limit = usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap();
+    let long = format!("Lin{}", "x".repeat(limit));
+    let chapters = [
+        chapter(1, "Harbor", &[&long, "No one.", "Lin"]),
+        chapter(2, "Fog", &["Lin", "Lin"]),
+    ];
+    let first = admit_manuscript_search(&chapters, "Lin", None, "call-1").unwrap();
+    let omitted = |title: &str, blocks: &[usize]| crate::OmittedBlocks {
+        chapter_id: format!("chapter-{title}"),
+        revision_id: format!("revision-{title}"),
+        reason: crate::OmissionReason::ResultLimit,
+        blocks: blocks.to_vec(),
+    };
+    assert_eq!(
+        first.unshown_blocks.omitted,
+        [omitted("Harbor", &[3]), omitted("Fog", &[1, 2])]
+    );
+    // The model gets exactly the recorded characters of the Block.
+    let [cut] = &first.unshown_blocks.partial[..] else {
+        panic!("expected one cut Block")
+    };
+    let sent =
+        ToolResultProjection::Ok(&first.text).bounded_text("call-1", CONTEXT_ITEM_TOKEN_LIMIT);
+    let kept = long.chars().take(cut.chars).collect::<String>();
+    assert!(sent.text.contains(&kept) && !sent.text.contains(&format!("{kept}x")));
+    assert_eq!((cut.block, cut.first_char), (1, 0));
+    // A part is no read of the Block.
+    assert_eq!(first.shown_chapters, [shown("Harbor", &[])]);
+
+    let rest = admit_manuscript_search(&chapters, "Lin", Some("Harbor-1"), "call-1").unwrap();
+    assert_eq!(rest.unshown_blocks, crate::UnshownBlocks::default());
 }

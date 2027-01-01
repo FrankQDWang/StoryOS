@@ -939,7 +939,23 @@ pub use selection_reference::{
     select_chapter_text, selection_references_unavailable,
 };
 
+mod writing_scope;
+pub use writing_scope::{
+    ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,
+    permitted_text,
+};
+
 mod assemble_candidate_context;
 pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;
 pub use used_memory::{UsedMemoryRow, sentence_ranges, used_sentence};
+mod first_paragraph;
+pub use first_paragraph::FirstParagraphs;
+mod manuscript_evidence;
+pub use manuscript_evidence::{
+    BatchEvidence, BlockExpansion, EarlierText, GivenText, MANUSCRIPT_OPERATIONS,
+    ManuscriptCallEvidence, ManuscriptCallFacts, ManuscriptEvidence, OpeningFacts, OpeningText,
+    ReturnedSpan, manuscript_evidence,
+};
+mod unshown_blocks;
+pub use unshown_blocks::{OmissionReason, OmittedBlocks, PartialBlock, UnshownBlocks};

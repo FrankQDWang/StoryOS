@@ -210,6 +210,7 @@ mod editor_session_acknowledgement;
 mod embedding_attempt;
 mod export_work;
 mod get_proposal;
+mod insertion_point;
 mod intent_pass;
 mod list_projects;
 mod listed_chapters;
@@ -299,8 +300,11 @@ use storyos_application::{
 
 pub use create_agent_run::{
     AgentTraceAttempt, AgentTraceCall, AgentTraceCalls, AgentTraceCandidate, AgentTraceContent,
-    AgentTraceEvidence, AgentTraceItem, AgentTraceProgress, AgentTraceSelection, AgentTraceSteps,
-    AgentTraceSummary, AgentTraceView, TurnRequest,
+    AgentTraceDelivery, AgentTraceDraft, AgentTraceEvidence, AgentTraceFirstParagraph,
+    AgentTraceItem, AgentTraceManuscript, AgentTraceManuscriptCall, AgentTraceMemoryUse,
+    AgentTraceProgress, AgentTraceRequest, AgentTraceRequestState, AgentTraceResearchCitation,
+    AgentTraceScope, AgentTraceSelection, AgentTraceSteps, AgentTraceSummary, AgentTraceTokens,
+    AgentTraceUsage, AgentTraceView, TurnRequest,
 };
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{

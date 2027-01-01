@@ -7,4 +7,3 @@ A click in a candidate made it the Working Target by the caret, which the author
 - A mode of a reference, "modify" or "reference". Rejected by the author: the instruction of the author tells the intent.
 - References to paragraphs with no offsets. Rejected by the author: the model must get the exact selected text.
 - A check that a change keeps the text outside a reference. Rejected: the author examines the Proposal and decides.
-- The caret position as model input. Not done: it needs its own contract field and Host instructions.

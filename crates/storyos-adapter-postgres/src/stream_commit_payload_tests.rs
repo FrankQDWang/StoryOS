@@ -94,6 +94,12 @@ async fn a_stream_commit_keeps_the_attempt_payload_outside_its_items_and_referen
             expected["response_reference"] = reference.reference_id.clone().into();
         }
         let (after, stored) = stored_payload(&admin, &dispatch).await;
+        // The second message ends the first paragraph. Each later commit keeps that one time.
+        if events.len() == 2 {
+            let first = &stored["first_paragraph_at"];
+            assert!(first["message"].is_string() && first.get("change").is_none());
+            expected["first_paragraph_at"] = first.clone();
+        }
         assert_eq!(stored, expected);
         observed.push((version != after, probe.arrived().await));
         version = after;

@@ -195,14 +195,16 @@ pub(crate) async fn make_assistance_available(
 
 /// The inputs of one createAgentRun of a test. The default is a Run of a new Conversation in a
 /// deployment that offers the tool loop profile, with the message "Help with this passage.", no
-/// research offer, no Selection Reference, no embedding configuration, no Skill, the Reasoning
-/// Effort that the destination gives as the default, and the Run identity that the prefix gives.
+/// research offer, no Selection Reference, no Insertion Point, no embedding configuration, no Skill,
+/// the Reasoning Effort that the destination gives as the default, and the Run identity that the
+/// prefix gives.
 pub(crate) struct Admission<'a> {
     pub(crate) destination: DeploymentDestination,
     pub(crate) message: &'a str,
     pub(crate) conversation: ConversationSelection,
     pub(crate) research: Option<&'static ResearchToolOffer>,
     pub(crate) references: Option<Vec<SelectionReference>>,
+    pub(crate) insertion_point: Option<storyos_core::InsertionPoint>,
     pub(crate) embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     pub(crate) skills: (std::sync::Arc<SkillSet>, Vec<SkillPackageReference>),
     pub(crate) run_id: Option<String>,
@@ -220,6 +222,7 @@ impl Default for Admission<'_> {
             conversation: ConversationSelection::New,
             research: None,
             references: None,
+            insertion_point: None,
             embedding: None,
             skills: Default::default(),
             run_id: None,
@@ -276,6 +279,7 @@ impl Admission<'_> {
             CreateAgentRunInput {
                 passage_targets: None,
                 selection_references: self.references,
+                insertion_point: self.insertion_point,
                 conversation: self.conversation,
                 author_message: self.message.to_owned(),
                 chapter_id: chapter_id.to_owned(),

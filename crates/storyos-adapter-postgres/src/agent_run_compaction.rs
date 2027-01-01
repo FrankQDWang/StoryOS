@@ -395,7 +395,7 @@ async fn load_chain_source(
 
 #[path = "agent_run_compaction_write.rs"]
 mod write;
-pub(crate) use write::{mark_installed, source_restricted_now};
+pub(crate) use write::{compaction_refused, mark_installed, source_restricted_now};
 
 #[path = "agent_run_compaction_summary.rs"]
 pub(crate) mod summary;

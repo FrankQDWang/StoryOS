@@ -285,6 +285,9 @@ impl ModelDispatchStore for PostgresProjectReader {
                 return Ok(None);
             }
             let items = merge_items(committed_items, events);
+            let first = storyos_core::FirstParagraphs::of(&crate::agent_run_preview::preview_items(
+                Some(&items),
+            ));
             let retained = reference.map(crate::agent_run_recovery::encode_retained_reference);
             transaction
                 .client
@@ -296,6 +299,14 @@ impl ModelDispatchStore for PostgresProjectReader {
                                         'retained_reference', $6::text::jsonb,
                                         'response_reference', $6::text::jsonb->>'reference_id')
                                  END
+                              -- The time that is already stored wins.
+                              || CASE WHEN $7 OR $8 THEN jsonb_build_object('first_paragraph_at',
+                                   CASE WHEN $7 THEN jsonb_build_object('change', clock_timestamp())
+                                        ELSE '{}'::jsonb END
+                                   || CASE WHEN $8 THEN jsonb_build_object('message', clock_timestamp())
+                                           ELSE '{}'::jsonb END
+                                   || COALESCE(payload->'first_paragraph_at', '{}'::jsonb))
+                                 ELSE '{}'::jsonb END
                       WHERE owner_user_id = $1::text::uuid
                         AND project_id = $2::text::uuid
                         AND run_id = $3::text::uuid
@@ -307,6 +318,8 @@ impl ModelDispatchStore for PostgresProjectReader {
                         &dispatch.model_attempt_id,
                         &items.to_string(),
                         &retained.map(|value| value.to_string()),
+                        &first.change,
+                        &first.message,
                     ],
                 )
                 .await

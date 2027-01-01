@@ -47,6 +47,7 @@ pub enum CreateAgentRunRefusal {
     AssistanceUnavailable,
     InaccessibleConversation,
     ConversationBusy,
+    /// The Chapter is not the Current Chapter, or it does not have the Insertion Point.
     InvalidChapterJoin,
     /// A Skill selection names a reference that the Server does not offer (ADR 0089).
     SkillSelectionUnavailable,

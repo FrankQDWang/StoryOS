@@ -188,5 +188,6 @@ pub fn host_tool_result(text: &str) -> ToolResultText {
         ),
         bytes: text.len(),
         shown_chapters: Vec::new(),
+        unshown_blocks: crate::UnshownBlocks::default(),
     }
 }

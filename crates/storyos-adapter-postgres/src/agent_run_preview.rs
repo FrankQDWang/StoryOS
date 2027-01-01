@@ -8,7 +8,7 @@ use storyos_core::{
     AgentRunKind, AttemptDecision, NativeStreamItem, RunPreview, RunStepLimit, StreamItemState,
 };
 
-use crate::model_attempt_items::{ItemText, StoredRole};
+use crate::model_attempt_items::{ItemText, StoredRole, StoredState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -116,7 +116,10 @@ pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
                     StoredRole::Other(_) => return None,
                 },
                 item_id: text(item.item_id).unwrap_or_default(),
-                state: StreamItemState::Provisional,
+                state: match item.state {
+                    Some(StoredState::Known(state)) => state,
+                    Some(StoredState::Other(_)) | None => StreamItemState::Unknown,
+                },
                 text: text(item.text),
                 summary: None,
                 call_id: text(item.call_id),

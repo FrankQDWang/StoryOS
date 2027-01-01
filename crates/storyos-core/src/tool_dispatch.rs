@@ -379,6 +379,9 @@ pub struct ToolResultText {
     /// Each Chapter whose Block text a manuscript Host Tool result shows, with the Chapter
     /// Revision that it shows, in result order. Empty for each other result.
     pub shown_chapters: Vec<crate::ShownChapter>,
+    /// The Blocks that a manuscript Host Tool found and does not show as whole Blocks. Empty for
+    /// each other result.
+    pub unshown_blocks: crate::UnshownBlocks,
 }
 
 /// What one observation records.
@@ -477,6 +480,7 @@ pub fn settle_tool_call(spec: &ToolSpec, observation: &ToolObservation) -> ToolC
                     digest,
                     bytes,
                     shown_chapters: Vec::new(),
+                    unshown_blocks: crate::UnshownBlocks::default(),
                 }),
             )
         }

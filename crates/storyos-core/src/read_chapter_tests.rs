@@ -532,3 +532,35 @@ fn the_result_of_read_chapter_has_the_manuscript_read_class() {
         ]
     );
 }
+
+/// The record of a read has the Blocks of the range that do not fit, and the part of a Block that the
+/// projection cuts.
+#[test]
+fn a_read_records_the_blocks_that_it_leaves_out_and_the_part_that_it_cuts() {
+    let long = "word ".repeat(5_000);
+    let unshown = |texts: &[&str], last| {
+        let chapters = [chapter(1, "Harbor", texts)];
+        admit_chapter_read(&chapters, 1, range(None, last), Vec::new(), "call-1")
+            .unwrap()
+            .unshown_blocks
+    };
+    let omitted = |blocks: &[usize]| crate::OmittedBlocks {
+        chapter_id: "chapter-Harbor".to_owned(),
+        revision_id: "revision-Harbor".to_owned(),
+        reason: crate::OmissionReason::ResultLimit,
+        blocks: blocks.to_vec(),
+    };
+    let left_out = unshown(&[&long, &long, "Three."], None);
+    assert_eq!(
+        (left_out.partial, left_out.omitted),
+        (vec![], vec![omitted(&[2, 3])])
+    );
+    // The range ends before Block 3, so the call did not ask for it.
+    assert_eq!(
+        unshown(&[&long, &long, "Three."], Some(2)).omitted,
+        [omitted(&[2])]
+    );
+    let cut = unshown(&[&long.repeat(2)], None);
+    assert!(cut.omitted.is_empty());
+    assert!((25_000..32_000).contains(&cut.partial[0].chars));
+}
