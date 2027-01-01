@@ -138,10 +138,23 @@ class SecondRunTests(unittest.TestCase):
                 self.assertIn("Lane good: PASS", text)
 
     def test_the_count_of_the_store_tests_needs_each_lane_that_it_counts(self):
-        module, checks = runner_module(), []
-        module.postgres_lanes(ROOT, checks)
+        module, checks, root = runner_module(), [], Path(tempfile.mkdtemp(prefix="storyos-count-")).resolve()
+        plan = module.postgres_lanes(root, checks)[1]
+        check, = checks
         # With a failed plan, no shard exists, and the count is in the list of the things that did not run.
-        self.assertEqual([(check.name, check.needs()) for check in checks], [("postgres-count", ["postgres-plan"])])
+        self.assertEqual((plan.name, check.name, check.needs()), ("postgres-plan", "postgres-count", ["postgres-plan"]))
+        binary = root / "tests"
+        binary.write_text("#!/bin/sh\nfor name in a b c d e; do echo \"$name: test\"; done\n")
+        binary.chmod(0o755)
+        with contextlib.redirect_stdout(io.StringIO()):
+            shards = plan.passed(json.dumps({
+                "reason": "compiler-artifact", "target": {"kind": ["lib"]}, "profile": {"test": True},
+                "executable": str(binary), "manifest_path": str(root / "Cargo.toml")}))
+        names = [f"postgres-{index}" for index in range(1, module.POSTGRES_SHARDS + 1)]
+        self.assertEqual(([shard.name for shard in shards], check.needs()), (names, ["postgres-plan", *names]))
+        again = shards[0].failed("failures:\n    a\n\ntest result: FAILED. 1 passed; 1 failed;\n")
+        self.assertEqual(([lane.name for lane in again.values()], check.needs()),
+                         (["postgres-1-again-1"], ["postgres-plan", *names, "postgres-1-again-1"]))
 
     def test_a_failure_that_is_not_one_of_a_test_file_has_no_second_run(self):
         error = "      Errors  1 error\n"
