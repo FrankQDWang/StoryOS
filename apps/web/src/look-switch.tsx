@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
+import { AppearanceRows } from "./appearance-rows.tsx";
 import { composing } from "./composing.ts";
-import { LookDots } from "./look-dots.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { DropSymbol } from "./ui-symbols.tsx";
 import { modalOpen } from "./workspace-card.tsx";
 
-/** The ink drop of the manuscript: a press shows the row of the looks at its left, until a press outside or Esc. */
+/** The ink drop of the manuscript: a press shows the rows of the appearance at its left, until a press outside or Esc. */
 export function LookSwitch() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -16,7 +16,7 @@ export function LookSwitch() {
     const pressed = ({ target }: PointerEvent) => {
       if (!(target instanceof Node && box.current?.contains(target))) setOpen(false);
     };
-    // A menu or a card over the row and an IME composition have their Esc before this. The capture is before the
+    // A menu or a card over the rows and an IME composition have their Esc before this. The capture is before the
     // editor, which takes each Esc of the manuscript text.
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || composing(event) || modalOpen()
@@ -36,6 +36,6 @@ export function LookSwitch() {
   return <div ref={box} className="look-switch">
     <SymbolButton ref={drop} name="外观" data-look-switch="" aria-haspopup="true" aria-expanded={open}
       onClick={() => { setOpen(!open); }}><DropSymbol /></SymbolButton>
-    {open ? <LookDots aria-label="外观" /> : null}
+    {open ? <AppearanceRows /> : null}
   </div>;
 }

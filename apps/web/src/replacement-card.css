@@ -7,7 +7,7 @@
 .replacement-card del { color: var(--faint); }
 .replacement-card ins { color: var(--ink); text-decoration: none; }
 .replacement-card > ul svg { flex: none; align-self: center; }
-.replacement-card > ul span { flex: none; margin-left: auto; font-size: var(--text-12); font-family: var(--font-count); }
+.replacement-card > ul span { flex: none; margin-left: auto; font-size: var(--text-12); }
 .replacement-card > p { margin: 0; padding: 0 15px 11px; font-size: var(--text-12); line-height: 18px; }
 .replacement-foot { display: flex; align-items: center; gap: 4px; padding: 7px 8px 7px 15px; border-top: 1px solid var(--line-strong); }
 .replacement-card .replacement-foot button { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink); font-size: var(--text-13); cursor: pointer; }

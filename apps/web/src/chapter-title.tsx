@@ -54,12 +54,16 @@ export function ChapterTitle({ chapterId, title: known, acts, focusText, openFie
   const { editing, failure } = rename;
   /** A title with no name shows the place for it after the number. */
   const nameless = title.name === "";
-  // The name stands after the number also in the field. The width follows the size of the text.
+  // The name stands after the number also in the field. The width follows the font and the size of the text.
   const number = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (ref.current === null) return;
-    const width = number.current === null ? 0 : number.current.getBoundingClientRect().width / parseFloat(getComputedStyle(number.current).fontSize);
-    ref.current.style.setProperty("--chapter-number-width", `${width}em`);
+    const [field, shown] = [ref.current, number.current];
+    if (field === null || shown === null) return undefined;
+    const indents = () => { field.style.setProperty("--chapter-number-width", `${shown.getBoundingClientRect().width}px`); };
+    indents();
+    const sizes = new ResizeObserver(indents);
+    sizes.observe(shown);
+    return () => { sizes.disconnect(); };
   }, [editing, before]);
   const latest = useRef(rename);
   latest.current = rename;

@@ -81,7 +81,9 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
     editor.on("transaction", changed);
     panel?.addEventListener("scroll", scrolled, { passive: true });
     // A divider, a collapse of the assistant, and the window change the width of the panel, and so the lines of text.
+    // Another font, also a piece that comes later, or another text size changes the height of the text.
     const resized = new ResizeObserver(later);
+    resized.observe(editor.view.dom);
     if (panel !== null) resized.observe(panel);
     later();
     return () => {

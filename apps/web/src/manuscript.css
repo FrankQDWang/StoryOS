@@ -24,17 +24,17 @@
 }
 
 /* A click on the title opens its field over it. Below the field, the title has the typed text and gives the height. */
-.chapter-title { position: relative; flex: none; }
+.chapter-title { position: relative; flex: none; text-autospace: normal; }
 .chapter-title :is(h2, textarea) { overflow-wrap: anywhere; white-space: pre-wrap; }
-.chapter-title h2 { min-height: 1lh; }
+.chapter-title h2 { min-height: 1lh; line-height: round(1.42em, 1px); }
 .chapter-title h2[data-edited] { color: transparent; }
-.chapter-title-number { color: var(--ink); white-space: pre; }
+.chapter-title-number { display: inline-block; color: var(--ink); white-space: pre; }
 .chapter-title h2 > button { display: inline-block; vertical-align: top; box-sizing: border-box; max-width: calc(100% + 12px); margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: var(--radius-8); background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: inherit; white-space: inherit; cursor: text; }
 .chapter-title h2 > button:hover { background: var(--fill); }
 .chapter-title textarea::placeholder { color: var(--faint); font-weight: 400; }
 .chapter-name-place { color: var(--faint); font-weight: 400; }
 .chapter-title form { position: absolute; inset: 0 0 20px; box-sizing: border-box; width: min(100%, 850px); margin: 0 auto; padding: 0 66px 0 84px; }
-.chapter-title textarea { text-indent: var(--chapter-number-width); display: block; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: var(--ink); font: 600 var(--text-chapter-title) var(--font-serif); }
+.chapter-title textarea { text-indent: var(--chapter-number-width); display: block; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: var(--ink); font: 600 var(--text-chapter-title) var(--font-serif); line-height: round(1.42em, 1px); }
 
 /* The sentence above the manuscript has the free place above the title, so the title stays when it comes or goes. */
 .manuscript-notice { flex: none; min-height: 91px; padding-top: 28px; padding-bottom: 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
@@ -67,6 +67,7 @@
   font-family: var(--font-serif);
   font-size: var(--text-manuscript);
   line-height: 2;
+  text-autospace: normal;
 }
 
 .manuscript-editor p {
@@ -249,7 +250,7 @@
 }
 
 .editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: var(--text-12); }
-.editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; font-family: var(--font-count); }
+.editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; }
 /* The element of the save state has a size also with no text, so that a wait for its state sees it. */
 .editor-status [data-save-state] { display: inline-block; min-width: 1px; min-height: 1lh; }
 .editor-status small { font-size: inherit; }

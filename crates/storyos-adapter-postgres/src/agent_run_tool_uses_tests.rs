@@ -22,7 +22,7 @@ use crate::shared_tests::project_embedding_binding::{FAKE, embedding_project};
 fn chapter_read(number: u32, chapter_id: &str, title: &str) -> ToolUse {
     ToolUse::ChapterRead {
         state: ToolUseState::Done,
-        number,
+        number: Some(number),
         read: Some((chapter_id.to_owned(), title.to_owned())),
     }
 }

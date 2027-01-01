@@ -2,7 +2,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { openControlledProject } from "../../src/boot.ts";
-import { chooseLook } from "../../src/colours.ts";
+import { chooseLook } from "../../src/appearance.ts";
 import { askToEdit, editsProject, leaveEdit, projectEditLock } from "../../src/project-edit-lock.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN_START, SEARCH, SWITCH, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SCOPE, answer, cards, click, decide, element, keyOf, open, reroute, suggest, useDecisionPage } from "./decision-page.ts";
@@ -98,14 +98,15 @@ it("shows the settings of the Project in a read-only tab with no control of an a
   // The entry of a list only shows its text, and the search only reads.
   for (const [section, controls] of [["instruction", []], ["body", []], ["memory", ["铜铃"]],
     ["characters", ["搜索人物", "阿禾"]],
-    // The look is a choice of the browser, and no act in the Project.
-    ["appearance", ["自动", "宣纸白", "旧书页", "雾苔", "瑞士刊物", "松烟夜", "月夜"]]] as const) {
+    // The look, the font, and the text size are choices of the browser, and no act in the Project.
+    ["appearance", ["自动", "宣纸白", "旧书页", "雾苔", "瑞士刊物", "松烟夜", "月夜", "宋体", "思源宋体", "仿宋", "楷体", "文楷",
+      "悠哉", "黑体", "圆体", "字号"]]] as const) {
     await click(`[data-settings-item="${section}"]`);
     await expect.poll(() => ({ section, enabled: enabled(`[data-settings-panel="${section}"]`) }))
       .toEqual({ section, enabled: controls });
   }
   onTestFinished(() => { chooseLook("auto"); });
-  await click('[data-look-choice="ink"]');
+  await click('[data-choice="ink"]');
   expect(document.documentElement.dataset.look).toBe("ink");
   expect(commands(page)).toEqual([]);
 });

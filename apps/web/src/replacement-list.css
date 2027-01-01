@@ -15,7 +15,7 @@
 .replacement-chapter > svg { flex: none; color: var(--faint); }
 .replacement-chapter[aria-expanded="true"] > svg { rotate: 90deg; }
 .replacement-chapter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.replacement-chapter > small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-count); line-height: 20px; }
+.replacement-chapter > small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-ui); line-height: 20px; }
 /* It has its place from the start, so the sentence does not move at hover. */
 .replacement-keep { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill-strong); color: var(--ink); font-size: var(--text-13); opacity: 0; cursor: pointer; }
 .replacement-place:is(:hover, :focus-within) > .replacement-keep { opacity: 1; }
