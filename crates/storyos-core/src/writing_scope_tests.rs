@@ -168,6 +168,16 @@ fn a_whole_book_review_reads_each_chapter_and_the_next_request_has_its_own_bound
         request().chapter_prefix(&chapters, "two"),
         ChapterPrefix::Nothing
     );
+    // An answer with later text stays out of bounded work.
+    for (work, answer, admitted) in [
+        (&earlier, Some(&earlier), true),
+        (&earlier, Some(&review), false),
+        (&earlier, None, false),
+        (&review, Some(&review), true),
+        (&review, None, true),
+    ] {
+        assert_eq!(work.admits_answer(answer), admitted, "{work:?} {answer:?}");
+    }
     for scope in [earlier, review] {
         let stored = serde_json::to_value(&scope).unwrap();
         assert_eq!(

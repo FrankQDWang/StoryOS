@@ -43,6 +43,7 @@ fn a_subrun_has_the_instruction_the_brief_the_chapter_list_and_the_memory_index_
         project_id: "proj-1",
         destination_identity: "destination",
         brief: "Find the first meeting of Lin Zhou and the boatman.",
+        writing_scope: Some(&crate::WritingScope::WholeBookReview),
         instruction: Some(&instruction),
         chapters: &entries,
         memory_pin,

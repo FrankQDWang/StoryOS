@@ -7,7 +7,9 @@ use crate::assemble_context::{
     SelectedProjection, TOKEN_COUNTING_ALGORITHM_REVISION, TOKEN_COUNTING_PROFILE_REVISION,
     count_context_item_tokens,
 };
-use crate::{BoundInstruction, ChapterListEntry, MemoryIndexEntry, ToolResultCandidate};
+use crate::{
+    BoundInstruction, ChapterListEntry, MemoryIndexEntry, ToolResultCandidate, WritingScope,
+};
 
 /// The classes of the items of the first RunStep of a Subrun. Each later RunStep keeps them.
 const SUBRUN_INPUT_CLASSES: [ContextSourceClass; 4] = [
@@ -27,6 +29,8 @@ pub struct SubrunAssembly<'a> {
     pub project_id: &'a str,
     pub destination_identity: &'a str,
     pub brief: &'a str,
+    /// The Writing Scope of the RunStep of the parent Run that starts the Subrun.
+    pub writing_scope: Option<&'a WritingScope>,
     pub instruction: Option<&'a BoundInstruction>,
     pub chapters: &'a [ChapterListEntry],
     /// The Memory revision that the parent Run pinned, or `None` when it has no Memory use.
@@ -71,7 +75,7 @@ pub fn assemble_subrun_context(input: &SubrunAssembly<'_>) -> CurrentPassageAsse
             skill_catalog: None,
             memory_revision: None,
             changed_chapters: Vec::new(),
-            writing_scope: None,
+            writing_scope: input.writing_scope.cloned(),
             instruction: InstructionBindingInput::Absent,
             destination_identity: input.destination_identity.to_owned(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

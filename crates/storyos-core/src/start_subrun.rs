@@ -38,6 +38,10 @@ pub const SUBRUN_NO_RESULT: &str = "The Subrun ended with no result.";
 pub const SUBRUN_TOO_LONG: &str = "The Subrun ended with no result, because its reading was too \
 long for one Subrun. Give a smaller task.";
 
+/// The result of a call whose Subrun has an answer that can tell later text.
+const SUBRUN_ANSWER_WITHHELD: &str = "The Subrun has an answer, but it can tell text after the \
+place where the author works, so it is not here. The author can read it in the subtask.";
+
 /// The strict JSON Schema of the arguments.
 pub(crate) fn parameters() -> Value {
     json!({
@@ -155,11 +159,12 @@ pub fn subrun_works(status: AgentRunStatus) -> bool {
 
 /// The result of the call of the parent for its Subrun at `end`, or `None` while the Subrun
 /// works. The result is the final answer text of a completed Subrun when the ToolCall record can
-/// hold it (ADR 0103). A Subrun refused because its request was too long gives
+/// hold it (ADR 0103) and the Writing Scope of the parent admits it (`answer_admitted`). A Subrun refused because its request was too long gives
 /// `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
-pub fn subrun_result(end: SubrunEnd<'_>) -> Option<ToolResultText> {
+pub fn subrun_result(end: SubrunEnd<'_>, answer_admitted: bool) -> Option<ToolResultText> {
     let text = match subrun_result_kind(end.status, end.final_answer.map(str::len), end.too_long) {
         SubrunResultKind::Working => return None,
+        SubrunResultKind::Answer if !answer_admitted => SUBRUN_ANSWER_WITHHELD,
         SubrunResultKind::Answer => end.final_answer?,
         SubrunResultKind::TooLong => SUBRUN_TOO_LONG,
         SubrunResultKind::NoResult => SUBRUN_NO_RESULT,

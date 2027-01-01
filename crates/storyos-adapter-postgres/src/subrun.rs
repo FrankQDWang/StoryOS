@@ -10,6 +10,7 @@ use storyos_core::{
 };
 use uuid::Uuid;
 
+use crate::admitted_proposal_target::active_record;
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, resolve};
 use crate::agent_run_work::complete_unavailable;
 
@@ -82,7 +83,16 @@ pub(crate) async fn begin(
     if let Some(subrun) = subrun {
         let end =
             subrun_end(&subrun, 1).ok_or_else(|| damaged("The status of the Subrun is damaged"))?;
-        let Some(result) = storyos_core::subrun_result(end) else {
+        let subrun_claim = ClaimedAgentRun {
+            run_id: subrun.get(/*idx*/ 0),
+            ..claim.clone()
+        };
+        let parent = running_record(client, claim).await?;
+        let own = running_record(client, &subrun_claim).await?;
+        let admitted = (parent.operation_requirement.writing_scope).is_some_and(|scope| {
+            scope.admits_answer(own.operation_requirement.writing_scope.as_ref())
+        });
+        let Some(result) = storyos_core::subrun_result(end, admitted) else {
             return Ok(Some(SubrunWork {
                 subrun_run_id: subrun.get(/*idx*/ 0),
             }));
@@ -217,8 +227,8 @@ pub(crate) async fn start(
         )
         .await
         .map_err(complete_unavailable)?;
-    let first = parent_first_record(client, parent).await?;
-    let memory_pin = first.operation_requirement.memory_revision;
+    let step = running_record(client, parent).await?.operation_requirement;
+    let memory_pin = step.memory_revision;
     let memory_index = match memory_pin {
         Some(revision) => {
             crate::memory_entries::read_memory_index(client, scope, revision, AgentRunKind::Subrun)
@@ -239,8 +249,9 @@ pub(crate) async fn start(
         run_id: &run_id,
         owner_user_id: scope.owner_user_id.as_ref(),
         project_id: scope.project_id.as_ref(),
-        destination_identity: &first.operation_requirement.destination_identity,
+        destination_identity: &step.destination_identity,
         brief,
+        writing_scope: step.writing_scope.as_ref(),
         instruction: instruction.as_ref(),
         chapters: &chapters,
         memory_pin,
@@ -254,38 +265,13 @@ pub(crate) async fn start(
     Ok(run_id)
 }
 
-/// The Context Assembly of the first RunStep of the Run of `parent`. It holds the Memory pin and
-/// the Processing Destination Identity of the Run.
-async fn parent_first_record(
+/// The Context Assembly of the current RunStep of `run`.
+async fn running_record(
     client: &Client,
-    parent: &ClaimedAgentRun,
+    run: &ClaimedAgentRun,
 ) -> Result<CurrentPassageAssemblyRecord, CompleteAgentRunError> {
-    let payload: String = client
-        .query_one(
-            "SELECT requirement.payload::text
-               FROM storyos.context_assembly_manifests AS assembly
-               JOIN storyos.operation_requirements AS requirement
-                 ON (requirement.owner_user_id, requirement.project_id,
-                     requirement.operation_requirement_id) =
-                    (assembly.owner_user_id, assembly.project_id,
-                     assembly.operation_requirement_id)
-              WHERE assembly.owner_user_id = $1::text::uuid
-                AND assembly.project_id = $2::text::uuid AND assembly.run_id = $3::text::uuid
-                AND assembly.manifest_role = 'decision' AND assembly.decision_position = 0",
-            &[
-                &parent.project_scope.owner_user_id.as_ref(),
-                &parent.project_scope.project_id.as_ref(),
-                &parent.run_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?
-        .get(/*idx*/ 0);
-    serde_json::from_str(&payload)
-        .ok()
-        .as_ref()
-        .and_then(storyos_core::decode_assembly_record)
-        .ok_or_else(|| damaged("The Context Assembly of the parent Run is damaged"))
+    (active_record(client, run).await?)
+        .ok_or_else(|| damaged("The Context Assembly of a Run is damaged"))
 }
 
 /// Writes the Context Assembly of the next RunStep of a Subrun: the items of the RunStep before
@@ -323,3 +309,7 @@ mod control_tests;
 #[cfg(test)]
 #[path = "subrun_read_tests.rs"]
 mod read_tests;
+
+#[cfg(test)]
+#[path = "subrun_scope_tests.rs"]
+mod scope_tests;

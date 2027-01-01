@@ -162,6 +162,13 @@ impl WritingScope {
         }
     }
 
+    /// Whether the answer of delegated work in the scope `answer` can go into work in this scope. The work
+    /// and its delegated work have one Insertion Point. A Whole-Book Review, or work with no scope, can
+    /// have later text.
+    pub fn admits_answer(&self, answer: Option<&Self>) -> bool {
+        *self == Self::WholeBookReview || answer.and_then(Self::insertion_point).is_some()
+    }
+
     /// The part of the Chapter `chapter_id` that this scope lets the work use. `chapters` has each
     /// live Chapter in manuscript order, and a Chapter that is not in it has nothing.
     pub fn chapter_prefix(

@@ -108,14 +108,16 @@ fn the_intake_takes_the_title_and_the_brief() {
 /// record cannot hold, give the sentence of no result.
 #[test]
 fn the_result_is_the_final_answer_or_the_sentence_of_the_end() {
-    let end = |status, final_answer, too_long| {
-        subrun_result(SubrunEnd {
+    let end_in = |status, final_answer, too_long, admitted| {
+        let end = SubrunEnd {
             status,
             final_answer,
             too_long,
-        })
-        .map(|result| result.text)
+        };
+        subrun_result(end, admitted).map(|result| result.text)
     };
+    let end = |status, final_answer, too_long| end_in(status, final_answer, too_long, true);
+    let withheld = |status, final_answer| end_in(status, final_answer, false, false);
     let no_result = Some("The Subrun ended with no result.".to_owned());
     let long = "雪".repeat(crate::TOOL_RESULT_TEXT_MAX_BYTES / 3 + 1);
     assert_eq!(
@@ -130,6 +132,8 @@ fn the_result_is_the_final_answer_or_the_sentence_of_the_end() {
             end(AgentRunStatus::Refused, None, false),
             end(AgentRunStatus::Waiting, None, true),
             end(AgentRunStatus::Paused, None, false),
+            withheld(AgentRunStatus::Completed, Some("凶手是管家。")),
+            withheld(AgentRunStatus::Completed, None),
         ],
         [
             None,
@@ -145,6 +149,12 @@ fn the_result_is_the_final_answer_or_the_sentence_of_the_end() {
             ),
             no_result.clone(),
             no_result.clone(),
+            no_result.clone(),
+            Some(
+                "The Subrun has an answer, but it can tell text after the place where the author \
+                 works, so it is not here. The author can read it in the subtask."
+                    .to_owned()
+            ),
             no_result,
         ]
     );
