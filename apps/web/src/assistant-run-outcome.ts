@@ -100,15 +100,14 @@ export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | un
 }
 
 /**
- * The answers of a settled Run: its answer results, or the text of its Decision for a read with no result. In a Run that
- * did not complete, the Run Timeline can have the text of that response as its last Kept Text.
+ * The answers of a settled Run: its answer results, or the text of its Decision for a completed Run with no result and
+ * for a stored record with no `results`. The Run Timeline gives the texts of a Run with another end (ADR 0177).
  */
 export function answerTexts(run: ShownRun): string[] {
   const results = runResults(run);
   if (results !== undefined) return results.flatMap((result) => result.kind === "answer" ? [result.text] : []);
-  if (!settledRun(run) || run.decision.kind !== "advisory") return [];
-  const { text } = run.decision;
-  return run.timeline?.filter((item) => item.kind === "kept_text").at(-1)?.text === text ? [] : [text];
+  const read = run.status === "completed" || (settledRun(run) && run.results === undefined);
+  return read && run.decision.kind === "advisory" ? [run.decision.text] : [];
 }
 
 /**
