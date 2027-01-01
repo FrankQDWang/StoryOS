@@ -485,7 +485,7 @@ pub use skill_use::{SkillUse, StoredSkillLoad, skill_uses};
 pub use start_subrun::{
     START_SUBRUN_DESCRIPTION, START_SUBRUN_TOOL_SPEC, SUBRUN_BRIEF_MAX_CHARS, SUBRUN_NO_RESULT,
     SUBRUN_REQUESTS_MAX, SUBRUN_TITLE_MAX_CHARS, SUBRUN_TOO_LONG, SubrunEnd, SubrunRefusal,
-    refused_subrun_call, subrun_refusal, subrun_result, subrun_works,
+    SubrunScopes, refused_subrun_call, subrun_refusal, subrun_result, subrun_works,
 };
 pub use statistics_profile::{
     STATISTICS_COUNTING_PROFILE, TextStatistics, count_stored_text, count_stored_texts,
@@ -932,13 +932,23 @@ pub use run_preview::{AttemptDecision, RunPreview};
 pub use work_note::stored_work_note;
 mod selection_reference;
 pub use selection_reference::{
-    AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,
-    SELECTION_REFERENCE_LIMIT, SelectionReference, TextPoint, advance_candidate_references,
-    assemble_selection_references, follow_chapter_head, follow_current_candidates,
-    merge_steering_references, reference_joined_candidates, select_candidate_text,
+    AdmittedSelection, SELECTION_REFERENCE_LIMIT, SelectionReference, TextPoint,
+    assemble_selection_references, merge_steering_references, select_candidate_text,
     select_chapter_text, selection_references_unavailable,
 };
+mod followed_references;
+pub use followed_references::{
+    ChapterHeadPlace, CurrentCandidate, GrownCandidate, advance_candidate_references,
+    follow_chapter_selection, follow_current_candidates, reference_joined_candidates,
+    shown_references,
+};
 
+mod limited_block;
+pub use limited_block::{BlockExtent, LimitedBlock};
+mod boundary_text;
+pub use boundary_text::{
+    BoundaryChapter, BoundaryRequest, BoundaryText, ChapterHead, kept_passages,
+};
 mod writing_scope;
 pub use writing_scope::{
     ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,
@@ -953,9 +963,13 @@ mod first_paragraph;
 pub use first_paragraph::FirstParagraphs;
 mod manuscript_evidence;
 pub use manuscript_evidence::{
-    BatchEvidence, BlockExpansion, EarlierText, GivenText, MANUSCRIPT_OPERATIONS,
-    ManuscriptCallEvidence, ManuscriptCallFacts, ManuscriptEvidence, OpeningFacts, OpeningText,
-    ReturnedSpan, manuscript_evidence,
+    EarlierText, GivenText, MANUSCRIPT_OPERATIONS, ManuscriptCallFacts, OpeningFacts,
+    manuscript_evidence,
+};
+mod manuscript_evidence_report;
+pub use manuscript_evidence_report::{
+    BatchEvidence, BlockExpansion, ManuscriptCallEvidence, ManuscriptEvidence, OpeningText,
+    ReturnedSpan,
 };
 mod unshown_blocks;
 pub use unshown_blocks::{OmissionReason, OmittedBlocks, PartialBlock, UnshownBlocks};

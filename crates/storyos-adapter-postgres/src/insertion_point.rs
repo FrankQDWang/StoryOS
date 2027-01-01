@@ -56,6 +56,21 @@ pub(crate) async fn writing_scope(
     )
 }
 
+/// The Chapters that the Chapter list of a request with the Writing Scope `scope` has.
+pub(crate) fn listed_chapters(
+    working: &WorkingChapters,
+    scope: Option<&WritingScope>,
+) -> Vec<ChapterListEntry> {
+    let chapters: Vec<_> = (working.chapters.iter())
+        .map(|chapter| chapter.entry.clone())
+        .collect();
+    let point = scope.and_then(WritingScope::insertion_point);
+    let text = point.and_then(|point| working.chapter(&point.chapter_id));
+    scope.map_or_else(Vec::new, |scope| {
+        scope.listed_chapters(chapters, text.map_or(&[], |chapter| &chapter.blocks))
+    })
+}
+
 #[cfg(test)]
 #[path = "insertion_point_tests.rs"]
 mod tests;

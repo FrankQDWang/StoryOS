@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{
     AgentRunStatus, IntakeRefusal, ToolCallState, ToolIntake, ToolOperation, ToolResultText,
-    ToolSpec,
+    ToolSpec, WritingScope,
 };
 
 pub const START_SUBRUN_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -37,6 +37,10 @@ pub const SUBRUN_NO_RESULT: &str = "The Subrun ended with no result.";
 /// The result of a call whose Subrun ended because its request was too long.
 pub const SUBRUN_TOO_LONG: &str = "The Subrun ended with no result, because its reading was too \
 long for one Subrun. Give a smaller task.";
+
+/// The result of a call whose Subrun has an answer that can tell later text.
+const SUBRUN_ANSWER_WITHHELD: &str = "The Subrun has an answer, but it can tell text after the \
+place where the author works, so it is not here. The author can read it in the subtask.";
 
 /// The strict JSON Schema of the arguments.
 pub(crate) fn parameters() -> Value {
@@ -153,13 +157,22 @@ pub fn subrun_works(status: AgentRunStatus) -> bool {
     matches!(status, AgentRunStatus::Queued | AgentRunStatus::Claimed)
 }
 
+/// The Writing Scope of the RunStep of the parent that gets the result, and the one of the Subrun.
+#[derive(Clone, Copy, Debug)]
+pub struct SubrunScopes<'a> {
+    pub parent: Option<&'a WritingScope>,
+    pub subrun: Option<&'a WritingScope>,
+}
+
 /// The result of the call of the parent for its Subrun at `end`, or `None` while the Subrun
 /// works. The result is the final answer text of a completed Subrun when the ToolCall record can
-/// hold it (ADR 0103). A Subrun refused because its request was too long gives
-/// `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
-pub fn subrun_result(end: SubrunEnd<'_>) -> Option<ToolResultText> {
+/// hold it (ADR 0103) and the Writing Scope of the parent admits it. A Subrun refused because its
+/// request was too long gives `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
+pub fn subrun_result(end: SubrunEnd<'_>, scopes: SubrunScopes<'_>) -> Option<ToolResultText> {
+    let admitted = (scopes.parent).is_some_and(|parent| parent.admits_answer(scopes.subrun));
     let text = match subrun_result_kind(end.status, end.final_answer.map(str::len), end.too_long) {
         SubrunResultKind::Working => return None,
+        SubrunResultKind::Answer if !admitted => SUBRUN_ANSWER_WITHHELD,
         SubrunResultKind::Answer => end.final_answer?,
         SubrunResultKind::TooLong => SUBRUN_TOO_LONG,
         SubrunResultKind::NoResult => SUBRUN_NO_RESULT,

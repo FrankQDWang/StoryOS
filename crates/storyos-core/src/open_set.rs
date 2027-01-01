@@ -3,11 +3,11 @@
 //! the Run read last (ADR 0173). A Block with an open suggestion that the Run read is one of them: its
 //! change makes a new version of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     ContextSourceClass, CurrentPassageAssemblyRecord, DeclaredLocation, DeclaredTargetKind,
-    OpenCandidate, ProseChangeCandidate, ShownChapter,
+    LimitedBlock, OpenCandidate, ProseChangeCandidate, ShownChapter, WritingScope,
 };
 
 /// A fact of one stored step of a Run that gave the model the text of Chapters.
@@ -19,6 +19,7 @@ pub enum GotChapters {
         decision_position: u64,
         chapters: Vec<ShownChapter>,
         open_candidates: Vec<OpenCandidate>,
+        limited_blocks: Vec<LimitedBlock>,
     },
     /// The result of the settled call `call_position` of the response of `decision_position`.
     ToolResult {
@@ -38,7 +39,9 @@ pub struct GotChapterBlocks {
 
 /// Each Chapter whose revision the Working text of the request record gives, with that revision.
 /// A Chapter of the record is in the Working text when its revision is the version of a selected
-/// Working Target source.
+/// Working Target source. At a Writing Boundary, the request shows only its target Blocks of the Chapter of
+/// the Insertion Point and of each later one. Each later Chapter of the record has a limited Block
+/// (`BoundaryRequest::text`), so a Chapter with none is an earlier one, and its text is whole.
 pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapter> {
     let selected = |revision_id: &str| {
         record.selected.iter().any(|source| {
@@ -52,20 +55,34 @@ pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapt
         let own = open.filter(|candidate| candidate.chapter_id == chapter_id);
         Some(own.cloned().collect())
     };
+    let boundary = match &requirement.writing_scope {
+        Some(WritingScope::PermittedPrefix { insertion_point }) => Some(insertion_point),
+        Some(WritingScope::NoLaterText { .. } | WritingScope::WholeBookReview) | None => None,
+    };
+    let limited_to = |chapter_id: &str, block_ids: &[String]| {
+        let limited = boundary.is_some_and(|point| {
+            let mut blocks = requirement.limited_blocks.iter();
+            point.chapter_id == chapter_id || blocks.any(|block| block.chapter_id == chapter_id)
+        });
+        limited.then(|| block_ids.to_vec())
+    };
     let chapters: Vec<ShownChapter> = match &requirement.passage_targets {
         Some(targets) => (targets.iter())
             .map(|target| ShownChapter {
                 chapter_id: target.chapter_id.clone(),
                 revision_id: target.base_authoritative_revision_id.clone(),
                 open_candidates: candidates_of(&target.chapter_id),
-                read_blocks: None,
+                read_blocks: limited_to(&target.chapter_id, &target.manuscript_block_ids),
             })
             .collect(),
         None => (requirement.chapter_id.clone())
             .zip(requirement.chapter_revision_id.clone())
             .map(|(chapter_id, revision_id)| ShownChapter {
                 open_candidates: candidates_of(&chapter_id),
-                read_blocks: None,
+                read_blocks: limited_to(
+                    &chapter_id,
+                    (requirement.proposal_target_block_ids.as_deref()).unwrap_or_default(),
+                ),
                 chapter_id,
                 revision_id,
             })
@@ -85,6 +102,10 @@ pub struct LastGot {
     /// Each Chapter text of the facts, oldest first.
     pub shown: Vec<ShownChapter>,
     pub open_candidates: Vec<OpenCandidate>,
+    /// The Blocks whose last text the Run got as one range, or only because the author named them.
+    pub limited_blocks: Vec<LimitedBlock>,
+    /// The Chapters that the last request with their text showed in part.
+    pub limited_chapters: BTreeSet<String>,
 }
 
 /// The last text that the Run got. The request of a decision position comes before the results of
@@ -104,15 +125,29 @@ pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
     let mut last = LastGot::default();
     let open = &mut last.open_candidates;
     for fact in facts {
-        let (chapters, named) = match fact {
+        let (chapters, named, limited) = match fact {
             GotChapters::Request {
                 chapters,
                 open_candidates,
+                limited_blocks,
                 ..
-            } => (chapters, open_candidates),
-            GotChapters::ToolResult { chapters, .. } => (chapters, Vec::new()),
+            } => {
+                for shown in &chapters {
+                    match shown.read_blocks {
+                        Some(_) => last.limited_chapters.insert(shown.chapter_id.clone()),
+                        None => last.limited_chapters.remove(&shown.chapter_id),
+                    };
+                }
+                (chapters, open_candidates, limited_blocks)
+            }
+            GotChapters::ToolResult { chapters, .. } => (chapters, Vec::new(), Vec::new()),
         };
         for shown in chapters {
+            last.limited_blocks.retain(|earlier| {
+                earlier.chapter_id != shown.chapter_id
+                    || (shown.read_blocks.as_ref())
+                        .is_some_and(|blocks| !blocks.contains(&earlier.manuscript_block_id))
+            });
             if let Some(candidates) = shown.open_candidates.clone() {
                 open.retain(|earlier| {
                     earlier.chapter_id != shown.chapter_id
@@ -128,21 +163,41 @@ pub fn last_got(mut facts: Vec<GotChapters>) -> LastGot {
             open.retain(|earlier| earlier.manuscript_block_id != candidate.manuscript_block_id);
             open.push(candidate);
         }
+        for block in limited {
+            (last.limited_blocks)
+                .retain(|earlier| earlier.manuscript_block_id != block.manuscript_block_id);
+            last.limited_blocks.push(block);
+        }
     }
     last
 }
 
-/// The open set of the request targets `request`, the Chapters `got`, and the open suggestions
-/// `candidates` that the Run got last. The Chapters come in
+/// The open set of the request targets `request`, the Chapters `got`, and the facts `last` that the Run
+/// got last. The Chapters come in
 /// the order of their first request target, and then the other Chapters of `got`. A Chapter of
 /// `got` gives each Block of its revision in Block order: a Block with an open suggestion, a
 /// joinable block of the request (ADR 0071), or a Chapter block with that revision as its base.
-/// Each other Chapter keeps its request targets in order.
+/// Each other Chapter keeps its request targets in order. A Chapter that the last request showed in part
+/// gives only the Blocks that a text of the Run shows.
 pub fn open_set(
     request: &[DeclaredLocation],
     got: &[GotChapterBlocks],
-    candidates: &[OpenCandidate],
+    last: &LastGot,
 ) -> Vec<DeclaredLocation> {
+    let reads = crate::latest_reads(&last.shown);
+    let is_target = |location: &DeclaredLocation| {
+        !last.limited_chapters.contains(&location.chapter_id)
+            || reads.iter().any(|read| {
+                read.chapter_id == location.chapter_id
+                    && (read.read_blocks.as_ref())
+                        .is_none_or(|blocks| blocks.contains(&location.block_id))
+            })
+    };
+    let limited = |block_id: &str| {
+        (last.limited_blocks.iter())
+            .find(|limited| limited.is_part() && limited.manuscript_block_id == block_id)
+            .cloned()
+    };
     let mut chapters: Vec<&str> = Vec::new();
     for chapter_id in (request.iter().map(|target| target.chapter_id.as_str()))
         .chain(got.iter().map(|chapter| chapter.chapter_id.as_str()))
@@ -154,13 +209,18 @@ pub fn open_set(
     (chapters.into_iter())
         .flat_map(
             |chapter_id| match got.iter().find(|chapter| chapter.chapter_id == chapter_id) {
-                Some(chapter) => chapter_group(chapter, request, candidates),
+                Some(chapter) => chapter_group(chapter, request, &last.open_candidates),
                 None => (request.iter())
                     .filter(|target| target.chapter_id == chapter_id)
                     .cloned()
                     .collect(),
             },
         )
+        .filter(is_target)
+        .map(|location| DeclaredLocation {
+            limited: limited(&location.block_id),
+            ..location
+        })
         .collect()
 }
 
@@ -184,6 +244,7 @@ fn chapter_group(
                 base_revision_id: candidate.base_authoritative_revision_id.clone(),
                 kind: DeclaredTargetKind::PendingCandidate,
                 block_text: None,
+                limited: None,
             },
             (None, Some(joinable)) => DeclaredLocation {
                 block_text: Some(text.clone()),
@@ -195,6 +256,7 @@ fn chapter_group(
                 base_revision_id: chapter.revision_id.clone(),
                 kind: DeclaredTargetKind::ChapterBlock,
                 block_text: Some(text.clone()),
+                limited: None,
             },
         }
     };

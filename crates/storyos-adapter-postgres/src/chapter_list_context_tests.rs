@@ -268,7 +268,9 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
         identity: None,
         volume_id,
         title: "Fog".to_owned(),
-        placement: CreateChapterPlacement::Append,
+        placement: CreateChapterPlacement::Before {
+            chapter_id: current.clone(),
+        },
         expected_tree_revision: 3,
     };
     let call = issued(&store, &scope, 0x0f13, &CREATE_CHAPTER, input).await;
@@ -314,7 +316,7 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
     // The head of the other Chapter moves, and its length stays. The list text stays, so the
     // request of RunStep 1 continues with an unchanged input and sends no list (ADR 0085).
     let list =
-        "{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Chapter A\",\"current\"]\n[2,5,\"第2章 Fog\"]";
+        "{\"volume\":\"Volume A\"}\n[1,5,\"第1章 Fog\"]\n[2,0,\"第2章 Chapter A\",\"current\"]";
     assert_ne!(head(&admin, &edited).await.0, before);
     assert_eq!(
         (recorded(&admin, &run_id).await, sent(&admin, &run_id).await),

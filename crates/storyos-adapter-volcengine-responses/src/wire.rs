@@ -9,7 +9,7 @@ use crate::story_knowledge_wire::{
 };
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
-    ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
+    BlockExtent, ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
     SelectionReference, block_id_mark, open_suggestion_mark,
 };
 
@@ -669,6 +669,10 @@ pub(crate) fn summary_body(
     }))
 }
 
+/// The words that go with a target block of which the request shows only one range.
+const PART_MARK: &str = "(a part of the block: candidate_text replaces only this text, an empty \
+     candidate_text deletes only this text, and StoryOS keeps the rest of the block)";
+
 /// The author request, the selected Context, and the declared targets as one user message. The
 /// earlier author messages go before the author request. The Skill sections, the Chapter list,
 /// and the Memory index go before the working text, in item order, with the exact item text (ADR
@@ -796,26 +800,30 @@ fn request_text(request: &CreateRequest) -> String {
     // also change a Block of another Chapter that the Run got (ADR 0117).
     let listed: Vec<_> = (request.declared_targets.iter())
         .filter(|target| {
-            storyos_core::listed_target(&target.chapter_id, target.kind, &request.chapter_id)
+            storyos_core::listed_target(
+                &target.chapter_id,
+                target.kind,
+                target.extent,
+                &request.chapter_id,
+            )
         })
         .collect();
     if !listed.is_empty() {
         let targets = (listed.into_iter())
-            .map(|target| match target.kind {
-                DeclaredTargetKind::ChapterBlock => {
-                    format!("{}\n{}", block_id_mark(&target.block_id), target.block_text)
-                }
-                DeclaredTargetKind::JoinableBlock { .. } => format!(
-                    "{} (joinable with the open suggestion)\n{}",
-                    block_id_mark(&target.block_id),
-                    target.block_text
-                ),
-                DeclaredTargetKind::PendingCandidate => format!(
-                    "{} {}\n{}",
-                    block_id_mark(&target.block_id),
-                    open_suggestion_mark(&target.block_text),
-                    target.block_text
-                ),
+            .map(|target| {
+                let kind = match target.kind {
+                    DeclaredTargetKind::ChapterBlock => None,
+                    DeclaredTargetKind::JoinableBlock { .. } => {
+                        Some("(joinable with the open suggestion)")
+                    }
+                    DeclaredTargetKind::PendingCandidate => {
+                        Some(open_suggestion_mark(&target.block_text))
+                    }
+                };
+                let part = (target.extent == BlockExtent::Part).then_some(PART_MARK);
+                let mark = block_id_mark(&target.block_id);
+                let marks: Vec<&str> = [Some(&*mark), kind, part].into_iter().flatten().collect();
+                format!("{}\n{}", marks.join(" "), target.block_text)
             })
             .collect::<Vec<_>>()
             .join("\n\n");

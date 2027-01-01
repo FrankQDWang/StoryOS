@@ -24,14 +24,14 @@ async fn the_runtime_role_cannot_change_a_version_and_each_project_reads_only_it
     let versions = [(1, 1, 1, "current", "other", "渡口", "旧渡口。")];
     write_versions(&admin, &second, &versions).await;
     let index = async |scope: &ProjectScope| {
-        let entries = crate::memory_entries::read_memory_index(
+        let entries = crate::memory_index::read_memory_index(
             &admin,
             scope,
             1,
             storyos_core::AgentRunKind::Author,
         );
-        let entries = entries.await;
-        entries.unwrap()
+        let entries = entries.await.unwrap().into_iter();
+        entries.map(|(_, entry)| entry).collect::<Vec<_>>()
     };
     let entry = |entry_type, title: &str, description: &str| MemoryIndexEntry {
         number: 1,

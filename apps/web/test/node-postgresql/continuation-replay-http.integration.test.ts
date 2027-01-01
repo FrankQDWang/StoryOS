@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
-import { CONTINUATION_CASES, type Snapshot, type WriterInput } from "../support/continuation-cases.ts";
+import { CONTINUATION_CASES, type Snapshot, type WriterInput, textsAfter } from "../support/continuation-cases.ts";
 import { type AttemptRecord, stopReason } from "../support/continuation-record.ts";
 import { ReplayServers, replayAttempt } from "../support/continuation-replay.ts";
 import { drainLeftoverWork } from "../support/http-harness.ts";
@@ -49,6 +49,13 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     const text = textAt(first.snapshot, first);
     assert.equal(writer.position.kind === "caret" ? text.slice(-pinned.length || text.length) : text, pinned);
 
+    const scope = JSON.parse(await queryStoryOSPostgres(`SELECT payload #> '{operation_requirement,writing_scope}'
+      FROM storyos.operation_requirements WHERE run_id = '${first.run!.run_id}'::uuid AND decision_position = 0`)) as
+      { insertion_point: { chapter_id: string; place: unknown } };
+    const { chapter_id: chapterId, start } = first.position!;
+    assert.deepEqual([scope.insertion_point.chapter_id, scope.insertion_point.place], [chapterId, writer.position.kind === "caret"
+      ? { kind: "caret", point: { manuscript_block_id: start.block_id, offset: start.offset } } : { kind: "chapter_end" }]);
+
     // The snapshot has all that the Tools can read, and the requests have all that the model got.
     const readable = JSON.stringify({ snapshot: first.snapshot, run: first.run });
     const evaluation = [id, evaluator.subject, ...evaluator.checks.flatMap((check) => [check.id, check.question, check.expected, check.breaks])];
@@ -56,6 +63,9 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     const sent = JSON.stringify(first.run!.requests[0]!.payload);
     const turns = writer.conversation.flatMap(({ author, assistant }) => [author, assistant]);
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
+    const after = textsAfter(writer);
+    assert.deepEqual(after.filter((words) => sent.includes(JSON.stringify(words).slice(1, -1))), []);
+    if (["insertion_halfway", "delayed_bridge_reveal"].includes(id)) assert.notDeepEqual(after, []);
   });
 
 test("a replay with a missing source reports it and sends no model request", async () => {

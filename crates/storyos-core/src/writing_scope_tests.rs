@@ -345,3 +345,27 @@ fn a_run_step_has_the_place_of_the_step_before_it() {
     assert_eq!(review.place(None), Some(WritingPlace::WholeBook));
     assert_eq!(GivenPlace::Request(None).place(None), None);
 }
+
+#[test]
+fn an_answer_enters_only_work_with_a_scope_that_is_not_narrower() {
+    let point = || point("one", InsertionPlace::ChapterEnd);
+    let boundary = WritingScope::PermittedPrefix {
+        insertion_point: point(),
+    };
+    let no_later_text = WritingScope::NoLaterText {
+        insertion_point: point(),
+    };
+    let review = WritingScope::WholeBookReview;
+    let answers = [Some(&boundary), Some(&no_later_text), Some(&review), None];
+    for (work, admitted) in [
+        (&boundary, [true, false, false, false]),
+        (&no_later_text, [true, true, false, false]),
+        (&review, [true; 4]),
+    ] {
+        assert_eq!(
+            answers.map(|answer| work.admits_answer(answer)),
+            admitted,
+            "{work:?}"
+        );
+    }
+}

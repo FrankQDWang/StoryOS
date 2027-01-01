@@ -4,8 +4,8 @@
   "reasoning_effort": "medium",
   "tools": [
     "web_search", "web_fetch", "propose_edit", "submit_research", "read_tool_result", "load_skill", "read_skill_resource",
-    "read_chapter", "search_manuscript", "write_memory", "read_memory_entry", "search_memory", "update_plan", "start_subrun",
-    "propose_replacement", "finish"
+    "read_chapter", "search_manuscript", "write_memory", "update_plan", "start_subrun", "propose_replacement", "finish"
   ],
+  "tools_with_memory": ["read_memory_entry", "search_memory"],
   "tools_with_passage_index": ["hybrid_search_manuscript"]
 }

@@ -118,6 +118,7 @@ fn finish_later_moves_the_finish_call_of_a_prose_change_to_the_next_request() {
             block_id: "b1".to_owned(),
             base_revision_id: "r1".to_owned(),
             collection: false,
+            extent: storyos_core::BlockExtent::Whole,
             kind: DeclaredTargetKind::ChapterBlock,
             block_text: "The tide came in.".to_owned(),
         }],

@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChapterListEntry, ManuscriptBlock, TextPoint, utf16_offset_to_byte};
+use crate::{
+    ChapterListEntry, ManuscriptBlock, TextPoint, count_stored_texts, utf16_offset_to_byte,
+};
 
 /// The place in one Chapter Revision where the text of a request of the author goes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -140,7 +142,7 @@ impl InsertionPoint {
         let place = match &self.place {
             InsertionPlace::ChapterEnd => InsertionPlace::ChapterEnd,
             InsertionPlace::Caret { point } => InsertionPlace::Caret {
-                point: follow_point(point, base, head)?,
+                point: follow_point(point, Side::Point, Align::Start, base, head)?,
             },
         };
         Some(Self {
@@ -151,6 +153,15 @@ impl InsertionPoint {
     }
 }
 
+/// From the narrowest to the widest scope. Work with no later text at its start can read text that the author
+/// adds after the point.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Width {
+    Prefix,
+    UpToNow,
+    Manuscript,
+}
+
 impl WritingScope {
     /// The Insertion Point of a request. A Whole-Book Review has none.
     pub fn insertion_point(&self) -> Option<&InsertionPoint> {
@@ -159,6 +170,21 @@ impl WritingScope {
                 Some(insertion_point)
             }
             Self::WholeBookReview => None,
+        }
+    }
+
+    /// Whether the answer of delegated work in the scope `answer` can go into work in this scope: the scope of
+    /// the answer is not wider. The work and its delegated work have one Insertion Point. An answer with no
+    /// scope can have text of the whole manuscript.
+    pub fn admits_answer(&self, answer: Option<&Self>) -> bool {
+        answer.map_or(Width::Manuscript, Self::width) <= self.width()
+    }
+
+    fn width(&self) -> Width {
+        match self {
+            Self::PermittedPrefix { .. } => Width::Prefix,
+            Self::NoLaterText { .. } => Width::UpToNow,
+            Self::WholeBookReview => Width::Manuscript,
         }
     }
 
@@ -180,6 +206,36 @@ impl WritingScope {
                 }
             }
         }
+    }
+
+    /// The Chapters of `chapters` for the Chapter list of a request with this scope. A Chapter after the
+    /// Insertion Point goes out with its title, and the length of the Chapter of the point counts only
+    /// the text before it. `text` has the Blocks of that Chapter.
+    pub fn listed_chapters(
+        &self,
+        chapters: Vec<ChapterListEntry>,
+        text: &[ManuscriptBlock],
+    ) -> Vec<ChapterListEntry> {
+        (chapters.iter())
+            .filter_map(|chapter| {
+                let prefix = self.chapter_prefix(&chapters, &chapter.chapter_id);
+                let length = match prefix {
+                    ChapterPrefix::Nothing => return None,
+                    ChapterPrefix::Whole | ChapterPrefix::UpTo(InsertionPlace::ChapterEnd) => {
+                        chapter.length
+                    }
+                    ChapterPrefix::UpTo(InsertionPlace::Caret { .. }) => {
+                        let before = permitted_text(prefix, text);
+                        count_stored_texts(before.iter().map(|(_, text)| text.as_str()))
+                            .character_count
+                    }
+                };
+                Some(ChapterListEntry {
+                    length,
+                    ..chapter.clone()
+                })
+            })
+            .collect()
     }
 }
 
@@ -227,8 +283,10 @@ fn index_of(blocks: &[ManuscriptBlock], id: &str) -> Option<usize> {
 /// Compares the text from the Block of the point, or from the nearest Block before it that stays, up
 /// to the next Block that both texts have. So a split, a join, and a removed Block are one change of
 /// that text, and a Block that moved to the point is not a part of it.
-fn follow_point(
+pub(crate) fn follow_point(
     point: &TextPoint,
+    side: Side,
+    align: Align,
     base: &[ManuscriptBlock],
     head: &[ManuscriptBlock],
 ) -> Option<TextPoint> {
@@ -252,6 +310,8 @@ fn follow_point(
         .sum();
     let mut left = moved(
         earlier_blocks + before.chars().count(),
+        side,
+        align,
         &joined(&base[from..to]),
         &joined(&head[head_from..head_to]),
     );
@@ -273,21 +333,56 @@ fn follow_point(
     })
 }
 
+/// What a place is the edge of. Text that comes in at an Insertion Point is before the point, and text that
+/// comes in at an edge of a selected range is outside the range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Side {
+    Point,
+    RangeStart,
+    RangeEnd,
+}
+
+/// Which equal characters of two texts match first. With equal characters at a change, the two ways put the
+/// change at two places.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Align {
+    Start,
+    End,
+}
+
 /// The place `at` of `earlier` in `now`. A place inside the changed part goes to the start of the
-/// change, so no later text comes before it.
-fn moved(at: usize, earlier: &[char], now: &[char]) -> usize {
-    let start = (earlier.iter().zip(now))
-        .take_while(|(before, after)| before == after)
-        .count();
-    let end = (earlier[start..].iter().rev().zip(now[start..].iter().rev()))
-        .take_while(|(before, after)| before == after)
-        .count();
-    if at < start {
-        at
-    } else if at >= earlier.len() - end {
-        now.len() - (earlier.len() - at)
-    } else {
-        start
+/// change, so no later text comes before it. The start of a range goes to the end of the change, so the
+/// range does not grow.
+pub(crate) fn moved(at: usize, side: Side, align: Align, earlier: &[char], now: &[char]) -> usize {
+    let same_start = |earlier: &[char], now: &[char]| {
+        (earlier.iter().zip(now))
+            .take_while(|(before, after)| before == after)
+            .count()
+    };
+    let same_end = |earlier: &[char], now: &[char]| {
+        (earlier.iter().rev().zip(now.iter().rev()))
+            .take_while(|(before, after)| before == after)
+            .count()
+    };
+    let (start, end) = match align {
+        Align::Start => {
+            let start = same_start(earlier, now);
+            (start, same_end(&earlier[start..], &now[start..]))
+        }
+        Align::End => {
+            let end = same_end(earlier, now);
+            let (earlier, now) = (&earlier[..earlier.len() - end], &now[..now.len() - end]);
+            (same_start(earlier, now), end)
+        }
+    };
+    let (change_end, now_end) = (earlier.len() - end, now.len() - end);
+    match side {
+        Side::RangeStart if at == start && start < change_end => at,
+        Side::RangeEnd if at == start => at,
+        _ if at < start => at,
+        _ if at >= change_end => now_end + (at - change_end),
+        Side::RangeStart => now_end,
+        Side::Point | Side::RangeEnd => start,
     }
 }
 

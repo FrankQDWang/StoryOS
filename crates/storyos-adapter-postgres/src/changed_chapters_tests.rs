@@ -6,11 +6,11 @@ use storyos_application::{ChapterId, DeleteChapterInput, RunPlace, SteerAgentRun
 use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind, ProposalSelectionIntent};
 
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
-use crate::shared_tests::agent_run_read_chapter::read_head;
+use crate::shared_tests::agent_run_read_chapter::{read_head, write_blocks};
 use crate::shared_tests::agent_run_steering::AuthorAction;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
-use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
+use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call, titled_chapter};
 use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
@@ -162,6 +162,17 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
     let (store, admin) = stores().await;
     let edit = Fixture::new(&store, &admin, "0fb", 0x0fc0).await;
     let undo = Fixture::new(&store, &admin, "0fd", 0x0fe0).await;
+    // Text follows each open Chapter of this Conversation, so each request has the same Tools and continues
+    // the response before it.
+    let (scope, a) = (&undo.scope, &undo.chapter_a);
+    let now = tree(&store, scope).await;
+    let volume = now.volumes[0].volume_id.as_ref();
+    let end = titled_chapter(&store, scope, "0fe9", volume, "End", now.tree_revision).await;
+    undo.open(&store, &admin, 0x0fea, (a, &end)).await;
+    let place = (undo.session.as_str(), 3, "0feb");
+    let write = write_blocks(&store, &admin, scope, place, &end, &["Dawn came."]).await;
+    store.apply_author_edit(&write).await.unwrap();
+    undo.open(&store, &admin, 0x0fec, (&end, a)).await;
     let question = "Is the rain heavy?";
     let next = async |fixture: &Fixture,
                       conversation: &str,

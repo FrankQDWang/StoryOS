@@ -33,6 +33,8 @@ pub struct DeclaredLocation {
     pub kind: DeclaredTargetKind,
     /// The text of the block that the Run read last (ADR 0173). `None` for the block of an open suggestion.
     pub block_text: Option<String>,
+    /// The hidden text of a Block that the Run read last as one range.
+    pub limited: Option<crate::LimitedBlock>,
 }
 
 impl DeclaredLocation {

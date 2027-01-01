@@ -1,13 +1,17 @@
 use std::collections::BTreeSet;
 
-use storyos_core::{CurrentPassageAssembly, CurrentPassageAssemblyRecord, PassageContextTarget};
+use storyos_core::{
+    AdmittedSelection, CurrentPassageAssembly, CurrentPassageAssemblyRecord, PassageContextTarget,
+};
 
 use crate::listed_chapters::{ListedChapter, WorkingChapters};
 
+/// Assembles the passages `targets`. `body` gives the Working text of a Chapter.
 pub(crate) fn assemble(
     working: &WorkingChapters,
     source: &CurrentPassageAssembly,
     targets: &[PassageContextTarget],
+    body: impl Fn(&str) -> String,
 ) -> CurrentPassageAssemblyRecord {
     let passages: Vec<_> = targets
         .iter()
@@ -16,15 +20,22 @@ pub(crate) fn assemble(
             CurrentPassageAssembly {
                 chapter_id: target.chapter_id.clone(),
                 chapter_revision_id: chapter.map(|chapter| chapter.head_revision_id.clone()),
-                chapter_body: chapter.map_or_else(String::new, |chapter| {
-                    storyos_core::chapter_display_body(&chapter.blocks)
-                }),
+                chapter_body: chapter.map_or_else(String::new, |_| body(&target.chapter_id)),
                 proposal_target_block_ids: Some(target.manuscript_block_ids.clone()),
                 ..source.clone()
             }
         })
         .collect();
     storyos_core::assemble_passage_collection(source, targets.to_vec(), &passages)
+}
+
+/// The whole text of a Chapter of `working`.
+pub(crate) fn whole_body(working: &WorkingChapters) -> impl Fn(&str) -> String {
+    |chapter_id| {
+        (working.chapter(chapter_id)).map_or_else(String::new, |chapter| {
+            storyos_core::chapter_display_body(&chapter.blocks)
+        })
+    }
 }
 
 /// The passage targets of a later RunStep, for the targets `named` of the RunStep before it
@@ -63,10 +74,12 @@ pub(crate) fn available_chapter<'a>(
     })
 }
 
-/// The provider-neutral passage collection input that the destination receives, if any.
+/// The provider-neutral passage collection input that the destination receives, if any. `references` are
+/// the Selection References of the request.
 pub(crate) fn passage_input(
     record: &serde_json::Value,
     author_message: &str,
+    references: &[AdmittedSelection],
 ) -> Option<serde_json::Value> {
     record.pointer("/operation_requirement/passage_targets")?;
     let mut input = serde_json::json!({
@@ -75,8 +88,8 @@ pub(crate) fn passage_input(
         "targets": record["operation_requirement"]["passage_targets"],
         "selected": record["selected"],
     });
-    if let Some(references) = record.pointer("/operation_requirement/selection_references") {
-        input["selection_references"] = references.clone();
+    if (record.pointer("/operation_requirement/selection_references")).is_some() {
+        input["selection_references"] = serde_json::json!(references);
     }
     Some(input)
 }

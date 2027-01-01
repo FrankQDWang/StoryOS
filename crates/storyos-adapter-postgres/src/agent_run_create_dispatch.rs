@@ -312,9 +312,21 @@ pub(crate) fn record_input(
                 && !storyos_core::is_earlier_turn(&assembly, item)
         })
         .partition(|item| storyos_core::is_earlier_author_message(&assembly, item));
+    let requirement = &assembly.operation_requirement;
+    let selection_references = storyos_core::shown_references(
+        requirement
+            .selection_references
+            .as_deref()
+            .unwrap_or_default(),
+        &requirement.limited_blocks,
+    );
     RecordInput {
         passage_resolution: assembly.operation_requirement.ordinary_resolution,
-        passage_input: crate::passage_collection::passage_input(record, author_message),
+        passage_input: crate::passage_collection::passage_input(
+            record,
+            author_message,
+            &selection_references,
+        ),
         context: current
             .into_iter()
             .map(|item| RequestContextItem {
@@ -329,10 +341,7 @@ pub(crate) fn record_input(
             .collect(),
         earlier_turns: storyos_core::earlier_turns_of(&assembly, held_turns),
         changed_chapters: storyos_core::changed_chapters_of(&assembly, held_turns).to_vec(),
-        selection_references: assembly
-            .operation_requirement
-            .selection_references
-            .unwrap_or_default(),
+        selection_references,
     }
 }
 
@@ -369,11 +378,26 @@ pub(crate) async fn declared_targets(
                 base_revision_id: target.revision_id,
                 collection: target.collection,
                 kind: storyos_core::DeclaredTargetKind::ChapterBlock,
+                extent: storyos_core::BlockExtent::Whole,
                 block_text: target.block_text,
             })
             .collect();
     crate::open_candidates::declare(&record, &mut declared);
     crate::joinable_blocks::mark(client, claim, &record, &mut declared).await?;
+    let limited = &record.operation_requirement.limited_blocks;
+    declared.retain_mut(|target| {
+        let Some(block) =
+            (limited.iter()).find(|block| block.manuscript_block_id == target.block_id)
+        else {
+            return true;
+        };
+        let Some(shown) = block.shown(&target.block_text).map(str::to_owned) else {
+            return false;
+        };
+        target.extent = block.extent();
+        target.block_text = shown;
+        true
+    });
     Ok(declared)
 }
 

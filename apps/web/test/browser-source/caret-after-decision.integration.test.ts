@@ -5,8 +5,8 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { PROPOSAL } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { element, FIRST_PART, keyOf, open, OTHER_PART, ROUTES, SECOND, SESSION, THIRD, useDecisionPage, type Workspace }
-  from "./decision-page.ts";
+import { type Control, element, FIRST_PART, keyOf, open, OTHER_PART, RECOVERY, ROUTES, SECOND, SESSION, THIRD, useDecisionPage,
+  type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { undo } from "./undo-decision-page.ts";
@@ -183,21 +183,21 @@ it("puts the caret at the end of the paragraph when the Server refuses 接受", 
 
 // #2655: the author presses the button by the keyboard, or with the focus outside the text, so the button has the focus.
 describe("the focus of a pressed button", () => {
-  const button = (way: Way) => element<HTMLButtonElement>(`[data-proposal-${way}]`)!;
-  const focused = async (way: Way) => {
+  const button = (way: Control) => element<HTMLButtonElement>(`[data-proposal-${way}]`)!;
+  const focused = async (way: Control) => {
     await expect.poll(() => element(`[data-proposal-${way}]:not(:disabled)`)).not.toBeNull();
     button(way).focus();
   };
   const BY = {
-    Enter: async (way: Way) => { await focused(way); await userEvent.keyboard("{Enter}"); },
-    Space: async (way: Way) => { await focused(way); await userEvent.keyboard(" "); },
-    "a held Enter": async (way: Way) => { await focused(way); await userEvent.keyboard("{Enter>8/}"); },
-    "the mouse from the message field": async (way: Way) => {
+    Enter: async (way: Control) => { await focused(way); await userEvent.keyboard("{Enter}"); },
+    Space: async (way: Control) => { await focused(way); await userEvent.keyboard(" "); },
+    "a held Enter": async (way: Control) => { await focused(way); await userEvent.keyboard("{Enter>8/}"); },
+    "the mouse from the message field": async (way: Control) => {
       await userEvent.click(element("textarea")!);
       await userEvent.click(button(way));
     },
   };
-  it.each((["接受 of a change", "拒绝 of a change", "接受 of a removal"] as const).flatMap((kind) =>
+  it.each((["接受 of a change", "接受 of a removal"] as const).flatMap((kind) =>
     (Object.keys(BY) as (keyof typeof BY)[]).map((by) => [kind, by] as const)))(
     "goes into the text with the caret at the end of the change after %s by %s", async (kind, by) => {
       const [fields, , way, text] = KINDS[kind]!;
@@ -212,6 +212,18 @@ describe("the focus of a pressed button", () => {
       await rests(workspace, text);
     });
 
+  const CHANGE = KINDS["拒绝 of a change"]![0];
+  it.each([...(Object.keys(BY) as (keyof typeof BY)[]).map((by) => ["拒绝", by, "reject", CHANGE] as const),
+    ["撤回", "Enter", "withdraw", { ...CHANGE, ...RECOVERY }] as const])(
+    "goes into the text with the caret where the author left it after %s by %s", async (_name, by, control, fields) => {
+      const workspace = await start(fields, 2);
+      const top = topOf("Base");
+      await BY[by](control);
+      await rests(workspace, ["Base", "Second", "Third"]);
+      await frames(5);
+      expect([inEditor(), caret(), Math.abs(topOf("Base") - top) < 2]).toEqual([true, ["Third", ""], true]);
+    });
+
   it("goes into the text at the first of two cards, and Tab goes to the next one", async () => {
     const workspace = await start({ ...only(part(SECOND, {}), part(THIRD, { operation_id: OTHER_PART.operation_id })),
       bundle_policy: "independent" }, 0);
@@ -221,7 +233,7 @@ describe("the focus of a pressed button", () => {
     const text = [inEditor(), caret()];
     await userEvent.keyboard("{Tab}");
     expect([text, document.activeElement!.closest(".block-proposal") !== null, workspace.saveState()])
-      .toEqual([[true, ["Second", ""]], true, "saved"]);
+      .toEqual([[true, ["Base", ""]], true, "saved"]);
   });
 
   it("stays in the text when the Server refuses the decision and the card comes back", async () => {
@@ -237,6 +249,6 @@ describe("the focus of a pressed button", () => {
     workspace.server.release(ROUTES.reject);
     await expect.poll(() => element(".block-proposal")).not.toBeNull();
     await frames(5);
-    expect([away, inEditor(), caret()]).toEqual([[true, ["Second", ""]], true, ["Second", ""]]);
+    expect([away, inEditor(), caret()]).toEqual([[true, ["Base", ""]], true, ["Base", ""]]);
   });
 });

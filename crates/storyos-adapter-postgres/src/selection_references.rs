@@ -25,16 +25,14 @@ pub(crate) async fn assemble(
         base_authoritative_revision_id: source_revision,
         manuscript_block_ids: source.proposal_target_block_ids.clone().unwrap_or_default(),
     }];
-    let Resolution {
-        admitted,
-        candidate_texts,
-        removals,
-    } = resolve(client, scope, working, references, &mut targets).await?;
-    let record = crate::passage_collection::assemble(working, source, &targets);
+    let Resolution { admitted, removals } =
+        resolve(client, scope, working, references, &mut targets).await?;
+    let body = crate::passage_collection::whole_body(working);
+    let record = crate::passage_collection::assemble(working, source, &targets, body);
     Ok(storyos_core::assemble_selection_references(
         record,
         source,
-        &candidate_texts,
+        &candidate_texts(&admitted),
         admitted,
         &removals,
     ))
@@ -44,7 +42,6 @@ pub(crate) async fn assemble(
 /// when its base revision is not the head of its Chapter or its candidate is gone.
 pub(crate) struct Resolution {
     pub(crate) admitted: Vec<AdmittedSelection>,
-    candidate_texts: Vec<(String, String)>,
     pub(crate) removals: Vec<SelectionReference>,
 }
 
@@ -58,7 +55,6 @@ pub(crate) async fn resolve(
     references: &[SelectionReference],
     targets: &mut Vec<PassageContextTarget>,
 ) -> Result<Resolution, CreateAgentRunError> {
-    let mut candidate_texts: Vec<(String, String)> = Vec::new();
     let mut admitted = Vec::with_capacity(references.len());
     let mut removals = Vec::new();
     for reference in references {
@@ -109,11 +105,6 @@ pub(crate) async fn resolve(
                     let all = &named.candidate_text;
                     let text =
                         storyos_core::select_candidate_text(all, *start_offset, *end_offset)?;
-                    if !admitted.iter().any(|known: &AdmittedSelection| {
-                        known.candidate().is_some_and(|(known, _)| known == target)
-                    }) {
-                        candidate_texts.push((target.revision_id.clone(), all.clone()));
-                    }
                     Some((
                         text,
                         vec![named.manuscript_block_id.clone()],
@@ -137,11 +128,20 @@ pub(crate) async fn resolve(
             },
         });
     }
-    Ok(Resolution {
-        admitted,
-        candidate_texts,
-        removals,
-    })
+    Ok(Resolution { admitted, removals })
+}
+
+/// The revision and the text of each candidate that `admitted` names, once each.
+pub(crate) fn candidate_texts(admitted: &[AdmittedSelection]) -> Vec<(String, String)> {
+    let mut named = Vec::new();
+    let mut texts = Vec::new();
+    for (target, text) in admitted.iter().filter_map(AdmittedSelection::candidate) {
+        if !named.contains(&target) {
+            texts.push((target.revision_id.clone(), text.to_owned()));
+            named.push(target);
+        }
+    }
+    texts
 }
 
 /// Whether `target` of the Chapter `chapter_id` names a removal Operation on a Revision of its
