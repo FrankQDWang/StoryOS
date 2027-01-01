@@ -5,7 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
-import { RunWorkList } from "../../src/run-work-list.tsx";
+import { RunTurn } from "../../src/run-turn.tsx";
 import { runAnswers } from "../../src/subrun-drawer.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -313,7 +313,7 @@ it("shows each Subrun as one line with its state in its group, above the plan wh
         title.scrollWidth > title.clientWidth, getComputedStyle(title).textOverflow];
       await withPlan.tick();
       const after = [work()?.querySelector("[data-assistant-steps]")?.textContent, shownCards(withPlan.cards()),
-        withPlan.current()?.querySelectorAll("[data-assistant-plan]").length, work()?.nextElementSibling?.textContent,
+        withPlan.current()?.querySelectorAll("[data-assistant-plan]").length, work()?.lastElementChild?.textContent,
         withPlan.current()?.querySelector("[data-assistant-run-status]") ?? null];
 
       expect([during, after, withPlan.unexpected]).toEqual([
@@ -334,8 +334,8 @@ it("shows two Subrun lines in the order of the read, and the folded line of an e
       const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
       const work = turn?.querySelector("[data-assistant-work]");
 
-      expect([shownCards(shown.cards()), shownCards(shown.cards(turn)), work?.textContent,
-        work?.nextElementSibling?.textContent, shown.unexpected]).toEqual([
+      expect([shownCards(shown.cards()), shownCards(shown.cards(turn)), work?.firstElementChild?.textContent,
+        work?.lastElementChild?.textContent, shown.unexpected]).toEqual([
         lines(two), lines([entry(0x26, "completed", "通读前五章")]), "做了 1 步子任务：通读前五章已完成", ANSWER, []]);
     } finally {
       await shown.panel.close();
@@ -901,8 +901,8 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
   const answers = runAnswers();
   const show = async (subruns: object[]) => {
     await act(async () => {
-      panel.root.render(createElement(RunWorkList, { run: read("claimed", { subruns }) as never, context, answers,
-        catalog: undefined, input: () => null }));
+      panel.root.render(createElement(RunTurn, { run: read("claimed", { subruns }) as never, context, answers,
+        catalog: undefined, input: () => null, sentence: undefined, tree: undefined, onNavigate: undefined }));
       answers.give();
     });
     await settle();
@@ -938,14 +938,14 @@ it("closes the drawer when the Run no longer has the opened Subrun", () => withC
   }
 }));
 
-// A Run with no step shows no Subrun line, no group, and no empty element.
+// A Run with no step shows no Subrun line and no group.
 it("shows no Subrun line for a Run with no Subrun", async () => {
   const shown = await renderPanel(RUNS[5]!, [read("claimed", { plan: PLAN }), read("completed", { plan: PLAN })]);
   try {
     const working = [shown.cards().length, shown.current()?.querySelector("[data-assistant-steps]") ?? null];
     await shown.tick();
 
-    expect([working, shown.cards().length, shown.current()?.querySelector("[data-assistant-work]") ?? null,
+    expect([working, shown.cards().length, shown.current()?.querySelector("[data-assistant-steps]") ?? null,
       shown.unexpected]).toEqual([[0, null], 0, null, []]);
   } finally {
     await shown.panel.close();

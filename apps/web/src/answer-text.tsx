@@ -46,14 +46,6 @@ export function useTextBlocks(text: string, pace: AnswerPace | undefined): { blo
 /** The pace of one answer text or Work Note: its key, the group of its key, and whether more text comes. */
 export type AnswerPace = { readonly key: string; readonly group: string; readonly ended: boolean };
 
-/**
- * The pace of the answer at `place` among the answers of the Run `runId` (`nextAnswer`). Its own key keeps the pace of
- * that answer from its Run Preview to its result, and a text that leaves the page takes its pace away with it: the key
- * of the Run only groups the texts of the Run (issue 2524).
- */
-export const answerPace = (runId: string, place: number, ended: boolean): AnswerPace =>
-  ({ key: `${runId} answer ${place}`, group: runId, ended });
-
 /** The shown part of the plain `text`, with each release that fades in its own element. */
 export function InkedText({ text, shown }: { text: string; shown: ShownText }) {
   return leaf(text, { type: "text", value: text }, { source: text, lines: [], around: [],

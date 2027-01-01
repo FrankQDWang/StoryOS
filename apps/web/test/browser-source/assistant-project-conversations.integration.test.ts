@@ -661,32 +661,32 @@ it("shows no 正在思考… above the growing answer of the newest Run of an op
   const panel = await openPanel({ runs: [earlier[0]!, claimed], stored: current,
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } });
   await panel.open(A);
-  await expect.poll(() => document.querySelector("[data-assistant-current-run] .assistant-answer")?.textContent)
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-work-note]")?.textContent)
     .toBe("节奏偏慢。");
 
   expect(panel.runStatus()).toBe(null);
 });
 
-// #2523: the answer of the open is known to the pacing, and the next text of the Run is paced from its first character.
-it("paces the first Work Note of the newest Run of an opened Conversation that has an answer", async () => {
+// #2523: the text of the open is known to the pacing, and the next text of the Run is paced from its first character.
+it("paces the next text of the newest Run of an opened Conversation that has a text", async () => {
   const claimed = run(id("f14"), A, "A in progress", { status: "claimed" });
   const setup: Setup = { runs: [earlier[0]!, claimed], stored: current,
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } };
   const panel = await openPanel(setup);
   await panel.open(A);
-  await expect.poll(() => document.querySelector("[data-assistant-current-run] .assistant-answer")?.textContent)
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-work-note]")?.textContent)
     .toBe("节奏偏慢。");
   const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
   const lengths: number[] = [];
   let sampling = true;
   const sample = () => {
     if (!sampling) return;
-    const note = document.querySelector("[data-work-note]");
+    const note = document.querySelectorAll("[data-work-note]")[1] ?? null;
     if (note !== null) lengths.push(note.textContent!.length);
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
-  setup.runOverride = { run_preview: { answer_text: "节奏偏慢。", work_notes: [said] } };
+  setup.runOverride = { run_preview: { work_notes: ["节奏偏慢。", said] } };
   await panel.refresh();
   await expect.poll(() => lengths.at(-1), { timeout: 5000 }).toBe(said.length);
   sampling = false;

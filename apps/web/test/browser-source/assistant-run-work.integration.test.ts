@@ -100,7 +100,7 @@ it("shows the groups of one turn through its events, after a reload, and after t
   await expect.poll(groups).toEqual([
     { line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] },
     { line: "用时 1 分 12 秒 · 搜索了 1 次", live: false, open: "false", lines: null }]);
-  const order = turn()?.querySelector("[data-assistant-work]")?.nextElementSibling?.textContent;
+  const order = turn()?.querySelector("[data-assistant-work]")?.lastElementChild?.textContent;
   await workspace.reload();
   await expect.poll(lines).toEqual(["读了 1 章", "用时 1 分 12 秒 · 搜索了 1 次"]);
   await send("再短一点。");
@@ -116,13 +116,13 @@ it("shows the groups of one turn through its events, after a reload, and after t
 it("shows no `正在思考…` above a text that grows, and `正在思考…` when the next request has no text", async () => {
   const { give } = await sendMessage();
   give({ run_preview: { answer_text: "我先改第一句。", change_texts: ["雨停了。"] } });
-  await expect.poll(() => turn()?.querySelector(".assistant-run-preview-answer")?.textContent).toBe("我先改第一句。");
+  await expect.poll(() => turn()?.querySelector("[data-work-note]")?.textContent).toBe("我先改第一句。");
   const growing = processing();
   // The next request of the Run has no text yet.
   give({ run_preview: undefined });
   await expect.poll(processing).toBe("正在思考…");
 
-  expect([growing, turn()?.querySelector(".assistant-run-preview-answer")?.textContent ?? null,
+  expect([growing, turn()?.querySelector("[data-work-note]")?.textContent ?? null,
     turn()?.querySelector("[data-run-preview-change]")?.textContent ?? null]).toEqual([null, null, null]);
 });
 
@@ -191,8 +191,8 @@ it.each([
     await expect.poll(groups).toEqual([{ line, live: false, open: "false", lines: null }]);
   });
 
-/** The parts of the work in their order: the line of each group, `「<text>」` for a Steering Input, and the live line. */
-const work = () => [...turn()?.querySelector("[data-assistant-work]")?.children ?? []].map((part) =>
+/** The parts of the work in their order, with no result: the line of each group, `「<text>」` for a Steering Input, and the live line. */
+const work = () => [...turn()?.querySelectorAll("[data-assistant-work] > :not(.assistant-result)") ?? []].map((part) =>
   part.matches("[data-steering-input]") ? `「${part.textContent}」` : part.matches(".assistant-steps")
     ? part.querySelector(":scope > button")!.textContent : part.textContent);
 
@@ -241,13 +241,13 @@ it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read a
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
 });
 
-// The panel follows the end of a long text. The bubble of an input with a Selection Reference is in the work before
-// the reply, so the reply moves the view to the bubble. The labels of the input come then, and the view stays.
+// The panel follows the end of a long text that answers an input with a Selection Reference. The bubble of the input is in
+// the turn before the reply, so the reply moves the view to the bubble. The labels of the input come then, and the view
+// stays.
 it("keeps the view at a Steering Input with a label whose bubble showed before the reply", async () => {
   const { workspace, give } = await sendMessage();
-  give({ timeline: [chapter(0x71)], run_preview: { answer_text: Array(60).fill("林舟在渡口等船。").join("\n\n") } });
+  give({ timeline: [chapter(0x71)] });
   const atBottom = () => view().scrollHeight - view().scrollTop - view().clientHeight < 2;
-  await expect.poll(() => atBottom() && view().scrollHeight > 2 * view().clientHeight).toBe(true);
   const text = workspace.editor().querySelector("p")!.firstChild!;
   focusManuscriptEnd(workspace.editor(), window);
   workspace.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
@@ -260,8 +260,9 @@ it("keeps the view at a Steering Input with a label whose bubble showed before t
   workspace.server.holdAnswer(steer);
   await send("短一点。");
   await expect.poll(() => workspace.server.isHeld(steer)).toBe(true);
-  give({});
-  await expect.poll(() => document.querySelector("[data-steering-input]") !== null).toBe(true);
+  give({ timeline: [chapter(0x71), lastInput(workspace).read],
+    run_preview: { work_notes: [Array(60).fill("林舟在渡口等船。").join("\n\n")] } });
+  await expect.poll(() => atBottom() && view().scrollHeight > 2 * view().clientHeight).toBe(true);
   workspace.server.release(steer);
   await expect.poll(() => document.querySelector("[data-steering-input] [data-sent-reference-label]") !== null)
     .toBe(true);
@@ -428,11 +429,13 @@ it("shows each Work Note between the groups while the Run works, and in the list
       timeline: [...before, last] });
     const listed = [said(first), "读了「渡口」", "在全书中搜索了「林舟」（3 处）", said(second), "网上搜索了「明代渡船」",
       said(failed)];
-    // The group that was open keeps its key, and so it stays open.
-    await expect.poll(work).toEqual(["用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", "「短一点。」"]);
+    // The group that was open keeps its key, and so it stays open. The part after the input has no step, so its note
+    // stays at its place (ADR 0177).
+    const end = ["用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", "「短一点。」", last.text];
+    await expect.poll(work).toEqual(end);
     const settledGroups = groups();
     await workspace.reload();
-    await expect.poll(work).toEqual(["用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", "「短一点。」"]);
+    await expect.poll(work).toEqual(end);
     const reloaded = groups()[0]?.lines;
     click(0);
 
@@ -607,21 +610,6 @@ it("shows no line for a kind that the client does not know", async () => {
   await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
 });
 
-// #2505 with the paced text: the Work Note of the Run Preview is the last part of the work, above the answer
-// text of the same Run Preview, while that text grows.
-it("shows the Work Note of the Run Preview above its paced answer text", async () => {
-  const { give } = await sendMessage();
-  const said = "我先读第 3 章。";
-  const text = "林舟停在渡口，等船。";
-  give({ run_preview: { answer_text: text, work_notes: [said] } });
-  const shown = () => turn()!.querySelector<HTMLElement>(".assistant-run-preview-answer");
-  await expect.poll(() => shown()?.textContent).toBe(text);
-  const note = turn()!.querySelector("[data-assistant-work] > .work-say")!;
-
-  expect({ work: work(), above: Boolean(note.compareDocumentPosition(shown()!) & Node.DOCUMENT_POSITION_FOLLOWING) })
-    .toEqual({ work: [said], above: true });
-});
-
 /** The result lines of the current turn: the lines of `decision.calls` while the Run works. */
 const resultLines = () => [...turn()?.querySelectorAll("[data-assistant-result]") ?? []].map((line) => line.textContent);
 const PAGE = "https://example.org/a";
@@ -710,9 +698,8 @@ it("names the dispatched web search in the live line while the second search of 
   expect(resultLines()).toEqual([]);
 });
 
-// Issue 2524, review of pull request 2529, row 16: a read compares the note of the Run Preview with the note at its
-// place among the notes of the Run. When the call of the note is stored, the note has the same place as before, so it is
-// not new text, and `正在思考…` shows when no step works. The next note then has the next place.
+// Issue 2524, review of pull request 2529, row 16, and issue 2770: a stored note has all of its characters, so
+// `正在思考…` shows at once when no step works. A note of the Run Preview with no new character for 2 s has it too.
 it("shows 正在思考… when the call of a note is stored and when the next note did not change", async () => {
   const { workspace, give } = await sendMessage();
   const first = "我先读第三章。";
@@ -726,7 +713,7 @@ it("shows 正在思考… when the call of a note is stored and when the next no
   await expect.poll(work).toEqual([first, "读了 1 章", second]);
   give({ run_preview: { work_notes: [second] }, timeline });
 
-  await expect.poll(processing).toBe("正在思考…");
+  await expect.poll(processing, { timeout: 4000 }).toBe("正在思考…");
   expect({ work: work(), unexpected: workspace.server.unexpected })
     .toEqual({ work: [first, "读了 1 章", second, "正在思考…"], unexpected: [] });
 });

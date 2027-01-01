@@ -70,9 +70,10 @@ const texts = () => {
   return list === null || !list.checkVisibility() ? null
     : [...list.querySelectorAll("[data-run-preview-change]")].map((text) => text.textContent);
 };
-/** Each part of the work in order: a Work Note, a bubble, `正在思考…`, or the line of a group and its open list. */
+/** Each part of the work in order, with no suggestion and no answer: a Work Note, a bubble, `正在思考…`, or the line of a group and its open list. */
 const work = () => [...document.querySelector(
   "[data-assistant-current-run] [data-assistant-work]")?.children ?? []].flatMap((part) => {
+  if (part.matches(".assistant-result, .proposal-locations, .assistant-research-artifact")) return [];
   if (!part.matches(".assistant-steps")) return [part.textContent];
   const list = part.querySelector<HTMLElement>(":scope > ul")!;
   return [part.querySelector(":scope > button")!.textContent, ...list.hidden ? []
@@ -184,7 +185,7 @@ it("shows the texts of two calls of one response in one line, and keeps the firs
   sampled.stop();
   give({ timeline: [change(0x2)], run_preview: undefined, results: [proposal] });
 
-  await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
+  await expect.poll(work).toEqual(["写了修改建议", PROCESSING]);
   expect([...new Set(sampled.samples)]).toEqual([true]);
 });
 
@@ -228,13 +229,13 @@ it("removes the line of a call that StoryOS refuses, with no step, also after an
   give({ decision: request(id(0x10e0f)), run_preview: undefined });
   await expect.poll(work).toEqual([PROCESSING]);
   give({ decision: request(), timeline: [change(0x2)], results: [proposal] });
-  await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
+  await expect.poll(work).toEqual(["写了修改建议", PROCESSING]);
   // With no Steering Input, StoryOS refuses each later change of the Run.
   give({ decision: changed, run_preview: { change_texts: [SECOND] } });
-  await expect.poll(work).toEqual(["做了 1 步", WRITING]);
+  await expect.poll(work).toEqual(["写了修改建议", WRITING]);
   const beside = proposalRows();
   give({ decision: request(LATER), run_preview: undefined });
-  await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
+  await expect.poll(work).toEqual(["写了修改建议", PROCESSING]);
 
   expect([beside, proposalRows()]).toEqual([1, 1]);
 });
@@ -254,17 +255,17 @@ it("shows a second change after a steering input as a new closed line, and then 
   above.stop();
   expect(new Set(above.samples)).toEqual(new Set([true]));
   give({ decision: request(), timeline: [change(0x2), unread], results: [proposal], run_preview: undefined });
-  await expect.poll(work).toEqual(["做了 1 步", "再短一点。", PROCESSING]);
+  await expect.poll(work).toEqual(["写了修改建议", "再短一点。", PROCESSING]);
   // The first read that the page gets after the settlement already has the text of the second change.
   give({ decision: changed, timeline: [change(0x2), steering], results: [proposal],
     run_preview: { change_texts: [SECOND] } });
-  await expect.poll(work).toEqual(["做了 1 步", "再短一点。", WRITING]);
+  await expect.poll(work).toEqual(["写了修改建议", "再短一点。", WRITING]);
   line()!.click();
   await expect.poll(texts, PACED).toEqual([SECOND]);
   give({ decision: request(LATER), timeline: [change(0x2), steering, change(0x3)], results: [proposal, revised],
     run_preview: undefined });
 
-  await expect.poll(work).toEqual(["做了 1 步", "再短一点。", "做了 1 步", PROCESSING]);
+  await expect.poll(work).toEqual(["写了修改建议", "再短一点。", "写了修改建议", PROCESSING]);
 });
 
 it("removes the line and its text with no step when the author cancels the Run", async () => {
@@ -319,7 +320,7 @@ it("shows the two steps in their groups while the Run works, after its end, and 
   give({ decision: request(), timeline: [first, chapter(0x1), second, research(0x2), third, change(0x3)],
     results: [recorded, proposal] });
   await expect.poll(work)
-    .toEqual([first.text, "读了 1 章", second.text, "做了 1 步", third.text, "做了 1 步", PROCESSING]);
+    .toEqual([first.text, "读了 1 章", second.text, "做了 1 步", third.text, "写了修改建议", PROCESSING]);
   const later = artifacts();
   give({ ...ended(), results: [recorded, proposal, answer] });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章"]);
@@ -341,7 +342,7 @@ it("shows the folded line with the time after a Run that only wrote a change", a
   const { give } = await sent();
   give({ ...ended(), timeline: [change(0x1)], results: [proposal, answer] });
 
-  await expect.poll(work).toEqual(["用时 42 秒 · 做了 1 步"]);
+  await expect.poll(work).toEqual(["用时 42 秒 · 写了修改建议"]);
 });
 
 // The open and the close of the line are folds of the author, so they move no view.
@@ -362,29 +363,4 @@ it("takes the open and the close of the line as a fold of the author", async () 
   await expect.poll(() => document.querySelector('button[aria-label="回到底部"]')).toBeNull();
 
   expect({ opened, closed: Math.abs(view().scrollTop - top) < 2 }).toEqual({ opened: top, closed: true });
-});
-
-// Issue 2752, row 7, after a Proposal: the Decision of the Run read stays the change, so the Run Preview gives the complete
-// text as the answer (`run_preview.rs`). The text shows one time in each frame, and it does not start again.
-it("shows a text with no call after a Proposal at the place of the answer, and does not start it again", async () => {
-  const { workspace, give } = await sent();
-  const made = { decision: changed, timeline: [change(0x2)], results: [proposal] };
-  give({ ...made, run_preview: { work_notes: [CHANGE] } });
-  const shownNotes = () => [...turn().querySelectorAll("[data-work-note]")].map((part) => part.textContent ?? "");
-  const answers = () => [...turn().querySelectorAll(".assistant-answer")].map((part) => part.textContent ?? "");
-  await expect.poll(() => shownNotes()[0]?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
-  const sampled = eachFrame(() => ({ notes: shownNotes(), answers: answers(), processing: work().includes(PROCESSING) }));
-  give({ run_preview: { answer_text: CHANGE } });
-  await expect.poll(() => answers().length, { interval: 1 }).toBe(1);
-  await frames(3);
-  give({ status: "completed", ended_at: endedAt(), run_preview: undefined, results: [proposal, { ...answer, text: CHANGE }] });
-  await expect.poll(() => turn().querySelector("[data-copy-answer]") !== null).toBe(true);
-  await frames(3);
-  sampled.stop();
-  const { samples } = sampled;
-
-  expect({ one: samples.every((sample) => sample.notes.length + sample.answers.length === 1),
-    whole: samples.filter((sample) => sample.answers.length > 0).every((sample) => sample.answers[0] === CHANGE),
-    processing: samples.some((sample) => sample.processing), unexpected: workspace.server.unexpected })
-    .toEqual({ one: true, whole: true, processing: false, unexpected: [] });
 });

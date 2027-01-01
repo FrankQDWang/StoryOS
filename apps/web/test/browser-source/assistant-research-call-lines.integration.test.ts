@@ -210,7 +210,7 @@ it("keeps the list of the unknown calls at its place when a Run with a Proposal 
   watch.last.send({ ...run!, run_preview: { answer_text: ANSWER } });
   const list = () => page.turn(run!.run_id)?.querySelector("[data-assistant-unknown-calls]");
   const place = () => ({ above: list()?.previousElementSibling?.textContent, lines: page.unknownLines(page.turn(run!.run_id)),
-    answerBelow: [...page.turn(run!.run_id)?.querySelectorAll(".assistant-answer") ?? []]
+    answerBelow: [...page.turn(run!.run_id)?.querySelectorAll(".text-blocks") ?? []]
       .map((text) => Boolean(list()!.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING)) });
   const expected = { above: PROPOSAL_SENTENCE, lines: SENTENCES.slice(0, 2), answerBelow: [true] };
   await expect.poll(place).toEqual(expected);

@@ -1,5 +1,5 @@
 /* The card of a replacement that the assistant suggests (docs/design/ui-standards.md, "Writing assistant"). */
-.replacement-card + .assistant-result { margin-top: 14px; }
+.replacement-card + :is(.assistant-result, .work-say, .assistant-steps, .work-live) { margin-top: 14px; }
 .replacement-card { margin-top: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-12); background: var(--surface); color: var(--muted); font-size: var(--text-13); line-height: 20px; }
 .replacement-card > ul { margin: 0; padding: 14px 15px 0; list-style: none; }
 .replacement-card > ul > li { display: flex; align-items: baseline; gap: 10px; margin-bottom: 11px; }

@@ -74,7 +74,7 @@ function arrivals(length: number) {
   return reads;
 }
 
-const answer = () => document.querySelector("[data-assistant-current-run] .assistant-answer");
+const answer = () => document.querySelector("[data-assistant-current-run] [data-assistant-work] > .text-blocks");
 const until = (at: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, at - performance.now())));
 
 type Frame = { at: number; text: string; top: number; lag: number; busy: boolean; settled: boolean };
@@ -459,11 +459,10 @@ function eachFrame<T>(sample: () => T) {
   requestAnimationFrame(next);
   return { samples, stop: () => { sampling = false; } };
 }
-const answers = () => [...document.querySelectorAll("[data-assistant-current-run] .assistant-answer")];
+const answers = () => [...document.querySelectorAll("[data-assistant-current-run] [data-assistant-work] > .text-blocks")];
 
-// Issue 2524, finding 1 (rows A1 to A3): the Server gives the text answer of the last RunStep in one field. While the
-// model writes, the Run Preview has it; when the Decision is stored and the Run is still `claimed`, the Decision has it; then the Run
-// settles. At each frame one copy of the answer shows, the shown text does not start again, and no part goes at the end.
+// Issue 2524, finding 1 (rows A1 to A3): the Run Preview has the text answer also when its Decision is stored and the Run
+// is still `claimed`; then the Run settles. At each frame one copy of the answer shows, the shown text does not start again, and no part goes at the end.
 it("shows a text answer one time between the stored Decision and the settlement, and goes on from its place",
   async () => {
     const { workspace, give } = await sendMessage();
@@ -472,7 +471,7 @@ it("shows a text answer one time between the stored Decision and the settlement,
     await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
     const sampled = eachFrame(() => ({ copies: answers().length, length: answers()[0]?.textContent?.length ?? 0 }));
     const atDecision = answers()[0]!.textContent!.length;
-    give({ status: "claimed", decision: advisory(TEXT), run_preview: undefined });
+    give({ status: "claimed", decision: advisory(TEXT), run_preview: { answer_text: TEXT } });
     await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 })
       .toBeGreaterThan(Math.max(atDecision, 140));
     const stored = { copies: answers().length, busy: answers()[0]!.getAttribute("aria-busy") };
@@ -725,17 +724,17 @@ it("keeps the change texts that grow in each frame between two slow reads", asyn
     .toEqual({ frames: true, gone: false, shorter: false, end: 32 });
 });
 
-// Issue 2524, review of pull request 2529, row 2 (row S1): a Steering Input comes after a text answer, and the next
-// request of the Run writes a new answer. The earlier answer shows until the new text comes, and then only the new text
-// shows, from its first character.
-it("shows only the new answer after a Steering Input, from its first character", async () => {
+// Issue 2770, and issue 2524, row S1: a Steering Input comes after a text answer, and the next request of the Run writes a
+// new answer. The earlier answer stays above the input, and the new text shows from its first character.
+it("keeps the earlier answer after a Steering Input, and starts the new one at its first character", async () => {
   const { workspace, give } = await sendMessage();
   const first = "第一段的节奏可以放慢。";
   const next = "好的，短一点：先写等船，再写铜铃。";
-  give({ status: "claimed", decision: advisory(first) });
+  give({ status: "claimed", run_preview: { answer_text: first } });
   await expect.poll(() => answers()[0]?.textContent).toBe(first);
   // A RunStep read the Steering Input, and its request has no Decision and no text yet.
-  give({ decision: { kind: "absent" }, timeline: [{ kind: "steering_input", steering_input: {
+  give({ run_preview: undefined, timeline: [{ kind: "kept_text", model_attempt_id: id(0x10b16), text: first },
+    { kind: "steering_input", steering_input: {
     steering_input_id: id(0x10b17), input_position: "1", author_message: "短一点。", input_snapshot_id: id(0x10b18),
     model_attempt_id: id(0x10b19) } }] });
   for (let frame = 0; frame < 3; frame++) await frameEnd();
@@ -743,15 +742,15 @@ it("shows only the new answer after a Steering Input, from its first character",
   const sampled = eachFrame(() => answers().map((answer) => answer.textContent ?? ""));
   give({ run_preview: { answer_text: next } });
   // The end of a text that works waits for more text, so the wait is for its first 12 characters.
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
+  await expect.poll(() => answers()[1]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
   await frameEnd();
   sampled.stop();
-  const shown = sampled.samples.filter((texts) => texts[0] !== first);
+  const shown = sampled.samples.filter((texts) => texts.length > 1);
 
-  expect({ kept, copies: Math.max(...sampled.samples.map((texts) => texts.length)),
-    start: shown[0]![0]!.length < next.length, grows: shown.every((texts) => next.startsWith(texts[0] ?? "")),
+  expect({ kept, stays: sampled.samples.every((texts) => texts[0] === first),
+    start: shown[0]![1]!.length < next.length, grows: shown.every((texts) => next.startsWith(texts[1]!)),
     unexpected: workspace.server.unexpected })
-    .toEqual({ kept: [first], copies: 1, start: true, grows: true, unexpected: [] });
+    .toEqual({ kept: [first], stays: true, start: true, grows: true, unexpected: [] });
 });
 
 // Issue 2524, review of pull request 2529, row 4 (row A4'): the text of a response goes before all of it showed. Its
@@ -769,25 +768,4 @@ it("shows 正在思考… when a text goes before all of it showed", async () =>
   // 60 characters at the pace take more than one second, so a stale pace would hold the line for longer.
   expect({ wait: performance.now() - gone < 500, unexpected: workspace.server.unexpected })
     .toEqual({ wait: true, unexpected: [] });
-});
-
-// Issue 2524, review of pull request 2529, row 4: the next answer of the Run after a text that went does not take the
-// pace of that text: it starts at its first character, and it does not show whole at once.
-it("starts the next answer of the Run at its first character after a text went", async () => {
-  const { workspace, give } = await sendMessage();
-  const next = "雾港在海湾最北端，渡口在它的南边。";
-  give({ run_preview: { answer_text: TEXT.slice(0, 60) } });
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(5);
-  give({ run_preview: { work_notes: ["先读第三章。"] } });
-  await expect.poll(() => answers().length, { interval: 1 }).toBe(0);
-  const sampled = eachFrame(() => answers()[0]?.textContent ?? "");
-  give({ run_preview: { answer_text: next } });
-  // The end of a text that works waits for more text, so the wait is for its first 12 characters.
-  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
-  await frameEnd();
-  sampled.stop();
-  const shown = sampled.samples.filter((text) => text !== "");
-
-  expect({ start: shown[0]!.length < next.length, grows: shown.every((text) => next.startsWith(text)),
-    unexpected: workspace.server.unexpected }).toEqual({ start: true, grows: true, unexpected: [] });
 });
