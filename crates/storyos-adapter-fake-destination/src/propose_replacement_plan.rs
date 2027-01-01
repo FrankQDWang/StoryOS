@@ -1,9 +1,9 @@
-//! The replacement script of the fake model (ADR 0170). Each line `SCRIPT:propose_replacement
-//! <arguments>` of an author message gets one `propose_replacement` call with its JSON arguments,
-//! one call in each request, in line order. After the last line, the request gets a `finish` call
-//! with no text, as the Host instructions say. A search script before the lines runs first. An
-//! author message is short, so a place with the member `through` stands for each place from its
-//! `match` to that number. The call identifiers are `call_propose_replacement_<n>`, from 1.
+//! The replacement script of the fake model (ADR 0170). Each line
+//! `SCRIPT:propose_replacement <arguments>` of an author message gets one `propose_replacement` call
+//! with its JSON arguments, one call in each request, in line order. After the last line, the request
+//! gets a `finish` call with no text, as the Host instructions say. A search script before the
+//! lines runs first. An author message is short, so a place with the member `through` stands for each
+//! place from its `match` to that number. The call identifiers are `call_propose_replacement_<n>`, from 1.
 
 use serde_json::Value;
 use storyos_application::CreateRequest;

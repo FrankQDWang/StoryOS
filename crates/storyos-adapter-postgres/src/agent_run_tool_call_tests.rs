@@ -552,8 +552,8 @@ async fn a_null_character_in_the_call_identifier_rejects_the_batch_and_keeps_the
 }
 
 /// Runs one real Create whose response requests a valid `web_search` call, and quarantines the
-/// pinned research revision between the exchange and the record. Returns the decision facts without
-/// the Attempt identity, the ToolCall rows, and whether a pending ToolCall exists.
+/// pinned research revision between the exchange and the record. Returns the decision facts without the
+/// Attempt identity, the ToolCall rows, and whether a pending ToolCall exists.
 async fn revoked_create(
     store: &crate::PostgresProjectReader,
     admin: &Client,

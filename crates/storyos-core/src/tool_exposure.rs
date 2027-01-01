@@ -1,10 +1,10 @@
 //! The Tool Exposure of one RunStep (ADR 0034, ADR 0084, ADR 0090): the disposable projection of
 //! the bound Tools that one Agent Plan request declares to the model. The Worker computes it from
-//! the `active` Tool Registration of the current research binding of the Project, its `compatible`
-//! compatibility Decision, and the qualified function calling entry of the pinned Model
-//! Registration. The projection grants nothing, changes no Registration, and names no service: the
-//! model sees the operation of a ToolSpec, and the Step Snapshot pins the Registration revision
-//! behind it. A Model Registration of the tool loop profile also gets the Host Tools (ADR 0091).
+//! the `active` Tool Registration of the current research binding of the Project, its
+//! `compatible` compatibility Decision, and the qualified function calling entry of the pinned Model Registration. The
+//! projection grants nothing, changes no Registration, and names no service: the model sees the
+//! operation of a ToolSpec, and the Step Snapshot pins the Registration revision behind it. A
+//! Model Registration of the tool loop profile also gets the Host Tools (ADR 0091).
 
 use serde_json::{Value, json};
 

@@ -47,8 +47,7 @@ pub struct ProposedEdit {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ValidatedEdit {
     pub candidates: Vec<ProseChangeCandidate>,
-    /// The blocks of the changes that are no candidate, because the author has nothing to decide
-    /// there.
+    /// The blocks of the changes that are no candidate, because the author has nothing to decide there.
     pub refused: Vec<(String, LocationRefusal)>,
 }
 
@@ -271,10 +270,9 @@ pub struct ProposeEditHistory {
 }
 
 /// Refuses each `propose_edit` call of the batch that the limits or the prose change validation
-/// against `targets` refuse, and each `propose_replacement` call that the limits refuse. Each
-/// refused call adds to the refusals of the Run in response order, and above the limit each call
-/// gets the refusal of the limit. A refused call keeps the arguments text of its item in `items`.
-/// The other members stay as they are.
+/// against `targets` refuse, and each `propose_replacement` call that the limits refuse. Each refused call adds to the refusals of the Run in response order,
+/// and above the limit each call gets the refusal of the limit. A refused call keeps the
+/// arguments text of its item in `items`. The other members stay as they are.
 pub fn screen_proposed_edits(
     batch: ToolCallBatch,
     items: &[NativeStreamItem],

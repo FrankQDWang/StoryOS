@@ -45,9 +45,8 @@ struct Read {
     steps: Vec<ToolUse>,
 }
 
-/// One expected read: the kind of the Decision, the change texts, and whether the results have the
-/// Proposal that the Run opened, and the Run Timeline its step. The status is `claimed`, and
-/// `completed` in the last read.
+/// One expected read: the kind of the Decision, the change texts, and whether the results have
+/// the Proposal that the Run opened, and the Run Timeline its step. The status is `claimed`, and `completed` in the last read.
 type Row = (&'static str, Option<Vec<String>>, bool);
 
 const FIRST: &str = "Rain hit the roof.";
