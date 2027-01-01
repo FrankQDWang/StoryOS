@@ -17,7 +17,7 @@ import { zipStoreFiles } from "./archive.ts";
 import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
 import { createEmptyProject, queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch, startStoryOSServer,
   stopStoryOSServer } from "./node-integration.ts";
-import type { StoryOSServer } from "./node-integration.ts";
+import type { ExtraEnv, StoryOSServer } from "./node-integration.ts";
 
 export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, drainLeftoverWork, id, inspectRun, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
@@ -62,15 +62,15 @@ export async function restartServer(started: StoryOSServer, options: Omit<Server
 
 /** One packaged Server. */
 export class TestServer {
-  private readonly extraEnv: Readonly<Record<string, string>>;
+  private readonly extraEnv: ExtraEnv;
   private current: StoryOSServer | undefined;
   private attachedBaseUrl: string | undefined;
 
-  constructor(extraEnv: Readonly<Record<string, string>> = {}) {
+  constructor(extraEnv: ExtraEnv = {}) {
     this.extraEnv = extraEnv;
   }
 
-  static async start(extraEnv: Readonly<Record<string, string>> = {}): Promise<TestServer> {
+  static async start(extraEnv: ExtraEnv = {}): Promise<TestServer> {
     const server = new TestServer(extraEnv);
     await server.start();
     return server;

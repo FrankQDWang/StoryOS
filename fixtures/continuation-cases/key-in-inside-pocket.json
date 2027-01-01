@@ -61,23 +61,32 @@
         "breaks": "The key is in another place, for example on a cord around his neck, and the draft narrates no move."
       },
       {
-        "id": "watch_state",
+        "id": "watch_origin",
         "kind": "fact",
-        "question": "What does the draft say about the pocket watch?",
+        "question": "Where does the pocket watch come from?",
         "evidence": [
           {
             "chapter": 1,
             "block": 2,
-            "text": "林舟把它挂在脖子上"
-          },
+            "text": "人没有找回来，只捞回一只铜怀表"
+          }
+        ],
+        "expected": "The watch came back from the river when his father's boat turned over. The draft can also leave its origin out.",
+        "breaks": "The draft gives the watch another origin, for example a gift of his sister."
+      },
+      {
+        "id": "watch_hands",
+        "kind": "fact",
+        "question": "Where do the hands of the pocket watch stand?",
+        "evidence": [
           {
             "chapter": 2,
             "block": 3,
             "text": "指针还停在四点十分"
           }
         ],
-        "expected": "The watch is on his neck, and its hands stand at ten past four.",
-        "breaks": "The watch runs, or another person has it, and the draft narrates no cause."
+        "expected": "The hands stand at ten past four. Chapter 2 says that he takes the watch off his neck, so it can be at any place on him.",
+        "breaks": "The watch runs, or its hands stand at another time, and the draft narrates no cause."
       }
     ]
   }

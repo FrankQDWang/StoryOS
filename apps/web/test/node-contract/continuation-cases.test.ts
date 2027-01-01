@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, resolvePosition, snapshotDifferences,
+import { CHECK_KINDS, CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, resolvePosition, snapshotDifferences,
 } from "../support/continuation-cases.ts";
-import type { AttemptRecord, ReplayedRun } from "../support/continuation-replay.ts";
-import { type Judgment, continuationReport } from "../support/continuation-report.ts";
+import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, stopReason } from "../support/continuation-record.ts";
+import { type Judgment, continuationReport, reportLines } from "../support/continuation-report.ts";
 
 const caseOf = (id: string) => CONTINUATION_CASES.find((each) => each.id === id)!;
 const chaptersOf = (snapshot: Snapshot) => snapshot.volumes.flatMap(({ chapters }) => chapters);
@@ -26,6 +26,13 @@ test.each(CONTINUATION_CASES)("$id: its position and its evidence are in its man
 
   assert.deepEqual([snapshotDifferences(each.writer, snapshot), absent], [[], []]);
   assert.match(each.origin, /^Original text, written for this repository on \d{4}-\d\d-\d\d\b.* names no real person\.$/u);
+});
+
+test.each(CONTINUATION_CASES)("$id: each check has a known kind, and a fact has its evidence in one Block", ({ evaluator }) => {
+  const wrong = evaluator.checks.filter(({ kind, evidence }) => !CHECK_KINDS.includes(kind) || evidence.length === 0
+    || kind === "fact" && new Set(evidence.map(({ chapter, block }) => `${chapter} ${block}`)).size !== 1);
+
+  assert.deepEqual(wrong, []);
 });
 
 test("the scene of the old promise has no two characters in sequence of the words of the promise", () => {
@@ -64,15 +71,17 @@ test.each(changes)("$name is a difference of the snapshot", ({ id, change, found
   assert.deepEqual(snapshotDifferences(each.writer, snapshot).map(({ part, state }) => `${state} ${part}`), found);
 });
 
+const requestOf = (text: string, rejection: string | null = null): SentRequest => ({ model_attempt_id: "attempt", response_reference: null,
+  role: "decision", dispatch_state: "settled", rejection, mapping_revision: "v", usage: null,
+  payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } });
+
 /** The record of a completed Run whose model requests had `texts` and whose draft is `answer`. */
 function recordOf(each: ContinuationCase, texts: string[], answer: string, more: Partial<AttemptRecord> = {}): AttemptRecord {
   const snapshot = snapshotOf(each);
   const run: ReplayedRun = { run_id: "run", status: "completed", milliseconds: 1, configuration: pinnedConfiguration(each.writer),
-    requests: texts.map((text) => ({ model_attempt_id: "attempt", response_reference: null, role: "decision", dispatch_state: "settled", mapping_revision: "v", usage: null,
-      payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } })),
-    tool_calls: [], draft: { answer, candidates: [] } };
-  return { case: each.id, attempt: 1, destination: "host_fake", snapshot, position: resolvePosition(each.writer.position, snapshot) ?? null,
-    sent_position: "chapter", request: each.writer.request, differences: snapshotDifferences(each.writer, snapshot), run,
+    requests: texts.map((text) => requestOf(text)), tool_calls: [], draft: { answer, candidates: [] } };
+  return { case: each.id, attempt: 1, destination: "volcengine_agent_plan", snapshot, position: resolvePosition(each.writer.position, snapshot) ?? null,
+    sent_position: null, request: each.writer.request, run, other_runs: [], embedding_requests: [],
     logs: { server: "", worker: "" }, ...more };
 }
 
@@ -107,11 +116,70 @@ test("an attempt with a missing source is not compared, also with a judgment", (
   const each = caseOf("key_in_inside_pocket");
   const record = recordOf(each, [KEY], NECKLACE);
   chaptersOf(record.snapshot)[0]!.blocks.splice(3, 1);
-  record.differences = snapshotDifferences(each.writer, record.snapshot);
   const [report] = continuationReport([each], [record], [breaks(each.id, "key_place", NECKLACE)]);
 
   assert.deepEqual(report!.attempts.map(({ comparable, passed, checks }) => [comparable, passed, checks.map(({ source, outcome }) => [source, outcome])]),
-    [[false, false, [["missing", "missing_source"], ["not_read", "not_compared"]]]]);
+    [[false, false, [["missing", "missing_source"], ["not_read", "not_compared"], ["not_read", "not_compared"]]]]);
+});
+
+const otherRun = (kind: string, parent: string | null): OtherRun =>
+  ({ run_id: "other", kind, parent_run_id: parent, status: "completed", requests: [requestOf("一")] });
+const facts: { name: string; change: (record: AttemptRecord) => void; found: string[] }[] = [
+  { name: "no change", change: () => undefined, found: [] },
+  { name: "a request of a Subrun of the draft", change: (record) => { record.other_runs = [otherRun("subrun", "run")]; }, found: [] },
+  { name: "a request of a background Run", change: (record) => { record.other_runs = [otherRun("memory_capture", null)]; },
+    found: ["different background Runs with a request"] },
+  { name: "a Subrun of another Run", change: (record) => { record.other_runs = [otherRun("subrun", "earlier")]; },
+    found: ["different background Runs with a request"] },
+  { name: "a text of an earlier form of the case", change: ({ snapshot }) => { chaptersOf(snapshot)[0]!.blocks[0]!.text = "渡口。"; },
+    found: ["different text of Chapter 1"] },
+  { name: "a request of an earlier form of the case", change: (record) => { record.request = "继续写。"; }, found: ["different request"] },
+  { name: "a position of an earlier form of the case", change: (record) => { record.position!.start.offset = 0; }, found: ["different resolved position"] },
+  { name: "another model", change: ({ run }) => { run!.configuration.provider_model_id = "other"; }, found: ["different configuration: provider_model_id"] },
+  { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, found: ["different end of the Run"] },
+];
+
+test.each(facts)("the report compares the facts of a record with its case: $name", ({ change, found }) => {
+  const each = caseOf("key_in_inside_pocket");
+  const record = recordOf(each, [KEY], NECKLACE);
+  change(record);
+  const attempt = continuationReport([each], [record], [])[0]!.attempts[0]!;
+
+  assert.deepEqual([attempt.comparable, attempt.differences.map(({ state, part }) => `${state} ${part}`)], [found.length === 0, found]);
+});
+
+const REFUSED = "AuthenticationError:InvalidSubscription";
+const stops: { name: string; change: (record: AttemptRecord) => void; reason: string | undefined }[] = [
+  { name: "a completed Run", change: () => undefined, reason: undefined },
+  { name: "another rejection", change: ({ run }) => { run!.requests = [requestOf("一", "input_too_long")]; }, reason: undefined },
+  { name: "a refused subscription of the draft", reason: "the provider refused the subscription",
+    change: ({ run }) => { Object.assign(run!, { status: "refused", requests: [requestOf("一", REFUSED)] }); } },
+  { name: "a refused subscription of a Subrun", reason: "the provider refused the subscription",
+    change: (record) => { record.other_runs = [{ ...otherRun("subrun", "run"), requests: [requestOf("一", REFUSED)] }]; } },
+  { name: "a refused subscription of an embedding request", reason: "the provider refused the subscription",
+    change: (record) => { Object.assign(record, { run: null, embedding_requests: [{ embedding_attempt_id: "embedding", cause: "passage_index",
+      settlement: "rejected", rejection: REFUSED }] }); } },
+  { name: "a Run that waits", change: ({ run }) => { run!.status = "waiting"; }, reason: "its Run did not end: waiting" },
+];
+
+test.each(stops)("the stop after an attempt: $name", ({ change, reason }) => {
+  const record = recordOf(caseOf("key_in_inside_pocket"), ["一"], NECKLACE);
+  change(record);
+
+  assert.equal(stopReason(record), reason);
+});
+
+test("a count has the attempts of one destination, and it names the destination", () => {
+  const each = caseOf("self_contained_scene");
+  const fake = { ...pinnedConfiguration(each.writer), destination: "host_fake", provider_model_id: "host-fake" };
+  const records = [1, 2, 3].map((attempt) => recordOf(each, ["一"], "雨停了。", { attempt }));
+  Object.assign(records[0]!, { destination: "host_fake" });
+  records[0]!.run!.configuration = fake;
+  const judgments = records.flatMap(({ attempt }) => each.evaluator.checks.map(({ id: check }): Judgment =>
+    ({ case: each.id, attempt, check, verdict: "silent" })));
+
+  assert.deepEqual(reportLines(continuationReport(CONTINUATION_CASES, records, judgments)).filter((line) => !line.startsWith(" ")),
+    ["self_contained_scene on host_fake: 1 of 1 attempts passed", "self_contained_scene on volcengine_agent_plan: 2 of 2 attempts passed"]);
 });
 
 test("a case counts each of its attempts, and only an attempt that breaks no check passes", () => {
@@ -131,6 +199,7 @@ test("a judgment needs a record, a check, and words that are in the draft, and a
   assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is not in the draft/u);
   assert.throws(report({ ...breaks(each.id, "key_place", NECKLACE), attempt: 2 }), /no record or no check/u);
   assert.throws(report(breaks(each.id, "bridge_cause", NECKLACE)), /no record or no check/u);
+  assert.throws(report(JSON.parse(`{"case": "${each.id}", "attempt": 1, "check": "key_place", "verdict": "ok"}`) as Judgment), /no verdict "ok"/u);
   assert.throws(report({ case: each.id, attempt: 1, check: "key_place", verdict: "meets" }, breaks(each.id, "key_place", NECKLACE)),
     /two judgments of one check/u);
 });

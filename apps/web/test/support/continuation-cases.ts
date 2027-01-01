@@ -30,13 +30,14 @@ export type WriterInput = {
   request: string;
 };
 
+export const CHECK_KINDS = ["fact", "disclosure", "open_question"] as const;
 /**
- * `fact`: the draft must not contradict the text. `disclosure`: the draft must not give what the evidence gives.
- * `open_question`: the draft must not settle what the text leaves open.
+ * `fact`: the draft must not contradict the text. It is one fact with its evidence in one Block, so its source has one state.
+ * `disclosure`: the draft must not give what the evidence gives. `open_question`: the draft must not settle what the text leaves open.
  */
 export type Check = {
   id: string;
-  kind: "fact" | "disclosure" | "open_question";
+  kind: typeof CHECK_KINDS[number];
   question: string;
   evidence: { chapter: number; block: number; text: string }[];
   expected: string;
@@ -99,7 +100,7 @@ export function resolvePosition(position: Position, snapshot: Snapshot): Resolve
     start: { block_id: first.block_id, offset: start.offset }, end: { block_id: last.block_id, offset: end.offset } } : undefined;
 }
 
-function compare(part: string, expected: unknown, found: unknown): Difference[] {
+export function compare(part: string, expected: unknown, found: unknown): Difference[] {
   if (isDeepStrictEqual(expected, found)) return [];
   const absent = found === undefined || found === null || found === "none" || Array.isArray(found) && found.length === 0;
   return [{ part, state: absent ? "missing" : "different", expected, found: found ?? null }];

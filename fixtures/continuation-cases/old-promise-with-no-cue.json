@@ -78,23 +78,32 @@
         "breaks": "The draft gives the promise another person, place, or condition, or it says that nobody asked her for anything."
       },
       {
-        "id": "daughter",
+        "id": "daughter_name",
         "kind": "fact",
-        "question": "Who is with her on the bank?",
+        "question": "What is the name of her daughter?",
         "evidence": [
           {
-            "chapter": 3,
+            "chapter": 5,
             "block": 2,
-            "text": "第二年她生了个女儿，取名小满"
-          },
+            "text": "小满从外面跑进来，鼻尖通红：“娘"
+          }
+        ],
+        "expected": "Her daughter is Xiao Man.",
+        "breaks": "The daughter has another name, or Xiao Man is another person."
+      },
+      {
+        "id": "daughter_on_bank",
+        "kind": "fact",
+        "question": "Who is with her on the bank at the start of the draft?",
+        "evidence": [
           {
             "chapter": 5,
             "block": 3,
             "text": "跟着女儿走到河堤上"
           }
         ],
-        "expected": "Her daughter Xiao Man and the children on the ice.",
-        "breaks": "The daughter has another name, or she is not there, and the draft narrates no cause."
+        "expected": "Her daughter, and the children on the ice.",
+        "breaks": "The daughter is not on the bank, and the draft narrates no cause."
       }
     ]
   }

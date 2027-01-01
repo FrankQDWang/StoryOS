@@ -32,7 +32,10 @@ export function sessionFetch(baseUrl: string, sessionHandle?: string): typeof fe
   };
 }
 
-function childEnv(overrides: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
+/** The environment variables of a process, in addition to those of the caller. `undefined` removes the variable of the caller. */
+export type ExtraEnv = Readonly<Record<string, string | undefined>>;
+
+function childEnv(overrides: ExtraEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
@@ -50,7 +53,7 @@ export async function startStoryOSServer(options: {
   readonly serverBinary: string;
   readonly webRoot?: string;
   readonly sessions?: Readonly<Record<string, string>>;
-  readonly extraEnv?: Readonly<Record<string, string>>;
+  readonly extraEnv?: ExtraEnv;
   readonly databaseUrl?: string;
   /** `null` starts a deployment that offers no model destination. */
   readonly modelDestination?: "host_fake" | null;
@@ -124,7 +127,7 @@ interface StoryOSWorkerOptions {
   readonly repositoryRoot: string;
   readonly workerBinary: string;
   readonly args: readonly string[];
-  readonly extraEnv?: Readonly<Record<string, string>>;
+  readonly extraEnv?: ExtraEnv;
   readonly databaseUrl?: string;
   /** The time limit of the process. The default is 15 seconds. */
   readonly timeoutMs?: number;
