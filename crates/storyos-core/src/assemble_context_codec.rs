@@ -76,6 +76,16 @@ pub fn encode_assembly_record(record: &CurrentPassageAssemblyRecord) -> serde_js
     if let Some(revision) = record.operation_requirement.memory_revision {
         payload["operation_requirement"]["memory_revision"] = serde_json::json!(revision);
     }
+    // The Chapters of the Working text with no prose, for the comparison of a later Run (ADR 0173).
+    let shown: Vec<crate::ShownChapter> = (crate::request_chapters(record).into_iter())
+        .map(|chapter| crate::ShownChapter {
+            open_candidates: None,
+            ..chapter
+        })
+        .collect();
+    if !shown.is_empty() {
+        payload["operation_requirement"]["shown_chapters"] = serde_json::json!(shown);
+    }
     for (name, chapters) in [
         (
             "changed_chapters",

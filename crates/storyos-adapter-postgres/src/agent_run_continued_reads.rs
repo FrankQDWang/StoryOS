@@ -31,25 +31,27 @@ macro_rules! newest_completed_run {
 }
 pub(crate) use newest_completed_run;
 
-/// The binding of the response that the first request of the Run `$run` continues, or null. It has no
-/// row before that request. A request after a rejection takes the place of the rejected one.
-macro_rules! first_prior_binding {
-    ($run:literal) => {
+/// Whether the Run `$run` sent a request with no earlier response: its first one, one after a compaction, or
+/// one after the destination lost a response. `$limit` is a condition on `own.decision_position`. Each
+/// later response of the Run has no text of an earlier Run.
+macro_rules! started_again {
+    ($run:literal, $limit:literal) => {
         concat!(
-            "(SELECT first.payload #>> '{continuation,prior_continuation_binding_id}' AS binding
-                FROM storyos.model_attempts AS first
-               WHERE (first.owner_user_id, first.project_id, first.run_id) =
-                     ($1::text::uuid, $2::text::uuid, ",
+            "EXISTS (SELECT 1 FROM storyos.model_attempts AS own
+                      WHERE (own.owner_user_id, own.project_id, own.run_id) =
+                            ($1::text::uuid, $2::text::uuid, ",
             $run,
-            ") AND first.attempt_role = 'decision'
-               ORDER BY first.decision_position LIMIT 1)"
+            ") AND own.attempt_role = 'decision' AND ",
+            $limit,
+            " AND own.payload #>> '{continuation,prior_continuation_binding_id}' IS NULL)"
         )
     };
 }
 
 /// The rows `(run_id, through, depth)` of the one Run of `$start`, and then of each Run whose response
 /// the first request of the Run before it continues. An earlier Run counts up to the request of that
-/// response, `through`. Each Run has a greater identity than the Run that it continues (`run_before`), so
+/// response, `through`, and no Run comes after one that started again before it. With a null `through`, only
+/// the first request of the Run counts. Each Run has a greater identity than the Run that it continues (`run_before`), so
 /// the index finds the response.
 macro_rules! continued_run_rows {
     ($start:expr) => {
@@ -61,9 +63,13 @@ macro_rules! continued_run_rows {
                 UNION ALL
                 SELECT prior.run_id, prior.decision_position, chain.depth + 1
                   FROM chain
-                 CROSS JOIN LATERAL ",
-            crate::agent_run_continued_reads::first_prior_binding!("chain.run_id"),
-            " AS continued
+                 CROSS JOIN LATERAL (
+                   SELECT first.payload #>> '{continuation,prior_continuation_binding_id}' AS binding
+                     FROM storyos.model_attempts AS first
+                    WHERE (first.owner_user_id, first.project_id, first.run_id) =
+                          ($1::text::uuid, $2::text::uuid, chain.run_id)
+                      AND first.attempt_role = 'decision'
+                    ORDER BY first.decision_position LIMIT 1) AS continued
                  CROSS JOIN LATERAL (
                    SELECT attempt.run_id, attempt.decision_position
                      FROM storyos.model_attempts AS attempt
@@ -71,17 +77,23 @@ macro_rules! continued_run_rows {
                           ($1::text::uuid, $2::text::uuid)
                       AND attempt.run_id < chain.run_id
                       AND attempt.continuation_binding_id = continued.binding::uuid
-                    ORDER BY attempt.run_id DESC LIMIT 1) AS prior)
+                    ORDER BY attempt.run_id DESC LIMIT 1) AS prior
+                 WHERE NOT ",
+            crate::agent_run_continued_reads::started_again!(
+                "chain.run_id",
+                "own.decision_position <= chain.through"
+            ),
+            ")
               SELECT chain.run_id, chain.through, chain.depth FROM chain)"
         )
     };
 }
-pub(crate) use {continued_run_rows, first_prior_binding};
+pub(crate) use {continued_run_rows, started_again};
 
 /// The Chapters that the model read in the earlier Runs whose responses a request after `before`
-/// continues, oldest first: the Working text of each request, and the result of each call. Of the
-/// requests of one Run with the same Chapters, only the newest one counts. The request itself can
-/// still start again, and it then has none of this text (`storyos_core::changed_chapters_of`).
+/// continues, oldest first: the Working text of each request, and the result of each call. Of equal reads,
+/// only the newest one is here. The request itself can still start again, and it then has none of this
+/// text (`storyos_core::changed_chapters_of`).
 pub(crate) async fn continued_reads(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -120,50 +132,42 @@ pub(crate) async fn continued_reads(
                              WHERE (own.owner_user_id, own.project_id, own.run_id) =
                                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)))"
                     ),
-                    ") AS newest
-                      WHERE NOT EXISTS (SELECT 1 FROM ",
-                    first_prior_binding!("$3::text::uuid"),
-                    " AS own WHERE own.binding IS NULL)"
+                    ") AS newest WHERE NOT ",
+                    started_again!("$3::text::uuid", "true")
                 )),
                 " AS continued)
-             SELECT read.record::text, read.shown::text FROM (
-               (SELECT DISTINCT ON (earlier.depth, places.chapters)
-                       earlier.depth, requirement.decision_position, 0 AS call_position,
-                       requirement.payload || jsonb_build_object(
-                         'considered', '[]'::jsonb, 'rejected', '[]'::jsonb,
-                         'operation_requirement', (requirement.payload -> 'operation_requirement')
-                           - '{earlier_turns,tool_results,skill_catalog,skill_requirements}'::text[],
-                         'selected', COALESCE((
-                           SELECT jsonb_agg(jsonb_set(item, '{content}', '\"\"'))
-                             FROM jsonb_array_elements(requirement.payload -> 'selected') AS item
-                            WHERE item ->> 'source_class' = 'working_target'), '[]'::jsonb))
-                         AS record,
-                       NULL::jsonb AS shown
-                  FROM earlier
-                  JOIN storyos.operation_requirements AS requirement
-                    ON (requirement.owner_user_id, requirement.project_id, requirement.run_id) =
-                       ($1::text::uuid, $2::text::uuid, earlier.run_id)
-                   AND requirement.requirement_role = 'primary'
-                   AND requirement.decision_position <= earlier.through
-                 CROSS JOIN LATERAL (
-                   SELECT jsonb_path_query_array(
-                     requirement.payload,
-                     '$.operation_requirement.passage_targets[*].chapter_id') AS chapters) AS places
-                 ORDER BY earlier.depth, places.chapters, requirement.decision_position DESC)
-               UNION ALL
-               SELECT earlier.depth, call.decision_position, 1 + call.call_position, NULL,
-                      attempt.payload -> 'shown_chapters' -> (call.tool_call_id::text)
-                 FROM earlier
-                 JOIN storyos.tool_calls AS call
-                   ON (call.owner_user_id, call.project_id, call.run_id) =
-                      ($1::text::uuid, $2::text::uuid, earlier.run_id)
-                  AND call.state = 'settled' AND call.decision_position < earlier.through
-                 JOIN storyos.model_attempts AS attempt
-                   ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
-                      (call.owner_user_id, call.project_id, call.model_attempt_id)
-                WHERE attempt.payload -> 'shown_chapters' ? (call.tool_call_id::text)
-             ) AS read
-              ORDER BY read.depth DESC, read.decision_position, read.call_position"
+             SELECT newest.shown::text FROM (
+               SELECT DISTINCT ON (read.shown) read.* FROM (
+                 SELECT earlier.depth, requirement.decision_position, 0 AS call_position, item.place,
+                        item.shown
+                   FROM earlier
+                   JOIN storyos.operation_requirements AS requirement
+                     ON (requirement.owner_user_id, requirement.project_id, requirement.run_id) =
+                        ($1::text::uuid, $2::text::uuid, earlier.run_id)
+                    AND requirement.requirement_role = 'primary'
+                    AND requirement.decision_position <= earlier.through
+                  CROSS JOIN LATERAL jsonb_array_elements(
+                    requirement.payload #> '{operation_requirement,shown_chapters}')
+                    WITH ORDINALITY AS item (shown, place)
+                 UNION ALL
+                 SELECT earlier.depth, call.decision_position, 1 + call.call_position, item.place,
+                        item.shown - 'open_candidates'
+                   FROM earlier
+                   JOIN storyos.tool_calls AS call
+                     ON (call.owner_user_id, call.project_id, call.run_id) =
+                        ($1::text::uuid, $2::text::uuid, earlier.run_id)
+                    AND call.state = 'settled' AND call.decision_position < earlier.through
+                   JOIN storyos.model_attempts AS attempt
+                     ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
+                        (call.owner_user_id, call.project_id, call.model_attempt_id)
+                  CROSS JOIN LATERAL jsonb_array_elements(
+                    attempt.payload -> 'shown_chapters' -> (call.tool_call_id::text))
+                    WITH ORDINALITY AS item (shown, place)
+               ) AS read
+                ORDER BY read.shown, read.depth, read.decision_position DESC,
+                         read.call_position DESC, read.place DESC
+             ) AS newest
+              ORDER BY newest.depth DESC, newest.decision_position, newest.call_position, newest.place"
             ),
             &[
                 &scope.owner_user_id.as_ref(),
@@ -176,22 +180,7 @@ pub(crate) async fn continued_reads(
         )
         .await
         .map_err(agent_run_database_error)?;
-    let mut reads = Vec::new();
-    for row in &rows {
-        if let Some(shown) = row.get::<_, Option<&str>>(/*idx*/ 1) {
-            let shown: Vec<ShownChapter> =
-                serde_json::from_str(shown).map_err(agent_run_parse_error)?;
-            reads.extend(shown);
-        } else {
-            let payload =
-                serde_json::from_str(row.get(/*idx*/ 0)).map_err(agent_run_parse_error)?;
-            let record = storyos_core::decode_assembly_record(&payload).ok_or_else(|| {
-                agent_run_parse_error(std::io::Error::other(
-                    "The Operation Requirement of an earlier request is damaged",
-                ))
-            })?;
-            reads.extend(storyos_core::request_chapters(&record));
-        }
-    }
-    Ok(reads)
+    (rows.iter())
+        .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).map_err(agent_run_parse_error))
+        .collect()
 }

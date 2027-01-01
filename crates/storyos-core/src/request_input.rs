@@ -39,7 +39,8 @@ pub struct RequestInputFacts {
     pub context_full_input_only: Vec<bool>,
     /// Whether the request has earlier turns that its prior response does not have.
     pub earlier_turns: bool,
-    /// Whether the text of a Chapter that the Run read changed (`changed_chapters`).
+    /// Whether the text of a Chapter that the model read, in the Run or in an earlier Run that the
+    /// request continues, changed (`changed_chapters_of`).
     pub changed_chapters: bool,
     /// Whether the request is a Tool qualification probe, which sends its own body.
     pub probe: bool,

@@ -15,7 +15,8 @@ use storyos_application::{
     RejectProposalOperationsInput, RejectionNote,
 };
 use storyos_core::{
-    AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot, UTF16_COORDINATE_PROFILE,
+    AuthorEditPrimitive, AuthorEditUnit, ProposalSelectionIntent, SelectionSnapshot,
+    UTF16_COORDINATE_PROFILE,
 };
 
 /// The Project of `lead`: Chapter A with two Blocks and Fog with two Blocks. The Editor Session
@@ -137,7 +138,7 @@ impl Fixture {
         store: &PostgresProjectReader,
         admin: &Client,
         run_id: &str,
-        accept: bool,
+        intent: ProposalSelectionIntent,
         suffix: u16,
     ) -> AuthorAction {
         let row = admin
@@ -159,35 +160,38 @@ impl Fixture {
         let (proposal_id, proposal_revision_id) = (row.get(/*idx*/ 0), row.get(/*idx*/ 1));
         let operations = vec![row.get(/*idx*/ 3)];
         let head = read_head(admin, &self.chapter_a).await.revision_id;
-        if accept {
-            let input = AcceptProposalInput {
-                editor_session_id,
-                proposal_id,
-                proposal_revision_id,
-                validation_receipt_id: row.get(/*idx*/ 2),
-                selected_operation_ids: operations,
-                expected_authoritative_revision_id: head,
-            };
-            let call = issued(store, &self.scope, suffix, &ACCEPT_PROPOSAL, input).await;
-            return AuthorAction::Accept(Box::new(call));
+        match intent {
+            ProposalSelectionIntent::Accept => {
+                let input = AcceptProposalInput {
+                    editor_session_id,
+                    proposal_id,
+                    proposal_revision_id,
+                    validation_receipt_id: row.get(/*idx*/ 2),
+                    selected_operation_ids: operations,
+                    expected_authoritative_revision_id: head,
+                };
+                let call = issued(store, &self.scope, suffix, &ACCEPT_PROPOSAL, input).await;
+                AuthorAction::Accept(Box::new(call))
+            }
+            ProposalSelectionIntent::Reject => {
+                let input = RejectProposalOperationsInput {
+                    editor_session_id,
+                    proposal_id,
+                    proposal_revision_id,
+                    selected_pending_operation_ids: operations,
+                    expected_authoritative_revision_id: head,
+                    rejection_note: RejectionNote::Omitted,
+                };
+                let call = issued(
+                    store,
+                    &self.scope,
+                    suffix,
+                    &REJECT_PROPOSAL_OPERATIONS,
+                    input,
+                );
+                AuthorAction::Reject(Box::new(call.await))
+            }
         }
-        let input = RejectProposalOperationsInput {
-            editor_session_id,
-            proposal_id,
-            proposal_revision_id,
-            selected_pending_operation_ids: operations,
-            expected_authoritative_revision_id: head,
-            rejection_note: RejectionNote::Omitted,
-        };
-        let call = issued(
-            store,
-            &self.scope,
-            suffix,
-            &REJECT_PROPOSAL_OPERATIONS,
-            input,
-        )
-        .await;
-        AuthorAction::Reject(Box::new(call))
     }
 
     /// The author acts now, with no Run at work.

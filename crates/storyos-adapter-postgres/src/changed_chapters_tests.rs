@@ -2,15 +2,16 @@
 //! (ADR 0173), with real PostgreSQL and the fake model of the tool loop profile.
 
 use serde_json::{Value, json};
-use storyos_application::{ChapterId, DeleteChapterInput, RunPlace};
-use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind};
+use storyos_application::{ChapterId, DeleteChapterInput, RunPlace, SteerAgentRunInput};
+use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind, ProposalSelectionIntent};
 
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_read_chapter::read_head;
 use crate::shared_tests::agent_run_steering::AuthorAction;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
 use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, named_call};
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::open_blocks::Fixture;
@@ -228,7 +229,14 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
     let draft = format!("SCRIPT:propose_text {block} Ravens took the harbour.");
     let run_id = undo.run(&store, "6cb", &draft).await;
     complete(&store, &admin, &undo.scope, &run_id).await;
-    let accept = (undo.decision(&store, &admin, &run_id, true, 0x0fe6)).await;
+    let accept = (undo.decision(
+        &store,
+        &admin,
+        &run_id,
+        ProposalSelectionIntent::Accept,
+        0x0fe6,
+    ))
+    .await;
     undo.act(&store, accept).await;
     next(&undo, "6cb", ["6cc", a, question], RunPlace::AfterNewest).await;
     let take_back = AuthorAction::Undo {
@@ -255,4 +263,91 @@ async fn a_request_names_the_changed_chapters_of_the_responses_that_it_continues
         ])
     };
     assert_eq!((edited, undone), (expected(2), expected(1)));
+}
+
+/// A Run loses a response in its work and sends its full input again. The next response of that Run has
+/// its own reads only, so its later requests and the next message name no Chapter that only an earlier Run
+/// read. What the Run read itself stays, also from before the new start.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_that_started_again_ends_the_reads_of_the_earlier_runs() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "ba0", 0xbaa0).await;
+    let (a, fog) = (&fixture.chapter_a, &fixture.fog);
+    let question = "Is the rain heavy?";
+    let admit = async |prefix: &str, message: &str| {
+        let admission = Admission {
+            message,
+            conversation: conversation_of("be3"),
+            ..Default::default()
+        };
+        (admission.admit(&store, &fixture.scope, a, prefix)).await
+    };
+    let next = async |prefix: &str| {
+        let run_id = admit(prefix, question).await;
+        complete(&store, &admin, &fixture.scope, &run_id).await;
+        requests(&admin, &run_id).await
+    };
+    let change_fog = async |[open, edited, back]: [u16; 3], sequence, text| {
+        fixture.open(&store, &admin, open, (a, fog)).await;
+        let edit = vec![replace(&fixture.blocks(&admin, fog).await[0], text)];
+        let edit = (fixture.edit(&store, &admin, (sequence, edited), fog, edit)).await;
+        fixture.act(&store, edit).await;
+        fixture.open(&store, &admin, back, (fog, a)).await;
+    };
+    // The author steers during the request that starts again, so the Run continues that response.
+    let restarted = async |prefix: &str, suffix: u16, chapter: u8| {
+        let script = format!("SCRIPT:read_chapter {chapter}\nSCRIPT:step-reference-expires");
+        let run_id = admit(prefix, &script).await;
+        let steer = SteerAgentRunInput {
+            run_id: run_id.clone(),
+            conversation_id: "018f0000-0000-7001-8000-00000006be36".to_owned(),
+            author_message: question.to_owned(),
+            selection_references: None,
+        };
+        let steer = issued(&store, &fixture.scope, suffix, &STEER_AGENT_RUN, steer).await;
+        let action = AuthorAction::Steer(vec![steer]);
+        (fixture.complete_during(&store, &admin, &run_id, 3, action)).await;
+        json_of(
+            &admin,
+            "SELECT jsonb_agg(jsonb_build_array(attempt_role, wire ->> 'changed_chapters',
+                      payload #>> '{continuation,prior_continuation_binding_id}' IS NOT NULL)
+                      ORDER BY decision_position, model_attempt_id)::text
+               FROM storyos.model_attempts,
+                    LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+    };
+    let first = fixture.run(&store, "be3", "SCRIPT:read_chapter 2").await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    change_fog([0xbaa6, 0xbaa7, 0xbaa8], 3, "Mud").await;
+    let without_fog = restarted("be4", 0xbaa9, 1).await;
+    let after_without_fog = next("be5").await;
+    let with_fog = restarted("be6", 0xbaaa, 2).await;
+    change_fog([0xbaab, 0xbaac, 0xbaad], 4, "Ice").await;
+    let after_with_fog = next("be7").await;
+
+    let sentence = "The text of Chapter 2 changed after you read it in this conversation: read the \
+                    Chapter again before you use that text.";
+    // Each request: its role, its sentence, and whether it continues a response.
+    let steps = |before: Value| {
+        json!([
+            ["decision", before, true],
+            ["rejected_create", before, true],
+            ["decision", null, false],
+            ["decision", null, true],
+        ])
+    };
+    assert_eq!(
+        [without_fog, after_without_fog, with_fog, after_with_fog],
+        [
+            steps(json!(sentence)),
+            json!([[null, true]]),
+            steps(Value::Null),
+            json!([[sentence, true]]),
+        ]
+    );
 }

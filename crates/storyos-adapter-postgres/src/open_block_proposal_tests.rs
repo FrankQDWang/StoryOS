@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use storyos_application::{ChapterId, DeleteChapterInput, PauseAgentRunInput};
-use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind};
+use storyos_core::{AuthorEditPrimitive, FirstLine, ManuscriptBlockKind, ProposalSelectionIntent};
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
@@ -80,7 +80,14 @@ async fn a_change_opens_on_the_chapter_head_when_its_block_has_the_text_that_the
                 edit(3, suffix + 6, primitives).await
             }
             "another suggestion" => {
-                (fixture.decision(&store, &admin, &first_run, true, suffix + 7)).await
+                (fixture.decision(
+                    &store,
+                    &admin,
+                    &first_run,
+                    ProposalSelectionIntent::Accept,
+                    suffix + 7,
+                ))
+                .await
             }
             "the place and the form" => {
                 let primitives = vec![

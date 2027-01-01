@@ -1,10 +1,10 @@
 //! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
-//! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, and `ef`. The next Run of a
-//! Conversation has the larger prefix.
+//! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, `0f`,
+//! `ef`, `fa`, and `fd`. The next Run of a Conversation has the larger prefix.
 
 use serde_json::json;
 use storyos_application::RunPlace;
-use storyos_core::{BatchEvidence, GivenText, OpeningText};
+use storyos_core::{BatchEvidence, GivenText, OpeningText, ProposalSelectionIntent};
 
 use super::*;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
@@ -393,11 +393,25 @@ async fn the_words_of_a_discarded_draft_are_in_no_later_manuscript_text() {
     let first = complete(fixture.run(&store, "efb", &draft).await).await;
     let version = looked("efc", RunPlace::VersionOf { run_id: first }).await;
     let rejected = next("efd", &draft, RunPlace::AfterNewest).await;
-    let reject = (fixture.decision(&store, &admin, &rejected, false, 0xefa6)).await;
+    let reject = (fixture.decision(
+        &store,
+        &admin,
+        &rejected,
+        ProposalSelectionIntent::Reject,
+        0xefa6,
+    ))
+    .await;
     fixture.act(&store, reject).await;
     let rejection = looked("efe", RunPlace::AfterNewest).await;
     let accepted = next("eff", &draft, RunPlace::AfterNewest).await;
-    let accept = (fixture.decision(&store, &admin, &accepted, true, 0xefa7)).await;
+    let accept = (fixture.decision(
+        &store,
+        &admin,
+        &accepted,
+        ProposalSelectionIntent::Accept,
+        0xefa7,
+    ))
+    .await;
     fixture.act(&store, accept).await;
     let acceptance = looked("fa3", RunPlace::AfterNewest).await;
     let undo = AuthorAction::Undo {
