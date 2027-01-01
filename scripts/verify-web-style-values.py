@@ -44,8 +44,10 @@ TABLE_GROUPS = {"Radius": "radius", "Text size": "text size", "Font": "font", "S
 SCRIPT_STYLE_NAMES = ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets", "attributeStyleMap")
 ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button|assistant-to-end|look-accent)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
 
-ATTRIBUTES = ("data-look", "data-font", "data-text-size")
-LOOK_RULE = re.compile(rf'(?::root, )?\[(?:{"|".join(ATTRIBUTES)})="([a-z]+)"\]')
+# The attribute of a base rule goes with the group of its table. Each other group is of a look.
+GROUP_ATTRIBUTES = {"font": "data-font", "text size": "data-text-size"}
+ATTRIBUTES = ("data-look", *GROUP_ATTRIBUTES.values())
+LOOK_RULE = re.compile(rf'(?::root, )?\[({"|".join(ATTRIBUTES)})="([a-z]+)"\]')
 
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*\)", re.IGNORECASE)
 FALLBACK = re.compile(r"var\(\s*--[\w-]+\s*,", re.IGNORECASE)
@@ -105,7 +107,7 @@ def read_groups(standard: str) -> dict[str, str]:
 def base_look(selector: str) -> str | None:
     """The look, font, or text size of a base rule of ui-base.css, the empty string for the :root rule, or None."""
     look = LOOK_RULE.fullmatch(selector)
-    return "" if selector == ":root" else look.group(1) if look else None
+    return "" if selector == ":root" else look.group(2) if look else None
 
 
 def groups_of(name: str) -> set[str]:
@@ -502,6 +504,10 @@ def check_base(base: str, standard: str) -> list[str]:
         look = base_look(selector)
         if look is None:
             continue
+        attribute = GROUP_ATTRIBUTES.get(rows.get((look, name), (0, "", "colour"))[2], "data-look")
+        if look and LOOK_RULE.fullmatch(selector).group(1) != attribute:
+            failures.append(f"{file}:{line}: `{name}` of {rule(look)} has the wrong attribute. Use `{attribute}`, the one "
+                            "of its table.")
         if (look, name) in defined:
             failures.append(f"{file}:{line}: `{name}` is in {rule(look)} a second time. Remove one of the two.")
         elif name.startswith("--") or look and name == "color-scheme" and value in ("light", "dark"):

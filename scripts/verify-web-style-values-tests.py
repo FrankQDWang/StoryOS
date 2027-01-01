@@ -228,6 +228,9 @@ class WayAroundTests(unittest.TestCase):
         self.assertEqual(guard.check_base(base.replace(": sans-serif", ": serif"), standard), [
             f"docs/design/ui-standards.md:{row}: --font-serif is `sans-serif`, but apps/web/src/ui-base.css:"
             f"{base.count(chr(10))} has `serif` in the rule of `hei`: change the one that is wrong"])
+        self.assertEqual(guard.check_base(base.replace('data-font="hei"', 'data-look="hei"'), standard), [
+            f"apps/web/src/ui-base.css:{base.count(chr(10))}: `--font-serif` of the rule of `hei` has the wrong attribute. "
+            "Use `data-font`, the one of its table."])
 
     def test_a_look_can_change_a_value_of_the_root_rule(self):
         only = "| Group | Variable | 纸 `paper` | Use |\n| --- | --- | --- | --- |\n| Radius | `--radius-4` | `0` | Mark |\n"
