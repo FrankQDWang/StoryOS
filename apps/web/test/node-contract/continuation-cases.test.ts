@@ -68,7 +68,7 @@ test.each(changes)("$name is a difference of the snapshot", ({ id, change, found
 function recordOf(each: ContinuationCase, texts: string[], answer: string, more: Partial<AttemptRecord> = {}): AttemptRecord {
   const snapshot = snapshotOf(each);
   const run: ReplayedRun = { run_id: "run", status: "completed", milliseconds: 1, configuration: pinnedConfiguration(each.writer),
-    requests: texts.map((text) => ({ role: "decision", dispatch_state: "settled", mapping_revision: "v", usage: null,
+    requests: texts.map((text) => ({ model_attempt_id: "attempt", response_reference: null, role: "decision", dispatch_state: "settled", mapping_revision: "v", usage: null,
       payload: { input: [{ content: [{ type: "input_text", text }] }, { type: "function_call", arguments: "把钥匙缝进了棉袄的内袋" }] } })),
     tool_calls: [], draft: { answer, candidates: [] } };
   return { case: each.id, attempt: 1, destination: "host_fake", snapshot, position: resolvePosition(each.writer.position, snapshot) ?? null,

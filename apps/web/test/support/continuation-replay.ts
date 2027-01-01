@@ -19,8 +19,8 @@ const SKILLS_DIR = fileURLToPath(new URL("../../../../target/release-package/ski
 const PASS_LIMIT_MS = 15 * 60_000;
 const ENDED = ["completed", "refused", "cancelled"];
 
-/** One model request of the Run, as the store has it. */
-export type SentRequest = { role: string; dispatch_state: string; mapping_revision: string; usage: unknown; payload: unknown };
+/** One model request of the Run, as the store has it. The identity of the attempt (UUID v7) gives its time. */
+export type SentRequest = { model_attempt_id: string; response_reference: string | null; role: string; dispatch_state: string; mapping_revision: string; usage: unknown; payload: unknown };
 export type ReplayedRun = {
   run_id: string;
   status: string;
@@ -197,7 +197,7 @@ async function replayedRun(project: TestProject, runId: string, snapshot: Snapsh
     milliseconds: run.ended_at === undefined ? null : Date.parse(run.ended_at) - Date.parse(run.started_at),
     configuration: { destination: kind === "host_fake" ? kind : "volcengine_agent_plan", ...configuration },
     requests: (await rows<SentRequest & { payload: string | null }>(`
-      SELECT attempt_role AS role, dispatch_state, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
+      SELECT model_attempt_id, payload ->> 'response_reference' AS response_reference, attempt_role AS role, dispatch_state, payload #>> '{execution_profile,mapping_revision}' AS mapping_revision,
              payload -> 'usage' AS usage, payload #>> '{wire,serialized_payload}' AS payload
         FROM storyos.model_attempts WHERE ${where} ORDER BY decision_position, model_attempt_id`))
       .map((sent) => ({ ...sent, payload: sent.payload === null ? null : JSON.parse(sent.payload) as unknown })),
