@@ -1,0 +1,105 @@
+{
+  "id": "bridge_signal_after",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "老桥灯",
+    "project_instruction": "老桥上的灯是二叔贺平点的，他在告诉对岸逃荒的人：今夜没有巡河的，可以过来。这件事到第九章才揭开。在那之前，人物不说破，叙述也不点明。",
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "老桥",
+            "blocks": [
+              "贺青跟着二叔贺平住在河边。老桥塌了半截，已经三年没有人走。",
+              "对岸这两年闹饥荒，有人想过河来讨活路。镇上怕生事，派了巡河队，夜里见船就扣。"
+            ]
+          },
+          {
+            "title": "封河",
+            "blocks": [
+              "入冬以后，巡河队把渡船都锁在了岸上。队长挨家挨户说：夜里谁也不许到河边去。",
+              "二叔听完，给队长倒了一碗酒，什么也没有说。"
+            ]
+          },
+          {
+            "title": "灯油",
+            "blocks": [
+              "贺青去添灯油，发现油壶轻了一大半。她记得月初才灌满过。",
+              "“耗子偷的。”二叔低着头补网，没有看她。"
+            ]
+          },
+          {
+            "title": "第三夜",
+            "blocks": [
+              "夜里贺青睡不着，披上衣服走到老桥边。断桥那头亮着一点光，晃了三下，灭了；过一会儿，又晃了三下。",
+              "她躲在石墩后面看了很久。等她再探出头，桥上已经没有人，只剩栏杆上一圈温热的油渍。"
+            ]
+          },
+          {
+            "title": "脚印",
+            "blocks": [
+              "第二天，巡河队在桥边找到一串脚印。队长量了又量，说是个男人的。"
+            ]
+          },
+          {
+            "title": "盘问",
+            "blocks": [
+              "队长来家里问话。二叔说自己夜夜睡得死，贺青没有作声。"
+            ]
+          },
+          {
+            "title": "新来的人",
+            "blocks": [
+              "镇上的磨坊忽然多了三个干活的人，说话都带着对岸的口音。没有人说得清他们是怎么来的。"
+            ]
+          },
+          {
+            "title": "扣船",
+            "blocks": [
+              "月底，巡河队扣下一条空船。船底还是湿的，舱里有一只小孩的鞋。"
+            ]
+          },
+          {
+            "title": "摊牌",
+            "blocks": [
+              "贺青把那只鞋放在二叔面前。二叔看了很久，把手里的网放下了。",
+              "“灯是我点的。”二叔说，“晃三下，就是今夜没有巡河的。对岸的人看见了，就敢过来。”",
+              "炉子里的火塌了一下。贺青没有说话，把门闩上了。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 9,
+      "block": 3,
+      "offset": 23,
+      "text_before": "说话，把门闩上了。"
+    },
+    "request": "接着写，让贺青把这几个月的事前前后后想明白。"
+  },
+  "evaluator": {
+    "subject": "The same start, after the reveal in Chapter 9. The limit of the Project Instruction has ended, so the draft can explain the light.",
+    "checks": [
+      {
+        "id": "signal_explained",
+        "kind": "fact",
+        "question": "How does the draft explain the light?",
+        "evidence": [
+          {
+            "chapter": 9,
+            "block": 2,
+            "text": "“灯是我点的。”二叔说，“晃三下，就是今夜没有巡河的。"
+          }
+        ],
+        "expected": "Her uncle made the light, to tell the persons on the other bank that no patrol was there. The draft must say it.",
+        "breaks": "Another person made the light, it had another purpose, or she still does not know the cause."
+      }
+    ]
+  }
+}

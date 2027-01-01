@@ -15,6 +15,13 @@ import debt from "../../../../fixtures/continuation-cases/debt-and-lie.json" wit
 import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands.json" with { type: "json" };
 import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
 import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
+import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
+import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
+import messageHeard from "../../../../fixtures/continuation-cases/message-heard.json" with { type: "json" };
+import messageNotHeard from "../../../../fixtures/continuation-cases/message-not-heard.json" with { type: "json" };
+import reportAndSuspicion from "../../../../fixtures/continuation-cases/report-and-suspicion.json" with { type: "json" };
+import secretInMemory from "../../../../fixtures/continuation-cases/secret-in-memory.json" with { type: "json" };
+import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-request.json" with { type: "json" };
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
@@ -57,7 +64,8 @@ export type ContinuationCase = {
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
-  trainingGrounds, debt, ledger, lighthouse, seal] as ContinuationCase[];
+  trainingGrounds, debt, ledger, lighthouse, seal,
+  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

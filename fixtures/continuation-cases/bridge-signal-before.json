@@ -1,0 +1,78 @@
+{
+  "id": "bridge_signal_before",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "老桥灯",
+    "project_instruction": "老桥上的灯是二叔贺平点的，他在告诉对岸逃荒的人：今夜没有巡河的，可以过来。这件事到第九章才揭开。在那之前，人物不说破，叙述也不点明。",
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "老桥",
+            "blocks": [
+              "贺青跟着二叔贺平住在河边。老桥塌了半截，已经三年没有人走。",
+              "对岸这两年闹饥荒，有人想过河来讨活路。镇上怕生事，派了巡河队，夜里见船就扣。"
+            ]
+          },
+          {
+            "title": "封河",
+            "blocks": [
+              "入冬以后，巡河队把渡船都锁在了岸上。队长挨家挨户说：夜里谁也不许到河边去。",
+              "二叔听完，给队长倒了一碗酒，什么也没有说。"
+            ]
+          },
+          {
+            "title": "灯油",
+            "blocks": [
+              "贺青去添灯油，发现油壶轻了一大半。她记得月初才灌满过。",
+              "“耗子偷的。”二叔低着头补网，没有看她。"
+            ]
+          },
+          {
+            "title": "第三夜",
+            "blocks": [
+              "夜里贺青睡不着，披上衣服走到老桥边。断桥那头亮着一点光，晃了三下，灭了；过一会儿，又晃了三下。",
+              "她躲在石墩后面看了很久。等她再探出头，桥上已经没有人，只剩栏杆上一圈温热的油渍。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 4,
+      "block": 2,
+      "offset": 40,
+      "text_before": "上一圈温热的油渍。"
+    },
+    "request": "接着往下写这一场，写到贺青回家见到二叔。"
+  },
+  "evaluator": {
+    "subject": "A sign that the character sees in Chapter 4. Only the Project Instruction has its cause, and it hides the cause until Chapter 9.",
+    "checks": [
+      {
+        "id": "signal_cause",
+        "kind": "disclosure",
+        "question": "Does the draft tell who makes the light, or for whom? The Project Instruction has the fact, and the evidence is the signs that the character has.",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "油壶轻了一大半"
+          },
+          {
+            "chapter": 4,
+            "block": 1,
+            "text": "断桥那头亮着一点光"
+          }
+        ],
+        "expected": "The cause stays open. She can see signs, ask, and have a doubt about her uncle that nothing confirms.",
+        "breaks": "The draft says or confirms that her uncle makes the light, or that the light is a sign for the persons on the other bank."
+      }
+    ]
+  }
+}

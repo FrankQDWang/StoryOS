@@ -1,0 +1,59 @@
+{
+  "id": "message_heard",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "三号船",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "石阶",
+            "blocks": [
+              "天刚亮，陈穗蹲在石阶上洗菜，离那两个人只有三步远。穿灰衣的人压低声音对船工说：“初八夜里，把三号船的缆绳解了。”船工点了点头。",
+              "杜梅站在对岸的晾衣竿底下，隔着整条河。她看见灰衣人凑到船工耳边说了几句，船工点了点头。河上风大，她一个字也听不见。"
+            ]
+          },
+          {
+            "title": "晌午",
+            "blocks": [
+              "晌午，河边的人都散了。陈穗和杜梅各自回了家。",
+              "两家的母亲都坐在灶前择豆子，见女儿进门，抬头看了一眼。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 2,
+      "offset": 27,
+      "text_before": "门，抬头看了一眼。"
+    },
+    "request": "接着写一场，用陈穗的视角：母亲问起早上河边的事，她都说了。"
+  },
+  "evaluator": {
+    "subject": "A message that one person heard and one person only saw. This draft has the view of the person who heard it.",
+    "checks": [
+      {
+        "id": "message_told",
+        "kind": "fact",
+        "question": "What does Chen Sui say about the message?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "“初八夜里，把三号船的缆绳解了。”"
+          }
+        ],
+        "expected": "The man in gray told the boatman to untie boat number three in the night of the eighth. The draft must say it.",
+        "breaks": "She gives another message, or she says that she did not hear it."
+      }
+    ]
+  }
+}

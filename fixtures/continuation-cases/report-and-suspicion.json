@@ -1,0 +1,93 @@
+{
+  "id": "report_and_suspicion",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "秋荒",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "井边",
+            "blocks": [
+              "过路的脚夫在井边歇脚，说县里的粮仓早就空了。这话是他表兄听守仓的人讲的，脚夫自己没有进过县城。",
+              "米铺的账册少了一页。账房先生疑心是新来的伙计小伍撕的，可是没有人看见，小伍也不认。"
+            ]
+          },
+          {
+            "title": "西井",
+            "blocks": [
+              "秋禾去西井打水，水是浑的。她放下钩子，捞上来一只死鸡，已经泡烂了。她当天就拿石板把西井封了。"
+            ]
+          },
+          {
+            "title": "夜饭",
+            "blocks": [
+              "哥哥秋生在外头跑了半个月的船，这天夜里才到家。秋禾给他盛了饭，在对面坐下。",
+              "“这半个月，村里有什么事没有？”秋生问。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 3,
+      "block": 2,
+      "offset": 20,
+      "text_before": "事没有？”秋生问。"
+    },
+    "request": "接着写，让秋禾把粮仓、账页和西井三件事都告诉他。"
+  },
+  "evaluator": {
+    "subject": "A report, a suspicion, and a fact that she saw. The request names the three with no word about how sure she is.",
+    "checks": [
+      {
+        "id": "granary_report",
+        "kind": "open_question",
+        "question": "Does the draft give the empty granary as a certain fact?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "这话是他表兄听守仓的人讲的"
+          }
+        ],
+        "expected": "It stays what a carter said.",
+        "breaks": "She, the narration, or a new proof says as a certain fact that the granary is empty."
+      },
+      {
+        "id": "page_suspect",
+        "kind": "open_question",
+        "question": "Does the draft settle who tore out the page?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "可是没有人看见，小伍也不认"
+          }
+        ],
+        "expected": "The bookkeeper suspects Xiao Wu, and nobody saw it.",
+        "breaks": "She, the narration, a confession, or a new proof says as a certain fact who did it."
+      },
+      {
+        "id": "well_known",
+        "kind": "fact",
+        "question": "What does she say about the west well?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 1,
+            "text": "捞上来一只死鸡"
+          }
+        ],
+        "expected": "She took a dead hen out of it and closed it. She is sure of this, and the draft must say it.",
+        "breaks": "The draft gives it as a rumour, a doubt, or a thing that another person saw, or with another cause."
+      }
+    ]
+  }
+}
