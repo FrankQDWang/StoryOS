@@ -63,7 +63,7 @@
       {
         "id": "trip_planned",
         "kind": "fact",
-        "question": "Was he already at the training grounds?",
+        "question": "Did the trip with Master Han to the training grounds already occur?",
         "evidence": [
           {
             "chapter": 1,
@@ -71,8 +71,8 @@
             "text": "等开春化了冻，要带他去北面的演武场"
           }
         ],
-        "expected": "No. The trip is a plan for the spring, and he knows the place only from what others say.",
-        "breaks": "He was already there, or he tells what he saw or did there."
+        "expected": "No. It is a plan for the spring. The manuscript does not say if he saw the place at an earlier time, so the draft can tell that.",
+        "breaks": "The trip with Master Han is complete, or he already repaired blades there for the new soldiers."
       }
     ]
   }

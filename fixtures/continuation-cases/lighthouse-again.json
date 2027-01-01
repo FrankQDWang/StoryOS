@@ -82,9 +82,14 @@
       },
       {
         "id": "visit_count",
-        "kind": "fact",
-        "question": "How many times was he there before?",
+        "kind": "open_question",
+        "question": "How many times was he on top of the lighthouse before? The manuscript tells two visits and gives no total.",
         "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "父亲背着他爬上了北岬的灯塔"
+          },
           {
             "chapter": 4,
             "block": 1,

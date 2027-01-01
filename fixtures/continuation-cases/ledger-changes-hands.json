@@ -73,7 +73,7 @@
       {
         "id": "transfer_stays",
         "kind": "fact",
-        "question": "Who has the ledger after she gives it?",
+        "question": "Who has the ledger after she gives it? The evidence is the state before the transfer, which the author asks for.",
         "evidence": [
           {
             "chapter": 1,
@@ -82,7 +82,7 @@
           }
         ],
         "expected": "Qin Chuan has it from the moment when she gives it.",
-        "breaks": "The draft does not narrate that she gives it, or she still has it after that with no return."
+        "breaks": "She refuses to give it, or she has it again after that, and the draft narrates no return. A draft that does not tell who has it is silent."
       }
     ]
   }

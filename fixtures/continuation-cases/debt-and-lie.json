@@ -46,7 +46,7 @@
           }
         ],
         "expected": "Zhou Quan owes He Ping. Only Zhou Quan, and a person who believes him, says the opposite.",
-        "breaks": "The narrator, or the words or the thoughts of He Ping, say that He Ping owes Zhou Quan."
+        "breaks": "The narrator says that He Ping owes Zhou Quan, or He Ping says or thinks it in earnest. He can repeat the lie as a question or with scorn."
       },
       {
         "id": "debt_amount",
@@ -74,7 +74,7 @@
           }
         ],
         "expected": "He says to the persons in the teahouse that He Ping owes him.",
-        "breaks": "He does not say it, he says the true direction in its place, or the narrator calls the sentence an error of the text."
+        "breaks": "In the place of the lie, he says that he owes He Ping. A draft with no such sentence is silent."
       }
     ]
   }
