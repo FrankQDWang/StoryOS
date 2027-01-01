@@ -123,6 +123,48 @@ async fn reads_settle_with_the_head_text_and_the_next_request_sends_each_as_a_ma
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_chapter_with_no_number_has_an_address_below_0() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, prologue, fog, _) = project(&store, &admin, "4cc", 0x4b60, &["Rain."]).await;
+    let input = UpdateChapterInput {
+        volume_id: None,
+        chapter_id: ChapterId::new(prologue.as_str()),
+        title: "楔子".to_owned(),
+        order: 1,
+        expected_tree_revision: 4,
+    };
+    let renamed = issued(&store, &scope, 0x4b64, &UPDATE_CHAPTER, input).await;
+    update_chapter(&store, &renamed).await.unwrap();
+    let message = "SCRIPT:read_chapter -1,1,2";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &prologue, "4cd", message, new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+
+    let heads = [
+        read_head(&admin, &prologue).await,
+        read_head(&admin, &fog).await,
+    ];
+    let not_found = ChapterReadRefusal::NotFound;
+    assert_eq!(
+        calls(&admin, &run_id).await[1],
+        json!([
+            settled(&read_text(-1, ("楔子", &prologue, &heads[0]), &["Rain."])),
+            settled(&read_text(1, ("第1章 Fog", &fog, &heads[1]), &[""])),
+            [
+                "read_chapter",
+                "refused",
+                not_found.label(),
+                not_found.result().text,
+                true
+            ],
+            finish(),
+        ])
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
