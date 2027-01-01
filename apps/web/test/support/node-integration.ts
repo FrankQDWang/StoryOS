@@ -35,13 +35,8 @@ export function sessionFetch(baseUrl: string, sessionHandle?: string): typeof fe
 /** The environment variables of a process, in addition to those of the caller. `undefined` removes the variable of the caller. */
 export type ExtraEnv = Readonly<Record<string, string | undefined>>;
 
-function childEnv(overrides: ExtraEnv): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  Object.assign(env, overrides);
-  return env;
+export function childEnv(overrides: ExtraEnv, caller: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries({ ...caller, ...overrides }).filter(([, value]) => value !== undefined));
 }
 
 /** The session secret of a test Server that sets no secret of its own. */

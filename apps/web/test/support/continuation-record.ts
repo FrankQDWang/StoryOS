@@ -3,6 +3,9 @@ import type { CreateAgentRunRequest } from "../../../../generated/typescript/sto
 import type { Configuration, ResolvedPosition, Snapshot } from "./continuation-cases.ts";
 
 export type Destination = "host_fake" | "volcengine_agent_plan";
+/** The two destination settings of a Server or a Worker pass. An absent embedding destination removes the one of the caller. */
+export const destinationSettings = (model: Destination, embedding?: Destination) =>
+  ({ STORYOS_MODEL_DESTINATION: model, STORYOS_EMBEDDING_DESTINATION: embedding });
 /** The states of a Run that ended. */
 export const ENDED: readonly string[] = ["completed", "refused", "cancelled"];
 /** The native code of the provider for a subscription that it refuses. */

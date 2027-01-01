@@ -3,8 +3,10 @@ import { test } from "vitest";
 
 import { CHECK_KINDS, CONTINUATION_CASES, type ContinuationCase, type Snapshot, pinnedConfiguration, resolvePosition, snapshotDifferences,
 } from "../support/continuation-cases.ts";
-import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, stopReason } from "../support/continuation-record.ts";
+import { type AttemptRecord, type OtherRun, type ReplayedRun, type SentRequest, destinationSettings, stopReason,
+} from "../support/continuation-record.ts";
 import { type Judgment, continuationReport, reportLines } from "../support/continuation-report.ts";
+import { childEnv } from "../support/node-integration.ts";
 
 const caseOf = (id: string) => CONTINUATION_CASES.find((each) => each.id === id)!;
 const chaptersOf = (snapshot: Snapshot) => snapshot.volumes.flatMap(({ chapters }) => chapters);
@@ -167,6 +169,14 @@ test.each(stops)("the stop after an attempt: $name", ({ change, reason }) => {
   change(record);
 
   assert.equal(stopReason(record), reason);
+});
+
+test("the destination settings of the caller do not reach a Server or a Worker pass of the replay", () => {
+  const caller = { PATH: "/bin", STORYOS_MODEL_DESTINATION: "volcengine_agent_plan", STORYOS_EMBEDDING_DESTINATION: "volcengine_agent_plan" };
+
+  assert.deepEqual(childEnv(destinationSettings("host_fake"), caller), { PATH: "/bin", STORYOS_MODEL_DESTINATION: "host_fake" });
+  assert.deepEqual(childEnv(destinationSettings("host_fake", "host_fake"), caller),
+    { PATH: "/bin", STORYOS_MODEL_DESTINATION: "host_fake", STORYOS_EMBEDDING_DESTINATION: "host_fake" });
 });
 
 test("a count has the attempts of one destination, and it names the destination", () => {

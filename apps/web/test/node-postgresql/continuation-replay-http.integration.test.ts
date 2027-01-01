@@ -105,20 +105,6 @@ test("the record has the requests of a Subrun, and the reason of each rejected r
   assert.deepEqual(rejected.run!.requests.map(({ rejection }) => rejection).filter((reason) => reason !== null), ["continuation_expired"]);
 });
 
-test("the embedding destination of the caller does not reach a case with no passage index", async () => {
-  const { id, writer } = caseOf("self_contained_scene");
-  const own = new ReplayServers();
-  const before = process.env.STORYOS_EMBEDDING_DESTINATION;
-  process.env.STORYOS_EMBEDDING_DESTINATION = "host_fake";
-  try {
-    assert.deepEqual(attemptDifferences(writer, await replayAttempt(own, id, writer, 1, "host_fake")), []);
-  } finally {
-    await own.stop();
-    if (before === undefined) delete process.env.STORYOS_EMBEDDING_DESTINATION;
-    else process.env.STORYOS_EMBEDDING_DESTINATION = before;
-  }
-});
-
 test("the report finds a source that a read gave to the model, and the draft has each proposed Block at its place", async () => {
   const key = caseOf("key_in_inside_pocket");
   const sourcesOf = async (request: string) => {

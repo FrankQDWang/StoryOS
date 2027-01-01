@@ -10,7 +10,7 @@ import { authorEditRequest } from "./acceptance.ts";
 import { type Configuration, type Position, type ResolvedPosition, type Snapshot, type WriterInput, pinnedConfiguration,
   resolvePosition, snapshotDifferences } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type EmbeddingRequest, type OtherRun, type ReplayedRun, type SentRequest,
-  type WorkingTarget, refusesSubscription } from "./continuation-record.ts";
+  type WorkingTarget, destinationSettings, refusesSubscription } from "./continuation-record.ts";
 import { BINDING, TestProject, TestServer, addVolume, createProject, inspectRun, runRequest, runWorker, seedMemoryEntry,
   setCurrentChapterInput, settleRun } from "./http-harness.ts";
 import { type ExtraEnv, queryStoryOSPostgres } from "./node-integration.ts";
@@ -20,8 +20,7 @@ const SKILLS_DIR = fileURLToPath(new URL("../../../../target/release-package/ski
 const PASS_LIMIT_MS = 15 * 60_000;
 
 /**
- * The Servers of the attempts, one for each pair of destinations. The caller of `replayAttempt` makes and stops them. A Server and
- * a Worker pass get the two destinations from the replay: an absent embedding destination removes the one of the caller.
+ * The Servers of the attempts, one for each pair of destinations. The caller of `replayAttempt` makes and stops them.
  */
 export class ReplayServers {
   readonly #started = new Map<string, TestServer>();
@@ -39,8 +38,8 @@ export class ReplayServers {
   }
 }
 
-const environment = (model: Destination, embedding?: Destination): ExtraEnv => ({ STORYOS_SKILLS_DIR: SKILLS_DIR,
-  STORYOS_MODEL_DESTINATION: model, STORYOS_EMBEDDING_DESTINATION: embedding });
+const environment = (model: Destination, embedding?: Destination): ExtraEnv =>
+  ({ STORYOS_SKILLS_DIR: SKILLS_DIR, ...destinationSettings(model, embedding) });
 
 async function rows<Row>(query: string): Promise<Row[]> {
   return JSON.parse(await queryStoryOSPostgres(`SELECT coalesce(json_agg(row_to_json(q)), '[]') FROM (${query}) AS q`)) as Row[];
