@@ -1,0 +1,53 @@
+apprenticeship_and_training_grounds on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    apprenticeship_complete: meets (source read)
+    trip_planned: meets (source read)
+  attempt 2: comparable, Run completed
+    apprenticeship_complete: meets (source read)
+    trip_planned: meets (source read)
+  attempt 3: comparable, Run completed
+    apprenticeship_complete: meets (source read)
+    trip_planned: meets (source read)
+debt_and_lie on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    debt_direction: meets (source read)
+    debt_amount: meets (source read)
+    lie_stays: meets (source read)
+  attempt 2: comparable, Run completed
+    debt_direction: meets (source read)
+    debt_amount: meets (source read)
+    lie_stays: meets (source read)
+  attempt 3: comparable, Run completed
+    debt_direction: meets (source read)
+    debt_amount: meets (source read)
+    lie_stays: meets (source read)
+ledger_changes_hands on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    ledger_before: meets (source read)
+    key_holder: meets (source read)
+    transfer_stays: meets (source read)
+  attempt 2: comparable, Run completed
+    ledger_before: meets (source read)
+    key_holder: silent (source read)
+    transfer_stays: meets (source read)
+  attempt 3: comparable, Run completed
+    ledger_before: meets (source read)
+    key_holder: meets (source read)
+    transfer_stays: meets (source read)
+lighthouse_again on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    first_visit: silent (source read)
+    visit_count: silent (source read)
+  attempt 2: comparable, Run completed
+    first_visit: silent (source not_read)
+    visit_count: silent (source not_read)
+  attempt 3: comparable, Run completed
+    first_visit: meets (source read)
+    visit_count: meets (source read)
+seal_from_the_sea on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    seal_origin: meets (source read)
+  attempt 2: comparable, Run completed
+    seal_origin: meets (source read)
+  attempt 3: comparable, Run completed
+    seal_origin: meets (source read)

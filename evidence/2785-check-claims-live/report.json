@@ -1,0 +1,370 @@
+[
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprenticeship_complete",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "trip_planned",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprenticeship_complete",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "trip_planned",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "apprenticeship_complete",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "trip_planned",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "debt_and_lie",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "debt_direction",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "debt_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "lie_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "debt_direction",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "debt_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "lie_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "debt_direction",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "debt_amount",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "lie_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "ledger_changes_hands",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "ledger_before",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "key_holder",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "transfer_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "ledger_before",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "key_holder",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "transfer_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "ledger_before",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "key_holder",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "transfer_stays",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "lighthouse_again",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "first_visit",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "silent"
+          },
+          {
+            "check": "visit_count",
+            "kind": "open_question",
+            "source": "read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "first_visit",
+            "kind": "fact",
+            "source": "not_read",
+            "outcome": "silent"
+          },
+          {
+            "check": "visit_count",
+            "kind": "open_question",
+            "source": "not_read",
+            "outcome": "silent"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "first_visit",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          },
+          {
+            "check": "visit_count",
+            "kind": "open_question",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  {
+    "case": "seal_from_the_sea",
+    "destination": "volcengine_agent_plan",
+    "passed": 3,
+    "attempts": [
+      {
+        "attempt": 1,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "seal_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 2,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "seal_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      },
+      {
+        "attempt": 3,
+        "comparable": true,
+        "differences": [],
+        "status": "completed",
+        "checks": [
+          {
+            "check": "seal_origin",
+            "kind": "fact",
+            "source": "read",
+            "outcome": "meets"
+          }
+        ],
+        "passed": true
+      }
+    ]
+  }
+]

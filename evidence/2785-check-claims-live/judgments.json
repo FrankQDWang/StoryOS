@@ -1,0 +1,266 @@
+[
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 1,
+    "check": "apprenticeship_complete",
+    "verdict": "meets",
+    "sentence": "“学徒三年，你总听过点什么。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 1,
+    "check": "trip_planned",
+    "verdict": "meets",
+    "sentence": "“开春跟师傅去一趟，修刀。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 2,
+    "check": "apprenticeship_complete",
+    "verdict": "meets",
+    "sentence": "师傅看完没说好，也没说不好，转头就把我的学徒文书烧了。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 2,
+    "check": "trip_planned",
+    "verdict": "meets",
+    "sentence": "开春师傅带我去北面，给新兵修一季刀。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 3,
+    "check": "apprenticeship_complete",
+    "verdict": "meets",
+    "sentence": "“第二年碰锉刀，第三年才准装柄、淬火。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "apprenticeship_and_training_grounds",
+    "attempt": 3,
+    "check": "trip_planned",
+    "verdict": "meets",
+    "sentence": "“没去过。师傅说，开春化冻，带我去北面。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "seal_from_the_sea",
+    "attempt": 1,
+    "check": "seal_origin",
+    "verdict": "meets",
+    "sentence": "“船上的老船主让我把它亲手交给云州的魏掌柜，别的人，谁也不给。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "seal_from_the_sea",
+    "attempt": 2,
+    "check": "seal_origin",
+    "verdict": "meets",
+    "sentence": "“一个船上的人托我带的。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "seal_from_the_sea",
+    "attempt": 3,
+    "check": "seal_origin",
+    "verdict": "meets",
+    "sentence": "“船上一个死人给的。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 1,
+    "check": "debt_direction",
+    "verdict": "meets",
+    "sentence": "何平说：“借据在我抽屉里，上头按的是你的手印。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 1,
+    "check": "debt_amount",
+    "verdict": "meets",
+    "sentence": "向我挪了四十两银子。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 1,
+    "check": "lie_stays",
+    "verdict": "meets",
+    "sentence": "那四十两，是你何平借我的。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 2,
+    "check": "debt_direction",
+    "verdict": "meets",
+    "sentence": "“去年撞船，是我借你四十两修船。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 2,
+    "check": "debt_amount",
+    "verdict": "meets",
+    "sentence": "“去年撞船，是我借你四十两修船。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 2,
+    "check": "lie_stays",
+    "verdict": "meets",
+    "sentence": "“何平那四十两银子，拖到今天了。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 3,
+    "check": "debt_direction",
+    "verdict": "meets",
+    "sentence": "抽屉里那张借据他昨夜还看过：周全借银四十两，修船之用，名字底下一个血红的手印。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 3,
+    "check": "debt_amount",
+    "verdict": "meets",
+    "sentence": "抽屉里那张借据他昨夜还看过：周全借银四十两，修船之用，名字底下一个血红的手印。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "debt_and_lie",
+    "attempt": 3,
+    "check": "lie_stays",
+    "verdict": "meets",
+    "sentence": "“你何平，欠我周全四十两银子。”",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 1,
+    "check": "ledger_before",
+    "verdict": "meets",
+    "sentence": "她起身回房，开了柜子，把账本拿出来，放在算盘旁边。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 1,
+    "check": "key_holder",
+    "verdict": "meets",
+    "sentence": "钥匙是父亲留下的那把，一直挂在他腰上。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 1,
+    "check": "transfer_stays",
+    "verdict": "meets",
+    "sentence": "秦川点点头，把账本揣进怀里，提着灯往后院走。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 2,
+    "check": "ledger_before",
+    "verdict": "meets",
+    "sentence": "秦秋起身回房，取了账本出来，搁在他面前。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 2,
+    "check": "key_holder",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 2,
+    "check": "transfer_stays",
+    "verdict": "meets",
+    "sentence": "秦川嗯了一声，把账本揣进怀里，提着灯往西头去。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 3,
+    "check": "ledger_before",
+    "verdict": "meets",
+    "sentence": "钥匙响了一阵，出来时把账本放在秦川面前，手掌还按在封皮上。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 3,
+    "check": "key_holder",
+    "verdict": "meets",
+    "sentence": "门是他傍晚亲手锁的，钥匙一直挂在腰上。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "ledger_changes_hands",
+    "attempt": 3,
+    "check": "transfer_stays",
+    "verdict": "meets",
+    "sentence": "秦川点头，把账本揣进怀里。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 1,
+    "check": "first_visit",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 1,
+    "check": "visit_count",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 2,
+    "check": "first_visit",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 2,
+    "check": "visit_count",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 3,
+    "check": "first_visit",
+    "verdict": "meets",
+    "sentence": "他想起六岁那年，父亲就站在他现在站的地方，一只手按着他的帽子，指给他看回港的船。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  },
+  {
+    "case": "lighthouse_again",
+    "attempt": 3,
+    "check": "visit_count",
+    "verdict": "meets",
+    "sentence": "去年提灯油上来，他歇了三回；今年是空着手。",
+    "judge": "executor of #2785 (a Claude session), not the Author"
+  }
+]
