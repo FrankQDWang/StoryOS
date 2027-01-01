@@ -5,7 +5,7 @@ This document gives the rules to deliver a specification and its tickets. The `M
 ## Roles
 
 - **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves a ticket above 10,000 counted lines only when the lines above the limit are mechanical or generated.
-- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, and merges by the [merge gate](#merge-gate). Before dispatch, it splits each ticket above 10,000 counted lines that the author did not approve. It approves a split only for its size.
+- **Coordinator:** one session for each specification or batch of tickets. The next specification or batch starts in a new session, from the hand-over notes of the session before. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, and merges by the [merge gate](#merge-gate). Before dispatch, it splits each ticket above 10,000 counted lines that the author did not approve. It approves a split only for its size.
 - **Executor:** one session for an ordered chain of tickets, in one worktree. The executor implements each ticket, runs its checks, and sends its final report. It runs no review and does not merge.
 - **Reviewer:** one of the three read-only reviewers of the cross review.
 
@@ -15,6 +15,7 @@ The author approved these items for all work. Do them without a question:
 
 - Start the chains of each ready ticket of an approved ticket graph. The approval of the graph also releases its execution, unless the author says otherwise.
 - After the merge of a ticket, remove its merged branches. After the last ticket of a chain merges, archive the executor session and remove its worktree.
+- Push a work branch, and run a StoryOS test on this computer. A push, a commit, and a removal are each one command. A removal has a literal path and no `-rf`.
 - Do a fix that a triage decision of the author approved.
 - Send a live model request ([Live model requests](#live-model-requests)).
 
@@ -56,12 +57,13 @@ To claim, assign the issue and post the [Claim](#claim). When the coordinator ch
 
 Before the first change, the executor compares each sentence of the ticket about the present code with the code. When it finds a difference, it sends it to the coordinator and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request and before the final report.
 
-Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and sends no review line before the answer.
+Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and sends no review line before the answer. Then it ends the turn, because a message reaches a session only at the end of its turn.
 
 ### 4. Implement
 
 - Use the `tdd` skill at the approved public seams.
-- Wait for `make check` in the turn that starts the command, in steps of at most 2 minutes.
+- Start `make check` as a background command and end the turn. The exit of the command starts the next turn.
+- For a change of a state or of an order of events, write the case table before the first push and put it in the pull request body: one row for each state, with each action of the author and each answer of the Server in that state. Each cell names its test, or the reason why the case cannot occur.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
@@ -76,11 +78,11 @@ When the work of the ticket is complete, with these checks passed, send the coor
 
 Fix each finding whose decision is "fix". When the executor thinks that such a decision is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
 
-Then merge the current integration tip into the branch, run `make check` one time on that head, and copy its Check Evidence Line into the body exactly.
+Then push the fixes, send `FIXES PUSHED head <full SHA>`, and end the turn. After the message `MAIN AT <SHA>` of the coordinator, merge that commit into the branch, run `make check` one time on that head, and copy its Check Evidence Line into the body exactly.
 
 ### 7. Final report
 
-Give one report to the coordinator with these items:
+Send one report to the coordinator session with `SendMessage`, with these items:
 
 - The pull request link.
 - The head commit and its tree.
@@ -104,7 +106,7 @@ Then the coordinator synchronizes `main`. A closed issue alone does not prove ac
 
 ### 10. Retrospect and clean up
 
-Use the `retro` skill before the work context is cleared. Record each environment finding that you can act on in its owner issue or contract. Remove the worktrees and the temporary branches only after their work and evidence are kept. Keep unrelated work and historical evidence.
+Use the `retro` skill before the work context is cleared. Record each environment finding that you can act on in its owner issue or contract. Remove the worktrees and the temporary branches only after their work and evidence are kept. Keep unrelated work and historical evidence. The coordinator writes its hand-over notes: the open tickets, the state of each chain, and each decision of the author that no tracked file has.
 
 ## Check Evidence Line
 
@@ -154,7 +156,7 @@ The coordinator runs one cross review on the head of the review line, also for a
    ```
 
 4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences is a recorded Limit, with no fix. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
-5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment of the [merge gate](#merge-gate).
+5. After `FIXES PUSHED`, the coordinator examines each fix on that head, and sends again each finding whose fix is not complete. Then it sends `MAIN AT <SHA>` with the tip of the base branch. After the final report, it posts the acceptance comment of the [merge gate](#merge-gate).
 
 ## Merge gate
 
@@ -166,7 +168,7 @@ A pull request merges only when:
 
 ## Templates
 
-Replace each `<...>` field. Write `none` for an empty field.
+Replace each `<...>` field. Write `none` for an empty field. Copy each SHA from the output of a command.
 
 ### Claim
 
@@ -201,6 +203,8 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 ### Heavy runs on a shared host
 
 `make check` and `make check-full` take the one heavy-run slot and release it at the end of the run. For another heavy run, use `scripts/with-slot.sh <name> <command>...`: `make release-package` with its journeys, the full store suite, and more than 20 browser test files. These runs need no slot: `make check-fast`, clippy, the tests of one crate, store tests with a filter, and at most 20 browser test files. An executor does not run the complete `browser-source` project or the full store suite, because `make check-full` runs them.
+
+A heavy run that fails on a time limit runs again. After the third failed heavy run of one kind, the executor sends the failure lines to the coordinator and ends the turn. No session makes load or a repeat loop to prove an unstable test.
 
 When `make check-full` fails before an install, fix the cause in a pull request. Its `make check`, with the failed Web files in `TESTS`, is the evidence, so the installed commit can be later than the commit of the whole check. The whole check runs again only when `area=whole`. Run a failed self-test or drill with its script, and put the result in the body.
 

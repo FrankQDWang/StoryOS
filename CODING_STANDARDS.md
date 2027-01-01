@@ -30,7 +30,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Put a new concept in the crate that owns it. Introduce a focused crate when that gives a clearer dependency boundary. Do not grow a central Agent crate only because it is convenient.
 - Inline a small helper method that only one call site uses.
 - Keep a Rust module under 500 LoC, without its tests. Add a new module in preference to a larger existing module.
-- When a file is larger than approximately 800 LoC, put new functionality in a new module. Extend the file only for a strong documented reason.
+- When a file is larger than approximately 800 LoC, put new functionality in a new module. Extend the file only for a strong documented reason. This rule is also for a source file of the Web Client.
 - When you extract code from a large module, move its tests and its module and type docs with it. Then the invariants stay near the code that owns them.
 
 ## Observability
@@ -83,6 +83,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 - The scripts under `scripts/` that run the checks are development tools for one host. A script handles one fault at a time: a process that ends, a command that does not return, or a signal that does not arrive.
 - A path that needs two faults at the same time is not a defect. A process ID that the system gives to another process between two steps of the script is not a defect.
+- `make check` prints the change report of `scripts/change-report.py`. The pull request body answers each item of the report: the test that now proves the rule of a removed test, the reason for a fixed wait, the row of the runtime component table for a candidate or the reason why it is no runtime component, and the reason for more lines in a long file.
 
 ## Project commands
 
