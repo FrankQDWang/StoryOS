@@ -49,8 +49,11 @@ function outcomeOf(check: Check, source: SourceState, comparable: boolean, recor
 }
 
 function requireKnown(cases: readonly ContinuationCase[], records: readonly AttemptRecord[], judgments: readonly Judgment[]): void {
+  const judged = new Set<string>();
   for (const judgment of judgments) {
     const name = `${judgment.case} attempt ${judgment.attempt} check ${judgment.check}`;
+    if (judged.has(name)) throw new Error(`two judgments of one check: ${name}`);
+    judged.add(name);
     const record = records.find((each) => each.case === judgment.case && each.attempt === judgment.attempt);
     const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.some(({ id }) => id === judgment.check);
     if (record === undefined || known !== true) throw new Error(`the judgment has no record or no check: ${name}`);

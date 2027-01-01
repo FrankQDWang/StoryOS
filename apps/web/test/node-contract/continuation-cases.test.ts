@@ -124,11 +124,13 @@ test("a case counts each of its attempts, and only an attempt that breaks no che
   assert.deepEqual([report!.passed, report!.attempts.map(({ attempt, passed }) => [attempt, passed])], [1, [[1, true], [2, false], [3, false]]]);
 });
 
-test("a judgment needs a record, a check, and words that are in the draft", () => {
+test("a judgment needs a record, a check, and words that are in the draft, and a check has one judgment", () => {
   const each = caseOf("key_in_inside_pocket");
-  const report = (judgment: Judgment) => () => continuationReport([each], [recordOf(each, [KEY], NECKLACE)], [judgment]);
+  const report = (...judgments: Judgment[]) => () => continuationReport([each], [recordOf(each, [KEY], NECKLACE)], judgments);
 
   assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is not in the draft/u);
   assert.throws(report({ ...breaks(each.id, "key_place", NECKLACE), attempt: 2 }), /no record or no check/u);
   assert.throws(report(breaks(each.id, "bridge_cause", NECKLACE)), /no record or no check/u);
+  assert.throws(report({ case: each.id, attempt: 1, check: "key_place", verdict: "meets" }, breaks(each.id, "key_place", NECKLACE)),
+    /two judgments of one check/u);
 });

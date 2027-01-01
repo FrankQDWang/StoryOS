@@ -64,6 +64,14 @@ test("a replay with a missing source reports it and sends no model request", asy
     [[{ part: "passage index", state: "different", expected: "complete", found: "partial" }], null, "0"]);
 });
 
+test("a Run that does not end keeps the record of its request, and the attempt is not compared", async () => {
+  const each = CONTINUATION_CASES.find(({ id }) => id === "self_contained_scene")!;
+  const record = await replayAttempt(each.id, { ...each.writer, request: "SCRIPT:retrieve-missing" }, 1, "host_fake");
+
+  assert.deepEqual([record.differences.map(({ part }) => part), record.run!.requests.length], [["end of the Run"], 1]);
+  assert.equal(continuationReport([each], [record], [])[0]!.attempts[0]!.comparable, false);
+});
+
 test("the report finds a source that a read gave to the model, and the draft has each proposed Block at its place", async () => {
   const key = CONTINUATION_CASES.find(({ id }) => id === "key_in_inside_pocket")!;
   const sourcesOf = async (request: string) => {
@@ -89,6 +97,7 @@ test("the command keeps each attempt and reports the judgments of a person", asy
     const id = "self_contained_scene";
     await command("run", directory, id);
     await assert.rejects(command("run", directory, id, "--attempts", "3", "--max-requests", "2"), /stopped before self_contained_scene: 2 model requests/u);
+    await assert.rejects(command("run", directory, id, "--attempts", "0"), /--attempts needs a positive integer/u);
     await assert.rejects(command("run", directory, id, "--destination", "volcengine_agent_plan"), /the real route needs --max-requests/u);
     writeFileSync(join(directory, "judgments.json"), JSON.stringify([1, 3].flatMap((attempt) => [
       { case: id, attempt, check: "two_people", verdict: "silent" },

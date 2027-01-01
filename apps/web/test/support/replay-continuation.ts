@@ -7,7 +7,8 @@
  *
  * `run` writes one file for each attempt and replaces none, so each attempt stays on record. The default destination is the
  * fake model. For the real route, read "Live model requests" in docs/agents/delivery.md first. No attempt starts at or above
- * `--max-requests` model requests, or after the provider refused the subscription. One attempt can go above the count.
+ * `--max-requests` model requests, after the provider refused the subscription, or after a Run that did not end. One attempt
+ * can go above the count. Use a directory with one command at a time.
  * `report` reads the attempts and `judgments.json` of the directory, which a person writes: a list of
  * `{"case", "attempt", "check", "verdict": "meets" | "silent" | "breaks", "quote"}`. It writes `report.json`.
  */
@@ -37,10 +38,12 @@ export async function replayContinuation(args: string[], note: (line: string) =>
   if (command === "run") {
     const limit = values["max-requests"] === undefined ? undefined : Number(values["max-requests"]);
     if (destination !== "host_fake" && !(Number.isInteger(limit) && limit! > 0)) throw new Error("the real route needs --max-requests");
+    const attempts = Number(values.attempts);
+    if (!(Number.isInteger(attempts) && attempts > 0)) throw new Error("--attempts needs a positive integer");
     const cases = CONTINUATION_CASES.filter(({ id }) => named.length === 0 || named.includes(id));
     mkdirSync(directory, { recursive: true });
     let sent = 0;
-    for (const { id, writer } of Array.from({ length: Number(values.attempts) }, () => cases).flat()) {
+    for (const { id, writer } of Array.from({ length: attempts }, () => cases).flat()) {
       if (limit !== undefined && sent >= limit) throw new Error(`stopped before ${id}: ${sent} model requests`);
       const attempt = Math.max(0, ...recordsOf(directory).filter((record) => record.case === id).map((record) => record.attempt)) + 1;
       const record = await replayAttempt(id, writer, attempt, destination);
@@ -48,6 +51,7 @@ export async function replayContinuation(args: string[], note: (line: string) =>
       sent += record.run?.requests.length ?? 0;
       note(`${id} attempt ${attempt}: ${record.run?.status ?? "no request"}, ${record.run?.requests.length ?? 0} requests, ${sent} in all`);
       if (record.logs.worker.includes("InvalidSubscription")) throw new Error("the provider refused the subscription");
+      if (record.differences.some(({ part }) => part === "end of the Run")) throw new Error(`stopped after ${id}: its Run did not end`);
     }
   }
   const judged = join(directory, "judgments.json");

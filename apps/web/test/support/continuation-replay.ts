@@ -40,6 +40,7 @@ export type AttemptRecord = {
   /** What the request form carries of the position. A caret needs the request form of issue 2779. */
   sent_position: "chapter" | "selection";
   request: string;
+  /** The differences of the sources, or, after a request, of the configuration and the end of the Run. */
   differences: Difference[];
   /** `null` when a pinned source was missing or different, so no request left. */
   run: ReplayedRun | null;
@@ -220,9 +221,14 @@ export async function replayAttempt(id: string, writer: WriterInput, attempt: nu
     workerLogs.push(await runWorker(["--once"], { extraEnv, timeoutMs: PASS_LIMIT_MS }));
   };
   // The fake model makes the starting Conversation. The second Server has the destination of the case.
-  const preparing = await TestServer.start(fake);
-  const serving = await TestServer.start(real);
+  const servers: TestServer[] = [];
+  const start = async (extraEnv: Readonly<Record<string, string>>) => {
+    const server = await TestServer.start(extraEnv);
+    servers.push(server);
+    return server;
+  };
   try {
+    const [preparing, serving] = [await start(fake), await start(real)];
     const project = await createProject(preparing, { title: writer.project_title });
     await project.send("updateProjectAssistance", { request: { command_schema: "storyos.command.update-project-assistance.request.v1",
       update_project_assistance_input: { availability: "available", expected_assistance_revision: "0", ...project.binding() } } });
@@ -259,14 +265,16 @@ export async function replayAttempt(id: string, writer: WriterInput, attempt: nu
         author_message: { text: writer.request }, working_target: workingTarget(writer.position, position!),
         instruction: { kind: "absent" }, cause: { kind: "author_request" },
         reasoning_effort: pinnedConfiguration(writer).reasoning_effort, ...BINDING, correlation_id: served.key() } });
-      await settleRun(served.baseUrl, served, runId, ({ status }) => ENDED.includes(status), () => pass(real));
+      // After the admission, a failure of a pass does not lose the record of the requests that left.
+      await settleRun(served.baseUrl, served, runId, ({ status }) => ENDED.includes(status), () => pass(real))
+        .catch((error: unknown) => workerLogs.push(String(error)));
       await holdMemoryWork(project);
       record.run = await replayedRun(served, runId, snapshot);
-      record.differences = configurationDifferences(configurationOn(destination, writer), record.run.configuration);
+      record.differences = [...configurationDifferences(configurationOn(destination, writer), record.run.configuration),
+        ...ENDED.includes(record.run.status) ? [] : [{ part: "end of the Run", state: "missing" as const, expected: ENDED, found: record.run.status }]];
     }
     return { ...record, logs: { server: serving.stderr, worker: workerLogs.join("") } };
   } finally {
-    await preparing.stop();
-    await serving.stop();
+    for (const server of servers) await server.stop();
   }
 }
