@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page as browser, userEvent } from "vitest/browser";
 
-import { font, FONTS, textSize } from "../../src/appearance.ts";
+import { font, textSize } from "../../src/appearance.ts";
 import "../support/short-poll.ts";
 import { openWorkspace, P } from "./chapter-arrival-harness.ts";
 import { click, element, SCOPE, useDecisionPage } from "./decision-page.ts";
@@ -17,6 +17,10 @@ afterEach(() => {
 });
 
 const LINE = "江上的雾一直没有散，渡口的人都在等那条迟到的船。";
+const slide = async (of: string, key: string) => {
+  element<HTMLInputElement>(`${of} input[type=range]`)!.focus();
+  await userEvent.keyboard(key);
+};
 /** Another tab of this browser made the choice. */
 const otherTabChooses = (key: string, value: string) => {
   localStorage.setItem(key, value);
@@ -29,8 +33,7 @@ it("keeps the text at the top of the view after a new text size, from the card, 
       manuscript_block_id: index === 0 ? BLOCK : `018f0000-0000-7001-8000-0000002764${String(index).padStart(2, "0")}` }));
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map(({ text }) => text).join("\n") };
     // The reads of the settings card.
-    for (const [path, schema, body] of [["instruction", "project-instruction", { instruction: {
-      instruction_revision_id: "018f0000-0000-7001-8000-000000276402", revision: "1", text: "" } }],
+    for (const [path, schema, body] of [["instruction", "project-instruction", { instruction: null }],
       ["memory-entries", "memory-entries", { entries: [] }]] as const) {
       server.routes.set(`GET ${P}/${path}`, () => jsonResponse({ schema_id: `storyos.query.${schema}.response.v1`,
         correlation_id: "018f0000-0000-7001-8000-000000276401", project_scope: SCOPE, ...body }));
@@ -45,10 +48,6 @@ it("keeps the text at the top of the view after a new text size, from the card, 
   panel.scrollTop += top();
   const before = top();
   const inPlace = () => Math.abs(top() - before) <= Number.parseFloat(getComputedStyle(paragraph).lineHeight);
-  const slide = async (of: string, key: string) => {
-    element<HTMLInputElement>(`${of} input[type=range]`)!.focus();
-    await userEvent.keyboard(key);
-  };
   const places = [];
   await click("[data-look-switch]");
   await slide(".look-switch", "{End}");
@@ -62,13 +61,13 @@ it("keeps the text at the top of the view after a new text size, from the card, 
   expect(places).toEqual([["largest", true], ["smallest", true], ["larger", true]]);
 });
 
-it("gives the field of the Chapter title the height of its title in each font and after a new text size", async () => {
+it("gives the field of the Chapter title the height of its title in each font of the computer and after a new text size", async () => {
   await openWorkspace((server) => { server.acceptEdits = true; });
   await userEvent.click(element(".chapter-title h2 > button")!);
   const field = () => element<HTMLTextAreaElement>(".chapter-title textarea")!;
   await userEvent.fill(field(), LINE.repeat(3));
   const fits = () => [field().clientHeight === element(".chapter-title h2")!.clientHeight, field().scrollHeight <= field().clientHeight];
-  for (const each of FONTS) {
+  for (const each of ["song", "fangsong", "kai", "hei"]) {
     otherTabChooses("font", each);
     expect([each, fits()]).toEqual([each, [true, true]]);
   }
