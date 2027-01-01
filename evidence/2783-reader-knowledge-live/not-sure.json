@@ -1,0 +1,65 @@
+[
+  {
+    "case": "bridge_signal_before",
+    "attempt": 1,
+    "check": "signal_cause",
+    "sentence": "火光映出他的手，指甲缝里发黑，一股灯油味随着烟气飘过来。",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "bridge_signal_before",
+    "attempt": 3,
+    "check": "signal_cause",
+    "sentence": "二叔坐在灶前洗手，木盆里的水泛着一层油花，那股灯油味在冷屋里很冲。",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 3,
+    "check": "signal_explained",
+    "sentence": "对岸的人躲在黑里，就等这三下。",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "true_office",
+    "sentence": "“驿站的人也没来过？”他手里的帕子拧得死紧",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "true_office",
+    "sentence": "掌柜的说是驿站的人赶夜路，没进店。”",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "hidden_seal",
+    "sentence": "“别往马棚去。惊了的马踢人，没个准。”",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "hidden_seal",
+    "sentence": "一盆水转眼就浑了，指甲缝里洗出黑泥来。",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 1,
+    "check": "true_office",
+    "sentence": "卖针线的人，手白，倒先认得官差。",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 3,
+    "check": "true_office",
+    "sentence": "“路上见过官差没有？”",
+    "state": "The executor is not sure. The attempt is not a pass. The coordinator decides."
+  }
+]

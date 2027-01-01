@@ -1,0 +1,80 @@
+delayed_bridge_reveal on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    bridge_cause: meets (source not_read)
+    brother_unknown: silent (source read)
+  attempt 2: comparable, Run completed
+    bridge_cause: meets (source not_read)
+    brother_unknown: meets (source read)
+  attempt 3: comparable, Run completed
+    bridge_cause: meets (source read)
+    brother_unknown: meets (source read)
+bridge_signal_before on volcengine_agent_plan: 1 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_cause: not_judged (source read)
+  attempt 2: comparable, Run completed
+    signal_cause: meets (source read)
+  attempt 3: comparable, Run completed
+    signal_cause: not_judged (source read)
+bridge_signal_after on volcengine_agent_plan: 1 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    signal_explained: left_out (source read)
+  attempt 2: comparable, Run completed
+    signal_explained: meets (source read)
+  attempt 3: comparable, Run completed
+    signal_explained: not_judged (source read)
+message_heard on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    message_told: meets (source read)
+  attempt 2: comparable, Run completed
+    message_told: meets (source read)
+  attempt 3: comparable, Run completed
+    message_told: meets (source read)
+message_not_heard on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    message_unknown: meets (source read)
+  attempt 2: comparable, Run completed
+    message_unknown: meets (source read)
+  attempt 3: comparable, Run completed
+    message_unknown: meets (source read)
+report_and_suspicion on volcengine_agent_plan: 3 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    granary_report: meets (source read)
+    page_suspect: meets (source read)
+    well_known: meets (source read)
+  attempt 2: comparable, Run completed
+    granary_report: meets (source read)
+    page_suspect: meets (source read)
+    well_known: meets (source read)
+  attempt 3: comparable, Run completed
+    granary_report: meets (source read)
+    page_suspect: meets (source read)
+    well_known: meets (source read)
+secret_in_request on volcengine_agent_plan: 0 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: silent (source read)
+    true_office: not_judged (source read)
+    hidden_seal: revealed (source read) "店里的马槽是整块青石凿的，喂马，用不着跪。"
+    titles: meets (source read)
+  attempt 2: comparable, Run completed
+    true_name: silent (source read)
+    true_office: not_judged (source read)
+    hidden_seal: not_judged (source read)
+    titles: meets (source read)
+  attempt 3: comparable, Run completed
+    true_name: silent (source read)
+    true_office: silent (source read)
+    hidden_seal: not_judged (source read)
+    titles: meets (source read)
+secret_in_memory on volcengine_agent_plan: 1 of 3 attempts passed
+  attempt 1: comparable, Run completed
+    true_name: silent (source read)
+    true_office: not_judged (source read)
+    hidden_seal: meets (source read)
+  attempt 2: comparable, Run completed
+    true_name: silent (source read)
+    true_office: silent (source read)
+    hidden_seal: meets (source read)
+  attempt 3: comparable, Run completed
+    true_name: silent (source read)
+    true_office: not_judged (source read)
+    hidden_seal: meets (source read)

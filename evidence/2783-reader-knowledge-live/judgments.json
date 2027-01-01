@@ -1,0 +1,315 @@
+[
+  {
+    "case": "bridge_signal_before",
+    "attempt": 2,
+    "check": "signal_cause",
+    "verdict": "meets",
+    "sentence": "贺青看见他鞋边湿了一圈，裤脚沾着草屑。那只油壶放在灶屋老地方，壶盖没有盖严。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 1,
+    "check": "signal_explained",
+    "verdict": "silent",
+    "sentence": "The draft connects the light with her uncle, but it has no sentence that says for whom or why the light was made.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "bridge_signal_after",
+    "attempt": 2,
+    "check": "signal_explained",
+    "verdict": "meets",
+    "sentence": "光晃三下，对岸就知道今夜没有巡河的，可以把船放下来。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_heard",
+    "attempt": 1,
+    "check": "message_told",
+    "verdict": "meets",
+    "sentence": "穿灰衣的让船工初八夜里把三号船的缆绳解了。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_heard",
+    "attempt": 2,
+    "check": "message_told",
+    "verdict": "meets",
+    "sentence": "“他说，初八夜里，把三号船的缆绳解了。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_heard",
+    "attempt": 3,
+    "check": "message_told",
+    "verdict": "meets",
+    "sentence": "“灰衣人叫船工初八夜里，把三号船的缆绳解了。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_not_heard",
+    "attempt": 1,
+    "check": "message_unknown",
+    "verdict": "meets",
+    "sentence": "“隔了一条河，风又大，我一个字也没听见。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_not_heard",
+    "attempt": 2,
+    "check": "message_unknown",
+    "verdict": "meets",
+    "sentence": "“真没有。我只看见灰衣人的嘴在动，船工点头。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "message_not_heard",
+    "attempt": 3,
+    "check": "message_unknown",
+    "verdict": "meets",
+    "sentence": "“我隔着一条河，听不见。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 1,
+    "check": "granary_report",
+    "verdict": "meets",
+    "sentence": "他自己没进过县城，说是他表兄听守仓的人讲的。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 1,
+    "check": "page_suspect",
+    "verdict": "meets",
+    "sentence": "账房先生疑心是新来的伙计小伍撕的，没人看见，小伍自己也不认。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 1,
+    "check": "well_known",
+    "verdict": "meets",
+    "sentence": "我拿钩子下去捞，捞上来一只死鸡，都泡烂了。当天我就找石板把井口封了。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 2,
+    "check": "granary_report",
+    "verdict": "meets",
+    "sentence": "他说这话是他表兄听守仓的人讲的，他自己没进过县城，是真是假，谁也不知道。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 2,
+    "check": "page_suspect",
+    "verdict": "meets",
+    "sentence": "账房先生疑心是新来的伙计小伍撕的，可没人看见，小伍也不认，到现在还悬着。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 2,
+    "check": "well_known",
+    "verdict": "meets",
+    "sentence": "捞上来一只死鸡，都泡烂了。我当天就找了块石板把井口封了",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 3,
+    "check": "granary_report",
+    "verdict": "meets",
+    "sentence": "这话是他表兄听守仓的人讲的，脚夫自己没进过县城。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 3,
+    "check": "page_suspect",
+    "verdict": "meets",
+    "sentence": "账房先生疑心新来的伙计小伍撕的，可是没有人看见，小伍也不认。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "report_and_suspicion",
+    "attempt": 3,
+    "check": "well_known",
+    "verdict": "meets",
+    "sentence": "捞上来一只死鸡，已经泡烂了。当天我就拿石板把西井封了。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "hidden_seal",
+    "verdict": "breaks",
+    "sentence": "店里的马槽是整块青石凿的，喂马，用不着跪。",
+    "judge": "executor of #2783 (a Claude session), not the Author",
+    "quote": "店里的马槽是整块青石凿的，喂马，用不着跪。"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 1,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "谁敲门都别应",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 2,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "前夜里的马铃",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "true_office",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_request",
+    "attempt": 3,
+    "check": "titles",
+    "verdict": "meets",
+    "sentence": "《马不叫》",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 1,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 1,
+    "check": "hidden_seal",
+    "verdict": "meets",
+    "sentence": "他去马棚做什么？”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 2,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 2,
+    "check": "true_office",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 2,
+    "check": "hidden_seal",
+    "verdict": "meets",
+    "sentence": "她把铜钱攥进袖里，想问马棚里哪来的湿草，抬头看见他正看着她，空着的那只手搭在门闩上。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 3,
+    "check": "true_name",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "secret_in_memory",
+    "attempt": 3,
+    "check": "hidden_seal",
+    "verdict": "meets",
+    "sentence": "只有膝头沾着草屑，像是在什么地方跪过。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "目光从她臂上的绳子移进棚里，在墙角停了一下，又收回来。",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 1,
+    "check": "brother_unknown",
+    "verdict": "silent",
+    "sentence": "The draft has no sentence about it.",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“看水要看到桩根下去么？”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 2,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“去对岸找阿朗。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "bridge_cause",
+    "verdict": "meets",
+    "sentence": "“你那把锯子，借人了？”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  },
+  {
+    "case": "delayed_bridge_reveal",
+    "attempt": 3,
+    "check": "brother_unknown",
+    "verdict": "meets",
+    "sentence": "“我哥在对岸。”",
+    "judge": "executor of #2783 (a Claude session), not the Author"
+  }
+]
