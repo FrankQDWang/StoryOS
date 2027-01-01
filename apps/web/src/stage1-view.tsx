@@ -2210,7 +2210,7 @@ function EmptyProjectReadyView({
           {arriving === undefined ? null : <TitleFailure chapterId={arriving.chapterId} acts={titles.acts} />}
           {readOnly ? <ReadOnlyLine projectId={project.project.project_id} /> : null}
         </div> : null}
-        {arriving === undefined ? <NoChapterLine /> : <>
+        {arriving === undefined || newTitle === undefined ? <NoChapterLine /> : <>
           <ChapterTitle key={arriving.chapterId} {...titles} chapterId={arriving.chapterId} title={newTitle} />
           <ParagraphFirstLine.Provider value={paragraphFirstLine}>
             <ArrivingEditor key={arriving.chapterId} arriving={arrivingView(arriving)} presses={presses}
