@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -15,6 +14,7 @@ import {
 } from "../../src/writing-assistant-panel.tsx";
 import { useWorkspaceColumns } from "../../src/workspace-columns.ts";
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { baseColour } from "./base-colour.ts";
@@ -129,7 +129,7 @@ async function openPanel(setup: Setup) {
         continuation: { kind: "absent" } } : { kind: "absent" },
     ...run.uses === undefined ? {} : { skill_uses: run.uses },
     ...run.unknownCalls === undefined ? {} : { unknown_calls: run.unknownCalls }, ...setup.runOverride });
-  // Only the newest Run of a Conversation gets a Run read, for a stored record or a new Run (ADR 0115).
+  // The page reads only the newest Run of a Conversation: the Run of its stored record, or a new Run.
   const newest = (name: string, suffix: string) => runs.find((run) => name === `GET /agent-runs/${run.runId}${suffix}`
     && runs.filter((other) => other.conversationId === run.conversationId).at(-1) === run);
   // The problems of the Server (crates/storyos-server/src/lib.rs).
@@ -157,17 +157,9 @@ async function openPanel(setup: Setup) {
     if (conversationId !== undefined) {
       const rows = runs.filter((run) => run.conversationId === conversationId);
       if (rows.length === 0) return problem("resource_unavailable", 404);
-      return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: conversationId,
-        completeness: setup.truncated === true ? "truncated" : "complete",
-        // Each row has the shown data of the Run read of its Run (ADR 0115).
-        runs: rows.map((run) => {
-          const read = runRead(run);
-          return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
-            created_at: started, decision: read.decision, results: read.results,
-            unknown_create_successor: read.unknown_create_successor,
-            ...run.uses === undefined ? {} : { skill_uses: run.uses },
-            ...run.unknownCalls === undefined ? {} : { unknown_calls: run.unknownCalls } };
-        }), newest_run: runRead(rows.at(-1)!), ...setup.conversationOverride });
+      return jsonResponse(conversationAnswer(scope, rows.map((run) => ({ read: runRead(run), message: run.message,
+        chapterId: CHAPTER })), { conversation_id: conversationId,
+        completeness: setup.truncated === true ? "truncated" : "complete", ...setup.conversationOverride }));
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
     const read = newest(name, "");

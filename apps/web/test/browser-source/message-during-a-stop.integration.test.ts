@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { composerPortOf, takeKeptTexts } from "../../src/composer-port.ts";
 import { clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import "../support/short-poll.ts";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { messageField, send, sendMessage } from "./assistant-workspace.ts";
 import { AUTHOR_EDITS, JUMP, LOCATION, P, PROPOSAL, RUN, RUN_START, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
@@ -355,11 +355,9 @@ function withOther({ server }: Page) {
   const time = "2026-11-27T09:00:00.000Z";
   server.conversations = [{ conversation_id: OTHER, label: "另一个对话", first_run_created_at: time, newest_run_created_at: time,
     newest_run_status: "completed" }];
-  const newest = { ...server.run!, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed" as const };
-  server.routes.set(`GET ${P}/conversations/${OTHER}`, () => jsonResponse({ ...conversationFixture, project_scope: scope,
-    conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN, author_message: "另一个问题", chapter_id: CHAPTER,
-      status: "completed", created_at: time, decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }],
-    newest_run: newest }));
+  const read = { ...agentRunFixture, project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed" as const, started_at: time };
+  server.routes.set(`GET ${P}/conversations/${OTHER}`, () => jsonResponse(conversationAnswer(scope, [{ read,
+    message: "另一个问题", chapterId: CHAPTER }])));
 }
 async function openOther() {
   named("历史对话").click();

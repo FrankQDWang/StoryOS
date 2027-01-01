@@ -239,7 +239,7 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
           "unknown_create_successor": {"kind": "absent"}
         }
       ],
-      "schema_id": "storyos.query.project-conversation.response.v3"
+      "schema_id": "storyos.query.project-conversation.response.v4"
     }"#,
     ),
 };

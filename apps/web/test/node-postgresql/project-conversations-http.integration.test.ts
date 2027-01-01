@@ -94,7 +94,7 @@ test("listProjectConversations and getProjectConversation give the Conversations
   const newestRun = { ...await getAgentRun({ ...project, runId: second.effect.run_id }),
     correlation_id: conversation.correlation_id };
   assert.deepEqual({ ...conversation, correlation_id: "" }, {
-    schema_id: "storyos.query.project-conversation.response.v3",
+    schema_id: "storyos.query.project-conversation.response.v4",
     correlation_id: "",
     project_scope: { owner_user_id: USER_A, project_id: prepared.projectId },
     conversation_id: first.conversation_id,

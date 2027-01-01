@@ -169,5 +169,5 @@
       }
     }
   ],
-  "schema_id": "storyos.query.project-conversation.response.v3"
+  "schema_id": "storyos.query.project-conversation.response.v4"
 }

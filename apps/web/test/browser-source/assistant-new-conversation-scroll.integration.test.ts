@@ -2,12 +2,12 @@ import { act, createElement } from "react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
@@ -98,15 +98,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
     if (route === "GET /conversations") return jsonResponse({ ...listFixture, project_scope: scope, completeness: "complete",
       conversations: [{ conversation_id: A, label: "A first", first_run_created_at: "2026-11-29T09:00:00.000Z",
         newest_run_created_at: "2026-11-29T09:30:00.000Z", newest_run_status: "completed" }] });
-    if (route === `GET /conversations/${A}`) return jsonResponse({ ...conversationFixture, project_scope: scope,
-      conversation_id: A, completeness: "complete",
-      newest_run: runRead(known.filter((run) => run.conversationId === A).at(-1)!),
-      runs: known.filter((run) => run.conversationId === A)
-        // Each row has the shown data of the Run read of its Run (ADR 0115).
-        .map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: "completed",
-          created_at: "2026-11-29T09:30:00.000Z", decision: runRead(run).decision,
-          results: runRead(run).results,
-          unknown_create_successor: { kind: "absent" } })) });
+    if (route === `GET /conversations/${A}`) return jsonResponse(conversationAnswer(scope, known
+      .filter((run) => run.conversationId === A).map((run) => ({ read: runRead(run), message: run.message, chapterId: CHAPTER }))));
     for (const run of known) {
       if (route === `GET /agent-runs/${run.runId}`) return jsonResponse(runRead(run));
     }

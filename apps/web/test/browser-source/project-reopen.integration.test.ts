@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
@@ -23,6 +22,7 @@ import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { PageTimers } from "../../src/page-timers.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/author-edit-limit.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
@@ -320,8 +320,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         : [], decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000893",
         selected: true, text: "Keep the voice of Chapter A.", continuation: { kind: "absent" } } });
     if (name === CONVERSATION_READ) {
-      return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
-        runs: [{ ...conversationFixture.runs[0], run_id: RUN, chapter_id: CHAPTER }], newest_run: runAnswer() });
+      return jsonResponse(conversationAnswer(scope, [{ read: runAnswer(), message: "Help with this passage.", chapterId: CHAPTER }]));
     }
     if (name === STATISTICS && statistics) {
       const count = CHAPTER_COUNTS[state.current]!;

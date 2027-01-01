@@ -18,7 +18,7 @@ pub const LIST_PROJECT_CONVERSATIONS_RESPONSE_SCHEMA_ID: &str =
 pub const GET_PROJECT_CONVERSATION_REQUEST_SCHEMA_ID: &str =
     "storyos.query.project-conversation.request.v1";
 pub const GET_PROJECT_CONVERSATION_RESPONSE_SCHEMA_ID: &str =
-    "storyos.query.project-conversation.response.v3";
+    "storyos.query.project-conversation.response.v4";
 /// The Host bound of the entries of one Conversation list. It is an initial value.
 pub const PROJECT_CONVERSATION_LIST_MAX_ENTRIES: usize = 64;
 /// The Host bound of the characters of one Conversation label. It is an initial value.

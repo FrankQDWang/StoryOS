@@ -3460,7 +3460,7 @@
       "type": "object"
     }
   },
-  "$id": "storyos.query.project-conversation.response.v3",
+  "$id": "storyos.query.project-conversation.response.v4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The Runs of one path of a Project Conversation, the oldest first.",
@@ -3500,7 +3500,7 @@
       "type": "array"
     },
     "schema_id": {
-      "const": "storyos.query.project-conversation.response.v3",
+      "const": "storyos.query.project-conversation.response.v4",
       "type": "string"
     }
   },

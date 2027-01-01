@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import {
   createAssistantRequestRecord, resultText, type HeldSend, type RecordRun, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
@@ -18,7 +19,6 @@ import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 const fixture = <Value>(name: string): Value => JSON.parse(readFileSync(
   new URL(`../../../../generated/golden-wire/storyos-public-release-1/${name}`, import.meta.url), "utf8")) as Value;
 const agentRun = fixture<GetAgentRunResponse>("get-agent-run.json");
-const conversation = fixture<{ runs: object[] }>("get-project-conversation.json");
 const created = fixture<{ effect: object }>("create-agent-run.json");
 const proposal = fixture<{ proposal: object }>("get-proposal.json");
 const cancelFixture = fixture<{ effect: object }>("cancel-agent-run.json");
@@ -69,11 +69,9 @@ const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.prop
  * the fields `newest`.
  */
 const conversationRead = (conversationId: string, runId: string, working = false, message = "Earlier.",
-  newest: object = {}) => ({
-  ...conversation, project_scope: scope, conversation_id: conversationId, completeness: "complete",
-  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: message,
-    ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }],
-  newest_run: { ...working ? WORKING : DONE, run_id: runId, conversation_id: conversationId, ...newest } });
+  newest: object = {}) => conversationAnswer(scope, [{ message, chapterId: CHAPTER,
+  read: { ...working ? WORKING : DONE, run_id: runId, conversation_id: conversationId, ...newest } }],
+  { conversation_id: conversationId });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
 const admitted = { ...created, project_scope: scope, conversation_id: CONVERSATION,
@@ -445,7 +443,8 @@ describe("the open of a Conversation", () => {
     "fails the open when the answer has the Run read of %s", async (_, newest) => {
       const server = fakeServer();
       const record = await settled(server);
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, false, "Earlier.", newest));
+      const read = conversationRead(OTHER, OTHER_RUN);
+      server.serve(OPEN(OTHER), { ...read, newest_run: { ...read.newest_run, ...newest } });
       record.module.select(OTHER);
       await until(() => record.view().opening === undefined);
 

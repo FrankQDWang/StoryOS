@@ -4,7 +4,6 @@ import { userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -17,6 +16,7 @@ import { RELEASE_1_PROTOCOL_PROFILE }
 import { addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey }
   from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { openPanelHost, settle } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
@@ -354,12 +354,10 @@ it("reads the newest path and gives the message back when a late 409 comes after
     const decision = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000240e02", selected: true,
       text: "Later answer.", continuation: { kind: "absent" } };
     const panel = await openedAgain(() => problem("run_has_following_turn", 409), { answers: {
-      [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined : jsonResponse({
-        ...conversationFixture, project_scope: scope, conversation_id: conversationId, completeness: "complete",
-        runs: [{ ...conversationFixture.runs[0], run_id: later, conversation_id: conversationId, chapter_id: CHAPTER,
-          author_message: "Later.", status: "completed", results: [], decision }],
-        newest_run: { ...agentRunFixture, project_scope: scope, run_id: later, conversation_id: conversationId,
-          status: "completed", results: [], decision } }) } });
+      [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined
+        : jsonResponse(conversationAnswer(scope, [{ message: "Later.", chapterId: CHAPTER, read: { ...agentRunFixture,
+          project_scope: scope, run_id: later, conversation_id: conversationId, status: "completed",
+          results: [{ kind: "answer", decision_id: decision.decision_id, text: decision.text }], decision } }])) } });
     // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays. It is of
     // a Run that the panel does not show, so it does not apply here (#2408).
     const resend = JSON.stringify({ kind: "guidance", resend: true, scope,

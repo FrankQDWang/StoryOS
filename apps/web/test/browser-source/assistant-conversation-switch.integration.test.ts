@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
@@ -12,6 +11,7 @@ import subrunFixture from "../../../../generated/golden-wire/storyos-public-rele
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { relativeTime } from "../../src/relative-time.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { recordPages } from "./at-click-support.ts";
@@ -112,17 +112,12 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       : [{ kind: "answer", decision_id: shown.decision_id, text: shown.text }];
   };
   const runAnswer = (stored: StoredRun) => ({ ...agentRunFixture, project_scope: scope, run_id: stored.runId,
-    conversation_id: stored.conversationId, status: "completed", results: results(stored), decision: decision(stored),
-    ...more[stored.runId] });
+    conversation_id: stored.conversationId, started_at: "2026-11-27T09:30:00.000Z", status: "completed",
+    results: results(stored), decision: decision(stored), ...more[stored.runId] });
   const runRead = (stored: StoredRun) => jsonResponse(runAnswer(stored));
   const runsOf = (conversationId: string) => ALL_RUNS.filter((stored) => stored.conversationId === conversationId);
-  // Each row has the shown data of the Run read of its Run, and the answer has the Run read answer of the newest one.
-  const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
-    conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
-      run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER, status: "completed",
-      created_at: "2026-11-27T09:30:00.000Z", decision: decision(stored), results: results(stored),
-      unknown_create_successor: { kind: "absent" }, ...more[stored.runId] })),
-    newest_run: runAnswer(runsOf(conversationId).at(-1)!) });
+  const conversationRead = (conversationId: string) => jsonResponse(conversationAnswer(scope, runsOf(conversationId)
+    .map((stored) => ({ read: runAnswer(stored), message: stored.message, chapterId: CHAPTER })), { conversation_id: conversationId }));
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),

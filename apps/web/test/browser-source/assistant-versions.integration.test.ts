@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
@@ -14,6 +13,7 @@ import {
   addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey,
 } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { authorCanSend } from "./send-control.ts";
@@ -51,10 +51,10 @@ const answered = (runId: string, text: string, status = "completed") => ({ ...ag
   results: status === "completed" ? [{ kind: "answer", decision_id: id("90"), text }] : [],
   decision: status === "completed" ? { kind: "advisory", decision_id: id("90"), selected: true, text,
     continuation: { kind: "absent" } } : { kind: "absent" } });
-const row = (runId: string, message: string, text: string, versions?: string[]) => ({
-  ...conversationFixture.runs[0], run_id: runId, conversation_id: CONVERSATION, chapter_id: CHAPTER,
-  author_message: message, status: "completed", results: answered(runId, text).results,
-  decision: answered(runId, text).decision, ...(versions === undefined ? {} : { versions }) });
+/** One turn of a Conversation read, whose Run completed with the answer `text`. */
+const row = (runId: string, message: string, text: string, versions?: string[], conversationId = CONVERSATION) => ({
+  read: { ...answered(runId, text), conversation_id: conversationId }, message, chapterId: CHAPTER,
+  ...(versions === undefined ? {} : { versions }) });
 
 type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;
 let cleanup: Array<() => Promise<void>> = [];
@@ -167,12 +167,8 @@ type Panel = Awaited<ReturnType<typeof openPanel>>;
 /** The shown text of the counter of version `n` of `m`, and the name that a screen reader reads. */
 const counted = (n: number, m: number) => ({ counter: `${n}/${m}`, named: `第 ${n} 版，共 ${m} 版` });
 const THROUGH = (runId: string) => `GET ${P}/conversations/${CONVERSATION}?through_run_id=${runId}`;
-/** A read of the path of `CONVERSATION` with the rows `rows`, the oldest first. */
-const pathOf = (...rows: ReturnType<typeof row>[]) => {
-  const { run_id, conversation_id, status, results, decision } = rows.at(-1)!;
-  return { ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION, completeness: "complete", runs: rows,
-    newest_run: { ...agentRunFixture, project_scope: scope, run_id, conversation_id, status, results, decision } };
-};
+/** A read of the path with the turns `rows`, the oldest first. */
+const pathOf = (...rows: ReturnType<typeof row>[]) => conversationAnswer(scope, rows);
 
 it("shows 重新生成 after 复制 only on the last turn, and the counter of a turn with two versions", async () => {
   const panel = await openPanel();
@@ -800,9 +796,9 @@ it("shows the line at the top of an opened branch whose truncated read does not 
   panel.serve(`GET ${P}/conversations`, { ...listFixture, project_scope: scope, conversations: [
     { ...entry, conversation_id: BRANCH, label: "Branch question.",
       branched_from: { conversation_id: CONVERSATION, run_id: EARLIER } }] });
-  panel.serve(`GET ${P}/conversations/${BRANCH}`, { ...pathOf({ ...row(LATER, "Later question.", "Later answer."),
-    conversation_id: BRANCH }, { ...row(BRANCH_RUN, "Branch question.", "Branch answer."), conversation_id: BRANCH }),
-  conversation_id: BRANCH, completeness: "truncated", branched_from: { conversation_id: CONVERSATION, run_id: EARLIER } });
+  panel.serve(`GET ${P}/conversations/${BRANCH}`, { ...pathOf(row(LATER, "Later question.", "Later answer.", undefined, BRANCH),
+    row(BRANCH_RUN, "Branch question.", "Branch answer.", undefined, BRANCH)),
+  completeness: "truncated", branched_from: { conversation_id: CONVERSATION, run_id: EARLIER } });
 
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
   const entryOf = `[data-assistant-conversation-entry="${BRANCH}"]`;
