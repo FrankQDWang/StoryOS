@@ -496,5 +496,5 @@ fn a_search_records_the_hits_that_it_leaves_out_and_the_part_that_it_cuts() {
     assert_eq!(first.shown_chapters, [shown("Harbor", &[])]);
 
     let rest = admit_manuscript_search(&chapters, "Lin", Some("Harbor-1"), "call-1").unwrap();
-    assert!(rest.unshown_blocks.is_empty());
+    assert_eq!(rest.unshown_blocks, crate::UnshownBlocks::default());
 }

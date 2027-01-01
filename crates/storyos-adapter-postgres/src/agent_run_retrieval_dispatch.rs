@@ -532,7 +532,8 @@ pub(crate) async fn copy_active_context(
     };
     let inserted = client
         .execute(
-            "INSERT INTO storyos.operation_requirements
+            concat!(
+                "INSERT INTO storyos.operation_requirements
                (owner_user_id, project_id, operation_requirement_id, run_id,
                 input_snapshot_id, receipt_id, payload, requirement_role, decision_position)
              SELECT owner_user_id, project_id, $4::text::uuid, run_id,
@@ -543,14 +544,15 @@ pub(crate) async fn copy_active_context(
                 AND run_id = $3::text::uuid
                 AND requirement_role IN ('primary', 'later_request')
                 AND decision_position = $6::text::numeric
-                AND (requirement_role = 'primary' OR NOT EXISTS (
-                  SELECT 1 FROM storyos.active_context_compactions AS refused
-                   WHERE (refused.owner_user_id, refused.project_id, refused.run_id) =
-                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                     AND refused.decision_position = $6::text::numeric
-                     AND refused.install_state = 'refused'))
+                AND (requirement_role = 'primary' OR NOT ",
+                crate::agent_run_compaction::compaction_refused!(
+                    "$1::text::uuid, $2::text::uuid, $3::text::uuid",
+                    "$6::text::numeric"
+                ),
+                ")
               ORDER BY requirement_role = 'later_request' DESC
-              LIMIT 1",
+              LIMIT 1"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -565,7 +567,8 @@ pub(crate) async fn copy_active_context(
         .map_err(complete_unavailable)?;
     let manifested = client
         .execute(
-            "INSERT INTO storyos.context_assembly_manifests
+            concat!(
+                "INSERT INTO storyos.context_assembly_manifests
                (owner_user_id, project_id, context_assembly_manifest_id,
                 operation_requirement_id, run_id, sufficiency,
                 destination_context_manifest_id, outbound_disclosure_manifest_id,
@@ -580,14 +583,15 @@ pub(crate) async fn copy_active_context(
                 AND run_id = $3::text::uuid
                 AND manifest_role IN ('decision', 'later_request')
                 AND decision_position = $8::text::numeric
-                AND (manifest_role = 'decision' OR NOT EXISTS (
-                  SELECT 1 FROM storyos.active_context_compactions AS refused
-                   WHERE (refused.owner_user_id, refused.project_id, refused.run_id) =
-                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                     AND refused.decision_position = $8::text::numeric
-                     AND refused.install_state = 'refused'))
+                AND (manifest_role = 'decision' OR NOT ",
+                crate::agent_run_compaction::compaction_refused!(
+                    "$1::text::uuid, $2::text::uuid, $3::text::uuid",
+                    "$8::text::numeric"
+                ),
+                ")
               ORDER BY manifest_role = 'later_request' DESC
-              LIMIT 1",
+              LIMIT 1"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

@@ -156,10 +156,36 @@ async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() 
         ..NOTHING
     };
     assert_eq!(run.evidence.batches, [batch(0, 2, given)]);
+
+    // The next Run does not get the result of a read beside the `finish` call of this Run.
+    let message =
+        r#"SCRIPT:refuse read_chapter {"chapter":2,"first_block":null,"last_block":null}"#;
+    let beside = fixture.run(&store, "e78", message).await;
+    complete(&store, &admin, &fixture.scope, &beside).await;
+    let after = admitted(
+        &store,
+        &fixture.scope,
+        &fixture.chapter_a,
+        "e79",
+        "SCRIPT:read_chapter 2",
+        conversation_of("e78"),
+    )
+    .await;
+    complete(&store, &admin, &fixture.scope, &after).await;
+    let batch_of_fog = [batch(0, 1, GivenText { new: 18, ..NOTHING })];
+    for (run_id, continued_runs) in [(&beside, 0), (&after, 1)] {
+        let run = evidence_of(&store, &fixture, run_id).await;
+        assert_eq!(run.calls[0].state, settled);
+        assert_eq!(
+            (run.continued_runs, &run.evidence.batches[..]),
+            (continued_runs, &batch_of_fog[..])
+        );
+    }
 }
 
 /// Criterion 1: a read whose Block is above the limit gives a part of it and leaves out the next Block,
-/// and a later call goes on from it. A call from before the record does not say what it left out.
+/// and a later call goes on from it. A call from before the record does not say what it left out. The
+/// time of the first change is of the one that opened.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_goes_on() {
@@ -192,7 +218,10 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
         omitted,
         [(storyos_core::OmissionReason::ResultLimit, &[2][..])]
     );
-    assert_eq!(second.expands, std::slice::from_ref(&first.tool_call_id));
+    let expands: Vec<_> = (second.expands.iter())
+        .map(|expansion| (&expansion.tool_call_id, &expansion.blocks[..]))
+        .collect();
+    assert_eq!(expands, [(&first.tool_call_id, &[2][..])]);
     let kept = |call: usize| {
         run.calls[call]
             .delivery
@@ -214,6 +243,59 @@ async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_go
     let old = evidence_of(&store, &fixture, &run_id).await;
     assert!(old.calls.iter().all(|call| !call.omission_record));
     assert_eq!(old.first_paragraph, AgentTraceFirstParagraph::default());
+
+    // The Host refuses the change of the first response, and the second one opens.
+    let refused_once = fixture
+        .run(
+            &store,
+            "d27",
+            "Revise these passages in the narrator voice. SCRIPT:propose_refused_once",
+        )
+        .await;
+    complete(&store, &admin, &fixture.scope, &refused_once).await;
+    let run = evidence_of(&store, &fixture, &refused_once).await;
+    let times: Vec<i64> = (admin.query(
+        "SELECT (extract(epoch FROM (attempt.payload #>> '{first_paragraph_at,change}')::timestamptz)
+                   * 1000000 - extract(epoch FROM receipt.created_at) * 1000000)::bigint
+           FROM storyos.model_attempts AS attempt
+           JOIN storyos.agent_runs AS run USING (owner_user_id, project_id, run_id)
+           JOIN storyos.domain_receipts AS receipt
+             ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                (run.owner_user_id, run.project_id, run.receipt_id)
+          WHERE run.run_id = $1::text::uuid AND attempt.payload #> '{first_paragraph_at,change}' IS NOT NULL
+          ORDER BY attempt.decision_position",
+        &[&refused_once],
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get(/*idx*/ 0))
+    .collect();
+    let [_, opened] = times[..] else {
+        panic!("{times:?}");
+    };
+    let opened_at: Vec<_> = (run.drafts.iter())
+        .filter(|draft| draft.proposal_id.is_some())
+        .map(|draft| draft.position)
+        .collect();
+    assert_eq!(opened_at, [1, 1]);
+    assert_eq!(run.first_paragraph.change_us, Some(opened));
+
+    // A request that did not leave is no model request and no model turn.
+    let counts = |run: &AgentTraceManuscript| (run.model_turns, run.usage.model_requests);
+    let (turns, requests) = counts(&run);
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts
+                SET payload = payload || '{\"submission\": \"not_submitted\"}'::jsonb
+              WHERE run_id = $1::text::uuid AND decision_position = 0",
+            &[&refused_once],
+        )
+        .await
+        .unwrap();
+    let run = evidence_of(&store, &fixture, &refused_once).await;
+    assert_eq!(run.requests[0].state, AgentTraceRequestState::NotSent);
+    assert_eq!(counts(&run), (turns - 1, requests - 1));
 }
 
 #[test]

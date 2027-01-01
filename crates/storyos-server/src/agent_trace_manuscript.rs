@@ -21,6 +21,7 @@ pub(super) fn record(project_id: &str, run_id: &str, run: AgentTraceManuscript) 
         "model_turns": run.model_turns, "continued_runs": run.continued_runs,
         "requests": run.requests.iter().map(|request| json!({
             "position": request.position, "attempt_id": request.attempt_id, "request": state(request.state),
+            "text_items": request.text_items,
         })).collect::<Vec<_>>(),
         "opening": evidence.opening.iter().map(|opening| json!({
             "position": opening.decision_position, "chapter_id": opening.chapter_id,
@@ -42,10 +43,12 @@ pub(super) fn record(project_id: &str, run_id: &str, run: AgentTraceManuscript) 
         "citations": {
             "manuscript": "not_stated",
             "memory": run.memory_uses.iter().map(|used| json!({
+                "position": used.position,
                 "memory_entry_id": used.memory_entry_id, "version": used.version,
                 "source": if used.read { "read" } else { "index" }, "sentence_found": used.sentence_found,
             })).collect::<Vec<_>>(),
             "research": run.research_citations.iter().map(|cited| json!({
+                "position": cited.position,
                 "research_artifact_id": cited.research_artifact_id, "claim": cited.claim,
                 "kind": cited.kind, "source_id": cited.source_id,
             })).collect::<Vec<_>>(),
@@ -62,7 +65,15 @@ fn call(call: &AgentTraceManuscriptCall, evidence: &ManuscriptCallEvidence) -> V
     let omission = match (call.state, call.omission_record) {
         (ToolCallState::Settled, false) => "unknown",
         (ToolCallState::Settled, true) => "recorded",
-        _ => "not_applicable",
+        (
+            ToolCallState::Pending
+            | ToolCallState::Dispatched
+            | ToolCallState::Failed
+            | ToolCallState::Unknown
+            | ToolCallState::Refused
+            | ToolCallState::AwaitingApproval,
+            _,
+        ) => "not_applicable",
     };
     json!({
         "position": call.position, "call_position": call.call_position, "tool_call_id": call.tool_call_id,
@@ -78,7 +89,11 @@ fn call(call: &AgentTraceManuscriptCall, evidence: &ManuscriptCallEvidence) -> V
             "blocks": ranges(omitted.blocks.clone()),
         })).collect::<Vec<_>>(),
         "omitted_unnamed": evidence.omitted_unnamed,
-        "expands": evidence.expands, "given": given(&evidence.given),
+        "expands": evidence.expands.iter().map(|expansion| json!({
+            "tool_call_id": expansion.tool_call_id, "chapter_id": expansion.chapter_id,
+            "revision_id": expansion.revision_id, "blocks": ranges(expansion.blocks.clone()),
+        })).collect::<Vec<_>>(),
+        "given": given(&evidence.given),
         "delivery": call.delivery.as_ref().map(delivery),
     })
 }

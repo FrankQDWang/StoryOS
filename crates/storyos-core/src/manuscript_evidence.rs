@@ -102,15 +102,23 @@ pub struct ReturnedSpan {
     pub given: GivenText,
 }
 
+/// The Blocks of one Revision of which a call gives more than the call `tool_call_id` of an earlier
+/// response, which found them and cut them or left them out.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BlockExpansion {
+    pub tool_call_id: String,
+    pub chapter_id: String,
+    pub revision_id: String,
+    pub blocks: Vec<usize>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptCallEvidence {
     pub tool_call_id: String,
     pub returned: Vec<ReturnedSpan>,
     pub omitted: Vec<OmittedBlocks>,
     pub omitted_unnamed: usize,
-    /// The earlier calls that found a Block that this call gives: a `read_chapter` call after a search,
-    /// or a call that gives a Block that the earlier one left out or cut.
-    pub expands: Vec<String>,
+    pub expands: Vec<BlockExpansion>,
     pub given: GivenText,
 }
 
@@ -252,12 +260,8 @@ impl<'a> Ledger<'a> {
         }
         counts.new = rest.iter().map(ExactSizeIterator::len).sum();
         if by_place {
-            let mut left = vec![span.chars.clone()];
-            for given in earlier.iter().filter(|given| given.by_place) {
-                left = (left.into_iter())
-                    .flat_map(|range| without(range, &given.chars))
-                    .collect();
-            }
+            let by_place = (earlier.iter()).filter(|given| given.by_place);
+            let left = not_taken(&span.chars, by_place.map(|given| &given.chars));
             counts.reread =
                 span.chars.len() - left.iter().map(ExactSizeIterator::len).sum::<usize>();
         }
@@ -284,25 +288,31 @@ fn without(range: Range<usize>, taken: &Range<usize>) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// The Blocks that one earlier call found, each with its Chapter.
+/// The parts of `range` that no range of `taken` has.
+fn not_taken<'a>(
+    range: &Range<usize>,
+    taken: impl IntoIterator<Item = &'a Range<usize>>,
+) -> Vec<Range<usize>> {
+    (taken.into_iter()).fold(vec![range.clone()], |rest, taken| {
+        (rest.into_iter())
+            .flat_map(|range| without(range, taken))
+            .collect()
+    })
+}
+
+/// The Blocks that one call found, each with its Chapter and the characters that the call gave of it. A
+/// Block that the call left out has none, and a whole Block has each one.
 struct Found<'a> {
     tool_call_id: &'a str,
     decision_position: u64,
-    by_place: bool,
-    all: BTreeSet<(&'a str, &'a str)>,
-    /// The Blocks that the call left out or cut.
-    not_whole: BTreeSet<(&'a str, &'a str)>,
+    blocks: BTreeMap<(&'a str, &'a str), Vec<Range<usize>>>,
 }
 
 impl Found<'_> {
-    /// Whether `later` goes on from this call: it reads the Chapter of a hit, or it gives a Block that
-    /// this call left out or cut. The calls of one response do not see the results of each other.
-    fn goes_on_in(&self, later: &Found<'_>) -> bool {
-        let wanted = match later.by_place && !self.by_place {
-            true => &self.all,
-            false => &self.not_whole,
-        };
-        self.decision_position < later.decision_position && !wanted.is_disjoint(&later.all)
+    fn is_expanded_by(&self, span: &Span<'_>) -> bool {
+        let place = (span.revision.chapter_id.as_str(), span.block_id());
+        (self.blocks.get(&place))
+            .is_some_and(|given| given.is_empty() || !not_taken(&span.chars, given).is_empty())
     }
 }
 
@@ -335,27 +345,49 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// The earlier calls that the `spans` of a response at `position` expand. The calls of one response
+    /// do not see the results of each other.
+    fn expansions(&self, position: u64, spans: &[Span<'a>]) -> Vec<BlockExpansion> {
+        let mut expansions: Vec<BlockExpansion> = Vec::new();
+        for earlier in (self.found.iter()).filter(|earlier| earlier.decision_position < position) {
+            for span in (spans.iter()).filter(|span| earlier.is_expanded_by(span)) {
+                let known = (expansions.iter_mut()).find(|known| {
+                    known.tool_call_id == earlier.tool_call_id
+                        && known.revision_id == span.revision.revision_id
+                });
+                match known {
+                    Some(known) if known.blocks.contains(&span.block) => {}
+                    Some(known) => known.blocks.push(span.block),
+                    None => expansions.push(BlockExpansion {
+                        tool_call_id: earlier.tool_call_id.to_owned(),
+                        chapter_id: span.revision.chapter_id.clone(),
+                        revision_id: span.revision.revision_id.clone(),
+                        blocks: vec![span.block],
+                    }),
+                }
+            }
+        }
+        expansions
+    }
+
     fn call(&mut self, call: &'a ManuscriptCallFacts) {
         let by_place = call.operation == ToolOperation::ReadChapter;
-        let mut found = Found {
-            tool_call_id: &call.tool_call_id,
-            decision_position: call.decision_position,
-            by_place,
-            all: BTreeSet::new(),
-            not_whole: BTreeSet::new(),
-        };
+        let spans = self.texts.spans(&call.shown, &call.unshown);
+        let expands = self.expansions(call.decision_position, &spans);
+        let mut blocks: BTreeMap<(&str, &str), Vec<Range<usize>>> = BTreeMap::new();
         let mut total = GivenText::default();
         let mut returned = Vec::new();
-        for span in self.texts.spans(&call.shown, &call.unshown) {
+        for span in spans {
             let given = self.ledger.count(&span, by_place);
             self.ledger.give(&span, Source::SameBatch, by_place);
             total.add(given);
             let block_chars = span.text().chars().count();
+            let whole = span.chars.len() == block_chars;
             let place = (span.revision.chapter_id.as_str(), span.block_id());
-            if span.chars.len() < block_chars {
-                found.not_whole.insert(place);
-            }
-            found.all.insert(place);
+            (blocks.entry(place).or_default()).push(match whole {
+                true => 0..usize::MAX,
+                false => span.chars.clone(),
+            });
             returned.push(ReturnedSpan {
                 chapter_id: span.revision.chapter_id.clone(),
                 revision_id: span.revision.revision_id.clone(),
@@ -367,23 +399,23 @@ impl<'a> Report<'a> {
                 given,
             });
         }
-        let expands = (self.found.iter())
-            .filter(|earlier| earlier.goes_on_in(&found))
-            .map(|earlier| earlier.tool_call_id.to_owned())
-            .collect();
         for omitted in &call.unshown.omitted {
             let Some(revision) = self.texts.revision(&omitted.revision_id) else {
                 continue;
             };
-            let places = (omitted.blocks.iter())
-                .filter_map(|block| revision.blocks.get(block.checked_sub(1)?))
-                .map(|(block_id, _)| (revision.chapter_id.as_str(), block_id.as_str()));
-            for place in places {
-                found.not_whole.insert(place);
-                found.all.insert(place);
+            let omitted = (omitted.blocks.iter())
+                .filter_map(|block| revision.blocks.get(block.checked_sub(1)?));
+            for (block_id, _) in omitted {
+                blocks
+                    .entry((revision.chapter_id.as_str(), block_id.as_str()))
+                    .or_default();
             }
         }
-        self.found.push(found);
+        self.found.push(Found {
+            tool_call_id: &call.tool_call_id,
+            decision_position: call.decision_position,
+            blocks,
+        });
         self.evidence.calls.push(ManuscriptCallEvidence {
             tool_call_id: call.tool_call_id.clone(),
             returned,

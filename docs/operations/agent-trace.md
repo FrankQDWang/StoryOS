@@ -117,16 +117,16 @@ python3 scripts/agent-trace.py "$trace_dir" "$origin" manuscript "$project" "$ru
 One record covers the full Run. It gives identities, Block numbers and quantities, and no manuscript text. A Block number counts from 1 in the Revision that the same line names.
 
 - `scope` is the manuscript text that the Tools can read: the full Project. It also names the Current Chapter of the first request and its Revision.
-- `request` gives the Model Attempt of each decision position, and if the provider got the request. `opening` gives the Working text of a request when it differs from an earlier one.
+- `request` gives the Model Attempt of each decision position, and if the provider got the request. `text_items` gives the indexes of the output items that have a message text. `model_turns` counts the decision positions whose request the provider got, also when it refused the request. `opening` gives the Working text of a request when it differs from an earlier one.
 - `call` gives one manuscript ToolCall. `returned` gives its whole Blocks, and `cut` gives the part of a Block. `omitted` gives the Blocks that the call found and left out: `result_limit` or `rank_limit`. The record names the first 500 of them and counts the others in `unnamed_blocks`. `omission_record=unknown` means that the call is from before this record.
-- `delivery` names the first request that had the result of the call. `form=excerpt` means that the request cut the result. A returned result with no sent request did not reach the model.
-- `expands` names the earlier calls of the Run from which this call goes on. It reads the Chapter of a search hit, or it gives a Block that the earlier call cut or left out.
+- `delivery` names the first request that had the result of the call. `form=excerpt` means that the request cut the result. A returned result with no sent request did not reach the model. `later_requests` counts the later requests whose record lists the result. A request that continues a response does not send the result again, so this is no count of sends.
+- `expands` names the Blocks of which this call gives more than a call of an earlier response, which found them and cut them or left them out. A call that gives the same part or a whole Block again is a repeat.
 - `given_chars` and `batch_chars` count characters by their first source: new text, text of an earlier call of the same response, text of the opening context, text of an earlier response, or text of an earlier Run that this Run continues. A repeat is a Block with the same text. `reread` is the part of the repeats that `read_chapter` gave again by its place. A repeat does not show that the model still had the text, because a compaction can replace it.
-- `draft` gives each changed Block and its base Revision. `citation memory` and `citation research` give the sources that the Run named, with the version of each Memory Entry. The model names no manuscript source, so `citation manuscript=not_stated`.
-- `first_paragraph` gives the microseconds from the admission of the Run to the time when the store had the first complete paragraph of a change or of the final answer. A response that did not stream gives no time.
-- `usage reported` has the tokens that the provider reported. `usage estimated` has the estimates of StoryOS, and no total adds the two. The price of the route is not recorded, so the charge is unknown. A count of characters is not a count of billed tokens.
+- `draft` gives each Block that a `propose_edit` call changes, and its base Revision. A line with `proposal_id=-` is of a change that did not open, so the Author did not get its text. A `propose_replacement` change has no `draft` line. `citation memory` and `citation research` give the sources that the Run named, with the decision position, and the version of each Memory Entry. The model names no manuscript source, so `citation manuscript=not_stated`.
+- `first_paragraph` gives the microseconds from the admission of the Run to the time when the store had the first complete paragraph of a change or of the final answer. The time of a change is of the first response whose change opened. A response that did not stream gives no time.
+- `usage` covers each model request that left StoryOS, also a compaction request and a rejected request, so its count can be above `model_turns`. `usage reported` has the tokens that the provider reported. `usage estimated` has the estimates of StoryOS, and no total adds the two. The price of the route is not recorded, so the charge is unknown. A count of characters is not a count of billed tokens.
 
-To follow one candidate, add `--block "$chapter:$number"`. The output gives each event of that Block number in the order of the Run: `opening`, `returned`, `cut`, `omitted`, `delivery`, `expansion` and `draft`. The event `unknown` means that a call did not name each Block that it left out.
+To follow one candidate, add `--block "$chapter:$number"`. The command takes one `--block`, and a number starts at 1. The output gives each event of that Block number in the order of the decision positions. A request comes before its response, so a `draft` comes before the `delivery` of a result of the same response. The events are `opening`, `returned`, `cut`, `omitted`, `delivery`, `expansion` and `draft`. The event `unknown` means that a call did not name each Block that it left out.
 
 ### Check the claims of a draft
 
@@ -137,12 +137,14 @@ A delivered passage does not show that the model understood it. For a controlled
   "source": "Mara hid the brass key", "agrees": ["Mara hid the key"], "contradicts": ["Mara never hid the key"]}]}
 ```
 
-Add `--claims "$claims"`. The command reads the draft and the source by the private items of this Run, and it compares them with the exact words of the file. The draft is the changed text of the Run, or the answer of a Run with no change. The output has no text. It gives these facts separately for each claim:
+Add `--claims "$claims"`. The command reads the draft and the source by the private items of this Run, and it compares them with the exact words of the file. The draft is the text of the `propose_edit` changes that opened, or the answer of a completed Run with no such change. The output has no text. It gives these facts separately for each claim:
 
-- `delivery`: if a sent request had the Block, as a whole or in part.
-- `source`: if the words of `source` are in the delivered text.
+- `delivery`: the best delivery of the Block. `delivered` and `part_delivered` are from a call, and `delivered_in_opening` is from the opening context. A delivery counts only when its request is not after the first response that states the claim, or the last text of a silent draft. Else the value is `delivered_after_draft`, `returned_not_delivered` or `not_returned`.
+- `source`: `confirmed` when the words of `source` are in the part of the Block that the request had, and `not_found` when they are not. `not_delivered` means that no delivery counts.
 - `draft`: if the draft agrees, contradicts, does both, or is silent.
-- `claim`: `correct`, `incorrect`, `unclear`, `not_stated`, or `not_checked` when the source is not confirmed.
+- `claim`: `correct`, `incorrect`, `unclear` or `not_stated`. It is `not_checked` when the source is not confirmed or the draft is unavailable.
+
+The value `unavailable` of `source` or `draft` means that the command could not read the text. It is no statement about the text.
 
 The words of the file decide the result. Read the draft yourself when it can state the fact in other words.
 
@@ -165,8 +167,9 @@ Use one of these selections after the Run ID. Get the IDs from `steps` or `calls
 | `output ATTEMPT_ID INDEX [FIELD]` | One field of one stored output item. The first index is 0. The count is `output_items`. Use `text` (default), `summary` or `refusal`. |
 | `arguments TOOL_CALL_ID` | The stored argument object as JSON text, or the arguments text of a validation refusal |
 | `result TOOL_CALL_ID` | The stored result text of the settled or refused call |
+| `block REVISION_ID NUMBER` | The text of one Block of a Chapter Revision that the manuscript evidence of this Run names. The first number is 1. |
 
-The command checks the current Client Session Binding, Origin, Host, Project Scope and source on each read. A wrong Run, item ID or scope gives no record. A page reports the kind of access in `item_access`. The value `author` permits a request for the six sources above. The value `subrun_text` permits only the text beside calls that the Subrun read can show. The parent Run and its initiating call must still match. A background Run gives `none`. A storage flag or a link grants no access.
+The command checks the current Client Session Binding, Origin, Host, Project Scope and source on each read. A wrong Run, item ID or scope gives no record. A page reports the kind of access in `item_access`. The value `author` permits a request for the seven sources above. The value `subrun_text` permits only the text beside calls that the Subrun read can show. The parent Run and its initiating call must still match. A background Run gives `none`. A storage flag or a link grants no access.
 
 A request can contain earlier messages or results that the model received. The reader adds no other item. It uses the serialized request on the Model Attempt, including a compaction Attempt that has only that copy. It checks the current evidence for sent content on a regular request. The end of a remote response reference does not expire the local request. A covered-copy restriction on the Attempt or its compaction source prevents the read. The output index selects the current stored list. It cannot select a separate unconfirmed stream item or an observation after cancellation. A late observation does not supply a missing Tool result.
 

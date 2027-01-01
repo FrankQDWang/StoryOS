@@ -139,6 +139,17 @@ async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
     )
     .await;
     let before = uses(&store, &admin, &scope, &run_id).await;
+    // The Agent Trace has the same uses, each with its version and its decision position.
+    let trace = (store.agent_trace_manuscript(&scope, &run_id).await)
+        .unwrap()
+        .unwrap();
+    let cited: Vec<_> = (trace.memory_uses.iter())
+        .map(|used| (used.position, used.version, used.read, used.sentence_found))
+        .collect();
+    assert_eq!(
+        cited,
+        [(1, 1, true, true), (1, 1, true, true), (1, 1, false, false)]
+    );
     write_versions(
         &admin,
         &scope,
@@ -216,6 +227,17 @@ async fn the_version_that_the_run_read_last_gives_the_title_and_the_sentence() {
             json!([[2, "foreshadowing", "铜铃", null, null, true]]),
             json!([[2, "foreshadowing", "铜铃声", "铃声在第五章。", 1, true]])
         )
+    );
+    let trace = (store.agent_trace_manuscript(&scope, &run_id).await)
+        .unwrap()
+        .unwrap();
+    assert_eq!(trace.memory_uses.len(), 1);
+    assert_eq!(
+        (
+            trace.memory_uses[0].version,
+            trace.memory_uses[0].sentence_found
+        ),
+        (2, true)
     );
 }
 

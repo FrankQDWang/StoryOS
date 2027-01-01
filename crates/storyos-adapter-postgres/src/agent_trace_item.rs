@@ -19,6 +19,8 @@ pub enum AgentTraceItem {
     OutputRefusal(u32),
     Arguments,
     Result,
+    /// The text of one Block of the Chapter Revision with the item ID, by its number from 1.
+    Block(u32),
 }
 
 /// A missing or restricted field has no content. An empty string is an available value.
@@ -36,6 +38,12 @@ impl PostgresProjectReader {
         item: AgentTraceItem,
     ) -> Result<Option<AgentTraceContent>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
+        if let AgentTraceItem::Block(number) = item {
+            let text =
+                super::agent_trace_manuscript::block_text(&client, scope, run_id, id, number);
+            let text = text.await;
+            return end_agent_run_read(&client, text).await;
+        }
         let owner = scope.owner_user_id.as_ref();
         let project = scope.project_id.as_ref();
         let access = if matches!(item, AgentTraceItem::Arguments | AgentTraceItem::Result) {
@@ -52,7 +60,9 @@ impl PostgresProjectReader {
         };
         let full = kinds(AgentTraceAccess::Author);
         let (source, output) = match item {
-            AgentTraceItem::Initial | AgentTraceItem::Steering => (None, None),
+            AgentTraceItem::Initial | AgentTraceItem::Steering | AgentTraceItem::Block(_) => {
+                (None, None)
+            }
             AgentTraceItem::Request => (Some("request"), None),
             AgentTraceItem::Arguments => (Some("arguments"), None),
             AgentTraceItem::Result => (Some("result"), None),

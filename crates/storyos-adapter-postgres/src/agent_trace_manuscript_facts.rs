@@ -1,4 +1,7 @@
-//! The stored facts of the evidence of one Run. Each query keeps the texts in the database.
+//! The stored facts of the evidence of one Run. The queries leave the text of the selected items, of the
+//! changes, and of the output items in the database. They read the rest of the requirement record,
+//! because Core decodes the record as a whole, and the texts of the used Memory Entries, because the
+//! sentence rule is in Core. The facts have none of these texts.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +43,7 @@ pub(super) struct Facts {
 }
 
 // The Run, then each Run whose response its first request continues, from the last one. An earlier
-// Run counts up to the decision position of the continued response.
+// Run counts up to the request of the continued response.
 const RUNS: &str = "WITH RECURSIVE chain AS (
     SELECT run.run_id, NULL::numeric AS through, 0 AS depth
       FROM storyos.agent_runs AS run
@@ -76,8 +79,10 @@ const RUNS: &str = "WITH RECURSIVE chain AS (
          (run.owner_user_id, run.project_id, run.receipt_id)
    ORDER BY chain.depth";
 
-// The compacted request of a position replaces its first request. The texts stay in the database.
-const REQUESTS: &str = "SELECT DISTINCT ON (part.place, requirement.decision_position)
+// The compacted request of a position replaces its first request, except when the Host refused the
+// compaction.
+const REQUESTS: &str = concat!(
+    "SELECT DISTINCT ON (part.place, requirement.decision_position)
        part.place, requirement.decision_position::text,
        jsonb_set(requirement.payload, '{selected}', COALESCE((
          SELECT jsonb_agg(jsonb_set(item.value, '{content}', '\"\"') ORDER BY item.place)
@@ -89,7 +94,17 @@ const REQUESTS: &str = "SELECT DISTINCT ON (part.place, requirement.decision_pos
        ($1::text::uuid, $2::text::uuid, part.run_id::uuid)
  WHERE requirement.requirement_role IN ('primary', 'later_request')
    AND (part.through IS NULL OR requirement.decision_position <= part.through::numeric)
- ORDER BY part.place, requirement.decision_position, requirement.requirement_role = 'later_request' DESC";
+   AND (requirement.requirement_role = 'primary' OR NOT ",
+    crate::agent_run_compaction::compaction_refused!(
+        "requirement.owner_user_id, requirement.project_id, requirement.run_id",
+        "requirement.decision_position"
+    ),
+    ")
+ ORDER BY part.place, requirement.decision_position, requirement.requirement_role = 'later_request' DESC"
+);
+
+// The next Run does not get the results of the response that it continues
+// (`storyos_core::earlier_run_call_output`), so the calls of that response gave no earlier text.
 
 const CALLS: &str = "SELECT part.place, call.decision_position::text, call.call_position,
        call.tool_call_id::text, call.model_attempt_id::text, call.function_name, call.state, call.refusal,
@@ -103,7 +118,7 @@ const CALLS: &str = "SELECT part.place, call.decision_position::text, call.call_
     ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
        (call.owner_user_id, call.project_id, call.model_attempt_id)
  WHERE call.registration_id = $5 AND call.function_name = ANY($6::text[])
-   AND (part.through IS NULL OR call.decision_position <= part.through::numeric)
+   AND (part.through IS NULL OR call.decision_position < part.through::numeric)
  ORDER BY part.place, call.decision_position, call.call_position, call.tool_call_id";
 
 // A Retrieve reconciles usage on its original Attempt (ADR 0057), so its own row is no request.
@@ -122,7 +137,19 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
          * 1000000)::bigint AS change_us,
        (extract(epoch FROM (attempt.payload #>> '{first_paragraph_at,message}')::timestamptz)
          * 1000000)::bigint AS message_us,
-       (attempt.payload #> '{proposed_edit,locations}')::text AS locations,
+       (SELECT jsonb_agg(jsonb_build_object(
+                 'proposal_id', location.value #> '{outcome,proposal_id}',
+                 'chapter_id', location.value -> 'chapter_id',
+                 'base_revision_id', location.value -> 'base_authoritative_revision_id',
+                 'block_id', location.value -> 'manuscript_block_id') ORDER BY location.place)::text
+          FROM jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}')
+               WITH ORDINALITY AS location(value, place)) AS locations,
+       ARRAY(SELECT item.place - 1
+               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(attempt.payload -> 'items') = 'array'
+                                              THEN attempt.payload -> 'items' END)
+                    WITH ORDINALITY AS item(value, place)
+              WHERE item.value ->> 'role' = 'assistant' AND item.value ->> 'text' <> ''
+              ORDER BY item.place) AS text_items,
        (SELECT call.tool_call_id::text FROM storyos.tool_calls AS call
          WHERE (call.owner_user_id, call.project_id, call.model_attempt_id) =
                (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id)
@@ -138,7 +165,8 @@ const ATTEMPTS: &str = "SELECT attempt.decision_position::text, attempt.attempt_
 
 const RESEARCH: &str =
     "SELECT artifact.research_artifact_id::text, claim.number, cited.value ->> 'kind',
-       COALESCE(cited.value ->> 'source_snapshot_id', cited.value ->> 'source_gap_id')
+       COALESCE(cited.value ->> 'source_snapshot_id', cited.value ->> 'source_gap_id'),
+       artifact.decision_position::text
   FROM storyos.research_artifacts AS artifact
  CROSS JOIN LATERAL jsonb_array_elements(artifact.content -> 'claims')
             WITH ORDINALITY AS claim(value, number)
@@ -214,7 +242,7 @@ pub(super) async fn read(
             concat!(
                 "SELECT (",
                 crate::agent_run_memory_uses::memory_use_rows!("run", "counted"),
-                ") FROM storyos.agent_runs AS run CROSS JOIN LATERAL (",
+                "), counted.decision_position::text FROM storyos.agent_runs AS run CROSS JOIN LATERAL (",
                 crate::agent_run_final_answer::counted_finish_rows!("run"),
                 ") AS counted
                   WHERE (run.owner_user_id, run.project_id, run.run_id) =
@@ -244,6 +272,7 @@ pub(super) async fn read(
         research_citations: (research.iter())
             .map(|row| {
                 Ok(AgentTraceResearchCitation {
+                    position: parsed(row.get(/*idx*/ 4))?,
                     research_artifact_id: row.get(/*idx*/ 0),
                     claim: usize::try_from(row.get::<_, i64>(/*idx*/ 1)).map_err(|_| damaged())?,
                     kind: row.get(/*idx*/ 2),
@@ -262,12 +291,12 @@ pub(super) async fn read(
     facts.add_requests(&requests, senders)?;
     facts.add_calls(&calls)?;
     if let Some(row) = memory {
-        facts.add_memory_uses(row.get(/*idx*/ 0))?;
+        facts.add_memory_uses(row.get(/*idx*/ 0), parsed(row.get(/*idx*/ 1))?)?;
     }
     Ok(Some(facts))
 }
 
-type Senders = BTreeMap<u64, (String, AgentTraceRequestState)>;
+type Senders = BTreeMap<u64, AgentTraceRequest>;
 
 impl Facts {
     /// Adds the usage, the time of the first paragraph, and the drafts. It gives the Attempt that sent
@@ -295,30 +324,42 @@ impl Facts {
                 },
                 _ => ModelUsage::Unknown,
             };
-            self.usage.push((usage, tokens("cached")));
-            if row.get::<_, &str>("attempt_role") == "compaction" {
-                continue;
-            }
-            let position: &str = row.get("decision_position");
-            let number = parsed(position)?;
-            let attempt_id: String = row.get("model_attempt_id");
             let state = match row.get::<_, Option<&str>>("state") {
                 Some("sent") => AgentTraceRequestState::Sent,
                 Some("refused") => AgentTraceRequestState::Refused,
                 Some("not_sent") => AgentTraceRequestState::NotSent,
                 _ => AgentTraceRequestState::Unknown,
             };
+            // A request that did not leave has no usage.
+            if state != AgentTraceRequestState::NotSent {
+                self.usage.push((usage, tokens("cached")));
+            }
+            if row.get::<_, &str>("attempt_role") == "compaction" {
+                continue;
+            }
+            let position: &str = row.get("decision_position");
+            let number = parsed(position)?;
+            let attempt_id: String = row.get("model_attempt_id");
             let answered = (senders.get(&number))
-                .is_some_and(|(_, state)| *state == AgentTraceRequestState::Sent);
+                .is_some_and(|sender| sender.state == AgentTraceRequestState::Sent);
             if !answered {
-                senders.insert(number, (attempt_id.clone(), state));
+                let request = AgentTraceRequest {
+                    position: number,
+                    attempt_id: Some(attempt_id.clone()),
+                    state,
+                    text_items: row.get("text_items"),
+                };
+                senders.insert(number, request);
             }
             let elapsed = |name| Some(row.get::<_, Option<i64>>(name)? - admitted_us?);
-            let first = &mut self.first_paragraph;
-            first.change_us = first.change_us.or(elapsed("change_us"));
             if final_position == Some(position) {
+                let first = &mut self.first_paragraph;
                 first.answer_us = first.answer_us.or(elapsed("message_us"));
             }
+            let has_change = |drafts: &[AgentTraceDraft]| {
+                (drafts.iter()).any(|draft| draft.proposal_id.is_some())
+            };
+            let changed = has_change(&self.drafts);
             let locations: Option<&str> = row.get("locations");
             let locations: Option<Vec<Value>> =
                 serde_json::from_str(locations.unwrap_or("null")).map_err(agent_run_parse_error)?;
@@ -328,13 +369,15 @@ impl Facts {
                     position: number,
                     attempt_id: attempt_id.clone(),
                     tool_call_id: row.get("draft_call"),
-                    proposal_id: text(&location["outcome"]["proposal_id"]),
+                    proposal_id: text(&location["proposal_id"]),
                     chapter_id: text(&location["chapter_id"]).ok_or_else(damaged)?,
-                    base_revision_id: text(&location["base_authoritative_revision_id"])
-                        .ok_or_else(damaged)?,
-                    block_id: text(&location["manuscript_block_id"]).ok_or_else(damaged)?,
+                    base_revision_id: text(&location["base_revision_id"]).ok_or_else(damaged)?,
+                    block_id: text(&location["block_id"]).ok_or_else(damaged)?,
                     block: None,
                 });
+            }
+            if !changed && has_change(&self.drafts) {
+                self.first_paragraph.change_us = elapsed("change_us");
             }
         }
         Ok(senders)
@@ -368,13 +411,12 @@ impl Facts {
                 self.scope.current_chapter =
                     (requirement.chapter_id).zip(requirement.chapter_revision_id);
             }
-            let sender = senders.remove(&position);
-            let request = AgentTraceRequest {
+            let request = senders.remove(&position).unwrap_or(AgentTraceRequest {
                 position,
-                state: (sender.as_ref())
-                    .map_or(AgentTraceRequestState::Unknown, |(_, state)| *state),
-                attempt_id: sender.map(|(attempt_id, _)| attempt_id),
-            };
+                attempt_id: None,
+                state: AgentTraceRequestState::Unknown,
+                text_items: Vec::new(),
+            });
             let results = (requirement.tool_results.into_iter().flatten())
                 .map(|result| (result.tool_call_id, result.kept_result_tokens))
                 .collect();
@@ -422,20 +464,16 @@ impl Facts {
         Ok(())
     }
 
-    fn add_memory_uses(&mut self, rows: &str) -> Result<(), CreateAgentRunError> {
-        let rows: Vec<Value> = serde_json::from_str(rows).map_err(agent_run_parse_error)?;
-        for row in &rows {
-            let read = row["read_text"].as_str();
-            let found = read
-                .zip(row["sentence"].as_str())
-                .is_some_and(|(read, used)| storyos_core::used_sentence(read, used).is_some());
+    fn add_memory_uses(&mut self, rows: &str, position: u64) -> Result<(), CreateAgentRunError> {
+        for used in crate::agent_run_memory_uses::entry_uses(rows)? {
             self.memory_uses.push(AgentTraceMemoryUse {
-                memory_entry_id: (row["memory_entry_id"].as_str())
+                position,
+                memory_entry_id: (used.row["memory_entry_id"].as_str())
                     .ok_or_else(damaged)?
                     .to_owned(),
-                version: row["version"].as_i64().ok_or_else(damaged)?,
-                read: read.is_some(),
-                sentence_found: found,
+                version: used.row["version"].as_i64().ok_or_else(damaged)?,
+                read: used.row["read_text"].is_string(),
+                sentence_found: used.sentence.is_some(),
             });
         }
         Ok(())

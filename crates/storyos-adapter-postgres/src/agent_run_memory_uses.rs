@@ -4,8 +4,6 @@
 //! pinned Memory revision. The check is a part of the one query of the counted `finish` call, so
 //! it adds no query to a Run read or a Conversation read.
 
-use std::collections::HashMap;
-
 use storyos_application::CreateAgentRunError;
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{MemoryEntryType, RunCallPosition};
@@ -80,54 +78,62 @@ macro_rules! memory_use_rows {
 }
 pub(crate) use memory_use_rows;
 
+/// The first checked row of one Memory Entry.
+pub(crate) struct EntryUse {
+    pub(crate) row: serde_json::Value,
+    /// The sentence, with its number, of the first row of the entry whose sentence the text that the
+    /// Run read last has, by the one sentence rule of the Host (`storyos_core::used_sentence`).
+    pub(crate) sentence: Option<(u32, String)>,
+}
+
+fn invalid_row() -> CreateAgentRunError {
+    agent_run_parse_error(std::io::Error::other("A Memory use row is invalid"))
+}
+
+/// One use for each entry of the checked rows `rows`, in the order of its first row.
+pub(crate) fn entry_uses(rows: &str) -> Result<Vec<EntryUse>, CreateAgentRunError> {
+    let rows: Vec<serde_json::Value> = serde_json::from_str(rows).map_err(agent_run_parse_error)?;
+    let mut uses: Vec<EntryUse> = Vec::new();
+    for row in rows {
+        let sentence = row["read_text"].as_str().and_then(|read| {
+            let (number, found) = storyos_core::used_sentence(read, row["sentence"].as_str()?)?;
+            Some((number, found.to_owned()))
+        });
+        let known =
+            (uses.iter_mut()).find(|known| known.row["memory_entry_id"] == row["memory_entry_id"]);
+        match known {
+            Some(known) => known.sentence = known.sentence.take().or(sentence),
+            None => uses.push(EntryUse { row, sentence }),
+        }
+    }
+    Ok(uses)
+}
+
 /// The `memory_use` results of the checked rows `rows` of the `finish` call of `decision_id` at
-/// `position`: one result for each entry, in the order of its first row. The result has the
-/// sentence of the first row whose sentence the text that the Run read last has, by the one
-/// sentence rule of the Host (`storyos_core::used_sentence`), or no sentence.
+/// `position`: one result for each entry (`entry_uses`).
 pub(crate) fn memory_uses(
     decision_id: &str,
     position: RunCallPosition,
     rows: &str,
 ) -> Result<Vec<CallResult>, CreateAgentRunError> {
-    let invalid = || agent_run_parse_error(std::io::Error::other("A Memory use row is invalid"));
-    let rows: Vec<serde_json::Value> = serde_json::from_str(rows).map_err(agent_run_parse_error)?;
-    let mut uses: Vec<AgentRunResultInspect> = Vec::new();
-    let mut places: HashMap<String, usize> = HashMap::new();
-    for row in &rows {
-        let text = |key: &str| row[key].as_str().map(str::to_owned).ok_or_else(invalid);
-        let memory_entry_id = text("memory_entry_id")?;
-        let found = row["read_text"].as_str().and_then(|read| {
-            let sentence = row["sentence"].as_str()?;
-            storyos_core::used_sentence(read, sentence)
-        });
-        if let Some(&place) = places.get(&memory_entry_id) {
-            if let (
-                Some((number, found)),
-                AgentRunResultInspect::MemoryUse {
-                    sentence: kept @ None,
-                    sentence_number,
-                    ..
-                },
-            ) = (found, &mut uses[place])
-            {
-                *kept = Some(found.to_owned());
-                *sentence_number = Some(number);
-            }
-            continue;
-        }
-        let entry_type = MemoryEntryType::parse(&text("entry_type")?).ok_or_else(invalid)?;
-        places.insert(memory_entry_id.clone(), uses.len());
-        uses.push(AgentRunResultInspect::MemoryUse {
-            decision_id: decision_id.to_owned(),
-            memory_entry_id,
-            entry_type: storyos_application::memory_entry_type_inspect(entry_type),
-            title: text("title")?,
-            sentence: found.map(|(_, found)| found.to_owned()),
-            sentence_number: found.map(|(number, _)| number),
-            current: row["current"].as_bool().ok_or_else(invalid)?,
-        });
-    }
-    Ok(uses.into_iter().map(|used| (position, used)).collect())
+    (entry_uses(rows)?.into_iter())
+        .map(|EntryUse { row, sentence }| {
+            let text = |key: &str| row[key].as_str().map(str::to_owned).ok_or_else(invalid_row);
+            let entry_type =
+                MemoryEntryType::parse(&text("entry_type")?).ok_or_else(invalid_row)?;
+            let (sentence_number, sentence) = sentence.unzip();
+            let used = AgentRunResultInspect::MemoryUse {
+                decision_id: decision_id.to_owned(),
+                memory_entry_id: text("memory_entry_id")?,
+                entry_type: storyos_application::memory_entry_type_inspect(entry_type),
+                title: text("title")?,
+                sentence,
+                sentence_number,
+                current: row["current"].as_bool().ok_or_else(invalid_row)?,
+            };
+            Ok((position, used))
+        })
+        .collect()
 }
 
 #[cfg(test)]

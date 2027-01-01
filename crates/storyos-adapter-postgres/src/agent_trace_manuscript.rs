@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use storyos_application::{CreateAgentRunError, ModelUsage, ProjectScope};
 use storyos_core::{
-    AgentRunKind, AgentRunStatus, GotChapterBlocks, ManuscriptEvidence, ToolCallState,
-    ToolOperation,
+    AgentRunKind, AgentRunStatus, AgentTraceAccess, GotChapterBlocks, ManuscriptEvidence,
+    ToolCallState, ToolOperation,
 };
 
+use super::agent_trace_item::AgentTraceContent;
 use super::agent_trace_manuscript_facts::{self as facts, Facts};
 use super::{agent_run_database_error, end_agent_run_read};
 use crate::PostgresProjectReader;
@@ -40,6 +41,8 @@ pub struct AgentTraceRequest {
     pub position: u64,
     pub attempt_id: Option<String>,
     pub state: AgentTraceRequestState,
+    /// The indexes of the output items of its response that have a message text, from 0.
+    pub text_items: Vec<i64>,
 }
 
 /// The first request with the result of one call.
@@ -50,7 +53,8 @@ pub struct AgentTraceDelivery {
     pub state: AgentTraceRequestState,
     /// The tokens that the request keeps of a result that it cuts.
     pub kept_result_tokens: Option<u64>,
-    /// The count of the later requests that had the result again.
+    /// The count of the later requests whose record lists the result. A request that continues a response
+    /// does not send the result again.
     pub later_requests: usize,
 }
 
@@ -85,6 +89,8 @@ pub struct AgentTraceDraft {
 /// One Memory Entry that the final answer names as used (ADR 0131).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentTraceMemoryUse {
+    /// The decision position of the `finish` call that names it.
+    pub position: u64,
     pub memory_entry_id: String,
     pub version: i64,
     /// Whether the Run read the entry. Else the Run had only its line in the Memory index.
@@ -96,6 +102,7 @@ pub struct AgentTraceMemoryUse {
 /// One citation of a claim of a research result.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentTraceResearchCitation {
+    pub position: u64,
     pub research_artifact_id: String,
     /// The number of the claim, from 1.
     pub claim: usize,
@@ -103,7 +110,8 @@ pub struct AgentTraceResearchCitation {
     pub source_id: String,
 }
 
-/// The elapsed microseconds from the admission of the Run to the store of the first complete paragraph.
+/// The elapsed microseconds from the admission of the Run to the store of the first complete paragraph
+/// of the first change that opened, and of the final answer.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AgentTraceFirstParagraph {
     pub change_us: Option<i64>,
@@ -117,7 +125,7 @@ pub struct AgentTraceTokens {
     pub output: u64,
 }
 
-/// The usage of the requests of the Run. The price of the route is not recorded, so there is no charge.
+/// The usage of the requests of the Run that left StoryOS. The price of the route is not recorded, so there is no charge.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AgentTraceUsage {
     pub model_requests: usize,
@@ -133,6 +141,7 @@ pub struct AgentTraceManuscript {
     pub kind: AgentRunKind,
     pub state: AgentRunStatus,
     pub scope: AgentTraceScope,
+    /// The count of the decision positions whose request the provider got.
     pub model_turns: usize,
     pub requests: Vec<AgentTraceRequest>,
     /// The count of the earlier Runs whose text the first request of this Run continues.
@@ -158,6 +167,34 @@ impl PostgresProjectReader {
         let result = manuscript(&client, scope, run_id).await;
         end_agent_run_read(&client, result).await
     }
+}
+
+/// The text of the Block `number`, from 1, of a Chapter Revision that the evidence of an author Run
+/// names.
+pub(super) async fn block_text(
+    client: &Client,
+    scope: &ProjectScope,
+    run_id: &str,
+    revision_id: &str,
+    number: u32,
+) -> Result<Option<AgentTraceContent>, CreateAgentRunError> {
+    let Some(facts) = (facts::read(client, scope, run_id).await?)
+        .filter(|facts| AgentTraceAccess::calls(facts.kind) == AgentTraceAccess::Author)
+    else {
+        return Ok(None);
+    };
+    let named: BTreeSet<_> = (revisions(&facts).into_iter())
+        .filter(|(_, revision)| *revision == revision_id)
+        .collect();
+    let texts = (crate::open_blocks::revision_blocks(client, scope, &named).await)
+        .map_err(agent_run_database_error)?;
+    let index = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
+    let block = (texts.into_iter().next()).zip(index);
+    Ok(block
+        .and_then(|(text, index)| text.blocks.into_iter().nth(index))
+        .map(|(_, text)| AgentTraceContent {
+            content: Some(text),
+        }))
 }
 
 async fn manuscript(
@@ -201,7 +238,10 @@ async fn manuscript(
         state: facts.state,
         scope: facts.scope,
         model_turns: (requests.iter())
-            .filter(|request| request.attempt_id.is_some())
+            .filter(|request| match request.state {
+                AgentTraceRequestState::Sent | AgentTraceRequestState::Refused => true,
+                AgentTraceRequestState::NotSent | AgentTraceRequestState::Unknown => false,
+            })
             .count(),
         requests,
         continued_runs: facts.continued_runs,

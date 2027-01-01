@@ -1,5 +1,5 @@
 use super::*;
-use crate::{FUNCTION_CALL_NATIVE_TYPE, StreamItemRole};
+use crate::FUNCTION_CALL_NATIVE_TYPE;
 
 fn message(state: StreamItemState, text: &str) -> NativeStreamItem {
     NativeStreamItem {
@@ -71,7 +71,7 @@ fn a_change_has_its_first_paragraph_at_a_line_end_or_at_the_end_of_its_text() {
 }
 
 #[test]
-fn a_message_has_its_first_paragraph_at_a_line_end_at_its_end_or_at_the_first_call() {
+fn a_message_has_its_first_paragraph_at_a_line_end_at_its_end_or_at_the_next_item() {
     let open = message(StreamItemState::Provisional, "Rain");
     let cases = [
         (vec![open.clone()], false),
@@ -81,6 +81,15 @@ fn a_message_has_its_first_paragraph_at_a_line_end_at_its_end_or_at_the_first_ca
         ),
         (vec![message(StreamItemState::Complete, "Rain")], true),
         (vec![message(StreamItemState::Complete, " ")], false),
+        // A call or an empty message before the message does not end it.
+        (
+            vec![call("read_chapter", r#"{"chapter":1}"#), open.clone()],
+            false,
+        ),
+        (
+            vec![message(StreamItemState::Complete, ""), open.clone()],
+            false,
+        ),
         (vec![open, call("finish", "{")], true),
     ];
     for (items, message) in cases {

@@ -262,6 +262,7 @@ async fn read(
                 ("output", true, Some(i), Some("refusal")) => AgentTraceItem::OutputRefusal(i),
                 ("arguments", true, None, None) => AgentTraceItem::Arguments,
                 ("result", true, None, None) => AgentTraceItem::Result,
+                ("block", true, Some(i), Some("text")) => AgentTraceItem::Block(i),
                 _ => return None,
             };
             let id = canonical_uuid(id.as_deref().unwrap_or(&run_id)).ok()?;

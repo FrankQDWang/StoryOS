@@ -15,9 +15,11 @@ const SOURCE = "Mara hid the brass key under the quay stone.";
 // This Block alone fits in a result, and the Block with its header does not. The Chapter has a second Block.
 const LONG = ("The tide turned at the quay. " + "Gulls cried. ".repeat(2_500)).slice(0, 31_980);
 const LAST = "Night fell.";
+// The answer of the fake model to a message with no change.
+const ADVISORY_TEXT = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
 const PROSE = /Mara|brass|quay|tide|Gulls|cried|Night|Chapter A|Source/;
 
-interface Call { tool_call_id: string; attempt_id: string; state: string; refusal: string | null; expands: string[];
+interface Call { tool_call_id: string; attempt_id: string; state: string; refusal: string | null;
   returned: { chapter_id: string; revision_id: string; blocks: string; parts: { block: number; chars: number }[] }[];
   delivery: { request: string; form: string; attempt_id: string } | null }
 
@@ -63,11 +65,14 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
     const reads = await draft("SCRIPT:read_chapter 3,9;3:2-null");
 
     const claims = join(root, "claims.json");
+    const longRevision = (await head(long)).revision_id;
     writeFileSync(claims, JSON.stringify({ claims: [
       { id: "key-hidden", chapter_id: source, revision_id: sourceRevision, block: 1, source: "Mara hid the brass key",
         agrees: ["Mara hid the brass key"], contradicts: ["never hid the brass key"] },
-      { id: "second", chapter_id: long, revision_id: (await head(long)).revision_id, block: 1, source: "The tide turned",
-        agrees: ["tide turned"], contradicts: ["tide did not turn"] },
+      { id: "second", chapter_id: long, revision_id: longRevision, block: 1, source: "The tide turned",
+        agrees: [ADVISORY_TEXT], contradicts: ["tide did not turn"] },
+      { id: "third", chapter_id: long, revision_id: longRevision, block: 1, source: LONG.slice(-60),
+        agrees: [ADVISORY_TEXT], contradicts: [] },
     ] }));
     const outputs: string[] = [];
     const read = (...args: string[]) => {
@@ -82,7 +87,8 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
     const [call] = read(reversed).calls as [Call];
     const claim = { id: "key-hidden", delivery: "delivered", tool_call_id: call.tool_call_id, source: "confirmed" };
     assert.deepEqual(checked(reversed), [{ ...claim, draft: "contradicts", claim: "incorrect" },
-      { id: "second", delivery: "not_returned", tool_call_id: null, source: "not_found", draft: "silent", claim: "not_stated" }]);
+      ...["second", "third"].map((id) => ({ id, delivery: "not_returned", tool_call_id: null, source: "not_delivered",
+        draft: "silent", claim: "not_checked" }))]);
     const [keptCall] = read(kept).calls as [Call];
     assert.deepEqual(checked(kept)[0], { ...claim, tool_call_id: keptCall.tool_call_id, draft: "agrees", claim: "correct" });
 
@@ -114,9 +120,22 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
       .map((event: { stage: string; expands?: string[] }) => [event.stage, ...event.expands ?? []]);
     assert.deepEqual(stages(1), [["cut"], ["delivery"]]);
     assert.deepEqual(stages(2), [["omitted"], ["returned"], ["expansion", cut.tool_call_id], ["delivery"]]);
+    // The answer is the draft of this Run. The words of the third claim are after the cut.
+    const part = { delivery: "part_delivered", tool_call_id: cut.tool_call_id, draft: "agrees" };
+    assert.deepEqual(checked(reads).slice(1), [{ id: "second", ...part, source: "confirmed", claim: "correct" },
+      { id: "third", ...part, source: "not_found", claim: "not_checked" }]);
     outputs.push(output(directory, story, "calls", reads), output(directory, story, "steps", reads));
     for (const line of [...outputs, ...logs]) assert.doesNotMatch(line, PROSE);
 
+    const refusedInputs = [["--block", `${source}:0`], ["--block", `${source}:1`, "--block", `${now}:1`]];
+    for (const args of refusedInputs) {
+      const result = commandResult(directory, story, "manuscript", [reversed, ...args]);
+      assert.deepEqual([result.status, result.stdout, result.stderr], [1, "", "Agent Trace unavailable.\n"]);
+    }
+    // A private Block is of a Revision that the evidence of the Run names.
+    const text1 = JSON.parse(output(directory, story, "item", reversed, "block", sourceRevision, "1")).content;
+    const other = commandResult(directory, story, "item", [reversed, "block", longRevision, "1"]);
+    assert.deepEqual([text1, other.status, other.stdout], [SOURCE, 1, ""]);
     const denied = commandResult(directory, story, "manuscript", [reversed], { session: "session-other" });
     assert.deepEqual([denied.status, denied.stdout, denied.stderr], [1, "", "Agent Trace unavailable.\n"]);
   } finally {

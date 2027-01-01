@@ -296,18 +296,20 @@ def ask(directory, origin, session, project, operation, fields):
 
 def manuscript(arguments, text):
     directory, origin, _, project, run = arguments[:5]
-    options = dict(zip(arguments[5::2], arguments[6::2]))
-    if len(arguments) % 2 == 0 or not options.keys() <= {"--block", "--claims"} or len(options) > 1:
+    option, value = arguments[5:] or (None, None)
+    if option not in (None, "--block", "--claims"):
         sys.exit("Agent Trace unavailable.")
-    claims = agent_trace_manuscript.read_claims(options["--claims"]) if "--claims" in options else None
+    claims = agent_trace_manuscript.read_claims(value) if option == "--claims" else None
+    chapter, _, block = value.rpartition(":") if option == "--block" else ("", "", "1")
+    if int(block) < 1:
+        sys.exit("Agent Trace unavailable.")
     session = sys.stdin.buffer.read(65536).decode("ascii").rstrip("\r\n")
     reader = (os.path.abspath(directory), origin, session, project)
     record = ask(*reader, "manuscript", dict(run_id=run))
     if record is None:
         sys.exit("Agent Trace unavailable.")
     render = agent_trace_manuscript.evidence
-    if "--block" in options:
-        chapter, _, block = options["--block"].rpartition(":")
+    if option == "--block":
         record, render = agent_trace_manuscript.block_path(record, chapter, int(block)), agent_trace_manuscript.block_lines
     if claims is not None:
         def item(source, name, index=None, field=None):

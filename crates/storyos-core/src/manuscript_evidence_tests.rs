@@ -132,10 +132,14 @@ fn each_batch_separates_new_text_from_an_overlap_and_from_each_kind_of_repeat() 
 }
 
 /// A reviewer follows a Block from the search that left it out, and one that it cut, to the call that
-/// gives it whole. Only the characters after the cut are new.
+/// gives more of it. Only the characters after the cut are new. A call that cuts the Block at the same
+/// place, or that gives a whole Block again, is a repeat.
 #[test]
 fn a_later_call_expands_the_call_that_left_out_or_cut_its_block() {
-    let texts = [text("a", "a-1", &["0123456789", "xx", "yy"])];
+    let texts = [
+        text("a", "a-1", &["0123456789", "xx", "yy"]),
+        text("a", "a-2", &["0123456789", "xxxx", "yy"]),
+    ];
     let first = ManuscriptCallFacts {
         unshown: UnshownBlocks {
             partial: vec![part("a", "a-1", 1, 0..4)],
@@ -150,23 +154,39 @@ fn a_later_call_expands_the_call_that_left_out_or_cut_its_block() {
         call("beside", (0, 1), READ, shown("a", "a-1", Some(&[2]))),
         call("next", (1, 0), SEARCH, shown("a", "a-1", Some(&[2]))),
         call("other", (1, 1), READ, shown("a", "a-1", Some(&[3]))),
-        call("read", (2, 0), READ, shown("a", "a-1", Some(&[1]))),
+        ManuscriptCallFacts {
+            unshown: UnshownBlocks {
+                partial: vec![part("a", "a-1", 1, 0..4)],
+                ..UnshownBlocks::default()
+            },
+            ..call("same_cut", (1, 2), SEARCH, shown("a", "a-1", Some(&[])))
+        },
+        call("read", (2, 0), READ, shown("a", "a-1", None)),
+        // The author made the whole Block longer after the read.
+        call("longer", (3, 0), READ, shown("a", "a-2", Some(&[2]))),
     ];
 
     let report = manuscript_evidence(&[], &calls, &[], &texts);
 
-    let expands: Vec<(&str, &[String])> = (report.calls.iter())
-        .map(|call| (call.tool_call_id.as_str(), call.expands.as_slice()))
+    let expands: Vec<_> = (report.calls.iter())
+        .map(|call| {
+            let expands: Vec<_> = (call.expands.iter())
+                .map(|expansion| (expansion.tool_call_id.as_str(), &expansion.blocks[..]))
+                .collect();
+            (call.tool_call_id.as_str(), expands)
+        })
         .collect();
-    let first = ["first".to_owned()];
     assert_eq!(
         expands,
         [
-            ("first", &[][..]),
-            ("beside", &[]),
-            ("next", &first),
-            ("other", &[]),
-            ("read", &first),
+            ("first", vec![]),
+            ("beside", vec![]),
+            ("next", vec![("first", &[2][..])]),
+            ("other", vec![]),
+            ("same_cut", vec![]),
+            ("read", vec![("first", &[1, 2]), ("same_cut", &[1])]),
+            // The first call left the Block out, and each other one gave it whole.
+            ("longer", vec![("first", &[2])]),
         ]
     );
     assert_eq!(report.calls[0].omitted, [omitted("a", "a-1", &[2])]);
@@ -188,10 +208,11 @@ fn a_later_call_expands_the_call_that_left_out_or_cut_its_block() {
         }]
     );
     assert_eq!(
-        report.calls[4].given,
+        report.calls[5].given,
         GivenText {
             new: 6,
-            repeat_of_earlier_call: 4,
+            repeat_of_earlier_call: 8,
+            reread: 4,
             ..GivenText::default()
         }
     );

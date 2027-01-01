@@ -947,9 +947,9 @@ mod first_paragraph;
 pub use first_paragraph::FirstParagraphs;
 mod manuscript_evidence;
 pub use manuscript_evidence::{
-    BatchEvidence, EarlierText, GivenText, MANUSCRIPT_OPERATIONS, ManuscriptCallEvidence,
-    ManuscriptCallFacts, ManuscriptEvidence, OpeningFacts, OpeningText, ReturnedSpan,
-    manuscript_evidence,
+    BatchEvidence, BlockExpansion, EarlierText, GivenText, MANUSCRIPT_OPERATIONS,
+    ManuscriptCallEvidence, ManuscriptCallFacts, ManuscriptEvidence, OpeningFacts, OpeningText,
+    ReturnedSpan, manuscript_evidence,
 };
 mod unshown_blocks;
 pub use unshown_blocks::{OmissionReason, OmittedBlocks, PartialBlock, UnshownBlocks};

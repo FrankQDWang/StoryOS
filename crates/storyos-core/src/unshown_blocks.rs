@@ -60,10 +60,6 @@ fn is_zero(count: &usize) -> bool {
 }
 
 impl UnshownBlocks {
-    pub fn is_empty(&self) -> bool {
-        self.partial.is_empty() && self.omitted.is_empty()
-    }
-
     /// Adds the found Blocks `blocks`, each one the index of its Chapter and its number. `chapter`
     /// gives the identity and the Revision of a Chapter.
     pub(crate) fn omit<'a>(
