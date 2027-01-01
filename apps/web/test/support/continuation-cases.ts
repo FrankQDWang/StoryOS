@@ -15,6 +15,7 @@ import debt from "../../../../fixtures/continuation-cases/debt-and-lie.json" wit
 import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands.json" with { type: "json" };
 import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
 import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
+import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
@@ -57,7 +58,7 @@ export type ContinuationCase = {
 };
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
-  trainingGrounds, debt, ledger, lighthouse, seal] as ContinuationCase[];
+  trainingGrounds, debt, ledger, lighthouse, seal, suggestion] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

@@ -1,9 +1,9 @@
-//! The text of each paragraph that a Run read last, and the Chapters whose text changed after it
+//! The text of each paragraph that the model read last, and the Chapters whose text changed after it
 //! (ADR 0173). A request with a Chapter in its Working text and a Tool result both show text.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{GotChapterBlocks, ShownChapter};
+use crate::{CurrentPassageAssemblyRecord, GotChapterBlocks, HeldTurns, ShownChapter};
 
 /// A live Chapter with its address in the Host Tools (`ChapterTitle`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -128,13 +128,27 @@ pub fn changed_chapters(
         .collect()
 }
 
-/// The sentence that a request sends for the Chapters `addresses` of `changed_chapters`.
+/// The changed Chapters that the request of `record` names. A request that continues no response has only
+/// the reads of its own Run.
+pub fn changed_chapters_of<'a>(
+    record: &'a CurrentPassageAssemblyRecord,
+    held: HeldTurns<'_>,
+) -> &'a [i64] {
+    match held {
+        HeldTurns::None => &record.operation_requirement.changed_chapters,
+        HeldTurns::All | HeldTurns::Through(_) => {
+            &record.operation_requirement.continued_changed_chapters
+        }
+    }
+}
+
+/// The sentence that a request sends for the Chapters `addresses` of `changed_chapters_of`.
 pub fn changed_chapters_sentence(addresses: &[i64]) -> String {
     let chapters: Vec<String> = (addresses.iter())
         .map(|address| format!("Chapter {address}"))
         .collect();
     format!(
-        "The text of {} changed after you read it in this work: read the Chapter again before you \
+        "The text of {} changed after you read it in this conversation: read the Chapter again before you \
          use that text.",
         chapters.join(", ")
     )

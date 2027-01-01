@@ -328,7 +328,7 @@ pub(crate) fn record_input(
             .map(|item| item.content.clone())
             .collect(),
         earlier_turns: storyos_core::earlier_turns_of(&assembly, held_turns),
-        changed_chapters: assembly.operation_requirement.changed_chapters,
+        changed_chapters: storyos_core::changed_chapters_of(&assembly, held_turns).to_vec(),
         selection_references: assembly
             .operation_requirement
             .selection_references
