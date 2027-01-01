@@ -165,6 +165,7 @@
 .work-state { flex: none; margin-left: auto; padding-left: 12px; color: var(--faint); }
 /* A Work Note. In a group, it has the colour of the group. */
 .work-say { margin: 0 0 4px; }
+.work-say:last-child { margin-bottom: 0; }
 .assistant-result[data-kept-text] { margin-bottom: 10px; }
 .assistant-steps li.work-say { display: block; margin: 0; font-size: var(--text-13); line-height: 1.9; }
 /* A change text that the model writes keeps its line breaks. */

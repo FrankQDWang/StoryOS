@@ -28,7 +28,8 @@ const LINKS = Array.from({ length: 40 }, (_, at) => `第 ${at + 1} 段：[对岸
 const FREE = 72;
 
 const composer = () => document.querySelector<HTMLElement>(".composer")!;
-const answer = () => document.querySelector<HTMLElement>("[data-assistant-current-run] .assistant-answer")!;
+/** The last text of the Run: the one that grows, then the answer. */
+const answer = () => [...document.querySelectorAll<HTMLElement>("[data-assistant-current-run] div.text-blocks")].at(-1)!;
 const box = (element: Element) => element.getBoundingClientRect();
 const lag = () => view().scrollHeight - view().clientHeight - view().scrollTop;
 const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
@@ -198,11 +199,10 @@ const note = (at: number) => ({ kind: "work_note", tool_call_id: id(0x10e20 + at
 const result = { kind: "answer", decision_id: id(0x10e01), text: LINKS };
 const ENDED = { status: "completed", run_preview: undefined, results: [result], decision: { kind: "advisory",
   decision_id: result.decision_id, selected: true, text: LINKS, continuation: { kind: "absent" } } };
-const live = () => document.querySelector("[data-assistant-current-run] .work-live");
 const group = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] .assistant-steps > button")!;
 
 it("keeps the line that the author reads at its place while the parts above it change", async () => {
-  const { give } = await showAnswer({ timeline: [search(1), search(2), search(3)] });
+  const { give } = await showAnswer({ timeline: [search(1), search(2), search(3), note(1)] });
   await moveTo(400);
   const place = () => Math.round(box(answer().querySelectorAll("a")[14]!).top);
   const start = place();
@@ -216,26 +216,21 @@ it("keeps the line that the author reads at its place while the parts above it c
     seen[name] = Math.max(0, Math.abs(place() - start) - 1);
     heights.push(view().scrollHeight);
   };
-  await step("the live line goes", () => give({ run_preview: { answer_text: `${LINKS}雨` } }), () => live() === null);
-  await step("the live line comes", () => give({}), () => live() !== null);
-  await step("a Work Note comes", () => give({ timeline: [search(1), search(2), search(3), note(1), search(4)] }),
-    () => view().textContent!.includes("我再找一处。"));
+  await step("a step comes", () => give({ timeline: [search(1), search(2), search(3), note(1), search(4)],
+    run_preview: { answer_text: LINKS } }), () => document.querySelectorAll("[data-assistant-current-run] .assistant-steps").length === 2);
   await step("a fold opens", () => group().click(), () => group().getAttribute("aria-expanded") === "true");
   await step("a fold closes", () => group().click(), () => group().getAttribute("aria-expanded") === "false");
 
   expect({ seen, changed: heights.every((height, at) => height !== heights[at - 1]), button: button() !== null })
-    .toEqual({ seen: { "the live line goes": 0, "the live line comes": 0, "a Work Note comes": 0, "a fold opens": 0,
-      "a fold closes": 0 }, changed: true, button: true });
+    .toEqual({ seen: { "a step comes": 0, "a fold opens": 0, "a fold closes": 0 }, changed: true, button: true });
 });
 
 it("keeps the follow off when a part above comes while the author is a little above the end", async () => {
   const { give } = await showAnswer();
-  give({ run_preview: { answer_text: `${LINKS}雨` } });
-  await expect.poll(() => live() === null && lag() < 1).toBe(true);
   await moveTo(view().scrollTop - 12);
   const before = { top: Math.round(box(answer()).bottom), lag: Math.round(lag()), height: view().scrollHeight };
-  give({});
-  await expect.poll(live).not.toBeNull();
+  give({ timeline: [search(1)], run_preview: { answer_text: LINKS } });
+  await expect.poll(group).not.toBeNull();
   await frames(20);
 
   expect({ top: Math.round(box(answer()).bottom), lag: Math.round(lag()), button: button() !== null,
@@ -247,14 +242,17 @@ it("keeps a steering input at its place when a part of the work comes above it",
   await send("再短一点。");
   const bubble = () => document.querySelector<HTMLElement>("[data-steering-input]")!;
   const place = () => Math.round(box(bubble()).top - box(view()).top);
-  await expect.poll(() => bubble() !== null && place() === 10).toBe(true);
+  // The text that the Run writes stays above the input, so the input is the last part.
+  await expect.poll(() => bubble() !== null && lag() < 1).toBe(true);
+  await frames(4);
+  const before = place();
   const input = { kind: "steering_input", steering_input: { steering_input_id: bubble().dataset.steeringInput,
     input_position: "1", author_message: "再短一点。" } };
-  give({ timeline: [search(1), note(1), search(2), input] });
+  give({ timeline: [search(1), note(1), search(2), input], run_preview: { answer_text: LINKS } });
   await expect.poll(() => view().textContent!.includes("我再找一处。")).toBe(true);
   await frames(4);
 
-  expect(place()).toBe(10);
+  expect(place()).toBe(before);
 });
 
 // The cover of the plan (assistant.css) ends where the view ends, behind the composer.
