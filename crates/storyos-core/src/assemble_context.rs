@@ -197,6 +197,9 @@ pub struct OperationRequirementRecord {
     pub memory_revision: Option<u64>,
     /// The addresses of the Chapters that the Run read and whose text changed after it (ADR 0173).
     pub changed_chapters: Vec<i64>,
+    /// The manuscript text that a Run of the author can use. Each RunStep resolves it again. A record
+    /// from before it, a background Run, and a Run whose Chapter left the manuscript have none.
+    pub writing_scope: Option<super::WritingScope>,
     pub instruction: InstructionBindingInput,
     pub destination_identity: String,
     pub item_token_limit: u64,
@@ -361,6 +364,7 @@ pub fn assemble_current_passage_context(
             skill_catalog: None,
             memory_revision: None,
             changed_chapters: Vec::new(),
+            writing_scope: None,
             instruction: input.instruction.clone(),
             destination_identity: input.destination_identity.clone(),
             item_token_limit: CONTEXT_ITEM_TOKEN_LIMIT,

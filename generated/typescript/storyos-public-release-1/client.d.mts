@@ -409,6 +409,8 @@ export type AuthorMessage = { text: string, };
 
 export type AssistanceWorkingTarget = { "kind": "current_chapter", chapter_id: string, } | { "kind": "passage_collection", source_chapter_id: string, targets: Array<PassageTarget>, } | { "kind": "selection_references", source_chapter_id: string, references: Array<SelectionReference>, };
 
+export type InsertionPoint = { base_authoritative_revision_id: string, coordinate_profile: SelectionCoordinateProfile, point: SelectionPoint, };
+
 export type PassageTarget = { chapter_id: string, base_authoritative_revision_id: string, manuscript_block_ids: Array<string>, };
 
 export type SelectionReference = { "kind": "chapter_text", chapter_id: string, base_authoritative_revision_id: string, coordinate_profile: SelectionCoordinateProfile, start: SelectionPoint, end: SelectionPoint, } | { "kind": "proposal_candidate_text", chapter_id: string, proposal_id: string, operation_id: string, revision_id: string, coordinate_profile: SelectionCoordinateProfile, start_offset: number, end_offset: number, };
@@ -425,7 +427,7 @@ export type AssistanceCause = { "kind": "author_request" };
 
 export type SkillPackageReference = { name: string, package_digest: string, };
 
-export type CreateAgentRunInput = { conversation: ConversationSelection, author_message?: AuthorMessage, working_target?: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateAgentRunInput = { conversation: ConversationSelection, author_message?: AuthorMessage, working_target?: AssistanceWorkingTarget, insertion_point?: InsertionPoint, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateAgentRunRequest = { command_schema: string, create_agent_run_input: CreateAgentRunInput, };
 

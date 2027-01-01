@@ -72,6 +72,22 @@ _Avoid_: Working Target Context, whole Project, editor tab, inferred story scope
 One exact text range that the author adds to one assistant message. It is a range of Chapter text bound to its base Revision, or a range of a pending Proposal candidate bound to its Proposal Revision. The references of a message are its Working Target, together with the Current Chapter. A reference has no mode: the author instruction tells if the model changes the text or only uses it. A reference is context: it grants no authority, and it does not choose or limit the Blocks that the model can change ([ADR 0117](../adr/0117-let-propose-edit-change-each-block-of-each-chapter-that-the-run-got.md)).
 _Avoid_: Caret target, focused candidate, attachment, quote mode
 
+**Insertion Point**:
+The place in the manuscript where the text of a request of the author goes: the caret that an act of the author gave, in one Revision of the Current Chapter, or the end of that Chapter when there is no such caret. Each RunStep resolves the point of its Run again, so the point moves with the edits of the author. A Steering Input does not change it. It selects no edit target ([ADR 0178](../adr/0178-limit-each-request-to-the-text-before-the-caret-of-the-author.md)).
+_Avoid_: Caret target, cursor, Working Target, tool address
+
+**Permitted Prefix**:
+The manuscript text before an Insertion Point in manuscript order: each earlier Chapter, and the text of the Chapter of the point up to the point, also in the middle of a sentence. The address of a Chapter in a Tool call tells nothing about this order.
+_Avoid_: Earlier Chapters by number, previous context
+
+**Writing Scope**:
+The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary: only the Permitted Prefix, also for a question. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference comes in addition, and the text around it does not.
+_Avoid_: Working Target, search filter, Instruction about spoilers
+
+**Whole-Book Review**:
+Work on the whole manuscript that the words of the author start. It has its own context and its own Writing Scope, and it does not change the Writing Scope of the next request.
+_Avoid_: Review mode, page control, wider draft
+
 **Operation Input Snapshot**:
 The immutable, Project Scope-bound Operational Record capturing the exact inputs and source versions from which one operation begins. For a RunStep, its Step Snapshot fulfills this boundary; a Service, Job, embedding, telemetry, or other non-Run operation records an equivalent typed snapshot without inventing an AgentRun or Step Snapshot. Later input changes create a new Snapshot and never mutate one already used by Context Assembly.
 _Avoid_: Live buffer, process memory, Step Snapshot for every operation, mutable request object

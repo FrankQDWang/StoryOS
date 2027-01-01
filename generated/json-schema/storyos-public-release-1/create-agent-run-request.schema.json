@@ -208,6 +208,9 @@
           "format": "uuid",
           "type": "string"
         },
+        "insertion_point": {
+          "$ref": "#/$defs/InsertionPoint"
+        },
         "instruction": {
           "$ref": "#/$defs/InstructionBinding"
         },
@@ -238,6 +241,28 @@
         "client_contract_revision",
         "security_policy_revision",
         "correlation_id"
+      ],
+      "type": "object"
+    },
+    "InsertionPoint": {
+      "additionalProperties": false,
+      "description": "The caret of the editor that an act of the author gave, in a Revision of the Current Chapter.",
+      "properties": {
+        "base_authoritative_revision_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "coordinate_profile": {
+          "$ref": "#/$defs/SelectionCoordinateProfile"
+        },
+        "point": {
+          "$ref": "#/$defs/SelectionPoint"
+        }
+      },
+      "required": [
+        "base_authoritative_revision_id",
+        "coordinate_profile",
+        "point"
       ],
       "type": "object"
     },

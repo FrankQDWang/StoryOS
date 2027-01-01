@@ -58,6 +58,7 @@ pub(crate) fn run_input(chapter_id: String) -> CreateAgentRunInput {
         chapter_id,
         passage_targets: None,
         selection_references: None,
+        insertion_point: None,
         run_id: Uuid::now_v7().to_string(),
         conversation_id: Uuid::now_v7().to_string(),
         project_agent_id: Uuid::now_v7().to_string(),

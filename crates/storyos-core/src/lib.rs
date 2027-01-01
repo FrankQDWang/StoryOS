@@ -939,6 +939,11 @@ pub use selection_reference::{
     select_chapter_text, selection_references_unavailable,
 };
 
+mod writing_scope;
+pub use writing_scope::{
+    ChapterPrefix, InsertionPlace, InsertionPoint, WritingScope, permitted_text,
+};
+
 mod assemble_candidate_context;
 pub use assemble_candidate_context::ProposalCandidateTarget;
 mod used_memory;

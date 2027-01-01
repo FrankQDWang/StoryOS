@@ -26,6 +26,10 @@ const server = serverForFile({ STORYOS_SKILLS_DIR: FIXTURES });
 const version = (conversationId: string, runId: string): Partial<Input> =>
   ({ conversation: { kind: "version", conversation_id: conversationId, run_id: runId } });
 
+const insertionPoint = (revisionId: string, blockId: string, offset: number): NonNullable<Input["insertion_point"]> =>
+  ({ base_authoritative_revision_id: revisionId, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
+    point: { manuscript_block_id: blockId, offset } });
+
 /** Inserts `text` at `offset` of the first paragraph and gives the new revision of the Chapter. */
 async function edit(story: TestStory, session: Awaited<ReturnType<TestStory["openEditorSession"]>>,
   expected: string, offset: number, text: string, sequence: number) {
@@ -65,6 +69,8 @@ test("each other combination of the selection kind and the message fields gets t
     // The kind `new` has no other field.
     ...[{ after_run_id: id("e2") }, { conversation_id: id("e1") }].map((extra) =>
       ({ ...message(story, "Help."), conversation: { kind: "new" as const, ...extra } })),
+    // The Insertion Point is a part of a message, and not of a version.
+    { ...version(id("e1"), id("e2")), insertion_point: insertionPoint(id("e3"), id("e4"), 0) },
   ];
 
   const answers = [];
@@ -84,7 +90,13 @@ test("重新生成 admits a version with the message, the Working Target, and th
     start: { manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, offset: 0 },
     end: { manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, offset: 4 } };
   const text = "What does this line need?";
-  const turn = await run(story, { conversation: { kind: "new" }, author_message: { text },
+  const blockId = reference.start.manuscript_block_id;
+  // The Chapter of a request does not have the Block or the Revision of another Chapter, or a place after the end of the Block.
+  const pointRefusals = [];
+  for (const point of [insertionPoint(first, id("e4"), 0), insertionPoint(id("e3"), blockId, 0), insertionPoint(first, blockId, 11)]) {
+    pointRefusals.push(await refusal(story, { ...message(story, text), insertion_point: point }));
+  }
+  const turn = await run(story, { conversation: { kind: "new" }, author_message: { text }, insertion_point: insertionPoint(first, blockId, 4),
     working_target: { kind: "selection_references", source_chapter_id: chapterId, references: [reference] },
     skill_selections: [DIALOGUE] }, false);
   const steered = await story.send("steerAgentRun", { request: {
@@ -108,6 +120,10 @@ test("重新生成 admits a version with the message, the Working Target, and th
     return [steeringInputs(inspected).length, (inspected.context.selection_references ?? []).map((item) => item.availability.kind),
       inspected.context.selected.filter((item) => item.source_class === "skill_instruction").map((item) => item.source_version)];
   };
+  const scopes = JSON.parse(await queryPostgres(`
+    SELECT jsonb_agg(payload #> '{operation_requirement,writing_scope}' ORDER BY run_id)::text
+      FROM storyos.operation_requirements WHERE project_id = '${story.projectId}' AND requirement_role = 'primary'
+       AND decision_position = 0;`)) as unknown;
   const reads = await Promise.all([turn.runId, second.runId, third.runId, fourth.runId].map(read));
   // After a change of the paragraph, the Host refuses each Run with the reference before a model request.
   // So a version is refused before the admission, and a message keeps the answer of the Host.
@@ -116,7 +132,7 @@ test("重新生成 admits a version with the message, the Working Target, and th
   const beforeChanged = await runCount();
   const changed = await refusal(story, version(turn.conversationId, fourth.runId));
   const afterChanged = await runCount();
-  const message = await run(story, { conversation: { kind: "new" }, author_message: { text },
+  const sentAgain = await run(story, { conversation: { kind: "new" }, author_message: { text },
     working_target: { kind: "selection_references", source_chapter_id: chapterId, references: [reference] },
     skill_selections: [DIALOGUE] });
   const runs = [turn.runId, second.runId, third.runId, fourth.runId];
@@ -134,6 +150,10 @@ test("重新生成 admits a version with the message, the Working Target, and th
       JOIN storyos.author_command_admissions AS admission USING (owner_user_id, project_id, author_command_admission_id)
      WHERE event.payload ->> 'run_id' = '${second.runId}';`)) as unknown;
 
+  assert.deepEqual(pointRefusals, ["422 invalid_chapter_join", "422 invalid_chapter_join", "422 invalid_chapter_join"]);
+  // Each version has the point of the first one.
+  assert.deepEqual(scopes, Array.from({ length: 4 }, () => ({ kind: "permitted_prefix", insertion_point: { chapter_id: chapterId,
+    base_authoritative_revision_id: first, place: { kind: "caret", point: { manuscript_block_id: blockId, offset: 4 } } } })));
   assert.deepEqual(stored, [[text, null, null], ...runs.slice(1).map(() => [text, null, turn.runId])]);
   assert.deepEqual([third.status, fourth.status], ["completed", "completed"]);
   assert.deepEqual(retried.response, second.response);
@@ -141,7 +161,7 @@ test("重新生成 admits a version with the message, the Working Target, and th
   assert.deepEqual(reads, [[1, ["current"], [DIALOGUE.package_digest]],
     ...runs.slice(1).map(() => [0, ["current"], [DIALOGUE.package_digest]])]);
   assert.deepEqual([changed, afterChanged], ["422 working_target_unavailable", beforeChanged]);
-  assert.deepEqual([message.status, ...await read(message.runId)],
+  assert.deepEqual([sentAgain.status, ...await read(sentAgain.runId)],
     ["refused", 0, ["unavailable"], [DIALOGUE.package_digest]]);
   assert.deepEqual(conversation.runs.map((row) => [row.run_id, row.versions]), [[fourth.runId, runs]]);
   assert.deepEqual(activity, ["agent_run_created", second.response.correlation_id, second.runId, 0]);

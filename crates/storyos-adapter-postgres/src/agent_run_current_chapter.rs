@@ -77,39 +77,29 @@ async fn place(
     if head_revision_id == *base_authoritative_revision_id {
         return Ok(None);
     }
-    // A Revision does not change after it is written, so its base text is still readable.
-    let Some(base_body) = client
-        .query_opt(
-            "SELECT convert_from(payload.canonical_bytes, 'UTF8')
-               FROM storyos.authoritative_revisions AS revision
-               JOIN storyos.authoritative_payloads AS payload
-                 ON (payload.owner_user_id, payload.project_id, payload.payload_id) =
-                    (revision.owner_user_id, revision.project_id, revision.payload_id)
-              WHERE revision.owner_user_id = $1::text::uuid AND revision.project_id = $2::text::uuid
-                AND revision.manuscript_object_id = $3::text::uuid
-                AND revision.revision_id = $4::text::uuid",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &chapter_id,
-                &base_authoritative_revision_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?
-        .map(|row| row.get::<_, String>(/*idx*/ 0))
+    let Some(base) = crate::manuscript_block::stored_revision_blocks(
+        client,
+        scope,
+        chapter_id,
+        base_authoritative_revision_id,
+    )
+    .await
+    .map_err(complete_unavailable)?
     else {
         return Ok(None);
     };
-    let base = revision_blocks(
+    let base = text_pairs(base);
+    let head = crate::manuscript_block::load_revision_blocks(
         client,
-        claim,
+        scope.owner_user_id.as_ref(),
+        scope.project_id.as_ref(),
         chapter_id,
-        base_authoritative_revision_id,
-        &base_body,
+        &head_revision_id,
+        &head_body,
     )
-    .await?;
-    let head = revision_blocks(client, claim, chapter_id, &head_revision_id, &head_body).await?;
+    .await
+    .map(text_pairs)
+    .map_err(complete_unavailable)?;
     if base.is_empty() || head.is_empty() {
         return Ok(None);
     }
@@ -121,30 +111,11 @@ async fn place(
     ))
 }
 
-/// The `(block id, text)` pairs of the Revision `revision_id` with the stored `body`, in order.
-async fn revision_blocks(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-    chapter_id: &str,
-    revision_id: &str,
-    body: &str,
-) -> Result<Vec<(String, String)>, CompleteAgentRunError> {
-    crate::manuscript_block::load_revision_blocks(
-        client,
-        claim.project_scope.owner_user_id.as_ref(),
-        claim.project_scope.project_id.as_ref(),
-        chapter_id,
-        revision_id,
-        body,
-    )
-    .await
-    .map(|blocks| {
-        blocks
-            .into_iter()
-            .map(|block| (block.manuscript_block_id, block.text))
-            .collect()
-    })
-    .map_err(complete_unavailable)
+/// The `(block id, text)` pairs of `blocks`.
+fn text_pairs(blocks: Vec<storyos_core::ManuscriptBlock>) -> Vec<(String, String)> {
+    (blocks.into_iter())
+        .map(|block| (block.manuscript_block_id, block.text))
+        .collect()
 }
 
 #[cfg(test)]
