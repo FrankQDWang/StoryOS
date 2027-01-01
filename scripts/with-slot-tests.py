@@ -67,8 +67,13 @@ class SlotTests(unittest.TestCase):
         self.slot.mkdir(parents=True)
         (self.slot / "owner").write_text(f"{text}\n")
 
-    def wait_in_queue(self, count):
-        until(lambda: len(list(self.queue.iterdir())) == count, f"{count} callers do not wait")
+    def wait_in_queue(self, name):
+        """Wait until the caller with this name has its place."""
+        def names():
+            # A caller can remove a place between the list and the read.
+            return [subprocess.run(["cat", place], capture_output=True, text=True).stdout.strip()
+                    for place in self.queue.iterdir()]
+        until(lambda: name in names(), f"{name} does not wait")
 
     def assert_free(self):
         self.assertEqual((self.slot.exists(), list(self.queue.iterdir())), (False, []))
@@ -93,7 +98,7 @@ class SlotTests(unittest.TestCase):
         (self.queue / f"1-{ended_process()}").write_text("ended\n")
         for index, environment in enumerate(({}, {}, {"FIRST_IN_LINE": "1"}), 1):
             callers.append(self.start(WITH_SLOT, index, "sh", "-c", f"echo {index} >> {self.directory}/order", **environment))
-            self.wait_in_queue(index)
+            self.wait_in_queue(str(index))
         (self.directory / "release").touch()
         for process in (holder, *callers):
             self.output(process)
@@ -129,11 +134,12 @@ class SlotTests(unittest.TestCase):
     def test_a_signal_during_the_wait_releases_the_place_and_not_the_slot_of_the_owner(self):
         self.repository()
         self.hold()
-        for command in ([WITH_SLOT, "x", "echo", "ran"], ["make", "check"]):
+        for command, name in (([WITH_SLOT, "x", "echo", "ran"], "x"),
+                              (["make", "check"], f"make check in {self.directory.name}")):
             for number in (signal.SIGINT, signal.SIGTERM):
                 with self.subTest(command=command[0], signal=number.name):
                     process = self.start(*command)
-                    self.wait_in_queue(1)
+                    self.wait_in_queue(name)
                     os.killpg(process.pid, number)
                     self.assertNotIn("ran\n", self.output(process))
                     self.assertNotEqual(process.returncode, 0)
