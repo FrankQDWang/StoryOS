@@ -116,10 +116,10 @@ it("leaves at Esc only when nothing else uses the key", async () => {
   expect(state()).toEqual(USUAL);
 });
 
-it("closes the row of the looks at Esc with the caret in the text, and then leaves", async () => {
+it("closes the card of the ink drop at Esc with the caret in the text, and then leaves", async () => {
   await start();
   await enter();
-  const row = () => element(".look-switch [role=group]");
+  const row = () => element(".look-switch > [role=group]");
   await click("[data-look-switch]");
   expect(row()).not.toBeNull();
   manuscript().focus();

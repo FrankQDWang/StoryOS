@@ -205,7 +205,7 @@ await_server() {
     sleep 1
   done
 }
-# The first script of the page is the small file of the colours. This is the main one.
+# The first script of the page is the small file of the appearance. This is the main one.
 script=$(grep -o '/assets/index-[^"]*\.js' /opt/storyos/current/web/index.html | head -n 1)
 [ -n "$script" ] || fail "index.html names no Web script"
 

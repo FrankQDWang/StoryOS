@@ -16,14 +16,10 @@
   --text-14: 14px;
   --text-17: 17px;
   --text-20: 20px;
-  --text-manuscript: 16.5px;
-  --text-manuscript-heading: 18px;
   --text-chapter-title: clamp(27px, 2.1vw, 32px);
 
   /* The system font gives the Latin letters and the digits of the interface. */
   --font-ui: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-serif: "Noto Serif SC", "Songti SC", serif;
-  --font-count: var(--font-ui);
 
   --scrim: light-dark(rgba(35, 34, 30, .2), rgba(0, 0, 0, .45));
 
@@ -32,8 +28,8 @@
   --shadow-card: 0 0 0 1px light-dark(rgba(54, 51, 46, .07), rgba(255, 255, 255, .07)), 0 4px 12px light-dark(rgba(54, 51, 46, .06), rgba(0, 0, 0, .25)), 0 24px 64px light-dark(rgba(54, 51, 46, .18), rgba(0, 0, 0, .5));
 }
 
-/* The looks. The attribute of the root names the one that shows (colours.ts), and no other file reads it. A dot has the
-   attribute of its look (look-dots.tsx). */
+/* The looks. The attribute of the root names the one that shows (appearance.ts), and no other file reads it. A dot has
+   the attribute of its look (appearance-rows.tsx). */
 :root,
 [data-look="paper"] {
   color-scheme: light;
@@ -129,8 +125,6 @@
   --accent-pale: #a6b1b9;
   --on-accent: #ffffff;
   --caret: #18181b;
-  --font-serif: var(--font-ui);
-  --font-count: ui-monospace, Menlo, "PingFang SC", monospace;
 }
 
 [data-look="ink"] {
@@ -181,6 +175,24 @@
   --caret: #d4a373;
 }
 
+/* The fonts of the titles and the manuscript, by the attribute of the root. A sample has the attribute of its font. A
+   `storyos-` font is a font of the Server, and src/fonts/ has its style sheet. */
+:root, [data-font="song"] { --font-serif: "Songti SC", SimSun, serif; }
+[data-font="noto"] { --font-serif: "storyos-noto", "Songti SC", SimSun, serif; }
+[data-font="fangsong"] { --font-serif: STFangsong, FangSong, serif; }
+[data-font="kai"] { --font-serif: "Kaiti SC", STKaiti, KaiTi, serif; }
+[data-font="wenkai"] { --font-serif: "storyos-wenkai", "Kaiti SC", STKaiti, KaiTi, serif; }
+[data-font="yozai"] { --font-serif: "storyos-yozai", "Kaiti SC", STKaiti, KaiTi, serif; }
+[data-font="hei"] { --font-serif: "PingFang SC", "Microsoft YaHei", sans-serif; }
+[data-font="round"] { --font-serif: "storyos-round", "PingFang SC", "Microsoft YaHei", sans-serif; }
+
+/* The text sizes of the manuscript, by the attribute of the root. */
+:root, [data-text-size="standard"] { --text-manuscript: 16.5px; --text-manuscript-heading: 18px; }
+[data-text-size="smallest"] { --text-manuscript: 14.5px; --text-manuscript-heading: 16px; }
+[data-text-size="smaller"] { --text-manuscript: 15.5px; --text-manuscript-heading: 17px; }
+[data-text-size="larger"] { --text-manuscript: 18.5px; --text-manuscript-heading: 20px; }
+[data-text-size="largest"] { --text-manuscript: 20.5px; --text-manuscript-heading: 22px; }
+
 /* A colour with a type can change in steps, so the root alone makes the change of a look, and no part has a transition. */
 @property --ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --ink-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
@@ -229,9 +241,6 @@ body {
   caret-color: var(--caret);
   font-family: var(--font-ui);
 }
-
-/* Each count takes this font in its own rule. */
-time { font-family: var(--font-count); }
 
 button,
 textarea,
