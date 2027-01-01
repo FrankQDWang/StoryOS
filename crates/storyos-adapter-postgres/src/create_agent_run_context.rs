@@ -235,22 +235,36 @@ pub(crate) async fn assemble(
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
+    // A boxed read keeps the future of the assembly small on the stack.
+    Box::pin(name_changed_chapters(client, command, working, &mut record)).await?;
+    Ok(record)
+}
+
+/// Records the Chapters whose text changed after the model read it: in the Run, and also in the earlier
+/// Runs whose responses the request can continue (ADR 0173).
+async fn name_changed_chapters(
+    client: &crate::statement_cache::Client,
+    command: &PassageContextInput<'_>,
+    working: &WorkingChapters,
+    record: &mut storyos_core::CurrentPassageAssemblyRecord,
+) -> Result<(), CreateAgentRunError> {
+    let (scope, own_reads) = (command.project_scope, command.shown_chapters);
     let mut reads = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_reads.clone(),
         RunFacts::Stored => {
             continued_reads(client, scope, TurnsBefore::Run(command.run_id)).await?
         }
     };
-    let own = changed_chapters(client, scope, working, &record, command.shown_chapters).await?;
+    let own = changed_chapters(client, scope, working, record, own_reads).await?;
     let continued = if reads.is_empty() {
         own.clone()
     } else {
-        reads.extend_from_slice(command.shown_chapters);
-        changed_chapters(client, scope, working, &record, &reads).await?
+        reads.extend_from_slice(own_reads);
+        changed_chapters(client, scope, working, record, &reads).await?
     };
     record.operation_requirement.changed_chapters = own;
     record.operation_requirement.continued_changed_chapters = continued;
-    Ok(record)
+    Ok(())
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact
