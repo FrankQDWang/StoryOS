@@ -1,8 +1,8 @@
 //! The requests of a Run at a Writing Boundary, in the body that the real route builds. Test prefix leads
-//! `600`, `605`, `606`, `607`, `61d`, `61e`, `61f`, `644`, `645`, `646`, `647`, `657`, `666`,
+//! `600`, `605`, `606`, `607`, `61d`, `61e`, `61f`, `ccc`, `ccd`, `cce`, `ccf`, `657`, `666`,
 //! `667`, `67a`, `67b`, `67c`, `67d`, `690`, `694`, `695`, `696`, `697`, `6a7`, `6aa`, `6ad`,
-//! `6b0`, `6b1`, `6cb`, `6cc`, `6cd`, `6ce`, `6cf`, `6df`, `6e0`, `701`, `702`, `703`, `704`, `713`, `714`,
-//! `715`, `716`, `717`, `726`, `727`, `737`, `738`, `739`, `773`, `ffb`, `ffa`, `ff7`, `ff6`, `fd0`, `740`,
+//! `6b0`, `6b1`, `cf4`, `cf5`, `cf6`, `d55`, `d56`, `6df`, `6e0`, `701`, `702`, `703`, `704`, `713`, `714`,
+//! `715`, `716`, `717`, `726`, `727`, `737`, `738`, `739`, `773`, `ffb`, `ffa`, `ff7`, `ff6`, `cbb`, `740`,
 //! `741`, `742`, `743`, `746`, `74e`, `74f`, `755`, `75e`, `76e`, `772`.
 
 use std::sync::Mutex;
@@ -398,17 +398,17 @@ async fn a_paragraph_that_the_message_names_goes_out_with_no_text_around_it() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let texts = ["KEEP-BEFORE", "HIDE-MIDDLE", "KEEP-NAMED", "HIDE-LAST"].map(str::to_owned);
-    let chapter = chapter(&store, &admin, ["644", "645"], "646", &texts).await;
-    let next = later_chapter(&store, &chapter.scope, "6465", "HIDE-TITLE").await;
+    let chapter = chapter(&store, &admin, ["ccc", "ccd"], "cce", &texts).await;
+    let next = later_chapter(&store, &chapter.scope, "cce5", "HIDE-TITLE").await;
     let session = EditorSessionId::new(chapter.editor_session_id.clone());
     for (suffix, to, from) in [
-        (0x6466, next.as_str(), chapter.chapter_id.as_str()),
-        (0x6468, chapter.chapter_id.as_str(), next.as_str()),
+        (0xcce6, next.as_str(), chapter.chapter_id.as_str()),
+        (0xcce8, chapter.chapter_id.as_str(), next.as_str()),
     ] {
         let call = select(&store, &admin, &chapter.scope, (&session, suffix), to, from).await;
         (store.set_current_chapter(&call.envelope, &call.input).await).unwrap();
         if to == next {
-            let named = (session.as_ref(), 2, "6467");
+            let named = (session.as_ref(), 2, "cce7");
             let text = (0, "KEEP-LATER");
             let edit = replace_text(&store, &admin, &chapter.scope, named, &next, text).await;
             store.apply_author_edit(&edit).await.unwrap();
@@ -424,7 +424,7 @@ async fn a_paragraph_that_the_message_names_goes_out_with_no_text_around_it() {
     let message =
         format!("Revise paragraph 3 of this chapter and paragraph 1 of chapter 2\n{TWO_STEPS}");
     let halfway = caret(&chapter, 0, "KEEP-BEFORE");
-    let (sent, _) = run(both, &chapter, "647", &message, halfway, None).await;
+    let (sent, _) = run(both, &chapter, "ccf", &message, halfway, None).await;
 
     for hidden in ["HIDE-MIDDLE", "HIDE-LAST", "HIDE-TITLE", "HIDE-MEMORY"] {
         assert!(!sent.have(hidden), "{hidden}");
@@ -505,7 +505,7 @@ async fn the_host_puts_the_hidden_text_back_around_a_candidate() {
         assert_eq!(found, json!([[row.3], []]), "{}", row.0);
     }
     let hidden = ("a Block that the request does not show", 1, None, "");
-    let found = propose_new(both, ["6b1", "6cb", "6cc", "6cd"], "", hidden).await;
+    let found = propose_new(both, ["6b1", "cf4", "cf5", "cf6"], "", hidden).await;
     assert_eq!(found, json!([[], ["unread_block"]]));
 }
 
@@ -520,7 +520,7 @@ async fn a_candidate_after_a_read_of_the_chapter_is_still_for_the_part() {
         ["715", "716", "717", "726"],
         ["727", "737", "738", "739"],
         ["773", "ffb", "ffa", "ff7"],
-        ["ff6", "fd0", "740", "741"],
+        ["ff6", "cbb", "740", "741"],
     ];
     for (row, leads) in PART_ROWS.into_iter().zip(leads) {
         let script = "SCRIPT:read_chapter 1\n";
@@ -623,7 +623,7 @@ async fn the_next_request_does_not_get_text_that_the_author_adds_around_the_rang
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let texts = ["KEEP-BEFORE", "KEEP-PICK，HIDE-RIGHT"].map(str::to_owned);
-    let chapter = chapter(&store, &admin, ["6ce", "6cf"], "6df", &texts).await;
+    let chapter = chapter(&store, &admin, ["d55", "d56"], "6df", &texts).await;
     let picked = selection(&chapter, (1, ""), (1, "KEEP-PICK"));
     let run_id = Admission {
         message: TWO_STEPS,
