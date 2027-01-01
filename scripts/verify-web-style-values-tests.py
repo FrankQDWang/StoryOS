@@ -186,8 +186,8 @@ class WayAroundTests(unittest.TestCase):
                           "ui-base.css:3: `--glow` is in no table of docs/design/ui-standards.md and is no layout size"])
 
     def test_a_variable_of_ui_base_css_that_is_in_no_table_of_the_standard_fails(self):
-        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of the look `ink`"),
-                                 ('[data-look="sepia"] {', 4, "the rule of the look `sepia`")):
+        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of `ink`"),
+                                 ('[data-look="sepia"] {', 4, "the rule of `sepia`")):
             with self.subTest(rule=rule):
                 base = BASE.replace(rule, f"{rule} --glow: #ff00aa;") if rule in BASE else f"{BASE}{rule} --glow: #ff00aa; }}"
                 self.assertEqual(guard.check_base(base, STANDARD), [
@@ -195,8 +195,8 @@ class WayAroundTests(unittest.TestCase):
                     '"Base values": add it there, or remove it here'])
 
     def test_a_value_of_ui_base_css_that_differs_from_the_standard_fails(self):
-        for value, row, line, name, rule in (("#23221e", 5, 2, "--ink", "the rule of the look `paper`"),
-                                             ("#e4e1da", 5, 3, "--ink", "the rule of the look `ink`"),
+        for value, row, line, name, rule in (("#23221e", 5, 2, "--ink", "the rule of `paper`"),
+                                             ("#e4e1da", 5, 3, "--ink", "the rule of `ink`"),
                                              ("4px", 9, 1, "--radius-4", "the :root rule")):
             with self.subTest(value=value):
                 wrong = "#000" if value.startswith("#") else "5px"
@@ -207,16 +207,30 @@ class WayAroundTests(unittest.TestCase):
     def test_a_look_that_is_not_complete_fails(self):
         self.assertEqual(guard.check_base(BASE, STANDARD), [])
         self.assertEqual(guard.check_base(BASE.replace(" --ink: #e4e1da;", ""), STANDARD), [
-            "docs/design/ui-standards.md:5: --ink is not in the rule of the look `ink` of apps/web/src/ui-base.css: add "
+            "docs/design/ui-standards.md:5: --ink is not in the rule of `ink` of apps/web/src/ui-base.css: add "
             "it there, or remove the value"])
         self.assertEqual(guard.check_base(BASE.replace(" color-scheme: dark;", ""), STANDARD), [
-            "apps/web/src/ui-base.css: the rule of the look `ink` has no `color-scheme`. Add `light` for a day look, or "
+            "apps/web/src/ui-base.css: the rule of `ink` has no `color-scheme`. Add `light` for a day look, or "
             "`dark` for a night look."])
         only = "| Group | Variable | 纸 `paper` | Use |\n| --- | --- | --- | --- |\n| Text | `--caret` | `#fff` | Caret |\n"
         self.assertEqual(guard.check_base(BASE.replace("--ink: #23221e;", "--ink: #23221e; --caret: #fff;"),
                                           STANDARD.replace("## Common", f"{only}\n## Common")), [
-            "docs/design/ui-standards.md: --caret has no value for the look `ink`. Add it to the table and to "
+            "docs/design/ui-standards.md: --caret has no value for `ink`. Add it to the table and to "
             "apps/web/src/ui-base.css."])
+
+    def test_a_font_has_the_value_of_its_column_and_needs_no_color_scheme(self):
+        fonts = "| Group | Variable | 宋 `song` | 黑 `hei` | Use |\n| --- | --- | --- | --- | --- |\n" \
+                "| Font | `--font-serif` | `serif` | `sans-serif` | Titles |\n"
+        base = f'{BASE}:root, [data-font="song"] {{ --font-serif: serif; }}\n[data-font="hei"] {{ --font-serif: sans-serif; }}\n'
+        standard = STANDARD.replace("## Common", f"{fonts}\n## Common")
+        self.assertEqual(guard.check_base(base, standard), [])
+        row = standard.split("\n").index("| Font | `--font-serif` | `serif` | `sans-serif` | Titles |") + 1
+        self.assertEqual(guard.check_base(base.replace(": sans-serif", ": serif"), standard), [
+            f"docs/design/ui-standards.md:{row}: --font-serif is `sans-serif`, but apps/web/src/ui-base.css:"
+            f"{base.count(chr(10))} has `serif` in the rule of `hei`: change the one that is wrong"])
+        self.assertEqual(guard.check_base(base.replace('data-font="hei"', 'data-look="hei"'), standard), [
+            f"apps/web/src/ui-base.css:{base.count(chr(10))}: `--font-serif` of the rule of `hei` has the wrong attribute. "
+            "Use `data-font`, the one of its table."])
 
     def test_a_look_can_change_a_value_of_the_root_rule(self):
         only = "| Group | Variable | 纸 `paper` | Use |\n| --- | --- | --- | --- |\n| Radius | `--radius-4` | `0` | Mark |\n"
@@ -261,12 +275,13 @@ class WayAroundTests(unittest.TestCase):
                            ("index.html", '<meta name="color-scheme" content="light dark">\n')):
             with self.subTest(text=text):
                 self.assertEqual(found({name: text}), [f"{name}:1: `color-scheme` is only for ui-base.css"])
-        self.assertEqual(found({"area.css": 'html[data-look="ink"] .row { margin: 0; }\n'}),
-                         ["area.css:1: `data-look` is only for ui-base.css"])
+        for name in ("data-look", "data-font", "data-text-size"):
+            self.assertEqual(found({"area.css": f'html[{name}="ink"] .row {{ margin: 0; }}\n'}),
+                             [f"area.css:1: `{name}` is only for ui-base.css"])
         self.assertEqual(css("color: light-dark(var(--ink), var(--muted))"),
                          [raw("color: light-dark(var(--ink), var(--muted))", "colour")])
         self.assertEqual(found({"ui-base.css": '[data-look="ink"] { color-scheme: dark; --ink: #fff; }\n',
-                                "colours.ts": 'matchMedia("(prefers-color-scheme: dark)");\n',
+                                "appearance.ts": 'matchMedia("(prefers-color-scheme: dark)");\n',
                                 "part.ts": "// The color-scheme of the page.\n"}), [])
 
     def test_the_groups_come_from_the_tables_of_the_standard(self):
@@ -379,7 +394,7 @@ class GeneralRuleTests(unittest.TestCase):
                              "-webkit-box-shadow: var(--shadow-low)"), [])
 
     def test_a_base_rule_has_only_the_variables_of_the_tables_each_one_time(self):
-        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of the look `ink`")):
+        for rule, line, name in ((":root {", 1, "the :root rule"), ('[data-look="ink"] {', 3, "the rule of `ink`")):
             with self.subTest(rule=rule):
                 variable = "--radius-4: 4px" if line == 1 else "--ink: #e4e1da"
                 failures = guard.check_base(BASE.replace(rule, f"{rule} {variable}; filter: grayscale(1);"), STANDARD)

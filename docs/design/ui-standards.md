@@ -18,7 +18,7 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette of a look has 14 colours (text, line, surface, mark, and accent). The seven others are states of them: `--fill-strong`, `--pressed`, `--selection`, `--accent-hover`, `--on-accent`, `--caret`, and `--scrim`.
 
-The page has six looks. The first four are day looks, and the last two are night looks. The attribute `data-look` of the root names the look that shows, and `ui-base.css` has one complete set of colours for each. No other style sheet reads the attribute, so a surface with the correct variables is correct in each look. What depends only on day and night, as a shadow, has two values in one `light-dark()`, and the `color-scheme` of the look tells which one shows. A seventh look needs a decision of the author.
+The page has six looks. The first four are day looks, and the last two are night looks. The attribute `data-look` of the root names the look that shows, and `ui-base.css` has one complete set of colours for each. No other style sheet reads the attribute, so a surface with the correct variables is correct in each look. What depends only on day and night, as a shadow, has two values in one `light-dark()`, and the `color-scheme` of the look tells which one shows. The font and the text size have the attributes `data-font` and `data-text-size` by the same rule. A seventh look, a ninth font, or a sixth size needs a decision of the author.
 
 | Group | Variable | 宣纸白 `paper` | 旧书页 `folio` | 雾苔 `moss` | 瑞士刊物 `swiss` | 松烟夜 `ink` | 月夜 `moon` | Use |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -43,14 +43,20 @@ The page has six looks. The first four are day looks, and the last two are night
 | | `--on-accent` | `#ffffff` | `#faf7f0` | `#fafbf9` | `#ffffff` | `#151412` | `#10141a` | Text and symbols on `--accent` |
 | Caret | `--caret` | `#3e5c76` | `#a84632` | `#4b6b5b` | `#18181b` | `#c59b6d` | `#d4a373` | The caret of the manuscript and of each text field |
 
-瑞士刊物 also changes two fonts:
+The titles and the manuscript have one of eight fonts ("The fonts and the text size"):
 
-| Group | Variable | 瑞士刊物 `swiss` | Use |
-| --- | --- | --- | --- |
-| Font | `--font-serif` | `var(--font-ui)` | Titles and the manuscript have the font of the interface |
-| | `--font-count` | `ui-monospace, Menlo, "PingFang SC", monospace` | Counts and times have the monospace font of the system |
+| Group | Variable | 宋体 `song` | 思源宋体 `noto` | 仿宋 `fangsong` | 楷体 `kai` | 文楷 `wenkai` | 悠哉 `yozai` | 黑体 `hei` | 圆体 `round` | Use |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Font | `--font-serif` | `"Songti SC", SimSun, serif` | `"storyos-noto", "Songti SC", SimSun, serif` | `STFangsong, FangSong, serif` | `"Kaiti SC", STKaiti, KaiTi, serif` | `"storyos-wenkai", "Kaiti SC", STKaiti, KaiTi, serif` | `"storyos-yozai", "Kaiti SC", STKaiti, KaiTi, serif` | `"PingFang SC", "Microsoft YaHei", sans-serif` | `"storyos-round", "PingFang SC", "Microsoft YaHei", sans-serif` | Titles and the manuscript |
 
-These values are the same in each look:
+The manuscript has one of five text sizes:
+
+| Group | Variable | 最小 `smallest` | 小一号 `smaller` | 标准 `standard` | 大一号 `larger` | 最大 `largest` | Use |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Text size | `--text-manuscript` | `14.5px` | `15.5px` | `16.5px` | `18.5px` | `20.5px` | The manuscript, with its candidates |
+| | `--text-manuscript-heading` | `16px` | `17px` | `18px` | `20px` | `22px` | 小标题 of the manuscript |
+
+These values do not change with the look, the font, or the text size:
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -67,12 +73,8 @@ These values are the same in each look:
 | | `--text-14` | `14px` | Heading of a section |
 | | `--text-17` | `17px` | Title of a card, name of a character |
 | | `--text-20` | `20px` | Title of the home page |
-| | `--text-manuscript` | `16.5px` | The manuscript |
-| | `--text-manuscript-heading` | `18px` | 小标题 of the manuscript |
 | | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
-| Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
-| | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
-| | `--font-count` | `var(--font-ui)` | Counts and times |
+| Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface, with its counts and times: the system font for Latin letters and digits, then PingFang SC |
 | Scrim | `--scrim` | `light-dark(rgba(35, 34, 30, .2), rgba(0, 0, 0, .45))` | Behind a card or a drawer |
 | Shadow | `--shadow-low` | `0 1px 2px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 3px 10px light-dark(rgba(54, 51, 46, .05), rgba(0, 0, 0, .2))` | Composer, the box of the search, the pressed button of a choice |
 | | `--shadow-menu` | `0 0 0 1px light-dark(rgba(54, 51, 46, .09), rgba(255, 255, 255, .08)), 0 2px 5px light-dark(rgba(54, 51, 46, .04), rgba(0, 0, 0, .2)), 0 10px 28px light-dark(rgba(54, 51, 46, .11), rgba(0, 0, 0, .35))` | Menu and small card |
@@ -84,14 +86,33 @@ These values are the same in each look:
 
 ### The looks
 
-- A look changes the colours, and 瑞士刊物 also the two fonts. No look changes a text, the first line of a paragraph, or a part of the Project. So the choice works in a tab that does not edit.
+- A look changes only the colours, so the choice works in a tab that does not edit.
 - A symbol button with an ink drop stands at the top right of the manuscript, at the left of 专注模式, 4 px from it. Its name is 外观. Its line has the colour of each other symbol, and its ink has `--accent`.
-- A press on the drop brings out a row at its left, on the same line and 8 px from it: 32 px high, radius 16, `--surface`, and `--shadow-menu`. The row has one name, 12 px in `--ink`, and then seven dots of 18 px: 自动, a hairline, the four day looks, a hairline, and the two night looks. A dot has the paper of its look and, below the wave of the drop, its accent. The left half of 自动 is the last chosen day look, and the right half is the last chosen night look: 宣纸白 and 松烟夜 at first.
-- The name is the one of the dot under the pointer or with the keyboard focus, and else the one of the chosen dot. It has a fixed width, so the dots do not move. The chosen dot has a ring of `--ink`, and the dot under the pointer is a little larger.
-- A press on a look shows it at once, and the page stays with it. With 自动, the first choice, the page has the last day look or the last night look, as the system has light or dark colours, and it changes with the system at once. The row stays open at a press. A click outside the row, Esc, and a press on the drop close it, and after Esc the drop has the focus.
-- The colours change in 200 ms, and the row comes out in 160 ms. With reduced motion both take no time.
-- The choice is a value of the browser, as the column widths are. Each open tab shows it, and the first frame of a page load has it. When the browser refuses its storage or the kept value is damaged, the page has 自动, and a choice holds until the reload.
-- The settings have the same row, with no shadow ("Settings card").
+- A press on the drop brings out a card at its left, 8 px from it: radius 16, `--surface`, and `--shadow-menu`. The card has three rows of 32 px: 颜色, 字体, and 字号. The first row is on the line of the drop. Each row has one name, 12 px in `--ink`, and then its choices on 204 px.
+- The row 颜色 has seven dots of 18 px: 自动, a hairline, the four day looks, a hairline, and the two night looks. A dot has the paper of its look and, below the wave of the drop, its accent. The left half of 自动 is the last chosen day look, and the right half is the last chosen night look: 宣纸白 and 松烟夜 at first.
+- The name of a row is the one of the choice under the pointer or with the keyboard focus, and else the one of the chosen choice. It has a fixed width, so the choices do not move. The chosen dot or 永 has a ring of `--ink`, and the one under the pointer is a little larger.
+- A press on a look shows it at once, and the page stays with it. With 自动, the first choice, the page has the last day look or the last night look, as the system has light or dark colours, and it changes with the system at once. The card stays open at a choice. A click outside the card, Esc, and a press on the drop close it, and after Esc the drop has the focus.
+- The colours change in 200 ms, and the card comes out in 160 ms. With reduced motion both take no time.
+- Each of the three choices is a value of the browser, as the column widths are. Each open tab shows it, and the first frame of a page load has it. When the browser refuses its storage or a kept value is damaged, this choice has its default (自动, 宋体, 标准), and a choice holds until the reload.
+- The settings have the same three rows, with no shadow ("Settings card").
+
+### The fonts and the text size
+
+- The row 字体 has the character 永 eight times, 17 px, each in its font. 宋体, 仿宋, 楷体, and 黑体 are fonts of the computer. The Server has the files of the four others, and their 永 is an outline, so an open card loads no font. The interface and the answers keep `--font-ui`.
+- The fonts of the Server have the SIL Open Font License 1.1. Their style sheets have its text and the copyright line of the font:
+
+| Font | Package and version | Weights |
+| --- | --- | --- |
+| 思源宋体, Noto Serif SC | `@fontsource/noto-serif-sc` 6.0.1 | 400 and 600 |
+| 文楷, LXGW WenKai | `lxgw-wenkai-webfont` 1.7.0 | Regular and bold |
+| 悠哉, Yozai | `@chinese-fonts/yozai` 3.0.0 | Medium. Its maker asks for no bold file, so the browser makes the bold of a title |
+| 圆体, 寒蝉全圆体 | `@chinese-fonts/hcqyt` 2.0.0 | Regular and bold |
+
+- The page loads only the style sheet of the chosen font (`apps/web/src/fonts/`), and the browser loads only the pieces whose characters show. The text shows at once in the next font of the value, and it changes when a piece arrives. Each style sheet gives its font a name of StoryOS, so a font of the computer does not take its place.
+- The row 字号 has a small 字, a track with five ticks and a round knob, and a large 字. A drag, a click on the track, and an arrow key choose a step. The size is for the text of the manuscript, with its candidates and its 小标题. The Chapter title, the tree, and the interface keep their sizes, and the text column keeps its width.
+- After a change of the font or the text size, the text at the top of the view stays in view.
+- The Chapter title and its field have a line height of 1.42, in whole pixels, in each font, so a change of the font does not move the text below the title.
+- A digit or a Latin letter beside a Chinese character has a little space (`text-autospace`) in the Chapter title and its field, in the tree, and in the manuscript. No character goes into the text.
 
 ## Common parts
 
@@ -297,7 +318,7 @@ These values are the same in each look:
 - The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文, 外观. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - The section 正文 has the row 段落排版 with a choice ("Choice") of 紧凑 and 舒展 (see "Manuscript"). A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
-- The section 外观, with the symbol of a moon, has the row 颜色 with the sentence 用于这个浏览器里的所有作品。 and the row of the looks ("The looks"). It works in a tab that does not edit, and the home page has the look too.
+- The section 外观, with the symbol of a moon, has the sentence 用于这个浏览器里的所有作品。 and the three rows of the ink drop ("The looks"). It works in a tab that does not edit, and the home page has the choices too.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence. When a failure changes what the open card shows, a focus that does not show now goes where an open of the card puts it, and a focus that still shows stays.
 

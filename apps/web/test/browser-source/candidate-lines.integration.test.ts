@@ -133,7 +133,8 @@ it.each<[string, string[], string]>([
   ["甲|↵丙", ["{Delete}"], "甲|丙"],
   ["甲|↵丙", ["{ArrowRight}", "x"], "甲↵x|丙"],
   ["甲↵|丙", ["{ArrowLeft}", "x"], "甲x|↵丙"],
-  ["甲|乙↵丙丁", ["{ArrowDown}", "x", "{ArrowUp}"], "甲|乙↵丙x丁"],
+  // The letter and its space end nearer to 乙| than to 甲|.
+  ["甲|乙戊↵丙丁", ["{ArrowDown}", "x", "{ArrowUp}"], "甲乙|戊↵丙x丁"],
   ["甲|乙↵↵丙丁", ["{ArrowDown}", "x"], "甲乙↵x|↵丙丁"],
   ["甲↵丙|丁↵戊", [LINE_START, "x", LINE_END, "y"], "甲↵x丙丁y|↵戊"],
   ["甲|乙↵丙丁", ["{Shift>}{ArrowDown}{/Shift}", "x"], "甲x|丁"],

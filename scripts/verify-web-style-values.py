@@ -14,11 +14,12 @@ an attacker. It allows a small set and refuses all else:
   An SVG colour (an attribute, a `setAttribute`, or the key `fill` or `stroke` of an object) is the string `none` or
   `currentColor`. An SVG opacity (an attribute, a `setAttribute`, or a key whose name ends in `opacity`, in camel case
   or with a hyphen) is 0 or 1, as a number or a string. An HTML file has no style.
-- The base rules of ui-base.css are the :root rule and one rule for each look, `[data-look="…"]`. Each has only the
-  variables of its columns in the tables of the standard, each one time, with their values. A look is complete: it has
-  its `color-scheme` and each variable that the :root rule does not have. A colour of a look is one colour value. A
-  colour of the :root rule, and each layer of a shadow, has one `light-dark(…, …)` for the day and the night. No other
-  file has the text `color-scheme`, but colours.ts asks the system for it, and no other style sheet has `data-look`.
+- The base rules of ui-base.css are the :root rule and one rule for each look, each font, and each text size:
+  `[data-look="…"]`, `[data-font="…"]`, and `[data-text-size="…"]`. Each has only the variables of its columns in the
+  tables of the standard, each one time, with their values. Each column of a group is complete: a look has its
+  `color-scheme` and each colour that the :root rule does not have. A colour of a look is one colour value. A colour of
+  the :root rule, and each layer of a shadow, has one `light-dark(…, …)` for the day and the night. No other file has the
+  text `color-scheme`, but appearance.ts asks the system for it, and no other style sheet has one of the attributes.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
 from pathlib import Path
@@ -28,7 +29,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
 # It asks the system for its colours, and names the look that shows.
-LOOK_FILE = "colours.ts"
+LOOK_FILE = "appearance.ts"
 STANDARD = "docs/design/ui-standards.md"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-panel-width",
                      "--paragraph-gap", "--tree-width"}
@@ -43,7 +44,10 @@ TABLE_GROUPS = {"Radius": "radius", "Text size": "text size", "Font": "font", "S
 SCRIPT_STYLE_NAMES = ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets", "attributeStyleMap")
 ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button|assistant-to-end|look-accent)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
 
-LOOK_RULE = re.compile(r'(?::root, )?\[data-look="([a-z]+)"\]')
+# The attribute of a base rule goes with the group of its table. Each other group is of a look.
+GROUP_ATTRIBUTES = {"font": "data-font", "text size": "data-text-size"}
+ATTRIBUTES = ("data-look", *GROUP_ATTRIBUTES.values())
+LOOK_RULE = re.compile(rf'(?::root, )?\[({"|".join(ATTRIBUTES)})="([a-z]+)"\]')
 
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*\)", re.IGNORECASE)
 FALLBACK = re.compile(r"var\(\s*--[\w-]+\s*,", re.IGNORECASE)
@@ -73,8 +77,9 @@ STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])
 
 def table_rows(standard: str) -> dict[tuple[str, str], tuple[int, str, str]]:
     """The values of the tables of "Base values" in the standard, each with its line, its value, and its group. The key
-    is a look and a variable. The columns between `Variable` and `Use` are the looks, each with its name in backticks,
-    or one column for the :root rule, whose look is the empty string. An empty cell gives the value `""`."""
+    is a look (or a font or a text size) and a variable. The columns between `Variable` and `Use` are the looks, each
+    with its name in backticks, or one column for the :root rule, whose look is the empty string. An empty cell gives the
+    value `""`."""
     section = re.search(r"^## Base values\n(.*?)(?=^## )", standard, re.MULTILINE | re.DOTALL)
     if section is None:
         return {}
@@ -100,9 +105,9 @@ def read_groups(standard: str) -> dict[str, str]:
 
 
 def base_look(selector: str) -> str | None:
-    """The look of a base rule of ui-base.css, the empty string for the :root rule, or None for another rule."""
+    """The look, font, or text size of a base rule of ui-base.css, the empty string for the :root rule, or None."""
     look = LOOK_RULE.fullmatch(selector)
-    return "" if selector == ":root" else look.group(1) if look else None
+    return "" if selector == ":root" else look.group(2) if look else None
 
 
 def groups_of(name: str) -> set[str]:
@@ -214,15 +219,15 @@ def alternatives(selector: str) -> list[str]:
 
 
 def shown_colours(relative: str, text: str, *names: str) -> list[str]:
-    """Each line of a file other than ui-base.css that asks which look shows, or sets it."""
-    return [f"{relative}:{number}: `{name}` is only for {BASE_FILE}. Use a colour variable of the tables: it has the "
-            "value of each look."
+    """Each line of a file other than ui-base.css that asks which look, font, or text size shows, or sets it."""
+    return [f"{relative}:{number}: `{name}` is only for {BASE_FILE}. Use a variable of the tables: it has the value of "
+            "each look, font, and text size."
             for number, line in enumerate(text.split("\n"), 1) for name in names if name in line.lower()]
 
 
 def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
     text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
-    failures = [] if relative == BASE_FILE else shown_colours(relative, text, "color-scheme", "data-look")
+    failures = [] if relative == BASE_FILE else shown_colours(relative, text, "color-scheme", *ATTRIBUTES)
     for line, selector, name, value in declarations(text):
         if relative != BASE_FILE or base_look(selector) is None:
             failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
@@ -485,16 +490,24 @@ def check_base(base: str, standard: str) -> list[str]:
     base = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), base, flags=re.DOTALL)
     defined: dict[tuple[str, str], tuple[int, str]] = {}
     rows = table_rows(standard)
-    looks = {look for look, _ in rows if look}
+    columns: dict[str, set[str]] = {}
+    for (look, _), (_, _, group) in rows.items():
+        if look:
+            columns.setdefault(group, set()).add(look)
+    looks = columns.get("colour", set())
     file, failures = f"apps/web/src/{BASE_FILE}", []
 
     def rule(look: str) -> str:
-        return f"the rule of the look `{look}`" if look else "the :root rule"
+        return f"the rule of `{look}`" if look else "the :root rule"
 
     for line, selector, name, value in declarations(base):
         look = base_look(selector)
         if look is None:
             continue
+        attribute = GROUP_ATTRIBUTES.get(rows.get((look, name), (0, "", "colour"))[2], "data-look")
+        if look and LOOK_RULE.fullmatch(selector).group(1) != attribute:
+            failures.append(f"{file}:{line}: `{name}` of {rule(look)} has the wrong attribute. Use `{attribute}`, the one "
+                            "of its table.")
         if (look, name) in defined:
             failures.append(f"{file}:{line}: `{name}` is in {rule(look)} a second time. Remove one of the two.")
         elif name.startswith("--") or look and name == "color-scheme" and value in ("light", "dark"):
@@ -520,9 +533,9 @@ def check_base(base: str, standard: str) -> list[str]:
                  for (look, name), (line, _, _) in rows.items() if (look, name) not in defined]
     failures += [f"{file}: {rule(look)} has no `color-scheme`. Add `light` for a day look, or `dark` for a night look."
                  for look in sorted(looks) if (look, "color-scheme") not in defined]
-    failures += [f"{STANDARD}: {name} has no value for the look `{look}`. Add it to the table and to {file}."
-                 for name in dict.fromkeys(name for _, name in rows) if ("", name) not in rows
-                 for look in sorted(looks) if (look, name) not in rows]
+    failures += [f"{STANDARD}: {name} has no value for `{look}`. Add it to the table and to {file}."
+                 for name, group in {name: group for (_, name), (_, _, group) in rows.items()}.items()
+                 if ("", name) not in rows for look in sorted(columns[group]) if (look, name) not in rows]
     return failures
 
 

@@ -1,0 +1,35 @@
+/* The three rows of the appearance and the drop that opens them (docs/design/ui-standards.md, "The looks"). */
+.appearance-rows { display: grid; gap: 2px; }
+.appearance-row { display: flex; align-items: center; height: 32px; }
+/* The width of the longest name, so that the choices stay when the name changes. */
+.appearance-row > span { flex: none; width: 49px; margin-right: 12px; color: var(--ink); font-size: var(--text-12); font-weight: 500; text-align: right; white-space: nowrap; }
+.appearance-row > div { display: flex; align-items: center; justify-content: space-between; width: 204px; }
+.appearance-row hr { width: 1px; height: 14px; margin: 0 1px; border: 0; background: var(--line-strong); }
+/* The attribute wins over the buttons of a card, and `.settings-section` over their hover (card.css). */
+.appearance-row button[aria-pressed] { position: relative; display: grid; flex: none; place-items: center; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-round); background: transparent; color: var(--ink-soft); cursor: pointer; }
+.settings-section .appearance-row button[aria-pressed]:hover { background: transparent; }
+.appearance-row button[aria-pressed="true"] { color: var(--ink); }
+/* The line of the focus is outside the ring. */
+.appearance-row button:focus-visible { outline-offset: 4px; }
+/* The place of the pointer goes to the next button. */
+.appearance-row button::before { position: absolute; inset: -7px -4.5px; content: ""; }
+.appearance-row button[aria-pressed="true"]::after { position: absolute; inset: -3.5px; border: 1.5px solid var(--ink); border-radius: var(--radius-round); content: ""; }
+.appearance-row button > :is(svg, span) { display: block; }
+.appearance-row button:hover > :is(svg, span) { scale: 1.16; }
+.appearance-row button > span { font: var(--text-17) var(--font-serif); line-height: 18px; }
+.appearance-row circle { color: var(--line-strong); }
+.look-paper { color: var(--canvas); }
+.look-accent { color: var(--accent); }
+
+.appearance-row :is(small, big) { color: var(--muted); line-height: 1; }
+.appearance-row small { font-size: var(--text-12); }
+.appearance-row big { font-size: var(--text-17); }
+/* The line and its five ticks. The knob goes half of its width over each end, so that it stands on a tick. */
+.size-track { flex: 1; height: 18px; margin: 0 13px; background-image: linear-gradient(to right, var(--faint) 1px, transparent 1px), linear-gradient(var(--line-strong), var(--line-strong)); background-position: 0 6px, 0 8.5px; background-size: calc((100% - 1px) / 4) 6px, 100% 1px; background-repeat: repeat-x, no-repeat; }
+.size-track > input { display: block; width: calc(100% + 14px); height: 18px; margin: 0 -7px; border-radius: var(--radius-8); background: transparent; appearance: none; cursor: pointer; }
+.size-track > input::-webkit-slider-thumb { box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: var(--radius-round); background: var(--surface); appearance: none; }
+
+.look-switch { position: relative; display: flex; }
+.look-switch > .appearance-rows { position: absolute; top: -5px; right: calc(100% + 8px); padding: 3px 16px 6px 12px; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-menu); animation: appearance-rows-come 160ms ease; }
+@keyframes appearance-rows-come { from { opacity: 0; translate: 12px 0; } }
+@media (prefers-reduced-motion: reduce) { .look-switch > .appearance-rows { animation: none; } }

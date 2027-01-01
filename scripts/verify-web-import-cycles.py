@@ -157,6 +157,8 @@ def imports(source: Path) -> tuple[dict[str, list[str]], list[str]]:
             if match.group("clause") is not None and TYPE_ONLY.match(match.group("clause")):
                 continue
             specifier = match.group("side") or match.group("named") or match.group("exported") or ""
+            # Vite gives the address of the file, and not its content.
+            specifier = specifier.removesuffix("?url")
             if not specifier.startswith("."):
                 continue
             target = resolve(path, specifier)
