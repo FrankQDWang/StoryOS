@@ -241,8 +241,8 @@ class SecondRunTests(unittest.TestCase):
         return root, commit
 
     @staticmethod
-    def evidence(root, command):
-        return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), "check", "sh", "-c", command], cwd=root,
+    def evidence(root, command, *options):
+        return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), *options, "check", "sh", "-c", command], cwd=root,
                               capture_output=True, text=True,
                               env={**os.environ, "STORYOS_SLOT_FOLDER": str(root / "target/verify-slots")})
 
@@ -252,6 +252,15 @@ class SecondRunTests(unittest.TestCase):
         result = self.evidence(root, commit)
         self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
         self.assertIn(f"The commit changed during the run, which started on {first}.", result.stderr)
+
+    def test_the_change_report_comes_before_the_line_also_after_a_failure_and_changes_no_result(self):
+        root, _ = self.evidence_repository()
+        for base, code, first in (("HEAD", 0, r"Change report from \w+ to HEAD"), ("HEAD", 1, r"Change report from \w+ to HEAD"),
+                                  ("absent", 0, "The change report failed")):
+            with self.subTest(base=base, code=code):
+                result = self.evidence(root, f"echo ran; exit {code}", "--report", base)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertRegex(result.stdout, rf"(?s)^ran\n{first}.*\nCheck Evidence Line: [^\n]+\n\Z")
 
     def test_the_evidence_line_has_the_fields_of_the_run_and_not_those_of_an_earlier_run(self):
         root, _ = self.evidence_repository()

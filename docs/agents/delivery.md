@@ -127,6 +127,7 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 - `no-test` counts the changed Web files that no test of the run reaches, and the output names them. The pull request body gives the flow tests of each one, or the reason for none.
 - `second-run` names each failed test file, which ran one more time, alone. A second failure fails the check.
 - A line with `tree=DIRTY` is not evidence.
+- Before the line, `make check` prints the change report: the removed tests, the fixed waits, the runtime component candidates, and the long files that grow. It fails nothing. `python3 scripts/change-report.py [BASE]` prints it alone.
 
 ## Cross review
 
