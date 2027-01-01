@@ -300,7 +300,7 @@ async fn run_once_takes_a_changed_chapter_through_a_capture_and_a_pass_to_an_ent
         to_entry(&f, &chapter_a, During::Nothing).await,
         (
             capture_and_pass(),
-            chapter_entry(&chapter_a, Some("Chapter A"), true)
+            chapter_entry(&chapter_a, Some("第1章 Chapter A"), true)
         )
     );
 }
@@ -336,7 +336,7 @@ async fn an_edit_during_a_capture_is_admitted_and_a_later_capture_reads_the_new_
         (
             (
                 capture_and_pass(),
-                chapter_entry(&chapter_a, Some("Chapter A"), true)
+                chapter_entry(&chapter_a, Some("第1章 Chapter A"), true)
             ),
             true,
             json!([false, 21_600]),
@@ -415,7 +415,7 @@ async fn a_capture_reads_the_authoritative_text_and_not_a_waiting_proposal() {
     park_queued_runs(&f.admin, &f.scope).await;
     let blocks = sentences.map(str::to_owned);
     let limit = storyos_core::CONTEXT_ITEM_TOKEN_LIMIT;
-    let expected = storyos_core::chapter_capture_input("Chapter A", 1, &blocks, limit).text;
+    let expected = storyos_core::chapter_capture_input("第1章 Chapter A", 1, &blocks, limit).text;
 
     assert_eq!(
         input_of(&f.admin, &capture.run_id, &chapter_a).await,
@@ -487,7 +487,7 @@ async fn a_capture_reads_only_the_chapter_of_its_row_in_its_project() {
     let limit = storyos_core::CONTEXT_ITEM_TOKEN_LIMIT;
     let input = |text: &str| {
         let blocks = [text.to_owned()];
-        storyos_core::chapter_capture_input("Chapter A", 1, &blocks, limit).text
+        storyos_core::chapter_capture_input("第1章 Chapter A", 1, &blocks, limit).text
     };
 
     assert_eq!(inputs, [input("甲。"), input("乙。")]);

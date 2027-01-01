@@ -11,6 +11,7 @@ import {
   mountApp,
   recordingFetch,
 } from "./historical-acknowledgement-fixture.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 it("explains a historical Create Volume acknowledgement and does not retry it", async () => {
   const { fetchImpl, methods } = recordingFetch(emptyProjectRoute([], (method, path) => {
@@ -81,7 +82,7 @@ it("shows the new row while another creation is requested, and gives the typed t
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     // The new row shows at the click (ADR 0123), and a request of another creation opens no form.
     const volumeRow = loaded.root.querySelector(`li[data-volume-id="${VOLUME}"]`)!;
-    expect([input.isConnected, [...volumeRow.querySelectorAll("[data-chapter-title]")].map((row) => row.textContent),
+    expect([input.isConnected, [...volumeRow.querySelectorAll("[data-chapter-title]")].map((row) => withoutNumber(row.textContent)),
       loaded.root.querySelectorAll("form[data-create-chapter]").length]).toEqual([false, ["Chapter A"], 0]);
     release();
     await expect.poll(() =>

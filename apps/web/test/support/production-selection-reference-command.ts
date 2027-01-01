@@ -75,7 +75,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
     // 渡口无人。 to 船夫: the label counts the paragraphs, and an edit before the range moves it.
     await selectText(page, [0, 3], [1, 2]);
     await page.locator("[data-add-selection-reference]").click();
-    const label = '[data-selection-reference-label="第 1 章 渡口（第 1–2 段）"]';
+    const label = '[data-selection-reference-label="第1章 渡口（第 1–2 段）"]';
     await expect(page.locator(label)).toHaveCount(1);
     await selectText(page, [0, 0], [0, 0]);
     await page.keyboard.insertText("冬");
@@ -111,7 +111,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
     assert.deepEqual(created?.create_agent_run_input.working_target, { kind: "selection_references",
       source_chapter_id: chapterId, references: [reference([0, 4], [1, 2])] });
     await expect(page.locator("[data-selection-reference-label]")).toHaveCount(0);
-    await expect(page.locator("[data-sent-reference-label]")).toHaveText(["第 1 章 渡口（第 1–2 段）"]);
+    await expect(page.locator("[data-sent-reference-label]")).toHaveText(["第1章 渡口（第 1–2 段）"]);
 
     // Guidance during the Run adds its own reference, and a repeated one does not count again.
     await selectText(page, [2, 0], [2, 2]);
@@ -120,7 +120,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
     await page.locator(".composer button.send-button").click();
     await expect.poll(() => steered?.steer_agent_run_input.selection_references).toEqual([reference([2, 0], [2, 2])]);
     await expect(page.locator("[data-sent-reference-label]"))
-      .toHaveText(["第 1 章 渡口（第 1–2 段）", "第 1 章 渡口（第 3 段）"]);
+      .toHaveText(["第1章 渡口（第 1–2 段）", "第1章 渡口（第 3 段）"]);
     // A copy from the editor and a paste in the composer add the same reference, with no pasted text.
     await selectText(page, [1, 0], [1, 2]);
     await page.evaluate(() => {
@@ -130,7 +130,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
       document.querySelector("textarea[name=assistant-message]")!.dispatchEvent(new ClipboardEvent("paste",
         { clipboardData: data, bubbles: true, cancelable: true }));
     });
-    await expect(page.locator('[data-selection-reference-label="第 1 章 渡口（第 2 段）"]')).toHaveCount(1);
+    await expect(page.locator('[data-selection-reference-label="第1章 渡口（第 2 段）"]')).toHaveCount(1);
     await expect(page.locator('[name="assistant-message"]')).toHaveValue("");
     await page.locator("[data-remove-selection-reference]").click();
     assert.ok(admitted?.effect.kind === "admitted");
@@ -186,7 +186,7 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
       await saved.waitFor();
     };
     await createChapter("渡口");
-    await expect(page.locator("h2")).toHaveText("渡口");
+    await expect(page.locator("h2")).toHaveText("第1章 渡口");
     await typeInEditor(PARAGRAPHS[0]!);
     // The new Chapter opens at once (#1991). Its workspace loses the response of its first outline read after the Set
     // Current Chapter request. Before #1175 the control then stayed absent until a reload.
@@ -205,13 +205,13 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
       return route.abort("failed");
     });
     await createChapter("灯塔");
-    await expect(page.locator("h2")).toHaveText("灯塔");
+    await expect(page.locator("h2")).toHaveText("第2章 灯塔");
     await typeInEditor("海上起雾。");
     await page.keyboard.press("Home");
     for (let index = 0; index < 2; index += 1) await page.keyboard.press("Shift+ArrowRight");
     await page.locator("[data-add-selection-reference]").click();
     await expect(page.locator("[data-selection-reference-label]")).toHaveCount(1);
-    await expect(page.locator('[data-selection-reference-label="第 2 章 灯塔（第 1 段）"]')).toHaveCount(1);
+    await expect(page.locator('[data-selection-reference-label="第2章 灯塔（第 1 段）"]')).toHaveCount(1);
     // The page knows the title of its new Chapter, so the label can show before the next read of the outline.
     await expect.poll(() => ({ lostTreeRead, recoveredTreeRead })).toEqual({ lostTreeRead: true, recoveredTreeRead: true });
     assert.deepEqual(errors, []);

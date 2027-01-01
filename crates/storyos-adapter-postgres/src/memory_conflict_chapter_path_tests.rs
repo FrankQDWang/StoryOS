@@ -71,7 +71,7 @@ async fn a_chapter_capture_flags_an_entry_of_the_author_and_a_change_removes_the
     let index = |line: &str| json!([format!("{{\"type\":\"character\"}}\n{line}")]);
     let source = MemoryEntrySourceItem::Chapter {
         chapter_id: chapter_a.clone(),
-        title: Some("Chapter A".to_owned()),
+        title: Some("第1章 Chapter A".to_owned()),
         available: true,
     };
 
@@ -95,7 +95,7 @@ async fn a_chapter_capture_flags_an_entry_of_the_author_and_a_change_removes_the
     );
     let read = result(calls(&admin, &read).await);
     let after = result(calls(&admin, &after).await);
-    let chapter_line = "conflict_source: Chapter 1 of the Chapter list, Chapter A";
+    let chapter_line = "conflict_source: Chapter 1 of the Chapter list, 第1章 Chapter A";
     assert_eq!(
         (
             read.ends_with(&format!(

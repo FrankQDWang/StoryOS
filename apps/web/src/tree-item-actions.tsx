@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+import type { ShownTitle } from "./chapter-number.ts";
 import { useItemRename } from "./item-rename.tsx";
 import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -29,8 +30,7 @@ export function TreeItemActions({
   itemId,
   title,
   order,
-  above,
-  below,
+  beside,
   selectedChapterId,
   onSelectChapter,
   onChapterPointer,
@@ -44,11 +44,10 @@ export function TreeItemActions({
 }: {
   kind: "chapter" | "volume";
   itemId: string;
-  title: string;
+  title: ShownTitle;
   order: string;
-  /** The items beside this one in its list. */
-  above: string | undefined;
-  below: string | undefined;
+  /** The Volumes beside this one. The author drags a Chapter. */
+  beside?: { above: string | undefined; below: string | undefined };
   /** Only a Chapter can be selected. */
   selectedChapterId?: string | undefined;
   onSelectChapter?: ((chapterId: string) => void) | undefined;
@@ -94,11 +93,11 @@ export function TreeItemActions({
   };
   const move = (side: "before" | "after", of: string) => { send({ kind: "move", item: kind, target: itemId, side, of }); };
   const content = <>
-    {rename.editing ? rename.form : kind === "volume" ? <span {...data(`${kind}-title`, "")} title={title}>{title}</span> : (
-      <button type="button" data-chapter-id={itemId} data-chapter-title title={title}
+    {rename.editing ? rename.form : kind === "volume" ? <span {...data(`${kind}-title`, "")} title={title.shown}>{title.shown}</span> : (
+      <button type="button" data-chapter-id={itemId} data-chapter-title title={title.shown}
         aria-current={itemId === selectedChapterId} onClick={() => onSelectChapter?.(itemId)}
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
-        onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>
+        onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title.shown}</button>
     )}
     <SymbolButton ref={control} {...{ [text.menuAttribute]: itemId }} name={text.menuLabel}
       aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}><MoreSymbol /></SymbolButton>
@@ -111,10 +110,12 @@ export function TreeItemActions({
         { rows: [
           { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
             onChoose: rename.begin },
-          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: above === undefined, data: data(`${kind}-move`, "up"),
-            onChoose: () => move("before", above!) },
-          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: below === undefined,
-            data: data(`${kind}-move`, "down"), onChoose: () => move("after", below!) },
+          ...beside === undefined ? [] : [
+            { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: beside.above === undefined, data: data("volume-move", "up"),
+              onChoose: () => move("before", beside.above!) },
+            { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: beside.below === undefined, data: data("volume-move", "down"),
+              onChoose: () => move("after", beside.below!) },
+          ],
           ...otherVolumes === undefined ? [] : [{ key: "volume", label: "移到其他卷", symbol: <MoveToVolumeSymbol />,
             disabled: otherVolumes.length === 0, data: data("chapter-move", "volume"), onChoose: () => {},
             card: { heading: "移到", rows: otherVolumes.map((volume) => ({ key: volume.volume_id, label: volume.title,

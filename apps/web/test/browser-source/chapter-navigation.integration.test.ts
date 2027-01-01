@@ -23,6 +23,7 @@ import {
   jsonResponse,
   trackDatabase,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
@@ -141,7 +142,7 @@ it("refuses a Chapter switch that cannot open the Chapter or settle the input, a
     }
     await expect.poll(() => chapterTitles(root).join("\n")).toBe("Chapter A\nChapter B\nChapter C");
     const shown = () => ({
-      title: root.querySelector("h2")?.textContent,
+      title: withoutNumber(root.querySelector("h2")?.textContent),
       body: manuscriptBody(manuscriptEditor(root, window)),
       alert: root.querySelector('[role="alert"]')?.textContent,
     });

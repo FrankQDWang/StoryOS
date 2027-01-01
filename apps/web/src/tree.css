@@ -110,6 +110,10 @@ li[data-chapter-id] { position: relative; }
 .tree-panel [data-rename-chapter] { padding-left: 44px; }
 /* The text of a title field is in line with the titles of its rows. */
 .tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume], [data-create-chapter]) input { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid var(--faint); border-radius: var(--radius-6); outline: 0; background: var(--surface); color: var(--ink); font: var(--text-13) var(--font-serif); }
+/* The number of a Chapter stands before the field of its name, in line with the titles of the rows. */
+.tree-panel :is([data-rename-chapter], [data-create-chapter]) label { display: flex; align-items: center; }
+.tree-panel .title-number { flex: none; padding: 0 7px 0 8px; font: var(--text-13) var(--font-serif); }
+.tree-panel input::placeholder { color: var(--faint); }
 /* The arrow of the Volume is directly before its field. */
 .tree-panel [data-rename-volume] { margin-left: -5px; }
 .tree-panel [data-rename-volume] input { padding-left: 4px; }

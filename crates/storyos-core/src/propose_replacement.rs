@@ -292,12 +292,12 @@ impl ProposedReplacement {
         let pairs = self.valid_pairs()?;
         let mut found_pairs = vec![false; pairs.len()];
         let mut matches: BTreeMap<(&str, usize), Vec<PairMatch>> = BTreeMap::new();
-        let mut blocks: Vec<(usize, usize, &ReadableBlock)> = Vec::new();
-        for (chapter, read) in chapters.iter().enumerate() {
+        let mut blocks: Vec<(i64, usize, &ReadableBlock)> = Vec::new();
+        for read in chapters {
             for (block, readable) in read.blocks.iter().enumerate() {
                 let found = pair_matches(&readable.text, &pairs);
                 if !found.is_empty() {
-                    blocks.push((chapter + 1, block + 1, readable));
+                    blocks.push((read.address, block + 1, readable));
                 }
                 for place in found {
                     found_pairs[place.pair] = true;

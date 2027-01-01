@@ -12,6 +12,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 import { manuscriptBody, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -28,7 +29,7 @@ it("the author opens each Chapter from the tree and reopens the current Chapter"
   await createThreeChapterProject(frame);
 
   const root = frame.contentDocument?.querySelector("#app");
-  expect(root?.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(root?.querySelector("h2")?.textContent)).toBe("Chapter A");
   const chapterIds = new Map(["Chapter A", "Chapter B", "Chapter C"].map((title) =>
     [title, chapterButton(root, title)?.getAttribute("data-chapter-id") ?? ""]));
   const select = async (title: string) => {
@@ -36,7 +37,7 @@ it("the author opens each Chapter from the tree and reopens the current Chapter"
     await expect.poll(() => {
       const editor = root?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
       return {
-        title: root?.querySelector("h2")?.textContent,
+        title: withoutNumber(root?.querySelector("h2")?.textContent),
         body: editor === null || editor === undefined ? undefined : manuscriptBody(editor),
         editable: editor !== null && editor !== undefined && manuscriptIsEditable(editor),
       };
@@ -69,7 +70,7 @@ it("the author opens each Chapter from the tree and reopens the current Chapter"
     frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state") === "project-ready"
   ).toBe(true);
   await expect.poll(() =>
-    frame.contentDocument?.querySelector("h2")?.textContent
+    withoutNumber(frame.contentDocument?.querySelector("h2")?.textContent)
   ).toBe("Chapter A");
   const reopenedRoot = frame.contentDocument?.querySelector("#app");
   const reopenedEditor = reopenedRoot?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);

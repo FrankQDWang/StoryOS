@@ -4,8 +4,8 @@ use std::fmt::{self, Write};
 
 use crate::{FirstLine, ManuscriptBlockKind};
 
-/// The profile of a new export: the body of v2 with the first line of each paragraph (ADR 0126), and each title as the
-/// author wrote it. An export of v1 or v2 keeps its bytes.
+/// The profile of a new export: the body of v2 with the first line of each paragraph (ADR 0126), and each title with
+/// no mark before it. An export of v1 or v2 keeps its bytes.
 pub const READABLE_EXPORT_PROFILE: &str = "storyos.readable-export.utf8-lf.v3";
 /// The start of an indented paragraph from the profile v2 on: two ideographic spaces.
 const READABLE_EXPORT_INDENT: &str = "\u{3000}\u{3000}";

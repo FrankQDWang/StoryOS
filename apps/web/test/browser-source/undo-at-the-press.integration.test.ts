@@ -10,6 +10,7 @@ import { answer, cards, click, decide, element, FIRST_PART, keyOf, ONE, open, OT
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { deletesC, eachFrame, redo, REMOVE, RENAME_B, rename, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2664: ⌘Z decides at the press what it takes back, and each act of the author after the press stays.
 useDecisionPage();
@@ -285,13 +286,13 @@ it("does a command of the tree after a ⌘Z that waits", async () => {
 it("keeps the last title when the author renames a Chapter again during the Undo of its rename", async () => {
   const workspace = await start();
   await rename();
-  await expect.poll(() => [workspace.button(CHAPTER_B).textContent, workspace.server.answered.includes(RENAME_B)]).toEqual(["Chapter B!", true]);
+  await expect.poll(() => [withoutNumber(workspace.button(CHAPTER_B).textContent), workspace.server.answered.includes(RENAME_B)]).toEqual(["Chapter B!", true]);
   await holdsUndo(workspace);
   await rename("{ArrowRight}?");
   workspace.server.release(UNDO);
   await expect.poll(() => names(workspace, UNDO, RENAME_B)).toEqual([RENAME_B, UNDO, RENAME_B]);
   await expect.poll(() => workspace.server.answered.filter((name) => name === RENAME_B).length).toBe(2);
-  expect([workspace.button(CHAPTER_B).textContent, workspace.shown().alert]).toEqual(["Chapter B?", undefined]);
+  expect([withoutNumber(workspace.button(CHAPTER_B).textContent), workspace.shown().alert]).toEqual(["Chapter B?", undefined]);
 });
 
 it("tells at the press that a step cannot go back in a paragraph with an open card", async () => {

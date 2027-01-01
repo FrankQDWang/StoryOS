@@ -294,7 +294,7 @@ pub(crate) struct RecordInput {
     pub earlier_author_messages: Vec<String>,
     pub earlier_turns: Option<storyos_core::EarlierTurns>,
     pub selection_references: Vec<storyos_core::AdmittedSelection>,
-    pub changed_chapters: Vec<usize>,
+    pub changed_chapters: Vec<i64>,
 }
 
 pub(crate) fn record_input(

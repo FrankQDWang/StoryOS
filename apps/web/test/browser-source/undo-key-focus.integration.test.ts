@@ -10,6 +10,7 @@ import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, READ_C, JUMP, SESSION_READ, SWITC
   refusedSave, suggestFromRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { createsD, rename } from "./undo-decision-page.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2555: the Undo key with the focus outside the manuscript. The browser never changes the manuscript by its own
 // undo, and the key starts one Author Undo from each place that is no text field.
@@ -156,7 +157,7 @@ async function typed(prepare: (server: Server) => void = () => {}, before = 0) {
   await atEnd();
   return workspace;
 }
-const titleB = ({ button }: Workspace) => button(CHAPTER_B).textContent;
+const titleB = ({ button }: Workspace) => withoutNumber(button(CHAPTER_B).textContent);
 /** The text of the last paragraph, the title of Chapter B at the Server, and the count of the Undo requests and of the Author Edits. */
 const seen = ({ shown, server }: Workspace) => ({ text: shown().body.split("\n").at(-1),
   undos: server.requests.filter((name) => name === UNDO).length,
@@ -484,7 +485,7 @@ it("tells at a press in another Chapter that 撤回 is the latest act, and sends
     .toEqual(["Chapter B!", true, false]);
   await pageBody(workspace);
   expect(await undo()).toEqual({ cancelled: true, undoing: false });
-  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。");
   workspace.server.release(WITHDRAW);
   await expect.poll(() => workspace.server.answered.includes(WITHDRAW)).toBe(true);
   expect(seen(workspace).undos).toBe(0);

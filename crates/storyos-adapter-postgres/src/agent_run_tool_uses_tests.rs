@@ -118,9 +118,9 @@ async fn the_run_read_names_each_settled_call_in_call_order() {
                 .to_vec(),
             Some(vec![
                 keyword_search("Lin", 1),
-                chapter_read(1, &chapter_a, "Chapter A"),
-                chapter_read(1, &chapter_a, "Chapter A"),
-                chapter_read(2, &fog, "Fog"),
+                chapter_read(1, &chapter_a, "第1章 Chapter A"),
+                chapter_read(1, &chapter_a, "第1章 Chapter A"),
+                chapter_read(2, &fog, "第2章 Fog"),
             ]),
             None,
         )
@@ -156,7 +156,7 @@ async fn each_run_read_names_only_the_uses_of_its_own_run() {
         runs.iter()
             .map(|(_, _, fog, query)| Some(Some(vec![
                 keyword_search(query, 1),
-                chapter_read(2, fog, "Fog")
+                chapter_read(2, fog, "第2章 Fog")
             ])))
             .collect::<Vec<_>>()
     );
@@ -371,11 +371,11 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
             },
             RunTimelineItem::ToolUse {
                 tool_call_id: read.1.clone(),
-                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+                tool_use: chapter_read(1, &chapter_a, "第1章 Chapter A"),
             },
             RunTimelineItem::ToolUse {
                 tool_call_id: later.1.clone(),
-                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+                tool_use: chapter_read(1, &chapter_a, "第1章 Chapter A"),
             },
         ])
     );
@@ -442,7 +442,7 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
             },
             RunTimelineItem::ToolUse {
                 tool_call_id: first,
-                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+                tool_use: chapter_read(1, &chapter_a, "第1章 Chapter A"),
             },
             // The response also has the `finish` call, so its text is the answer (ADR 0174).
             RunTimelineItem::ToolUse {

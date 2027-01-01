@@ -101,7 +101,7 @@ fn two_volume_tree() -> CanonicalManuscriptTree {
     }
 }
 
-fn chapter_ids(tree: &CanonicalManuscriptTree) -> Vec<(String, Vec<String>)> {
+fn chapter_titles(tree: &CanonicalManuscriptTree) -> Vec<(String, Vec<String>)> {
     tree.volumes
         .iter()
         .map(|volume| {
@@ -118,30 +118,29 @@ fn chapter_ids(tree: &CanonicalManuscriptTree) -> Vec<(String, Vec<String>)> {
 }
 
 #[test]
-fn a_selection_keeps_its_chapters_in_tree_order_and_only_the_volumes_that_have_one() {
+fn a_selection_keeps_its_chapters_with_their_numbers_in_the_book_and_only_their_volumes() {
     let selected = |ids: &[&str]| {
         ReadableExportExtent::SelectedChapters(ids.iter().map(|id| (*id).to_owned()).collect())
     };
-    let each = chapter_ids(&two_volume_tree());
-    let with_chapters = vec![each[0].clone(), each[2].clone()];
+    let volume = |title: &str, chapters: &[&str]| {
+        let chapters = chapters.iter().map(|title| (*title).to_owned());
+        (title.to_owned(), chapters.collect::<Vec<_>>())
+    };
+    let first = volume("v1", &["第1章 c1", "第2章 c2"]);
+    let second = volume("v2", &["第3章 c3", "第4章 c4"]);
+    let each = vec![first.clone(), volume("empty", &[]), second.clone()];
     for (extent, expected) in [
         (ReadableExportExtent::EachChapter, each),
-        (selected(&["c4", "c1", "c3", "c2"]), with_chapters),
+        (selected(&["c4", "c1", "c3", "c2"]), vec![first, second]),
         (
             selected(&["c4", "c2"]),
-            vec![
-                ("v1".to_owned(), vec!["c2".to_owned()]),
-                ("v2".to_owned(), vec!["c4".to_owned()]),
-            ],
+            vec![volume("v1", &["第2章 c2"]), volume("v2", &["第4章 c4"])],
         ),
-        (
-            selected(&["c3"]),
-            vec![("v2".to_owned(), vec!["c3".to_owned()])],
-        ),
+        (selected(&["c3"]), vec![volume("v2", &["第3章 c3"])]),
     ] {
         let kept = tree_of_readable_export_extent(two_volume_tree(), &extent)
             .expect("a selection of live Chapters is admitted");
-        assert_eq!(chapter_ids(&kept), expected, "{extent:?}");
+        assert_eq!(chapter_titles(&kept), expected, "{extent:?}");
     }
 }
 

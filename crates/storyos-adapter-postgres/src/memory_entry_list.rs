@@ -19,6 +19,7 @@ use storyos_core::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
+use crate::listed_chapters::live_chapter_titles;
 use crate::memory_entries::TIME_FORM;
 use crate::memory_entry_facts::ENTRY_FACTS;
 
@@ -183,34 +184,10 @@ async fn read_facts(
         .iter()
         .map(|row| row.get(0))
         .collect();
-    // A Chapter is in the manuscript tree when neither the Chapter nor its Volume is removed.
-    let chapters: HashMap<String, String> = client
-        .query(
-            "SELECT chapter.manuscript_object_id::text, chapter.title
-               FROM storyos.manuscript_objects AS chapter
-               JOIN storyos.manuscript_objects AS volume
-                 ON (volume.owner_user_id, volume.project_id, volume.manuscript_object_id) =
-                    (chapter.owner_user_id, chapter.project_id, chapter.parent_volume_id)
-              WHERE chapter.owner_user_id = $1::text::uuid
-                AND chapter.project_id = $2::text::uuid
-                AND chapter.object_kind = 'chapter'
-                AND volume.object_kind = 'volume'
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                   WHERE removal.owner_user_id = chapter.owner_user_id
-                     AND removal.project_id = chapter.project_id
-                     AND removal.chapter_id = chapter.manuscript_object_id)
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.volume_removal_decisions AS removal
-                   WHERE removal.owner_user_id = volume.owner_user_id
-                     AND removal.project_id = volume.project_id
-                     AND removal.volume_id = volume.manuscript_object_id)",
-            &values,
-        )
-        .await
-        .map_err(read_error)?
-        .iter()
-        .map(|row| (row.get(0), row.get(1)))
+    let chapters: HashMap<String, String> = live_chapter_titles(client, scope)
+        .await?
+        .into_iter()
+        .map(|(chapter_id, title)| (chapter_id, title.shown))
         .collect();
     let intents = current_intents(client, &values).await?;
     Ok(Some((rows, conversations, chapters, intents)))

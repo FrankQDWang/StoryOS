@@ -7,11 +7,11 @@ use std::collections::BTreeSet;
 
 use crate::statement_cache::GenericClient;
 use storyos_application::{PassageRankingFacts, ProjectReadError, ProjectScope, QuestionVector};
-use storyos_core::{
-    NearestPassage, PASSAGE_CUT_REVISION, PASSAGE_LIST_LIMIT, ReadableChapter, current_passages,
-};
+use storyos_core::{NearestPassage, PASSAGE_CUT_REVISION, PASSAGE_LIST_LIMIT, current_passages};
 
-use crate::manuscript_search::{LiveChapterReadExtent, read_live_chapter_blocks, readable_chapter};
+use crate::manuscript_search::{
+    LiveChapterReadExtent, read_live_chapter_blocks, readable_chapters,
+};
 use crate::passage_vectors::vector_text;
 use crate::{read_error, set_scope};
 
@@ -50,12 +50,9 @@ pub(crate) async fn read_facts(
     if visible.is_none() {
         return Ok(None);
     }
-    let chapters: Vec<ReadableChapter> =
-        read_live_chapter_blocks(client, scope, LiveChapterReadExtent::AllChapters)
-            .await?
-            .into_iter()
-            .map(readable_chapter)
-            .collect();
+    let chapters = readable_chapters(
+        read_live_chapter_blocks(client, scope, LiveChapterReadExtent::AllChapters).await?,
+    );
     let chapters = current_passages(&chapters);
     let available: bool = client
         .query_one(

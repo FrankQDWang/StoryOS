@@ -134,8 +134,8 @@ pub struct MemoryReadFlag {
 /// The source of a conflict flag at the time of a read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MemoryFlagSource {
-    /// A live Chapter with its number in the Chapter list and its title.
-    Chapter { number: u64, title: String },
+    /// A live Chapter with its address in the Chapter list and its shown title.
+    Chapter { address: i64, title: String },
     /// A Project Conversation of the Project.
     Conversation,
     /// A Chapter or a Project Conversation that the Project does not have now.
@@ -145,8 +145,8 @@ pub enum MemoryFlagSource {
 impl MemoryFlagSource {
     fn line(&self) -> String {
         match self {
-            Self::Chapter { number, title } => {
-                format!("Chapter {number} of the Chapter list, {title}")
+            Self::Chapter { address, title } => {
+                format!("Chapter {address} of the Chapter list, {title}")
             }
             Self::Conversation => "a Project Conversation".to_owned(),
             Self::Unavailable => "a source that is not available now".to_owned(),

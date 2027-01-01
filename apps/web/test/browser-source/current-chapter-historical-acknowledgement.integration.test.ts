@@ -17,6 +17,7 @@ import {
   jsonResponse,
   trackDatabase,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
@@ -64,7 +65,7 @@ it("explains a historical Set Current Chapter acknowledgement and does not retry
     await expect.poll(() =>
       loaded.root.querySelector('[role="alert"]')?.textContent
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
-    expect(loaded.root.querySelector("h2")?.textContent).toBe("Chapter A");
+    expect(withoutNumber(loaded.root.querySelector("h2")?.textContent)).toBe("Chapter A");
     expect(methods.filter((entry) => entry === `PUT /api/v1/projects/${PROJECT}/current-chapter`))
       .toEqual([`PUT /api/v1/projects/${PROJECT}/current-chapter`]);
   } finally {

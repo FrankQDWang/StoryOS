@@ -119,10 +119,10 @@ test("a label numbers the Chapter in reading order and counts only the paragraph
     const value = referenceLabel(tree, blocks, { reference: reference(start, end) });
     return value === undefined ? undefined : formatReferenceLabel(value);
   };
-  assert.equal(label([HEADING!, 0], [SECOND!, 1]), "第 3 章 渡口（第 1–2 段）");
-  assert.equal(label([THIRD!, 1], [THIRD!, 2]), "第 3 章 渡口（第 3 段）");
-  assert.equal(label([THIRD!, 0], [LATER!, 1]), "第 3 章 渡口（第 3 段）");
-  assert.equal(label([LATER!, 0], [LATER!, 1]), "第 3 章 渡口（小标题「二」）");
+  assert.equal(label([HEADING!, 0], [SECOND!, 1]), "第3章 渡口（第 1–2 段）");
+  assert.equal(label([THIRD!, 1], [THIRD!, 2]), "第3章 渡口（第 3 段）");
+  assert.equal(label([THIRD!, 0], [LATER!, 1]), "第3章 渡口（第 3 段）");
+  assert.equal(label([LATER!, 0], [LATER!, 1]), "第3章 渡口（小标题「二」）");
   assert.deepEqual(referenceLabel(tree, blocks, { reference: { ...reference([LATER!, 0], [LATER!, 1]),
     chapter_id: id("c02") } }),
     { chapter: "第 2 章", part: { kind: "heading", text: "二" } });
@@ -157,6 +157,6 @@ test("a selection over Chapter text and candidates gives one reference for each 
   const tree = { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "渡口" }] }] };
   const blocks = readManuscriptParagraphs(doc)!;
   assert.deepEqual(selected.map((item) => formatReferenceLabel(referenceLabel(tree, blocks, item)!)), [
-    "第 1 章 渡口（第 1 段）", "第 1 章 渡口（第 1 段的修改建议）", "第 1 章 渡口（第 2 段）", "第 1 章 渡口（第 2 段的修改建议）",
+    "第1章 渡口（第 1 段）", "第1章 渡口（第 1 段的修改建议）", "第1章 渡口（第 2 段）", "第1章 渡口（第 2 段的修改建议）",
   ]);
 });

@@ -91,7 +91,7 @@ test("listMemoryEntries gives the conflict flag only for a flagged entry of its 
   // The flag version keeps the text and the time of the last change. The entry with no flag has no flag key.
   assert.deepEqual([entry.version, entry.text, entry.flag, unflagged.memory_entry_id, "flag" in unflagged],
     ["2", "阿青在渡口撑船。", { reason: "第三章说他不撑船。", flagged_at: entry.flag?.flagged_at,
-      source: { kind: "chapter", chapter_id: chapterId, title: "Chapter A", availability: "available" } },
+      source: { kind: "chapter", chapter_id: chapterId, title: "第1章 Chapter A", availability: "available" } },
     plain, false]);
   const stranger = sessionFetch(started.baseUrl, "session-b");
   await assert.rejects(() => listMemoryEntries({ baseUrl: started.baseUrl, projectId: story.projectId, fetchImpl: stranger }),
@@ -183,7 +183,7 @@ test("listMemoryEntries gives the current intent result only for a character ent
     "林舟 author_request": "none",
     "林舟 chapter": { text: "他想在涨水前把船修好，再去问母亲那封信的事。",
       questions: ["母亲的信在谁手里？", "他知道阿青要走吗？"], recorded_at: "2026-11-20T08:30:00.000Z",
-      chapter: { chapter_id: kept, title: "第一章", availability: "available" } },
+      chapter: { chapter_id: kept, title: "第1章", availability: "available" } },
     "阿青 chapter": { text: "她想离开渡口。", questions: [], recorded_at: "2026-11-20T09:15:00.000Z",
       chapter: { chapter_id: removed, title: null, availability: "unavailable" } },
     "林舟与阿青 author_request": "none",

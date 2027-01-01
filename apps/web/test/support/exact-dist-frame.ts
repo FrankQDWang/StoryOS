@@ -13,6 +13,7 @@ import {
   manuscriptIsEditable,
   MANUSCRIPT_EDITOR_SELECTOR,
 } from "./manuscript-surface.ts";
+import { withoutNumber } from "./chapter-name.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -96,7 +97,7 @@ export async function waitSaved(
 export function chapterButton(root: Element | null | undefined, title: string): HTMLButtonElement | undefined {
   return [...(root?.querySelectorAll<HTMLButtonElement>(
     'nav[aria-label="稿件目录"] button[data-chapter-id]',
-  ) ?? [])].find((button) => button.textContent === title);
+  ) ?? [])].find((button) => withoutNumber(button.textContent) === title);
 }
 
 /** Selects the Chapter `chapterId` in the tree and waits until its editor shows `heading` and is editable. */
@@ -109,7 +110,7 @@ export async function makeCurrent(
   await expect.poll(() => {
     const root = appRoot(frame);
     const editor = root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return root.querySelector("h2")?.textContent === heading
+    return withoutNumber(root.querySelector("h2")?.textContent) === heading
       && editor !== null
       && editor !== undefined
       && manuscriptIsEditable(editor);
@@ -254,7 +255,7 @@ export async function waitLastChapter(frame: HTMLIFrameElement, chapterTitle: st
     const root = frame.contentDocument?.querySelector("#app");
     const titles = [...(root?.querySelectorAll(
       'nav[aria-label="稿件目录"] button[data-chapter-id]',
-    ) ?? [])].map((button) => button.textContent);
+    ) ?? [])].map((button) => withoutNumber(button.textContent));
     return root?.getAttribute("data-boot-state") === "project-ready"
       && titles[titles.length - 1] === chapterTitle;
   }).toBe(true);

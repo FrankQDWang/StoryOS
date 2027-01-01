@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Mappable } from "@tiptap/pm/transform";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type ChapterOrder, chapterTitles } from "./chapter-number.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
 /** The most references that one message can add to an AgentRun. A Proposal Growth can take a Run over it. */
@@ -13,8 +14,6 @@ type EditorRange = { from: number; to: number };
 export type CandidateTarget = { blockId: string };
 /** One reference of a selection. A candidate reference also has the target of its candidate. */
 type SelectedReference = { reference: SelectionReference; candidate?: CandidateTarget };
-/** The part of the manuscript tree that a label reads: the Chapters of each Volume in reading order. */
-export type ChapterOrder = { volumes: readonly { chapters: readonly { chapter_id: string; title: string }[] }[] };
 type TextPoint = ChapterTextReference["start"];
 
 /**
@@ -206,8 +205,8 @@ export function mergeReferences(existing: readonly SelectionReference[],
 }
 
 /**
- * The label of a Chapter text reference. The Chapter number counts all Chapters of the tree in reading
- * order, from 1. The paragraph numbers count only the paragraphs of the Chapter, from 1.
+ * The label of a Chapter text reference, with the shown title of the Chapter. The paragraph numbers count only the
+ * paragraphs of the Chapter, from 1.
  */
 export function referenceLabel(tree: ChapterOrder, blocks: readonly ManuscriptParagraph[],
   selected: SelectedReference): ReferenceLabel | undefined {
@@ -221,14 +220,8 @@ export function referenceLabel(tree: ChapterOrder, blocks: readonly ManuscriptPa
     reference.end.manuscript_block_id);
 }
 
-/** The Chapter part of a label, for example 「第 3 章 渡口」. A Chapter that is not in the tree has none. */
-export function chapterLabel(tree: ChapterOrder, chapterId: string): string | undefined {
-  const chapters = tree.volumes.flatMap((volume) => volume.chapters);
-  const index = chapters.findIndex((chapter) => chapter.chapter_id === chapterId);
-  if (index < 0) return undefined;
-  const title = chapters[index]!.title;
-  return title.length > 0 ? `第 ${index + 1} 章 ${title}` : `第 ${index + 1} 章`;
-}
+/** The Chapter part of a label, for example 「第3章 渡口」. A Chapter that is not in the tree has none. */
+export const chapterLabel = (tree: ChapterOrder, chapterId: string): string | undefined => chapterTitles(tree).get(chapterId)?.shown;
 
 function blockLabel(tree: ChapterOrder, blocks: readonly ManuscriptParagraph[], chapterId: string,
   firstId: string, lastId: string): ReferenceLabel | undefined {
@@ -247,7 +240,7 @@ function blockLabel(tree: ChapterOrder, blocks: readonly ManuscriptParagraph[], 
   return { chapter, part: { kind: "heading", text: blocks[first]!.text } };
 }
 
-/** The plain text of a label, for example 「第 3 章 渡口（第 2–4 段）」 or 「第 3 章 渡口（第 2 段的修改建议）」. */
+/** The plain text of a label, for example 「第3章 渡口（第 2–4 段）」 or 「第3章 渡口（第 2 段的修改建议）」. */
 export function formatReferenceLabel(label: ReferenceLabel): string {
   const part = label.part.kind === "heading" ? `小标题「${label.part.text}」`
     : label.part.first === label.part.last ? `第 ${label.part.first} 段`

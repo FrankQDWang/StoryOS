@@ -38,7 +38,7 @@ test("the Run read of getAgentRun gives each Tool Use of the Run", async () => {
 
     assert.deepEqual([used.status, plain.status], ["completed", "completed"]);
     assert.equal(exposed, "read_chapter search_manuscript");
-    const fog = { kind: "chapter_read", state: "done", number: 2, chapter_id: story.chapterIds[1], title: "Fog" };
+    const fog = { kind: "chapter_read", state: "done", number: 2, chapter_id: story.chapterIds[1], title: "第2章 Fog" };
     assert.deepEqual(timelineToolUses(used), [{ kind: "keyword_search", state: "done", query: "Lin", matches: 0 }, fog, fog]);
     // The Run read gives no list of Tool Uses or of Subruns. A Run with no item and a read of one Model Attempt have no
     // Run Timeline.

@@ -3,14 +3,16 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO } from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { accepted, body, buttons, count, createsD, deletesC, end, letter, READY, rename, REMOVE, start, UNCHANGED, undo } from "./undo-decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2632 (ADR 0151): ⌘Z takes back only the acts of this page since its load. With no such act it does nothing.
 useDecisionPage();
 
-const tree = () => [...document.querySelectorAll("button[data-chapter-id]")].map((button) => button.textContent);
+const tree = () => [...document.querySelectorAll("button[data-chapter-id]")].map((button) => withoutNumber(button.textContent));
 const page = (workspace: Workspace) => ({ tree: tree(), title: workspace.shown().title, body: body(workspace), cards: cards(),
   alert: workspace.shown().alert, footer: workspace.footer() });
 const settled = async (workspace: Workspace) => {
@@ -38,8 +40,7 @@ const ACTS: [string, (workspace: Workspace) => Promise<unknown>][] = [
   ["a new Chapter", createsD],
   ["the rename of a Chapter", () => rename()],
   ["the move of a Chapter", async () => {
-    await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-    await click('[data-menu-row="up"]');
+    await movesChapter(CHAPTER_B, "before", CHAPTER);
     await expect.poll(tree).toEqual(["Chapter B", "Chapter A", "Chapter C"]);
   }],
   ["the delete of a Chapter", async () => {
@@ -142,7 +143,7 @@ it("names a Chapter one time when another tab changed the text of each step ther
   await opensChapter(workspace, CHAPTER_B, "Chapter B");
   workspace.server.editElsewhere(CHAPTER);
   await undo();
-  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。");
   await opensChapter(workspace, CHAPTER, "Chapter A");
   await expect.poll(() => body(workspace)).toBe("Base\nSecond\nThirdx~");
   await nothingAt(workspace);

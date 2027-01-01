@@ -8,7 +8,7 @@ import * as symbols from "../../src/ui-symbols.tsx";
 import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { baseColour } from "./base-colour.ts";
-import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 import { SOFT_EDGE, softEdgeOf } from "./screenshot-pixels.ts";
 
@@ -183,8 +183,8 @@ it("gives a card button, a symbol button, and each disabled control one look wit
     start: getComputedStyle(start).backgroundColor };
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.querySelector(".export-card")).toBeNull();
-  // 上移 of the first Chapter, with its symbol, in the menu of the tree.
-  await userEvent.click(root.querySelector(`[data-chapter-menu="${CHAPTER}"]`)!);
+  // 上移 of the first Volume, with its symbol, in the menu of the tree.
+  await userEvent.click(root.querySelector(`[data-create-chapter-menu="${VOLUME}"]`)!);
   await expect.poll(() => document.querySelector("[data-tree-item-menu] [data-menu-row='up']")).not.toBeNull();
   const up = document.querySelector<HTMLButtonElement>("[data-tree-item-menu] [data-menu-row='up']")!;
   const row = { disabled: up.disabled, colour: getComputedStyle(up).color, cursor: getComputedStyle(up).cursor,

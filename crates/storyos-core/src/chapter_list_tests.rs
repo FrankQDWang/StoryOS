@@ -8,11 +8,12 @@ use crate::{
     ContextSourceClass, CurrentPassageAssembly, assemble_current_passage_context, hex_sha256,
 };
 
-fn entry(volume: &str, chapter: &str, title: &str, length: u64) -> ChapterListEntry {
+fn entry(volume: &str, address: i64, chapter: &str, title: &str, length: u64) -> ChapterListEntry {
     ChapterListEntry {
         volume_order: volume.parse().unwrap(),
         volume_title: format!("Volume {volume}"),
         chapter_id: format!("chapter-{chapter}"),
+        address,
         title: title.to_owned(),
         length,
     }
@@ -25,7 +26,7 @@ fn long_manuscript() -> Vec<ChapterListEntry> {
     (1..=100)
         .map(|number| {
             let volume = if number <= 50 { "1" } else { "2" };
-            entry(volume, &number.to_string(), &"t".repeat(3_000), 100)
+            entry(volume, number, &number.to_string(), &"t".repeat(3_000), 100)
         })
         .collect()
 }
@@ -54,9 +55,9 @@ fn excerpt(first: usize, last: usize, current: usize, not_listed: &str) -> Strin
 #[test]
 fn the_text_lists_each_volume_before_its_chapters_and_marks_the_current_chapter() {
     let entries = [
-        entry("1", "a", "The \"Harbor\"", 1_204),
-        entry("1", "b", "Fog", 0),
-        entry("2", "c", "雨", 37),
+        entry("1", 1, "a", "The \"Harbor\"", 1_204),
+        entry("1", 2, "b", "Fog", 0),
+        entry("2", 3, "c", "雨", 37),
     ];
 
     assert_eq!(
@@ -81,7 +82,7 @@ fn the_item_is_one_exact_chapter_list_item_with_the_digest_of_its_text() {
         ..passage_assembly("Help.", "Rain.")
     });
     let before = record.selected.clone();
-    let entries = [entry("1", "a", "Harbor", 5)];
+    let entries = [entry("1", 1, "a", "Harbor", 5)];
     let text = "{\"volume\":\"Volume 1\"}\n[1,5,\"Harbor\",\"current\"]".to_owned();
     let source_version = format!("sha256:{}", hex_sha256(text.as_bytes()));
     let token_count = count_context_item_tokens(&text);
@@ -120,7 +121,7 @@ fn the_item_is_one_exact_chapter_list_item_with_the_digest_of_its_text() {
 fn a_list_at_the_limit_is_exact_and_one_more_character_makes_an_excerpt() {
     let with_last_title = |length: usize| {
         let mut entries = long_manuscript()[..9].to_vec();
-        entries.push(entry("1", "10", &"t".repeat(length), 100));
+        entries.push(entry("1", 10, "10", &"t".repeat(length), 100));
         entries
     };
     let (short, _) = chapter_list_text(&with_last_title(1), "chapter-1");
@@ -165,4 +166,22 @@ fn a_list_above_the_limit_keeps_the_chapters_nearest_the_current_chapter() {
             (expected, ProjectionMode::DeterministicExcerpt)
         );
     }
+}
+
+/// A Chapter with no number has an address below 0, and the excerpt gives its range apart.
+#[test]
+fn an_excerpt_gives_the_ranges_of_the_numbered_and_of_the_other_chapters() {
+    let mut entries = long_manuscript();
+    for (index, address) in [(0, -1), (1, -2), (99, -3)] {
+        entries[index].address = address;
+    }
+    for (address, entry) in (1..).zip(&mut entries[2..99]) {
+        entry.address = address;
+    }
+    let (text, _) = chapter_list_text(&entries, "chapter-50");
+
+    assert_eq!(
+        text.lines().last(),
+        Some("{\"chapter_count\":100,\"not_listed\":[[1,38],[-2,-1],[49,97],[-3,-3]]}")
+    );
 }

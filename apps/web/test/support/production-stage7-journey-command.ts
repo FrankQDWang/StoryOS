@@ -204,7 +204,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const pair = page.locator('[data-memory-file] [data-memory-entry="2"]');
     const fire = page.locator('[data-memory-file] [data-memory-entry="3"]');
     await choose(3);
-    await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《Chapter B》");
+    await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《第2章 Chapter B》");
     assert.deepEqual([await groupOf(2), await groupOf(3)], ["relationship", "major_event"]);
     await choose(2);
     await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
@@ -218,7 +218,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await openSettings();
     await choose(3);
     await fire.locator('a[data-memory-entry-origin="chapter"]').click();
-    await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
+    await expect(page.locator(".editor-panel h2")).toHaveText("第2章 Chapter B");
 
     // 4. The author starts Conversation B, and then opens Conversation A again from the list and continues it.
     await page.locator(SAVED).waitFor();
@@ -238,7 +238,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const chapterA = page.locator(`button[data-chapter-id="${setup.chapterId}"]`);
     await chapterA.click();
     await expect(chapterA).toHaveAttribute("aria-current", "true");
-    await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
+    await expect(page.locator(".editor-panel h2")).toHaveText("第1章 Chapter A");
     await page.locator(SAVED).waitFor();
     // The steps of a settled Run are in a folded group above its result.
     const stepsOf = async (lines: readonly (string | RegExp)[]) => {
@@ -271,7 +271,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const searched = await message("SCRIPT:search_manuscript 阿禾\nSCRIPT:read_chapter 2\n"
       + "SCRIPT:hybrid_search_manuscript 谁在渡口卖鱼？");
     await stepsOf([
-      /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
+      /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「第2章 Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`),
     "hybrid_search_manuscript settled, read_chapter settled, search_manuscript settled");
@@ -303,7 +303,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await choose(1);
     const flag = bell.locator('[data-memory-entry-flag="flagged"]');
     await expect(flag.locator("[data-memory-flag-reason]")).toHaveText(CONFLICT_REASON);
-    await expect(flag.locator('a[data-memory-flag-source="chapter"]')).toHaveText("来自章节《Chapter A》");
+    await expect(flag.locator('a[data-memory-flag-source="chapter"]')).toHaveText("来自章节《第1章 Chapter A》");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
     // The next Run has the flag in its Memory Index, reads the entry, and asks the author. It writes no entry.
     await page.goto(workspace);

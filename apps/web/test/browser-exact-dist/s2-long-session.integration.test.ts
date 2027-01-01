@@ -23,6 +23,7 @@ import {
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SETTLED_A = "Alpha 中文 EN";
@@ -127,7 +128,7 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
       && nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR) !== null;
   }, { timeout: 10_000 }).toBe(true);
   const reopenedRoot = appRoot(frame);
-  expect(reopenedRoot.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(reopenedRoot.querySelector("h2")?.textContent)).toBe("Chapter A");
   expect(manuscriptBody(manuscriptEditor(reopenedRoot, applicationWindow(frame)))).toBe(LONG_A);
   await typeExpected(frame, "+", `${LONG_A}+`);
   await waitSaved(reopenedRoot, undefined, { timeout: 30_000 });

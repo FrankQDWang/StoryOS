@@ -31,7 +31,7 @@ BASE_FILE = "ui-base.css"
 LOOK_FILE = "colours.ts"
 STANDARD = "docs/design/ui-standards.md"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-panel-width",
-                     "--paragraph-gap", "--tree-width"}
+                     "--chapter-number-width", "--paragraph-gap", "--tree-width"}
 PLACE_NAMES = {"left", "top", "right", "bottom", "inset", "width", "height", "minWidth", "maxWidth", "minHeight",
                "maxHeight", "transform", "visibility", "zIndex"}
 # The CSS names of the place names, for `setProperty` and `removeProperty`.

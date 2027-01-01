@@ -53,8 +53,8 @@ async fn reads_settle_with_the_head_text_and_the_next_request_sends_each_as_a_ma
         .unwrap();
 
     let a_head = read_head(&admin, &chapter_a).await;
-    let a_text = read_text(1, ("Chapter A", &chapter_a, &a_head), &sentences);
-    let fog_text = read_text(2, ("Fog", &fog, &fog_head), &[""]);
+    let a_text = read_text(1, ("第1章 Chapter A", &chapter_a, &a_head), &sentences);
+    let fog_text = read_text(2, ("第2章 Fog", &fog, &fog_head), &[""]);
     let not_found = ChapterReadRefusal::NotFound;
     let malformed = CallValidationRefusal::Intake(IntakeRefusal::Malformed);
     let refused = json!([
@@ -187,13 +187,13 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
     // The earlier results keep their text. The later read of the number 1 gives Fog, and the
     // later read of Chapter A gives the text and the revision of its new head.
     let a = |number, revision: &ReadRevision, text: &str| {
-        settled(&read_text(
-            number,
-            ("Chapter A", &chapter_a, revision),
-            &[text],
-        ))
+        let title = format!("第{number}章 Chapter A");
+        settled(&read_text(number, (&title, &chapter_a, revision), &[text]))
     };
-    let fog_at = |number| settled(&read_text(number, ("Fog", &fog, &fog_head), &[""]));
+    let fog_at = |number| {
+        let title = format!("第{number}章 Fog");
+        settled(&read_text(number, (&title, &fog, &fog_head), &[""]))
+    };
     assert_eq!(
         calls(&admin, &run_id).await,
         json!([
@@ -267,7 +267,7 @@ async fn a_chapter_above_the_item_limit_gives_its_whole_blocks_that_fit_and_a_ra
     // The result has the first Block and one line that says where the Chapter continues, and its
     // output fits in the item limit. The second read gives the rest from block 2.
     let revision = read_head(&admin, &chapter_a).await;
-    let a = ("Chapter A", chapter_a.as_str(), &revision);
+    let a = ("第1章 Chapter A", chapter_a.as_str(), &revision);
     let text = format!(
         "{}\n[The Chapter continues at block 2. This result does not have block 2 or the blocks \
          after it. Read them with first_block 2.]",
@@ -319,7 +319,7 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
     assert_eq!(rebuilt.rebuilt_after.as_ref(), Some(&rejected.attempt_id));
 
     let revision = read_head(&admin, &chapter_a).await;
-    let text = read_text(1, ("Chapter A", &chapter_a, &revision), &["Rain."]);
+    let text = read_text(1, ("第1章 Chapter A", &chapter_a, &revision), &["Rain."]);
     let read = json!([
         "call_read_chapter_0",
         boundary("call_read_chapter_0", "ok", &text)
@@ -413,7 +413,7 @@ async fn a_range_gives_its_blocks_and_a_range_outside_the_chapter_is_refused() {
     complete(&store, &admin, &scope, &run_id).await;
 
     let revision = read_head(&admin, &chapter_a).await;
-    let a = ("Chapter A", chapter_a.as_str(), &revision);
+    let a = ("第1章 Chapter A", chapter_a.as_str(), &revision);
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: 4 };
     let refused = json!([
         "read_chapter",
@@ -467,7 +467,7 @@ async fn a_later_range_names_the_blocks_of_the_new_head() {
     // new revision.
     let new_head = read_head(&admin, &chapter_a).await;
     let at = |revision: &ReadRevision, count, text: &str| {
-        let a = ("Chapter A", chapter_a.as_str(), revision);
+        let a = ("第1章 Chapter A", chapter_a.as_str(), revision);
         settled(&range_text(1, a, (count, 2), &[text]))
     };
     assert_eq!(

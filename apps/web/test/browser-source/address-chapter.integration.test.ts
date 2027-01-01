@@ -13,6 +13,7 @@ import {
   CHAPTER, OWNER, PROJECT, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario, deleteJournal,
   emptyActivityStream, jsonResponse, trackDatabase,
 } from "./scenario.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // The workspace address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094, S7-D2c).
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
@@ -126,7 +127,7 @@ async function openWorkspace(search: string, setup: ServerSetup = {}) {
     trackDatabase(loaded.state.editor.database, openDatabases);
   }
   await expect.poll(() => loaded.root.querySelector('nav[aria-label="稿件目录"]')).not.toBeNull();
-  const shown = () => ({ title: loaded.root.querySelector(".editor-panel h2")?.textContent,
+  const shown = () => ({ title: withoutNumber(loaded.root.querySelector(".editor-panel h2")?.textContent),
     alert: loaded.root.querySelector('[role="alert"]')?.textContent, search: location.search });
   const chapterSteps = () => server.requests.filter((entry) => entry.endsWith(`/chapters/${CHAPTER_B}`)
     || entry.endsWith("/current-chapter"));

@@ -147,7 +147,7 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
                 step_count: 2,
                 steps: vec![SubrunStep::ChapterRead {
                     chapter_id: chapter_a,
-                    title: "Chapter A".to_owned(),
+                    title: "第1章 Chapter A".to_owned(),
                 }],
                 // The fake destination answers the brief of the Subrun with its advice text.
                 answer: Some(storyos_core::ADVISORY_TEXT.to_owned()),
@@ -384,7 +384,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
                     text("先读第一章。"),
                     SubrunStep::ChapterRead {
                         chapter_id: chapter_of(&admin, &run_id).await,
-                        title: "Chapter A".to_owned(),
+                        title: "第1章 Chapter A".to_owned(),
                     },
                     text("再看结果。"),
                 ],
@@ -526,7 +526,7 @@ async fn the_answer_beside_a_call_of_the_last_run_step_is_not_an_entry() {
     let record = record(&store, &scope, &subrun).await.unwrap();
     let read = SubrunStep::ChapterRead {
         chapter_id: chapter_of(&admin, &run_id).await,
-        title: "Chapter A".to_owned(),
+        title: "第1章 Chapter A".to_owned(),
     };
 
     assert_eq!(

@@ -18,7 +18,9 @@ use storyos_core::{
 
 use crate::create_agent_run::earlier_turns::TurnsBefore;
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
-use crate::manuscript_search::{LiveChapterReadExtent, read_live_chapter_blocks, readable_chapter};
+use crate::manuscript_search::{
+    LiveChapterReadExtent, read_live_chapter_blocks, readable_chapters,
+};
 use crate::open_candidates::suggested_blocks;
 use crate::read_error;
 
@@ -177,7 +179,7 @@ impl crate::PostgresProjectReader {
             suggested_blocks(&transaction, scope),
             earlier_blocks(&transaction, scope, &suggestion.revision_ids),
         );
-        let chapters: Vec<_> = chapters?.into_iter().map(readable_chapter).collect();
+        let chapters = readable_chapters(chapters?);
         let mut earlier = earlier.map_err(read_error)?;
         if let ReplacementSource::Search { pair, choices: of } = source {
             choices = search_choices(pair, of, |id| {

@@ -4,10 +4,12 @@ import { userEvent } from "vitest/browser";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { cards, click, element, ONE, ROUTES, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 import { body, count, end, OLD, redo, rename, RENAME_B, rests, serverText, start, UNCHANGED, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2596: ⌘Z of a command of the tree shows at the press, and its answer changes nothing on the page.
 useDecisionPage();
@@ -20,8 +22,8 @@ const VOLUME_B = "018f0000-0000-7001-8000-000000264701";
 /** The titles of the Chapters, with the Volume before the title of a Chapter that is not in the first one. */
 const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => {
   const volume = item.closest<HTMLElement>("li[data-volume-id]")!;
-  return volume.dataset.volumeId === VOLUME ? item.textContent
-    : `${volume.querySelector("[data-volume-title]")!.textContent}: ${item.textContent}`;
+  return volume.dataset.volumeId === VOLUME ? withoutNumber(item.textContent)
+    : `${volume.querySelector("[data-volume-title]")!.textContent}: ${withoutNumber(item.textContent)}`;
 });
 const sentence = () => element('.editor-panel [role="alert"]')?.textContent;
 const undoing = () => document.body.textContent.includes("正在撤销");
@@ -56,7 +58,7 @@ const NAMES = ["Chapter A", "Chapter B", "Chapter C"];
 /** Each command, the tree with it, and the request. The open Chapter is A. */
 const COMMANDS: Record<string, readonly [() => Promise<unknown>, string, readonly string[]]> = {
   "a rename": [() => rename(), RENAME_B, ["Chapter A", "Chapter B!", "Chapter C"]],
-  "a move": [() => menu(CHAPTER_B, "down"), RENAME_B, ["Chapter A", "Chapter C", "Chapter B"]],
+  "a move": [() => movesChapter(CHAPTER_B, "after", CHAPTER_C), RENAME_B, ["Chapter A", "Chapter C", "Chapter B"]],
   "a move to another Volume": [() => moveToVolume(CHAPTER_B), RENAME_B, ["Chapter A", "Chapter C", "Volume B: Chapter B"]],
   "a delete": [() => deletes(CHAPTER_C), REMOVE_C, ["Chapter A", "Chapter B"]],
 };
@@ -204,7 +206,7 @@ it("keeps the tree of the Server at ⌘Z of a move whose neighbour another tab d
   const workspace = await page();
   // The tree read after the move finds the later tree.
   workspace.server.hold(TREE);
-  await menu(CHAPTER_B, "down");
+  await movesChapter(CHAPTER_B, "after", CHAPTER_C);
   await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
   workspace.server.deleteAsAction(CHAPTER_C);
   workspace.server.release(TREE);
@@ -359,7 +361,7 @@ it("shows the row of the open Chapter that a move back keeps in its place in the
   await userEvent.click(workspace.button(CHAPTER_B));
   await workspace.opened("Chapter B");
   await quiet();
-  await menu(CHAPTER_B, "down");
+  await movesChapter(CHAPTER_B, "after", CHAPTER_C);
   await expect.poll(titles).toEqual(["Chapter A", "Chapter C", "Chapter B"]);
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await quiet();

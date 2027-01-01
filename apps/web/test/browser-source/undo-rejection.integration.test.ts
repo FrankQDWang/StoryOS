@@ -9,6 +9,7 @@ import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { UNCHANGED, NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
   heldUndo, listOther, proposals, redo, rename, serverText, start, undo, renames } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2563: ⌘Z after 拒绝 shows the card again at the press, and the Server follows.
 useDecisionPage();
@@ -69,7 +70,7 @@ it.each([["an earlier act", true], ["no earlier act", false]] as const)(
   await redo();
   expect(cards()).toEqual(PART);
   await accepted(workspace);
-  expect(workspace.button(CHAPTER_B).textContent).toBe(has ? "Chapter B!" : "Chapter B");
+  expect(withoutNumber(workspace.button(CHAPTER_B).textContent)).toBe(has ? "Chapter B!" : "Chapter B");
 });
 
 it("takes the 拒绝 and the letters around it back in the order of the author", async () => {

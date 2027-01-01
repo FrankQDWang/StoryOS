@@ -9,6 +9,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, JUMP, SESSION_RE
 import { click } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { REMOVE, UNCHANGED, count, deletesC, eachFrame, end, losesFirst, opens, rename, shortLimits, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // ADR 0164: an Author Undo with no answer goes again with the same key. When no answer comes, the Author Undo
 // Frontier of the Server tells if it applied.
@@ -18,7 +19,7 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true }); });
 const page = (workspace: Workspace) => {
   const { body, editable, alert } = workspace.shown();
-  return { body, editable, alert, footer: workspace.footer(), renamed: workspace.button(CHAPTER_B).textContent === "Chapter B!" };
+  return { body, editable, alert, footer: workspace.footer(), renamed: withoutNumber(workspace.button(CHAPTER_B).textContent) === "Chapter B!" };
 };
 const shows = (workspace: Workspace, expected: object) => expect.poll(() => page(workspace))
   .toEqual({ body: "Base", editable: true, alert: undefined, footer: "", renamed: false, ...expected });
@@ -262,7 +263,7 @@ it.each([["a rename", false], ["a rename with a letter after it", true]])("opens
   expect(order(workspace)).toEqual([UNDO]);
   await goesOn();
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable,
-    workspace.button(CHAPTER_B).textContent]).toEqual(["Chapter B", false, true, "Chapter B"]);
+    withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual(["Chapter B", false, true, "Chapter B"]);
   expect([order(workspace), workspace.server.texts[CHAPTER]!.body, workspace.shown().alert, workspace.footer()])
     .toEqual([[UNDO, UNDO, SWITCH], typed ? "Baseq" : "Base", undefined, ""]);
   await opens(workspace, "Chapter A");

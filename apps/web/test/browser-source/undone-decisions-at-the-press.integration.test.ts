@@ -11,6 +11,7 @@ import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES } from "../../src/undo-sentences.ts";
 import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0151).
 useDecisionPage();
@@ -209,7 +210,7 @@ it("ends the presses that a switch waits for when a save of one of them is late,
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.saveState(), workspace.shown().alert, serverText(workspace)])
     // The last press ends with one of two sentences: it started after the page knew the text of the other tab, or after the switch.
     .toEqual(["Chapter B", true, "saved", expect.toBeOneOf([UNCHANGED, AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier,
-      "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。"]), `${NEW}~`]);
+      "无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。"]), `${NEW}~`]);
 });
 
 it("exports after the last press", async () => {
@@ -253,7 +254,7 @@ it("sends a message after the Undo of a rename, which shows at the press", async
   await rename();
   await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
   await pressed(workspace, 1);
-  expect([workspace.footer(), workspace.button(CHAPTER_B).textContent]).toEqual(["", "Chapter B"]);
+  expect([workspace.footer(), withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual(["", "Chapter B"]);
   await click('textarea[name="assistant-message"]');
   await userEvent.keyboard("Help.{Enter}");
   await frames(5);
@@ -278,11 +279,11 @@ it("shows the earlier title at a press after a rename, and takes the rename back
   const workspace = await decided(["reject", "reject"]);
   await pressed(workspace, 1);
   await rename();
-  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer(), workspace.button(CHAPTER_B).textContent]))
+  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer(), withoutNumber(workspace.button(CHAPTER_B).textContent)]))
     .toEqual([OLD, SECOND_CARD, "", "Chapter B"]);
   workspace.server.release(UNDO);
   await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, RENAME_B, UNDO]);
-  await expect.poll(() => [...page(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([...RESTS(OLD, SECOND_CARD), "Chapter B"]);
+  await expect.poll(() => [...page(workspace), withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual([...RESTS(OLD, SECOND_CARD), "Chapter B"]);
 });
 
 it("does each press that shows before a switch, also with no editor of the Chapter", async () => {

@@ -7,6 +7,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, op
 import { ONE, ROUTES, click, element, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { eachFrame, frameOfUndo, redo, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // At the confirm of the delete of the Chapter that shows, the page shows the next one, as at a click on it (ADR 0123, ADR 0168).
 useDecisionPage();
@@ -14,7 +15,7 @@ useDecisionPage();
 type Server = Workspace["server"];
 const DELETE = (chapter: string) => `DELETE ${P}/chapters/${chapter}`;
 const VOLUMES = ["018f0000-0000-7001-8000-000000274301", "018f0000-0000-7001-8000-000000274302"];
-const rows = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
+const rows = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent));
 const lastDelete = () => element("[data-last-delete]")?.textContent;
 const list = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent.trim());
 const isEmpty = () => element(".no-chapter-line") !== null && element("[data-manuscript-editor]")?.checkVisibility() !== true
@@ -82,7 +83,7 @@ const BACK: Record<string, () => Promise<unknown>> = { "⌘Z": undo, "撤销": (
 it.each(["⌘Z", "撤销"])("shows the page with no Chapter at the confirm for the only one, and %s before the answer gives it back", async (way) => {
   const page = await open(onlyC);
   expect(await deletes(page, CHAPTER_C)).toBe("no Chapter");
-  expect([document.title.includes("Chapter C"), lastDelete()]).toEqual([false, "已删除“Chapter C”。撤销"]);
+  expect([document.title.includes("Chapter C"), lastDelete()]).toEqual([false, "已删除“第3章 Chapter C”。撤销"]);
   await held(page, DELETE(CHAPTER_C));
   await BACK[way]!();
   await frames(1);
@@ -355,7 +356,7 @@ it("shows the Chapter of a click directly after the delete, and the next one doe
   await deletes(page, CHAPTER);
   // The Chapter that shows is no other one, so the row 已删除 stays.
   await userEvent.click(page.button(CHAPTER_B));
-  expect(lastDelete()).toBe("已删除“Chapter A”。撤销");
+  expect(lastDelete()).toBe("已删除“第1章 Chapter A”。撤销");
   await userEvent.click(page.button(CHAPTER_C));
   const drawn = eachFrame(() => seen(page));
   await held(page, DELETE(CHAPTER));

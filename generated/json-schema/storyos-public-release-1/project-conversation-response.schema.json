@@ -1257,7 +1257,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "A `read_chapter` call. `number` is the Chapter in the Chapter list of the Run, and the\ntitle is the title at the time of the read.",
+          "description": "A `read_chapter` call. `number` is the one of the Chapter in the book, when it has one, and\nthe title is the title at the time of the read.",
           "properties": {
             "chapter_id": {
               "format": "uuid",
@@ -1273,7 +1273,10 @@
             "number": {
               "format": "uint32",
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"
@@ -1287,8 +1290,7 @@
           },
           "required": [
             "kind",
-            "state",
-            "number"
+            "state"
           ],
           "type": "object"
         },

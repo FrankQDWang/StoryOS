@@ -21,6 +21,7 @@ import {
   typeIntoCurrent,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 const CHAPTER_A = "Hello world";
 const CHAPTER_B = "雨落在窗沿。";
@@ -60,21 +61,21 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(shownFile(first.file)).toEqual(expectedFile("Readable Export Novel", first.artifact));
   // The default of the Project is indented, and the paragraph follows it.
   expect([first.artifact.export_profile, shownFile(first.file).text])
-    .toEqual(["storyos.readable-export.utf8-lf.v3", `Volume A\n\nChapter A\n\n${INDENT}Hello world\n`]);
+    .toEqual(["storyos.readable-export.utf8-lf.v3", `Volume A\n\n第1章 Chapter A\n\n${INDENT}Hello world\n`]);
   await submitChapterForm(frame, "Chapter B");
   await expect.poll(() =>
     [...appRoot(frame).querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
-      .some((button) => button.textContent === "Chapter B")
+      .some((button) => withoutNumber(button.textContent) === "Chapter B")
   ).toBe(true);
   const chapterBId = [...appRoot(frame).querySelectorAll<HTMLButtonElement>(
     'nav[aria-label="稿件目录"] button[data-chapter-id]',
-  )].find((button) => button.textContent === "Chapter B")?.getAttribute("data-chapter-id");
+  )].find((button) => withoutNumber(button.textContent) === "Chapter B")?.getAttribute("data-chapter-id");
   if (chapterBId === null || chapterBId === undefined) throw new Error("Chapter B is missing");
   await selectTreeChapter(appRoot(frame), chapterBId);
   await expect.poll(() => {
     const nextRoot = appRoot(frame);
     const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return nextRoot.querySelector("h2")?.textContent === "Chapter B"
+    return withoutNumber(nextRoot.querySelector("h2")?.textContent) === "Chapter B"
       && editor !== null
       && manuscriptIsEditable(editor);
   }, { timeout: 15_000 }).toBe(true);
@@ -87,7 +88,7 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(second.artifact.export_id).not.toBe(first.artifact.export_id);
   expect(shownFile(second.file)).toEqual(expectedFile("Readable Export Novel", second.artifact));
   expect(shownFile(second.file).text)
-    .toBe(`Volume A\n\nChapter A\n\n${INDENT}${CHAPTER_A}\n\nChapter B\n\n${CHAPTER_B}\n`);
+    .toBe(`Volume A\n\n第1章 Chapter A\n\n${INDENT}${CHAPTER_A}\n\n第2章 Chapter B\n\n${CHAPTER_B}\n`);
 
   // A selection of two Chapters from two Volumes (#2363). The new Chapter C is the Current Chapter.
   await submitVolumeForm(frame, "Volume B");
@@ -99,14 +100,14 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   await submitChapterForm(frame, "Chapter C");
   await expect.poll(() => {
     const editor = appRoot(frame).querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return appRoot(frame).querySelector("h2")?.textContent === "Chapter C" && editor !== null
+    return withoutNumber(appRoot(frame).querySelector("h2")?.textContent) === "Chapter C" && editor !== null
       && manuscriptIsEditable(editor);
   }, { timeout: 15_000 }).toBe(true);
   await typeIntoEditableChapter(frame, CHAPTER_C);
   const third = await exportThroughCard(frame, async (page) => {
     page.querySelector<HTMLInputElement>('[data-export-range="selected"]')?.click();
     const row = (title: string) => [...page.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-      .find((each) => each.textContent === title);
+      .find((each) => withoutNumber(each.textContent) === title);
     await expect.poll(() => row("Chapter C")?.querySelector("input")?.checked).toBe(true);
     [...page.querySelectorAll<HTMLElement>("[data-export-volume]")].find((volume) =>
       volume.querySelector(".export-volume-row")?.textContent?.startsWith("Volume A"))
@@ -117,5 +118,5 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   });
   expect(shownFile(third.file)).toEqual(expectedFile("Readable Export Novel", third.artifact));
   expect(shownFile(third.file).text)
-    .toBe(`Volume A\n\nChapter A\n\n${INDENT}${CHAPTER_A}\n\nVolume B\n\nChapter C\n\n${INDENT}${CHAPTER_C}\n`);
+    .toBe(`Volume A\n\n第1章 Chapter A\n\n${INDENT}${CHAPTER_A}\n\nVolume B\n\n第3章 Chapter C\n\n${INDENT}${CHAPTER_C}\n`);
 });

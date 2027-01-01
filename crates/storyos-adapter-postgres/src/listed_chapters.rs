@@ -3,7 +3,7 @@
 
 use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
 use storyos_core::{
-    ChapterListEntry, HumanChapterReference, ManuscriptBlock, PassageContextTarget,
+    ChapterListEntry, ChapterTitle, HumanChapterReference, ManuscriptBlock, PassageContextTarget,
     SelectionReference, count_stored_texts,
 };
 
@@ -118,7 +118,40 @@ pub(crate) async fn read_listed_chapters(
     scope: &ProjectScope,
     texts_of: Option<&[&str]>,
 ) -> Result<Vec<ListedChapter>, ProjectReadError> {
-    read_chapters(client, scope, LIVE_CHAPTERS, texts_of).await
+    let mut chapters = read_chapters(client, scope, LIVE_CHAPTERS, texts_of).await?;
+    let titles = storyos_core::chapter_titles(chapters.iter().map(|chapter| &*chapter.entry.title));
+    for (chapter, title) in chapters.iter_mut().zip(titles) {
+        chapter.entry.address = title.address;
+        chapter.entry.title = title.shown;
+    }
+    Ok(chapters)
+}
+
+/// Reads the id, the address, and the shown title of each live Chapter in manuscript order, with no text.
+pub(crate) async fn live_chapter_titles(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+) -> Result<Vec<(String, ChapterTitle)>, ProjectReadError> {
+    let rows = client
+        .query(
+            &format!(
+                "SELECT chapter.manuscript_object_id::text, chapter.title
+                   FROM storyos.manuscript_objects AS chapter
+                   JOIN storyos.manuscript_objects AS volume
+                     ON (volume.owner_user_id, volume.project_id, volume.manuscript_object_id) =
+                        (chapter.owner_user_id, chapter.project_id, chapter.parent_volume_id)
+                  WHERE chapter.owner_user_id = $1::text::uuid
+                    AND chapter.project_id = $2::text::uuid
+                    AND chapter.object_kind = 'chapter' AND volume.object_kind = 'volume'
+                    {LIVE_CHAPTERS}
+                  ORDER BY volume.tree_order, chapter.tree_order"
+            ),
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await
+        .map_err(crate::read_error)?;
+    let titles = storyos_core::chapter_titles(rows.iter().map(|row| row.get(/*idx*/ 1)));
+    Ok((rows.iter().map(|row| row.get(/*idx*/ 0)).zip(titles)).collect())
 }
 
 /// Reads each removed Chapter with its character count and with no text.
@@ -216,6 +249,8 @@ async fn read_chapters(
                     volume_order,
                     volume_title: row.get(/*idx*/ 2),
                     chapter_id: row.get(/*idx*/ 1),
+                    // The address and the title of a live Chapter come from the whole list.
+                    address: 0,
                     title: row.get(/*idx*/ 3),
                     length,
                 },

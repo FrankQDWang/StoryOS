@@ -5,12 +5,14 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
+import { movesChapter } from "./chapter-move.ts";
 import { acceptanceAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
   heldUndo, listOther, proposals, redo, rests, serverText, start, undo } from "./undo-decision-page.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
@@ -422,7 +424,7 @@ it("takes the rename before the 接受 back with a second press, and shows both 
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard("{ArrowRight}!{Enter}");
-  await expect.poll(() => [workspace.server.answered.includes(RENAME_B), workspace.button(CHAPTER_B).textContent])
+  await expect.poll(() => [workspace.server.answered.includes(RENAME_B), withoutNumber(workspace.button(CHAPTER_B).textContent)])
     .toEqual([true, "Chapter B!"]);
   await accepted(workspace);
   workspace.server.hold(UNDO);
@@ -433,9 +435,9 @@ it("takes the rename before the 接受 back with a second press, and shows both 
   expect(body(workspace)).toBe(OLD);
   await undo();
   await heldUndo(workspace);
-  expect([body(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([OLD, "Chapter B"]);
+  expect([body(workspace), withoutNumber(workspace.button(CHAPTER_B).textContent)]).toEqual([OLD, "Chapter B"]);
   workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), workspace.button(CHAPTER_B).textContent, buttons(), workspace.footer()])
+  await expect.poll(() => [body(workspace), withoutNumber(workspace.button(CHAPTER_B).textContent), buttons(), workspace.footer()])
     .toEqual([OLD, "Chapter B", READY, ""]);
   expect(count(workspace, UNDO)).toBe(2);
 });
@@ -552,13 +554,13 @@ it("shows the other Chapter at a click during the wait, and the switch waits for
     .toEqual(["Chapter B", false, true, OLD]);
 });
 
-const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
+const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => withoutNumber(item.textContent));
 const row = async (chapterId: string, name: string) => {
   await click(`[data-chapter-menu="${chapterId}"]`);
   await click(`[data-menu-row="${name}"]`);
 };
 it.each<[string, () => Promise<unknown>, string, string[]]>([
-  ["the move of a Chapter", () => row(CHAPTER_B, "up"), RENAME_B, ["Chapter B", "Chapter A", "Chapter C"]],
+  ["the move of a Chapter", () => movesChapter(CHAPTER_B, "before", CHAPTER), RENAME_B, ["Chapter B", "Chapter A", "Chapter C"]],
   ["the rename of a Chapter", async () => {
     await row(CHAPTER_B, "rename");
     await userEvent.keyboard("{ArrowRight}!{Enter}");
@@ -599,7 +601,7 @@ it("takes the move of a Chapter after ⌘Z ⌘Z back only with a later press", a
   await heldUndo(workspace);
   // The move ends the press that waits.
   await undo();
-  await row(CHAPTER_B, "up");
+  await movesChapter(CHAPTER_B, "before", CHAPTER);
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.server.answered.includes(RENAME_B), buttons()]).toEqual([true, READY]);
   await frames(5);

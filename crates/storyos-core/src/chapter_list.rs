@@ -1,5 +1,5 @@
 //! The Chapter list of each Run (ADR 0095): one `chapter_list` Context item with the
-//! number, the length, and the title of each live Chapter of the Project, in manuscript order.
+//! address, the length, and the title of each live Chapter of the Project, in manuscript order.
 
 use crate::assemble_context::{
     CONTEXT_ITEM_TOKEN_LIMIT, ConsideredSource, ProjectionMode, SelectedProjection,
@@ -15,6 +15,9 @@ pub struct ChapterListEntry {
     pub volume_order: u64,
     pub volume_title: String,
     pub chapter_id: String,
+    /// The address of the Chapter in the Host Tools (`ChapterTitle`).
+    pub address: i64,
+    /// The shown title.
     pub title: String,
     /// The character count of the authoritative head text, with the count of the manuscript
     /// statistics.
@@ -22,12 +25,12 @@ pub struct ChapterListEntry {
 }
 
 /// The text of the `chapter_list` item and its projection mode. Each Volume is one line
-/// `{"volume": title}` before its Chapters. Each Chapter is one line `[number, length, title]`,
+/// `{"volume": title}` before its Chapters. Each Chapter is one line `[address, length, title]`,
 /// and the line of the Current Chapter `current_chapter_id` has `"current"` as a fourth element.
-/// The number is the position in manuscript order, from 1. A list above the Context item limit
+/// A list above the Context item limit
 /// is a `deterministic_excerpt` of whole lines: the Current Chapter, then the Chapters before it
 /// from the nearest, then the Chapters after it from the nearest, until the first line that does
-/// not fit. Its last line gives the Chapter count and each range of numbers that it does not
+/// not fit. Its last line gives the Chapter count and each range of addresses that it does not
 /// list.
 pub fn chapter_list_text(
     entries: &[ChapterListEntry],
@@ -61,7 +64,7 @@ impl Lines<'_> {
 
     fn chapter_line(&self, index: usize) -> String {
         let entry = &self.entries[index];
-        let mut line = serde_json::json!([index + 1, entry.length, entry.title]);
+        let mut line = serde_json::json!([entry.address, entry.length, entry.title]);
         if self.current == Some(index) {
             line.as_array_mut()
                 .expect("a Chapter line is an array")
@@ -76,14 +79,22 @@ impl Lines<'_> {
 
     /// The last line of an excerpt of the Chapters `first..=last` (0-based).
     fn count_line(&self, first: usize, last: usize) -> String {
-        let count = self.entries.len();
-        let not_listed: Vec<[usize; 2]> = [(1, first), (last + 2, count)]
+        // The addresses above 0 and the ones below 0 each follow one another in manuscript order.
+        let range = |entries: &[ChapterListEntry], numbered: bool| {
+            let addresses = || {
+                (entries.iter().map(|entry| entry.address))
+                    .filter(move |address| (*address > 0) == numbered)
+            };
+            Some([addresses().min()?, addresses().max()?])
+        };
+        let after = self.entries.get(last + 1..).unwrap_or_default();
+        let not_listed: Vec<[i64; 2]> = [&self.entries[..first], after]
             .into_iter()
-            .filter(|(from, to)| from <= to)
-            .map(|(from, to)| [from, to])
+            .flat_map(|entries| [range(entries, true), range(entries, false)])
+            .flatten()
             .collect();
         canonical_json(&serde_json::json!({
-            "chapter_count": count,
+            "chapter_count": self.entries.len(),
             "not_listed": not_listed,
         }))
     }

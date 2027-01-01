@@ -36,11 +36,11 @@ pub enum ToolUseState {
 /// One Tool Use. Each field that only the stored result gives is `Some` only when it is done.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolUse {
-    /// `number` is the Chapter in the Chapter list of the Run, and `read` is the Chapter ID and
+    /// `number` is the one of the Chapter in the book, when it has one. `read` is the Chapter ID and
     /// its title at the time of the read.
     ChapterRead {
         state: ToolUseState,
-        number: u32,
+        number: Option<u32>,
         read: Option<(String, String)>,
     },
     KeywordSearch {
@@ -178,7 +178,7 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
     Some(match spec.intake(call.arguments).ok()? {
         ToolIntake::ReadChapter { chapter, .. } => ToolUse::ChapterRead {
             state,
-            number: u32::try_from(chapter).ok()?,
+            number: u32::try_from(chapter).ok(),
             read: done(result, chapter_header)?,
         },
         ToolIntake::SearchManuscript { query, .. } => ToolUse::KeywordSearch {

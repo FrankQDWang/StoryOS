@@ -21,6 +21,7 @@ import {
   typeIntoCurrent,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -33,7 +34,7 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
   await openProjectWithChapters(frame, "Current Chapter Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
-  expect(root.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(root.querySelector("h2")?.textContent)).toBe("Chapter A");
   await typeIntoCurrent(frame, "Alpha prose");
   const projectId = root.querySelector("[data-project-id]")?.getAttribute("data-project-id");
   const chapterAId = chapterButton(root, "Chapter A")?.getAttribute("data-chapter-id");
@@ -48,7 +49,7 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
     await expect.poll(() => {
       const nextRoot = appRoot(frame);
       const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-      return nextRoot.querySelector("h2")?.textContent === name
+      return withoutNumber(nextRoot.querySelector("h2")?.textContent) === name
         && editor !== null
         && editor !== undefined
         && manuscriptIsEditable(editor);
@@ -73,13 +74,13 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
     const nextRoot = appRoot(frame);
     const editor = nextRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
     return {
-      title: nextRoot.querySelector("h2")?.textContent,
+      title: withoutNumber(nextRoot.querySelector("h2")?.textContent),
       body: editor === null ? undefined : manuscriptBody(editor),
       editable: editor !== null && manuscriptIsEditable(editor),
       alert: nextRoot.querySelector('.editor-panel [role="alert"]')?.textContent,
     };
   }, { timeout: 15_000 }).toEqual({ title: "Chapter B", body: "Beta prose", editable: true,
-    alert: "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。" });
+    alert: "无法撤销：最近的修改在《第1章 Chapter A》里，请先到那一章撤销。" });
 
   // After a look at Chapter B, the undo key in Chapter A takes its latest text back.
   await selectEditable("Chapter A");
@@ -114,7 +115,7 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
     frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
   ).toBe("project-ready");
   const reopenedRoot = appRoot(frame);
-  expect(reopenedRoot.querySelector("h2")?.textContent).toBe("Chapter A");
+  expect(withoutNumber(reopenedRoot.querySelector("h2")?.textContent)).toBe("Chapter A");
   const reopenedEditor = manuscriptEditor(reopenedRoot, applicationWindow(frame));
   await expect.poll(() => manuscriptBody(reopenedEditor)).toBe("Alpha prose");
   expect(manuscriptIsEditable(reopenedEditor)).toBe(true);

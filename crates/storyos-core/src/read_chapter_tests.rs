@@ -12,9 +12,10 @@ use crate::{
     ToolResultProjection, ToolResultText, host_tool_result,
 };
 
-fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
+fn chapter(address: i64, title: &str, blocks: &[&str]) -> ReadableChapter {
     ReadableChapter {
         chapter_id: format!("chapter-{title}"),
+        address,
         title: title.to_owned(),
         revision_id: format!("revision-{title}"),
         blocks: (blocks.iter().enumerate())
@@ -154,8 +155,8 @@ fn read_result(text: &str, title: &str) -> ToolResultText {
 #[test]
 fn a_read_gives_the_header_and_each_block_in_order() {
     let chapters = [
-        chapter("Harbor", &["Rain <fell>.", "", "The \"end\" & after."]),
-        chapter("Empty", &[]),
+        chapter(1, "Harbor", &["Rain <fell>.", "", "The \"end\" & after."]),
+        chapter(2, "Empty", &[]),
     ];
     let whole = range(None, None);
     assert_eq!(
@@ -194,7 +195,7 @@ fn a_block_with_an_open_suggestion_has_its_text_after_the_text_of_the_block() {
     };
     let candidates = vec![suggestion("b1", "Fog fell."), suggestion("b2", "")];
     let result = admit_chapter_read(
-        &[chapter("Harbor", &["Rain fell.", "Wind.", "End."])],
+        &[chapter(1, "Harbor", &["Rain fell.", "Wind.", "End."])],
         1,
         range(None, None),
         candidates.clone(),
@@ -232,7 +233,7 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
     let long = "word ".repeat(5_000);
     let kept = |texts: &[&str], first, last| {
         let candidates = ["b1", "b2", "b3"].map(suggestion).to_vec();
-        let chapters = [chapter("Harbor", texts)];
+        let chapters = [chapter(1, "Harbor", texts)];
         let read = admit_chapter_read(&chapters, 1, range(first, last), candidates, "call-1");
         let shown = read.unwrap().shown_chapters.remove(0);
         let blocks = |candidates: Vec<crate::OpenCandidate>| -> Vec<String> {
@@ -268,7 +269,7 @@ fn a_read_of_a_part_keeps_only_the_suggestions_of_its_blocks() {
 /// `last_block` above the count reads to the last Block.
 #[test]
 fn a_range_gives_its_blocks_and_the_header_names_them() {
-    let chapters = [chapter("Harbor", &["One.", "Two.", "Three.", "Four."])];
+    let chapters = [chapter(1, "Harbor", &["One.", "Two.", "Three.", "Four."])];
     let read = |first, last| {
         admit_chapter_read(&chapters, 1, range(first, last), Vec::new(), "call-1")
             .map(|result| result.text)
@@ -310,7 +311,7 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
 /// number is above the count, as in the third case.
 #[test]
 fn a_number_of_no_live_chapter_is_refused() {
-    let chapters = [chapter("Harbor", &["Rain."])];
+    let chapters = [chapter(1, "Harbor", &["Rain."])];
     let refused = ChapterReadRefusal::NotFound;
     let read = |chapters: &[ReadableChapter], number| {
         admit_chapter_read(chapters, number, range(None, None), Vec::new(), "call-1")
@@ -345,14 +346,33 @@ fn a_number_of_no_live_chapter_is_refused() {
     );
 }
 
+/// A call names a Chapter with no number in the book by its address below 0.
+#[test]
+fn a_chapter_with_no_number_has_its_own_address() {
+    let chapters = [
+        chapter(-1, "楔子", &["雪。"]),
+        chapter(1, "第1章", &["雨。"]),
+    ];
+    let read =
+        |address| admit_chapter_read(&chapters, address, range(None, None), vec![], "call-1");
+
+    for (address, text) in [(-1, "雪。"), (1, "雨。")] {
+        let result = read(address).unwrap().text;
+        assert!(result.contains(&format!("\"chapter\":{address}")) && result.contains(text));
+    }
+    for address in [0, 2, -2] {
+        assert_eq!(read(address), Err(ChapterReadRefusal::NotFound));
+    }
+}
+
 /// The second refusal is `block_range_invalid`: `first_block`
 /// is below 1 or above the count of the Blocks, or `last_block` is below `first_block`. The
 /// result gives the count of the Blocks.
 #[test]
 fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
     let chapters = [
-        chapter("Harbor", &["One.", "Two.", "Three."]),
-        chapter("Empty", &[]),
+        chapter(1, "Harbor", &["One.", "Two.", "Three."]),
+        chapter(2, "Empty", &[]),
     ];
     let read = |number, first, last| {
         admit_chapter_read(&chapters, number, range(first, last), Vec::new(), "call-1")
@@ -406,7 +426,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let read = |blocks: &[&str], first| {
         admit_chapter_read(
-            &[chapter("Long", blocks)],
+            &[chapter(1, "Long", blocks)],
             1,
             range(first, None),
             Vec::new(),

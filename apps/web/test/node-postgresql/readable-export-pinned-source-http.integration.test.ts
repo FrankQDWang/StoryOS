@@ -29,7 +29,7 @@ import { BINDING, USER_A, settleOnce, serverForFile } from "../support/http-harn
 
 const started = serverForFile();
 
-const ADMITTED_MANUSCRIPT = "Volume A\n\nChapter A\n\n\n";
+const ADMITTED_MANUSCRIPT = "Volume A\n\n第1章 Chapter A\n\n\n";
 
 function exportRequest(correlationId: string): ExportHumanReadableManuscriptRequest {
   return {

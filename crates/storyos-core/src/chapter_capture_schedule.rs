@@ -161,9 +161,9 @@ pub struct ChapterCaptureInput {
     pub projection_mode: ProjectionMode,
 }
 
-/// The input of a capture of the Chapter `title` with the `number` in the Chapter list and the
+/// The input of a capture of the Chapter `title` with the `address` in the Chapter list and the
 /// text of its `blocks` at the pinned Revision, in their order, at or below `item_token_limit`
-/// (ADR 0052). One JSON line gives the number and the title, then each Block follows.
+/// (ADR 0052). One JSON line gives the address and the title, then each Block follows.
 ///
 /// When the text is above the limit, the input is a `deterministic_excerpt`: the most whole Blocks
 /// that fit, then the longest prefix of the next Block that fits. An explicit mark gives the
@@ -171,11 +171,11 @@ pub struct ChapterCaptureInput {
 /// counts of the cut Block. The capture can read the other Blocks with `read_chapter`.
 pub fn chapter_capture_input(
     title: &str,
-    number: usize,
+    address: i64,
     blocks: &[String],
     item_token_limit: u64,
 ) -> ChapterCaptureInput {
-    let header = serde_json::json!({"chapter_number": number, "chapter_title": title});
+    let header = serde_json::json!({"chapter_number": address, "chapter_title": title});
     let text = chapter_text(&header, blocks, blocks.len(), None);
     if count_context_item_tokens(&text) <= item_token_limit || blocks.is_empty() {
         return ChapterCaptureInput {

@@ -68,7 +68,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
 
     const read = (index: number, number: number) => ({ kind: "tool_use", tool_call_id: calls[index], tool_use: {
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
-      title: number === 1 ? "Chapter A" : "Fog" } });
+      title: number === 1 ? "第1章 Chapter A" : "第2章 Fog" } });
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...timelineSubruns(settled)[0], state } });
     const note = (index: number, call: string | undefined) => ({ kind: "work_note", tool_call_id: call, text: NOTES[index] });
     const [first, second] = [note(0, subrunCall), note(1, calls[1])];

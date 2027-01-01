@@ -17,6 +17,7 @@ import {
 import { beginTreeAction, selectTreeChapter, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
+import { withoutNumber } from "../support/chapter-name.ts";
 
 // #1992: the address of an open Project, the way back to the list, and the tab title.
 
@@ -34,7 +35,7 @@ function page(frame: HTMLIFrameElement) {
     state: root?.getAttribute("data-boot-state"),
     path: frame.contentWindow?.location.pathname,
     tab: frame.contentDocument?.title,
-    heading: root?.querySelector("h2")?.textContent,
+    heading: withoutNumber(root?.querySelector("h2")?.textContent),
   };
 }
 
@@ -165,7 +166,7 @@ it("shows the shown Chapter and the Project in the tab title, also after a switc
   expect(page(frame).tab).toBe("Chapter A · Title Novel");
 
   const chapterB = [...root.querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
-    .find((button) => button.textContent === "Chapter B")?.getAttribute("data-chapter-id") ?? "";
+    .find((button) => withoutNumber(button.textContent) === "Chapter B")?.getAttribute("data-chapter-id") ?? "";
   await makeCurrent(frame, chapterB, "Chapter B");
   await expect.poll(() => page(frame).tab).toBe("Chapter B · Title Novel");
 

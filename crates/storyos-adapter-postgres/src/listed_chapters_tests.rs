@@ -181,9 +181,13 @@ async fn only_a_named_chapter_gives_its_text() {
     }
 
     let blocks = |a, b, c| {
-        [("Chapter A", a), ("Chapter B", b), ("Chapter C", c)]
-            .map(|(title, count)| (title.to_owned(), count))
-            .to_vec()
+        [
+            ("第1章 Chapter A", a),
+            ("第2章 Chapter B", b),
+            ("第3章 Chapter C", c),
+        ]
+        .map(|(title, count)| (title.to_owned(), count))
+        .to_vec()
     };
     assert_eq!(
         observed,
@@ -192,7 +196,8 @@ async fn only_a_named_chapter_gives_its_text() {
 }
 
 /// The order is the order of the Volumes, then of their Chapters, and not the order of creation. A
-/// number in a message counts the Chapters in this order, and a count from the end counts Blocks.
+/// number in a message is the shown number, so it does not count a Chapter with no number. A count from the end counts
+/// Blocks.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
@@ -202,7 +207,8 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
     let volume_id = volume_of(&admin, &first).await;
     let later = titled_volume(&store, &scope, "2875", "Volume B", 3).await;
     let last = titled_chapter(&store, &scope, "2876", &later, "Chapter C", 4).await;
-    let second = titled_chapter(&store, &scope, "2877", &volume_id, "Chapter B", 5).await;
+    let prologue = titled_chapter(&store, &scope, "2878", &volume_id, "楔子", 5).await;
+    let second = titled_chapter(&store, &scope, "2877", &volume_id, "Chapter B", 6).await;
     begin(&admin).await;
     let text = stored_chapter_payload(&blocks(&["one", "two", "three"]));
     store_text(&admin, &second, &text, 3).await;
@@ -210,6 +216,7 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
     for message in [
         "Revise paragraph 1 of chapter 2",
         "修改\"Chapter B\"后2段",
+        "修改\"第2章 Chapter B\"后2段",
         "Revise paragraph 1 of chapter 4",
     ] {
         let working = WorkingChapters::read(&admin, &scope, &first, message, None, None)
@@ -218,7 +225,10 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
         let order: Vec<_> = (working.chapters.iter())
             .map(|chapter| (chapter.entry.volume_order, &chapter.entry.chapter_id))
             .collect();
-        assert_eq!(order, [(1, &first), (1, &second), (2, &last)]);
+        assert_eq!(
+            order,
+            [(1, &first), (1, &prologue), (1, &second), (2, &last)]
+        );
         let request = parse_ordinary_passage_request(message).unwrap().unwrap();
         named.push(resolve(&working, &first, &request).map(|targets| {
             (targets.into_iter())
@@ -232,6 +242,7 @@ async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
         named,
         [
             Some(vec![(second.clone(), vec![block_id(0)])]),
+            Some(vec![(second.clone(), vec![block_id(1), block_id(2)])]),
             Some(vec![(second, vec![block_id(1), block_id(2)])]),
             None,
         ]
