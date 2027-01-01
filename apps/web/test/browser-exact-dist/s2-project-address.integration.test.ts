@@ -84,10 +84,10 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   const titleInput = appRoot(frame).querySelector<HTMLInputElement>('input[name="title"]')!;
   titleInput.value = "Address Novel";
   titleInput.form!.requestSubmit();
-  await expect.poll(() => page(frame).heading, { timeout: 15_000 }).toBe("第1章 章节名");
+  await expect.poll(() => page(frame).heading, { timeout: 15_000 }).toBe("章节名");
   const projectId = appRoot(frame).querySelector("[data-project-id]")?.getAttribute("data-project-id") ?? "";
   const project = { state: "project-ready", path: `/projects/${projectId}`, tab: "第1章 · Address Novel",
-    heading: "第1章 章节名" };
+    heading: "章节名" };
   expect(page(frame)).toEqual(project);
   const realm = () => applicationWindow(frame);
   expect(await afterLoad(frame, () => { realm().location.reload(); }, "project-ready")).toEqual(project);
@@ -163,12 +163,12 @@ it("shows the shown Chapter and the Project in the tab title, also after a switc
   const frame = await openApplicationFrame("Tab title");
   await openProjectWithChapters(frame, "Title Novel", ["Chapter A", "Chapter B"]);
   const root = appRoot(frame);
-  expect(page(frame).tab).toBe("Chapter A · Title Novel");
+  expect(page(frame).tab).toBe("第1章 Chapter A · Title Novel");
 
   const chapterB = [...root.querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
     .find((button) => withoutNumber(button.textContent) === "Chapter B")?.getAttribute("data-chapter-id") ?? "";
   await makeCurrent(frame, chapterB, "Chapter B");
-  await expect.poll(() => page(frame).tab).toBe("Chapter B · Title Novel");
+  await expect.poll(() => page(frame).tab).toBe("第2章 Chapter B · Title Novel");
 
   // A rename of the shown Chapter changes the tab title, also when the heading of the editor keeps its title.
   await beginTreeAction(root, `li[data-chapter-id="${chapterB}"]`, "[data-begin-rename-chapter]");
@@ -177,10 +177,10 @@ it("shows the shown Chapter and the Project in the tab title, also after a switc
   const chapterInput = root.querySelector<HTMLInputElement>('form[data-rename-chapter] input[name="chapter-title"]')!;
   chapterInput.value = "Chapter B2";
   chapterInput.form!.requestSubmit();
-  await expect.poll(() => page(frame).tab, { timeout: 10_000 }).toBe("Chapter B2 · Title Novel");
+  await expect.poll(() => page(frame).tab, { timeout: 10_000 }).toBe("第2章 Chapter B2 · Title Novel");
 
   await renameProject(frame, "Title Novel 2");
-  expect(page(frame).tab).toBe("Chapter B2 · Title Novel 2");
+  expect(page(frame).tab).toBe("第2章 Chapter B2 · Title Novel 2");
 });
 
 it("shows only the Project in the tab title of a Project with no Chapter, also after a rename", {

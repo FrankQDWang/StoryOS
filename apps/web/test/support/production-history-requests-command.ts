@@ -399,7 +399,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     });
     await step(async () => {
       await selectChapter(page, second);
-      await chapterShown(page, "Chapter 2");
+      await chapterShown(page, "第2章 Chapter 2");
       await selectChapter(page, setup.chapterId);
       await chapterShown(page, "第1章 Chapter A");
     });

@@ -140,7 +140,7 @@ it("the production page uses the approved workspace without losing writing state
     readOnly: !manuscriptIsEditable(editor),
   }).toEqual({
     body: "Quiet prose",
-    chapter: "Chapter A",
+    chapter: "第1章 Chapter A",
     readOnly: false,
   });
 
