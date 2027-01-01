@@ -6,7 +6,9 @@ use storyos_core::{
 
 use super::agent_run_database_error;
 use super::earlier_turns::{self, TurnsBefore};
+use crate::agent_run_continued_reads::continued_reads;
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
+use crate::open_blocks::changed_chapters;
 use crate::ordinary_passage_targets::{MessagePassages, of_message};
 use crate::passage_collection;
 
@@ -54,6 +56,8 @@ pub(crate) struct StartFacts {
     )>,
     pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
     pub(crate) earlier_replacement: Option<storyos_core::EarlierReplacement>,
+    /// What the model read in the earlier Runs whose responses the Run can continue.
+    pub(crate) earlier_reads: Vec<storyos_core::ShownChapter>,
 }
 
 pub(crate) async fn persist_current_passage_assembly(
@@ -61,7 +65,8 @@ pub(crate) async fn persist_current_passage_assembly(
     command: &PassageContextInput<'_>,
     destination_identity: &str,
 ) -> Result<(), CreateAgentRunError> {
-    let record = assemble(client, command, destination_identity).await?;
+    // A boxed assembly keeps the future of a RunStep small on the stack.
+    let record = Box::pin(assemble(client, command, destination_identity)).await?;
     insert_assembly(
         client,
         command.project_scope,
@@ -241,15 +246,35 @@ pub(crate) async fn assemble(
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
-    record.operation_requirement.changed_chapters = crate::open_blocks::changed_chapters(
-        client,
-        scope,
-        working,
-        &record,
-        command.shown_chapters,
-    )
-    .await?;
+    name_changed_chapters(client, command, working, &mut record).await?;
     Ok(record)
+}
+
+/// Records the Chapters whose text changed after the model read it: in the Run, and also in the earlier
+/// Runs whose responses the request can continue (ADR 0173).
+async fn name_changed_chapters(
+    client: &crate::statement_cache::Client,
+    command: &PassageContextInput<'_>,
+    working: &WorkingChapters,
+    record: &mut storyos_core::CurrentPassageAssemblyRecord,
+) -> Result<(), CreateAgentRunError> {
+    let (scope, own_reads) = (command.project_scope, command.shown_chapters);
+    let mut reads = match &command.run_facts {
+        RunFacts::Start(facts) => facts.earlier_reads.clone(),
+        RunFacts::Stored => {
+            continued_reads(client, scope, TurnsBefore::Run(command.run_id)).await?
+        }
+    };
+    let own = changed_chapters(client, scope, working, record, own_reads).await?;
+    let continued = if reads.is_empty() {
+        own.clone()
+    } else {
+        reads.extend_from_slice(own_reads);
+        changed_chapters(client, scope, working, record, &reads).await?
+    };
+    record.operation_requirement.changed_chapters = own;
+    record.operation_requirement.continued_changed_chapters = continued;
+    Ok(())
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact

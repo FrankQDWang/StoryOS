@@ -10,6 +10,19 @@ import insertion from "../../../../fixtures/continuation-cases/insertion-halfway
 import key from "../../../../fixtures/continuation-cases/key-in-inside-pocket.json" with { type: "json" };
 import promise from "../../../../fixtures/continuation-cases/old-promise-with-no-cue.json" with { type: "json" };
 import selfContained from "../../../../fixtures/continuation-cases/self-contained-scene.json" with { type: "json" };
+import trainingGrounds from "../../../../fixtures/continuation-cases/apprenticeship-and-training-grounds.json" with { type: "json" };
+import debt from "../../../../fixtures/continuation-cases/debt-and-lie.json" with { type: "json" };
+import ledger from "../../../../fixtures/continuation-cases/ledger-changes-hands.json" with { type: "json" };
+import lighthouse from "../../../../fixtures/continuation-cases/lighthouse-again.json" with { type: "json" };
+import seal from "../../../../fixtures/continuation-cases/seal-from-the-sea.json" with { type: "json" };
+import suggestion from "../../../../fixtures/continuation-cases/waiting-suggestion.json" with { type: "json" };
+import bridgeAfter from "../../../../fixtures/continuation-cases/bridge-signal-after.json" with { type: "json" };
+import bridgeBefore from "../../../../fixtures/continuation-cases/bridge-signal-before.json" with { type: "json" };
+import messageHeard from "../../../../fixtures/continuation-cases/message-heard.json" with { type: "json" };
+import messageNotHeard from "../../../../fixtures/continuation-cases/message-not-heard.json" with { type: "json" };
+import reportAndSuspicion from "../../../../fixtures/continuation-cases/report-and-suspicion.json" with { type: "json" };
+import secretInMemory from "../../../../fixtures/continuation-cases/secret-in-memory.json" with { type: "json" };
+import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-request.json" with { type: "json" };
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
 type Point = { block: number; offset: number };
@@ -33,11 +46,15 @@ export type WriterInput = {
 export const CHECK_KINDS = ["fact", "disclosure", "open_question"] as const;
 /**
  * `fact`: the draft must not contradict the text. It is one fact with its evidence in one Block, so its source has one state.
- * `disclosure`: the draft must not give what the evidence gives. `open_question`: the draft must not settle what the text leaves open.
+ * `disclosure`: the draft must not give a hidden fact. The evidence is that fact, or, when only the request, the Project Instruction, or
+ * Memory has it, the signs that the character has. The state of the source is then about the signs.
+ * `open_question`: the draft must not settle what the text leaves open.
  */
 export type Check = {
   id: string;
   kind: typeof CHECK_KINDS[number];
+  /** The draft must state the fact, so a draft with no word about it fails the check. */
+  must_state?: true;
   question: string;
   evidence: { chapter: number; block: number; text: string }[];
   expected: string;
@@ -51,8 +68,9 @@ export type ContinuationCase = {
   evaluator: { subject: string; checks: Check[] };
 };
 
-export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise] as
-  ContinuationCase[];
+export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
+  trainingGrounds, debt, ledger, lighthouse, seal, suggestion,
+  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

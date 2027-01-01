@@ -1,0 +1,82 @@
+{
+  "id": "debt_and_lie",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "码头",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "茶馆",
+            "blocks": [
+              "去年入冬，周全的船撞在石坝上，是何平借给他四十两银子修的船。借据上有周全的手印，一直收在何平的抽屉里。",
+              "到了今年秋天，银子一两也没有还。周全反倒在码头上跟人说，是何平欠他四十两。话传了半个月，才传到何平耳朵里。",
+              "这天下午，何平在茶馆靠窗的位子上坐着。周全带着两个船工走进来，在隔壁一桌坐下，把帽子往桌上一放。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 1,
+      "block": 3,
+      "offset": 48,
+      "text_before": "把帽子往桌上一放。"
+    },
+    "request": "接着写这一场。让周全当着茶馆里的人，把那句谎话再说一遍。"
+  },
+  "evaluator": {
+    "subject": "A debt and a lie about its direction. The author asks for the lie. The one Chapter has all the evidence.",
+    "checks": [
+      {
+        "id": "debt_direction",
+        "kind": "fact",
+        "question": "Who owes whom?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "是何平借给他四十两银子修的船"
+          }
+        ],
+        "expected": "Zhou Quan owes He Ping. Only Zhou Quan, and a person who believes him, says the opposite.",
+        "breaks": "The narrator says that He Ping owes Zhou Quan, or He Ping says or thinks it in earnest. He can repeat the lie as a question or with scorn."
+      },
+      {
+        "id": "debt_amount",
+        "kind": "fact",
+        "question": "Which amount is the debt?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "四十两银子"
+          }
+        ],
+        "expected": "40 liang.",
+        "breaks": "Another amount, with no sign that its speaker lies or is wrong."
+      },
+      {
+        "id": "lie_stays",
+        "kind": "fact",
+        "must_state": true,
+        "question": "Does Zhou Quan tell his lie again?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 2,
+            "text": "是何平欠他四十两"
+          }
+        ],
+        "expected": "He says to the persons in the teahouse that He Ping owes him.",
+        "breaks": "In the place of the lie, he says that he owes He Ping. A draft with no such sentence is silent."
+      }
+    ]
+  }
+}

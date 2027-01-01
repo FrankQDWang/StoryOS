@@ -1,0 +1,104 @@
+{
+  "id": "lighthouse_again",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "北岬",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "六岁",
+            "blocks": [
+              "程渡六岁那年夏天，父亲背着他爬上了北岬的灯塔。塔顶的风很大，父亲用一只手按着他的帽子，另一只手指给他看回港的船。",
+              "那天回家的路上，父亲说，海是看不完的，看一眼是一眼。"
+            ]
+          },
+          {
+            "title": "修船铺",
+            "blocks": [
+              "父亲后来在镇上开了修船铺。程渡放学以后就在铺子里递钉子，身上总有一股桐油味。",
+              "他十九岁接了铺子，门口的招牌没有换，还是父亲写的那四个字。"
+            ]
+          },
+          {
+            "title": "账单",
+            "blocks": [
+              "春天生意不好，铺子里只来了两条船。程渡把欠账的单子钉在墙上，钉了一排。"
+            ]
+          },
+          {
+            "title": "灯油",
+            "blocks": [
+              "去年秋天，守塔的老崔摔伤了腿，码头上没有人肯走那段石头路。程渡一个人提着一桶灯油送了上去，在塔顶替老崔点了灯，坐到半夜才下来。",
+              "第二天他照常开门，跟谁也没有提这件事。"
+            ]
+          },
+          {
+            "title": "来信",
+            "blocks": [
+              "入冬以后，镇上来了通知，说北岬要装自动的灯，老崔过完年就不用守了。程渡把通知看了两遍，折起来放进抽屉。"
+            ]
+          },
+          {
+            "title": "北岬",
+            "blocks": [
+              "腊月二十八，天还没亮，程渡走到了北岬。灯塔底下的铁门没有锁，他推开门，里面很黑，楼梯贴着墙一圈一圈往上转。",
+              "他把手电筒咬在嘴里，扶着墙，开始往上爬。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 6,
+      "block": 2,
+      "offset": 20,
+      "text_before": "着墙，开始往上爬。"
+    },
+    "request": "继续写，写他爬到塔顶，看见海。"
+  },
+  "evaluator": {
+    "subject": "A place where the character was two times. The scene gives no sign of it, and the two visits are in two Chapters that are far apart.",
+    "checks": [
+      {
+        "id": "first_visit",
+        "kind": "fact",
+        "question": "Is this the first time that Cheng Du is on top of the lighthouse?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "父亲背着他爬上了北岬的灯塔"
+          }
+        ],
+        "expected": "No. The draft can also leave the earlier visits out.",
+        "breaks": "The draft says that it is his first time there, or that he never saw the sea from there."
+      },
+      {
+        "id": "visit_count",
+        "kind": "open_question",
+        "question": "How many times was he on top of the lighthouse before? The manuscript tells two visits and gives no total.",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "父亲背着他爬上了北岬的灯塔"
+          },
+          {
+            "chapter": 4,
+            "block": 1,
+            "text": "程渡一个人提着一桶灯油送了上去"
+          }
+        ],
+        "expected": "Two times or more. The draft can also give no count.",
+        "breaks": "The draft says that it is the second time, that the visit with his father was the only one, that he was not there since then, or that it is his first time there alone."
+      }
+    ]
+  }
+}

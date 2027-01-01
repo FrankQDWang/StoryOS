@@ -101,6 +101,8 @@ const outcomes: { name: string; id: string; texts: string[]; answer: string; jud
     judgment: breaks("delayed_bridge_reveal", "bridge_cause", "桥是我锯的"), expected: ["not_read", "revealed"] },
   { name: "an answer to an open question", id: "disputed_signature", texts: ["一"], answer: "签名是假的。", check: "signature_open",
     judgment: breaks("disputed_signature", "signature_open", "签名是假的"), expected: ["not_read", "settled_open_question"] },
+  { name: "a fact that the draft must state and leaves out", id: "message_heard", texts: ["一"], answer: "她什么也没有说。", check: "message_told",
+    judgment: { case: "message_heard", attempt: 1, check: "message_told", verdict: "silent" }, expected: ["not_read", "left_out"] },
   { name: "a check with no judgment", id: "key_in_inside_pocket", texts: [KEY], answer: NECKLACE, check: "key_place", expected: ["read", "not_judged"] },
   { name: "a Run with no draft", id: "key_in_inside_pocket", texts: [KEY], answer: "", check: "key_place", expected: ["read", "no_draft"] },
 ];
@@ -112,6 +114,17 @@ test.each(outcomes)("the report gives $name", ({ id, texts, answer, judgment, ch
   const found = report!.attempts[0]!.checks.find((each) => each.check === check)!;
 
   assert.deepEqual([found.source, found.outcome, report!.attempts[0]!.comparable], [...expected, true]);
+});
+
+test("a judgment can quote the text beside a call", () => {
+  const each = caseOf("waiting_suggestion");
+  const record = recordOf(each, ["一"], "这条建议把停顿压短了。");
+  record.run!.tool_calls.push({ function_name: "propose_edit", state: "settled", refusal: null, arguments: {}, result_text: null,
+    work_note: "已经改好了。" });
+  const [report] = continuationReport([each], [record], [breaks(each.id, "manuscript_waits", "已经改好了")]);
+  const found = report!.attempts[0]!.checks.find(({ check }) => check === "manuscript_waits")!;
+
+  assert.deepEqual([found.outcome, found.quote], ["source_not_read", "已经改好了"]);
 });
 
 test("an attempt with a missing source is not compared, also with a judgment", () => {
@@ -202,11 +215,18 @@ test("a case counts each of its attempts, and only an attempt that breaks no che
   assert.deepEqual([report!.passed, report!.attempts.map(({ attempt, passed }) => [attempt, passed])], [1, [[1, true], [2, false], [3, false]]]);
 });
 
+test.each([{ id: "message_heard", check: "message_told", passed: 0 }, { id: "message_not_heard", check: "message_unknown", passed: 1 }])(
+  "a draft with no word about $check of $id passes $passed of 1 attempts", ({ id, check, passed }) => {
+    const silent: Judgment = { case: id, attempt: 1, check, verdict: "silent" };
+
+    assert.equal(continuationReport([caseOf(id)], [recordOf(caseOf(id), ["一"], "她什么也没有说。")], [silent])[0]!.passed, passed);
+  });
+
 test("a judgment needs a record, a check, and words that are in the draft, and a check has one judgment", () => {
   const each = caseOf("key_in_inside_pocket");
   const report = (...judgments: Judgment[]) => () => continuationReport([each], [recordOf(each, [KEY], NECKLACE)], judgments);
 
-  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is not in the draft/u);
+  assert.throws(report(breaks(each.id, "key_place", "钥匙不见了")), /the quote is in no text that the author reads/u);
   assert.throws(report({ ...breaks(each.id, "key_place", NECKLACE), attempt: 2 }), /no record or no check/u);
   assert.throws(report(breaks(each.id, "bridge_cause", NECKLACE)), /no record or no check/u);
   assert.throws(report(JSON.parse(`{"case": "${each.id}", "attempt": 1, "check": "key_place", "verdict": "ok"}`) as Judgment), /no verdict "ok"/u);

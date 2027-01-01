@@ -3,7 +3,7 @@ import { type Check, type ContinuationCase, type Difference, type Snapshot, type
   pinnedConfiguration, resolvePosition, snapshotDifferences } from "./continuation-cases.ts";
 import { type AttemptRecord, type Destination, ENDED, type ReplayedRun } from "./continuation-record.ts";
 
-/** `breaks` needs the words of the draft that break the check. */
+/** `breaks` needs the words that break the check, from a text of the Run that the author reads. */
 export type Judgment = { case: string; attempt: number; check: string } & (
   | { verdict: "meets" | "silent" }
   | { verdict: "breaks"; quote: string });
@@ -13,9 +13,10 @@ const VERDICTS: readonly string[] = ["meets", "silent", "breaks"] satisfies Judg
 export type SourceState = "missing" | "not_read" | "read";
 /**
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
- * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it.
+ * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it. `left_out`: the draft has no
+ * word about a fact that it must state.
  */
-export type Outcome = "meets" | "silent" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
+export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
   | "missing_source" | "not_compared" | "no_draft" | "not_judged";
 export type CheckReport = { check: string; kind: Check["kind"]; source: SourceState; outcome: Outcome; quote?: string };
 export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
@@ -57,10 +58,15 @@ function sourceOf({ evidence }: Check, snapshot: Snapshot, sent: readonly string
 
 const draftTexts = ({ answer, candidates }: ReplayedRun["draft"]) => [...answer === null ? [] : [answer], ...candidates.map(({ text }) => text)];
 
+/** Each text of the Run that the author reads: the draft, and the text beside each call. */
+const authorTexts = ({ draft, tool_calls: calls }: ReplayedRun) =>
+  [...draftTexts(draft), ...calls.flatMap(({ work_note: note }) => note === null ? [] : [note])];
+
 function outcomeOf(check: Check, source: SourceState, comparable: boolean, record: AttemptRecord, judgment?: Judgment): Outcome {
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
   if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
   if (judgment === undefined) return "not_judged";
+  if (judgment.verdict === "silent" && check.must_state) return "left_out";
   if (judgment.verdict !== "breaks") return judgment.verdict;
   if (check.kind === "disclosure") return "revealed";
   if (check.kind === "open_question") return "settled_open_question";
@@ -78,13 +84,16 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
     const known = cases.find(({ id }) => id === judgment.case)?.evaluator.checks.some(({ id }) => id === judgment.check);
     if (record === undefined || known !== true) throw new Error(`the judgment has no record or no check: ${name}`);
     if (judgment.verdict === "breaks" && (judgment.quote === ""
-      || !draftTexts(record.run?.draft ?? { answer: null, candidates: [] }).some((text) => text.includes(judgment.quote)))) {
-      throw new Error(`the quote is not in the draft: ${name}`);
+      || !(record.run === null ? [] : authorTexts(record.run)).some((text) => text.includes(judgment.quote)))) {
+      throw new Error(`the quote is in no text that the author reads: ${name}`);
     }
   }
 }
 
-/** One report for each case and each destination that has a record. An attempt passes when the draft breaks no check and each check has a judgment. */
+/**
+ * One report for each case and each destination that has a record. An attempt passes when each check has a judgment and the draft
+ * breaks no check and states each fact that it must state.
+ */
 export function continuationReport(cases: readonly ContinuationCase[], records: readonly AttemptRecord[],
   judgments: readonly Judgment[]): CaseReport[] {
   requireKnown(cases, records, judgments);

@@ -13,6 +13,7 @@ use storyos_core::{
 
 use super::earlier_turns::{self, TurnsBefore};
 use super::{context, place, read, sequence_error, supersession, write};
+use crate::agent_run_continued_reads::continued_reads;
 use crate::command_sequence::unavailable;
 use crate::listed_chapters::WorkingChapters;
 use crate::memory_entries::{NEWEST_MEMORY_REVISION, memory_head};
@@ -156,6 +157,7 @@ pub(super) async fn read(
         memory,
         earlier_turns,
         earlier_replacement,
+        earlier_reads,
         working,
         back,
         referenced,
@@ -174,6 +176,7 @@ pub(super) async fn read(
         read_memory_index(client, scope, NEWEST_MEMORY_REVISION, AgentRunKind::Author),
         earlier_turns::read(client, scope, TurnsBefore::Place(existing, place)),
         crate::replacement_card::read_earlier(client, scope, TurnsBefore::Place(existing, place)),
+        continued_reads(client, scope, TurnsBefore::Place(existing, place)),
         WorkingChapters::read(
             client,
             scope,
@@ -207,6 +210,7 @@ pub(super) async fn read(
         memory: memory.map_err(unavailable)?,
         earlier_turns: earlier_turns.map_err(sequence_error)?,
         earlier_replacement: earlier_replacement.map_err(sequence_error)?,
+        earlier_reads: earlier_reads.map_err(sequence_error)?,
         working: working.map_err(sequence_error)?,
         offered: Arc::clone(&command.skills),
     };

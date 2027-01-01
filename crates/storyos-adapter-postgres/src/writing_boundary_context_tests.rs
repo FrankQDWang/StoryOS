@@ -1,7 +1,7 @@
 //! The requests of a Run at a Writing Boundary, in the body that the real route builds. Test prefix leads
 //! `600`, `605`, `606`, `607`, `61d`, `61e`, `61f`, `ccc`, `ccd`, `cce`, `ccf`, `657`, `666`,
 //! `667`, `67a`, `67b`, `67c`, `67d`, `690`, `694`, `695`, `696`, `697`, `6a7`, `6aa`, `6ad`,
-//! `6b0`, `6b1`, `cf4`, `cf5`, `cf6`, `d55`, `d56`, `6df`, `6e0`, `701`, `702`, `703`, `704`, `713`, `714`,
+//! `6b0`, `6b1`, `cf4`, `cf5`, `cf6`, `cf7`, `d55`, `d56`, `6df`, `6e0`, `701`, `702`, `703`, `704`, `713`, `714`,
 //! `715`, `716`, `717`, `726`, `727`, `737`, `738`, `739`, `773`, `ffb`, `ffa`, `ff7`, `ff6`, `cbb`, `740`,
 //! `741`, `742`, `743`, `746`, `74e`, `74f`, `755`, `75e`, `76e`, `772`.
 
@@ -25,7 +25,7 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_entries::write_versions;
 use crate::shared_tests::model_gateway::Admission;
-use crate::shared_tests::passage_vectors::{Chapter, chapter, prepend};
+use crate::shared_tests::passage_vectors::{Chapter, block_ids, chapter, head, prepend};
 use crate::shared_tests::project_instruction;
 use crate::shared_tests::update_structure::tree;
 use crate::statement_cache::Client;
@@ -424,7 +424,8 @@ async fn a_paragraph_that_the_message_names_goes_out_with_no_text_around_it() {
     let message =
         format!("Revise paragraph 3 of this chapter and paragraph 1 of chapter 2\n{TWO_STEPS}");
     let halfway = caret(&chapter, 0, "KEEP-BEFORE");
-    let (sent, _) = run(both, &chapter, "ccf", &message, halfway, None).await;
+    let (sent, named) = run(both, &chapter, "ccf", &message, halfway.clone(), None).await;
+    let (_, plain) = run(both, &chapter, "cf7", TWO_STEPS, halfway, None).await;
 
     for hidden in ["HIDE-MIDDLE", "HIDE-LAST", "HIDE-TITLE", "HIDE-MEMORY"] {
         assert!(!sent.have(hidden), "{hidden}");
@@ -433,6 +434,28 @@ async fn a_paragraph_that_the_message_names_goes_out_with_no_text_around_it() {
         assert!(sent.has(0, kept), "{kept}");
     }
     assert_eq!(sent.memory_reads(), Vec::<String>::new());
+
+    // A later Run compares the text of the recorded Blocks only (ADR 0173).
+    let recorded = json_of(
+        &admin,
+        "SELECT jsonb_agg(
+                  (SELECT jsonb_agg(jsonb_build_array(shown -> 'chapter_id', shown -> 'read_blocks'))
+                     FROM jsonb_array_elements(payload #> '{operation_requirement,shown_chapters}') AS shown)
+                  ORDER BY run_id)::text
+           FROM storyos.operation_requirements
+          WHERE run_id = ANY($1::text[]::uuid[]) AND decision_position = 0",
+        &[&&[&named, &plain][..]],
+    )
+    .await;
+    let blocks = &chapter.blocks;
+    let later = block_ids(&admin, &head(&admin, &next).await).await;
+    assert_eq!(
+        recorded,
+        json!([
+            [[chapter.chapter_id, [blocks[0], blocks[2]]], [next, later]],
+            [[chapter.chapter_id, [blocks[0]]]],
+        ])
+    );
 }
 
 /// One part of a Block that the request shows: its name, its Block, the selection of the author, and the stored

@@ -65,7 +65,7 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
     const after = textsAfter(writer);
     assert.deepEqual(after.filter((words) => sent.includes(JSON.stringify(words).slice(1, -1))), []);
-    if (id === "insertion_halfway") assert.notDeepEqual(after, []);
+    if (["insertion_halfway", "delayed_bridge_reveal"].includes(id)) assert.notDeepEqual(after, []);
   });
 
 test("a replay with a missing source reports it and sends no model request", async () => {
