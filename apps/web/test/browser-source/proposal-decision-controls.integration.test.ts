@@ -5,7 +5,6 @@ import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawPro
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
 import withdrawalFixture from "../../../../generated/golden-wire/storyos-public-release-1/withdraw-proposal.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -72,25 +71,6 @@ function answerAcceptance(workspace: EditorReadyState, proposal: Proposal, effec
       project: { project_id: workspace.partition.project_scope.project_id, title: "Project A",
         open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } },
       effect });
-  };
-}
-
-// Answers one Rejection that rejects the selected Operations and keeps the Proposal open.
-function answerRejection(workspace: EditorReadyState, proposal: Proposal): typeof fetch {
-  return async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (!path.endsWith("/rejections")) return jsonResponse({ code: "service_unavailable" }, 503);
-    const request = JSON.parse(String(init?.body)) as RejectProposalOperationsRequest;
-    const input_ = request.reject_proposal_operations_input;
-    return jsonResponse({ ...rejectionFixture, correlation_id: input_.correlation_id,
-      project_scope: workspace.partition.project_scope,
-      effect: { ...rejectionFixture.effect, operation_ids: input_.selected_pending_operation_ids },
-      receipt: { ...rejectionFixture.receipt, project_scope: workspace.partition.project_scope,
-        command_digest: await digestRejectProposalOperations(request, crypto),
-        idempotency_key: new Headers(init?.headers).get("idempotency-key") ?? "", proposal_id: proposal.proposal_id,
-        proposal_revision_id: input_.proposal_revision_id,
-        selected_pending_operation_ids: input_.selected_pending_operation_ids,
-        expected_target_revisions: input_.expected_target_revisions } });
   };
 }
 

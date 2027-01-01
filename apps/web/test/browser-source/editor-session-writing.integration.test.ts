@@ -1,17 +1,14 @@
 import { expect, it } from "vitest";
 import "../support/short-poll.ts";
 
-import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { createChapterHistories, type ChapterHistory } from "../../src/chapter-edit-history.ts";
+import type { ChapterHistory } from "../../src/chapter-edit-history.ts";
 import { pageWriting } from "./page-writing.ts";
-import type { DecidedChange } from "../../src/undone-decision.ts";
 import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT, openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders }
-  from "./scenario.ts";
+import { BLOCK, createBrowserScenario, jsonResponse } from "./scenario.ts";
 import { revisedResponse } from "./revised-response.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";

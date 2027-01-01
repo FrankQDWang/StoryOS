@@ -5,10 +5,10 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, JUMP, SWITCH, UNDO, openProposals, suggestFromRun } from "./chapter-arrival-harness.ts";
-import { THIRD_PART, TWO, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { TWO, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
+import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, count, decided, deletesC, eachFrame, letter,
   nextUndo, noCardOnce, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 import { withoutNumber } from "../support/chapter-name.ts";
 

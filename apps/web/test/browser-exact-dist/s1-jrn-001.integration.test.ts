@@ -21,7 +21,6 @@ import {
   AFTER_PASTE,
   AFTER_TYPE,
   AFTER_UNSETTLED,
-  CHAPTER,
   OPEN_BODY,
   PROJECT_A,
   USER_A,
@@ -62,12 +61,6 @@ function row(value: unknown, label: string): JourneyRow {
 
 function valueAt(value: unknown, key: string): unknown {
   return Reflect.get(row(value, key), key);
-}
-
-function stringAt(value: unknown, key: string): string {
-  const result = valueAt(value, key);
-  if (typeof result !== "string") throw new Error(`${key} is not a string`);
-  return result;
 }
 
 async function waitFor(

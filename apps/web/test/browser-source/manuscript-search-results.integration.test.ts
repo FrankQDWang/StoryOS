@@ -6,7 +6,7 @@ import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, READ_B, READ_C, SWITCH, SESSION_READ, AUTHOR_EDITS, type Text, searchMatch,
   useArrivalWorkspace,
-  journalFaults, openWorkspace, openProposals, JUMP, suggestFromRun,
+  journalFaults, openWorkspace, JUMP, suggestFromRun,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor, showMatches } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";

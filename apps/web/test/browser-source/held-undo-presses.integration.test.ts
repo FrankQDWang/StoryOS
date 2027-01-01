@@ -4,14 +4,13 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, VOLUME, openProposals }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
-import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, cards, click, keyOf, reroute, useDecisionPage, type Workspace }
+import { ONE, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, PART, READY, body, buttons, count, end, fromRun, heldUndo, opens, redo, rename, serverText, start, undo }
+import { CHAPTER } from "./scenario.ts";
+import { NEW, OLD, PART, body, buttons, count, end, heldUndo, opens, redo, rename, serverText, start, undo }
   from "./undo-decision-page.ts";
 import { withoutNumber } from "../support/chapter-name.ts";
 

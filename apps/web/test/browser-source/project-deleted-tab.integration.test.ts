@@ -26,7 +26,6 @@ async function openTab(prepare?: Parameters<typeof openWorkspace>[0]) {
 }
 
 const DELETED = { state: "project-deleted", heading: "此项目已删除", link: "/", kept: false };
-const OPEN = { state: "project-ready", heading: undefined, link: undefined, kept: true };
 const toFront = () => { document.dispatchEvent(new Event("visibilitychange")); };
 
 it("closes the Journal and shows 此项目已删除 when another tab of this browser deletes the Journal", async () => {

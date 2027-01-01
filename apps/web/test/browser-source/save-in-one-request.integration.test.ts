@@ -4,7 +4,6 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, saveTries, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2628: a save of the page is one request (ADR 0165). The harness refuses a nonce on a save.
