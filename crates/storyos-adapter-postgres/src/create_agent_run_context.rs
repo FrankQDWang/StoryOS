@@ -18,7 +18,8 @@ pub(crate) struct PassageContextInput<'a> {
     pub decision_position: &'a str,
     pub passage_targets: Option<&'a [storyos_core::PassageContextTarget]>,
     pub selection_references: Option<&'a [storyos_core::SelectionReference]>,
-    /// The Insertion Point of the request, or of the RunStep before. `None`: the end of the Chapter.
+    /// What gives the place of the work: the Insertion Point of the request, or the Writing Scope of the
+    /// RunStep before.
     pub place: storyos_core::GivenPlace<'a>,
     /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089).
     pub skill_requirements: &'a [storyos_core::SkillRequirement],
