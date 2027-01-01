@@ -49,6 +49,20 @@ this conversation, and what the author did: replaced it, refused it, or did not 
 with a match gives a place that the author put on the other side: keep that result in a new call. \
 A new call with one of the same words takes the place of a suggestion that is not decided.";
 
+/// The exact text of `CONTINUE_SCENE_INSTRUCTION` (`continue_scene_wire.rs`).
+const CONTINUE_SCENE: &str = "\
+When the author asks you to continue the story or to write the next scene, write it now and \
+propose it with propose_edit. Give an outline, or ask for a confirmation, only when the author asks \
+for it or selected a Skill for it. First find the state of the scene at the place where you \
+continue: the viewpoint, the persons who are there, the last action, and where each object of the \
+scene is. When the Working text gives this state, write with no read of another Chapter. When it does \
+not, for example because the Chapter is empty, read the end of the scene before it, and go on with the \
+same persons from their last action. Each person and each object stays as the manuscript left it until \
+your text tells the change. When your text needs a fact that the Working text only points at, for \
+example where exactly an object is, read the passage that gives it, or leave that fact out. When the \
+manuscript leaves a question open and the scene can go on with no answer, leave it open: do not \
+invent an answer.";
+
 /// The exact text of `SEARCH_MANUSCRIPT_INSTRUCTION` (`wire.rs`).
 const SEARCH_MANUSCRIPT: &str = "Call search_manuscript to find each place where an exact word or \
 phrase occurs in the manuscript. For example, find the name of a character or a place. The query \
@@ -124,11 +138,11 @@ async fn the_chapter_list_is_one_exact_section_before_the_working_text_with_its_
         ),
         (
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
                 instructions(body(without.clone()).await)
             ),
             format!(
-                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}",
+                "{}\n\n{paragraph}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}",
                 instructions(body(closing(without.clone())).await)
             ),
             instructions(body(summary(without)).await),
@@ -155,7 +169,8 @@ async fn the_earlier_replacement_suggestion_is_one_exact_section() {
 
 /// A request of the current mapping that declares `read_chapter` and has the
 /// Chapter list adds the paragraph of `read_chapter` after the paragraph of the Chapter list, and
-/// the paragraph of `search_manuscript` after it. A request that does not declare a Tool does not
+/// the paragraph of `search_manuscript` after it. The paragraph of a continued scene comes after the
+/// paragraphs of these Tools. A request that does not declare a Tool does not
 /// add its paragraph, and the declarations of the Tools go before `finish`.
 #[tokio::test]
 async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragraph() {
@@ -198,8 +213,10 @@ async fn the_read_chapter_and_search_paragraphs_follow_the_chapter_list_paragrap
             names[names.len() - 7..].to_vec(),
         ),
         (
-            format!("{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}"),
-            format!("{no_read}\n\n{READ_CHAPTER}\n\n{PROPOSE_REPLACEMENT}"),
+            format!(
+                "{no_read}\n\n{READ_CHAPTER}\n\n{SEARCH_MANUSCRIPT}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"
+            ),
+            format!("{no_read}\n\n{READ_CHAPTER}\n\n{PROPOSE_REPLACEMENT}\n\n{CONTINUE_SCENE}"),
             vec![
                 "read_chapter",
                 "search_manuscript",

@@ -1,6 +1,7 @@
 //! The Model Provider Adapter of the Volcengine Agent Plan Responses route (ADR 0033, ADR 0039).
 
 mod capture_wire;
+mod continue_scene_wire;
 mod embedding;
 mod intent_wire;
 mod pass_wire;
