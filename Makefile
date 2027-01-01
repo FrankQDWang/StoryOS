@@ -20,6 +20,7 @@ CHECK_FAST_STEPS = scripts/verify-web-source-guards.sh; \
 	cargo metadata --no-deps --format-version 1 | python3 scripts/verify-workspace-boundaries.py; \
 	python3 scripts/verify-transaction-control-receivers.py; \
 	python3 scripts/verify-store-test-leads.py; \
+	python3 scripts/verify-adr-length.py; \
 	cargo run --quiet --locked -p storyos-literal-guard -- --tracing; \
 	git diff --check "$$(git merge-base $(BASE) HEAD)" --
 
