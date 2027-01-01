@@ -2434,7 +2434,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Kept Text of one Model Attempt (ADR 0176): a text for the author that is not the final\nanswer, because a steering input, a cancellation, or an error came.",
+          "description": "The Kept Text of one Model Attempt (ADR 0177): a text for the author that is not the final\nanswer, because a steering input, a cancellation, or an error came.",
           "properties": {
             "kind": {
               "const": "kept_text",

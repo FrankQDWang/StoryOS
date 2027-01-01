@@ -347,7 +347,7 @@ async fn each_row_of_the_table_ends_the_run_or_continues_it() {
 }
 
 /// Row 9: a Steering Input arrives while the model writes a text that would end the Run. The Run goes
-/// on, so the text is a Kept Text before the input (ADR 0176), and the text of the response that ends
+/// on, so the text is a Kept Text before the input (ADR 0177), and the text of the response that ends
 /// the Run is the answer.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

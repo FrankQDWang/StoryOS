@@ -40,7 +40,7 @@ fn stored_texts(run: &AgentRunRecord) -> [Vec<String>; 2] {
 
 /// Issue 2752, rows 1 to 3 and 9: the text beside a call, also beside `finish`, is the started Work
 /// Note of the Run Preview. The read after the store of the call gives the same text in the Run
-/// Timeline, and not in the Run Preview: a Work Note, or beside `finish` a Kept Text (ADR 0176). When
+/// Timeline, and not in the Run Preview: a Work Note, or beside `finish` a Kept Text (ADR 0177). When
 /// the Run settles at the `finish` call, the same read has the text only as its answer (ADR 0174).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

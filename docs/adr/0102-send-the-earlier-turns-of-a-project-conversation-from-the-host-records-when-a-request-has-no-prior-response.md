@@ -2,7 +2,7 @@
 
 The model got the earlier turns of a Conversation only from the Provider, through the prior response (ADR 0053). With no prior response, for example after 72 hours, the model did not know them. Now such a request sends them from the Host records, within a token limit.
 
-A request sends each turn that its prior response does not have. After a turn with no answer, for example a stopped one, it continues the response of the latest completed Run and sends that turn: the messages of the author, the text that the end cut ([ADR 0176](0176-keep-each-text-for-the-author-at-its-place.md)), and one Host sentence. A turn that the Provider refused with HTTP 400 does not go, because it can get the same refusal.
+A request sends each turn that its prior response does not have. After a turn with no answer, for example a stopped one, it continues the response of the latest completed Run and sends that turn: the messages of the author, the text that the end cut ([ADR 0177](0177-keep-each-text-for-the-author-at-its-place.md)), and one Host sentence. A turn that the Provider refused with HTTP 400 does not go, because it can get the same refusal.
 
 ## Considered options
 

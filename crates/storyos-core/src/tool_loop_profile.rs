@@ -26,7 +26,7 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// function call and no answer (ADR 0111), the paragraph of the text that the model writes beside
 /// its calls (ADR 0172), the open suggestions with the text of their new version (ADR 0117), the
 /// sentence of an earlier turn with no answer, with its section after the earlier author messages
-/// (ADR 0102), the cut answer of an earlier turn with its sentence (ADR 0176), the mark `author_edited` of a character entry with its Host sentences (ADR 0171),
+/// (ADR 0102), the cut answer of an earlier turn with its sentence (ADR 0177), the mark `author_edited` of a character entry with its Host sentences (ADR 0171),
 /// and the Host Tool `propose_replacement` with its paragraph of the Host instructions, the section
 /// of the replacement suggestion, and the search that goes on after a Block (ADR 0170), and the
 /// sentence of the read Chapters that the author changed (ADR 0173).

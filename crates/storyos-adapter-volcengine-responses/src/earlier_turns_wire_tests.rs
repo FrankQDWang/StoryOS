@@ -54,7 +54,7 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, &str)]) -> EarlierTurn {
 /// with its exact heading, the line of the left-out turns when the limit left out a turn, the
 /// number of each turn, and the speaker of each message. A turn with no answer has the Host sentence
 /// of its reason in place of the answer (#2656), and a turn whose answer was cut has the cut text and
-/// then the sentence that says so (ADR 0176).
+/// then the sentence that says so (ADR 0177).
 #[tokio::test]
 async fn the_request_sends_the_earlier_turns_directly_before_the_author_request() {
     use EarlierMessageKind::{Answer, Author};

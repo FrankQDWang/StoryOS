@@ -121,7 +121,7 @@ The text that the model writes for the author beside the calls of one response t
 _Avoid_: thought, reasoning, commentary, narration
 
 **Kept Text**:
-A text that the model wrote for the author and that is not the final answer of a completed Run, because a Steering Input, a Run Cancellation, or an error came. No Tool call is stored with it, or its `finish` call would end the Run. It stays at its place in the Run Timeline, and it does not fold. The next request sends the Kept Text of the last RunStep as an answer that is not complete ([ADR 0176](../adr/0176-keep-each-text-for-the-author-at-its-place.md)).
+A text that the model wrote for the author and that is not the final answer of a completed Run, because a Steering Input, a Run Cancellation, or an error came. No Tool call is stored with it, or its `finish` call would end the Run. It stays at its place in the Run Timeline, and it does not fold. The next request sends the Kept Text of the last RunStep as an answer that is not complete ([ADR 0177](../adr/0177-keep-each-text-for-the-author-at-its-place.md)).
 _Avoid_: partial answer, half answer, draft answer
 
 **Run Watch**:

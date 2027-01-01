@@ -20,7 +20,7 @@ pub enum RunTimelineItem {
         tool_call_id: String,
         text: String,
     },
-    /// The Kept Text of one Model Attempt (ADR 0176), at the place of a Work Note.
+    /// The Kept Text of one Model Attempt (ADR 0177), at the place of a Work Note.
     KeptText {
         model_attempt_id: String,
         text: String,

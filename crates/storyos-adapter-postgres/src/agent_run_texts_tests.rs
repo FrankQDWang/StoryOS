@@ -1,4 +1,4 @@
-//! Each Kept Text and each Work Note of a Run after its work (ADR 0176, issue 2770), in the Run read
+//! Each Kept Text and each Work Note of a Run after its work (ADR 0177, issue 2770), in the Run read
 //! and in the Conversation read, and the turn of that Run in the next request. Test prefixes `825` to
 //! `827`, `8e2` to `8e4`, `97e`, `97f`, `a6c` to `a6f`, and `d3b`.
 

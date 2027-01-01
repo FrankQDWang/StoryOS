@@ -1,5 +1,5 @@
 //! The texts of the responses of a Run of the author: each Work Note (ADR 0172) and each Kept Text
-//! (ADR 0176). A response with a stored call has its text at the first call, and another response
+//! (ADR 0177). A response with a stored call has its text at the first call, and another response
 //! has it only in its items.
 
 use serde_json::Value;

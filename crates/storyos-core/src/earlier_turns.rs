@@ -18,7 +18,7 @@ pub enum EarlierMessageKind {
     /// The author message of the Run or a steering input that a RunStep of the Run read.
     Author,
     /// The final answer text of the Run, or the `summary` of its last accepted result (ADR 0174), or
-    /// for a Run with none of the two the text that its end cut (ADR 0176).
+    /// for a Run with none of the two the text that its end cut (ADR 0177).
     Answer,
 }
 

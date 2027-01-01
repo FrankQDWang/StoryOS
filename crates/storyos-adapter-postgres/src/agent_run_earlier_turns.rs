@@ -95,7 +95,7 @@ pub(crate) enum TurnsBefore<'a> {
 
 /// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
 /// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`), or the Kept
-/// Text of the active RunStep, if any, with the reason why there is no complete answer (ADR 0176). After a compaction of the Run is installed, the summary is in the place of the
+/// Text of the active RunStep, if any, with the reason why there is no complete answer (ADR 0177). After a compaction of the Run is installed, the summary is in the place of the
 /// earlier turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,

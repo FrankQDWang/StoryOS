@@ -1,4 +1,4 @@
-//! The Kept Text (ADR 0176): the text of a response of a Run of the author with no Tool call after it
+//! The Kept Text (ADR 0177): the text of a response of a Run of the author with no Tool call after it
 //! that is not the final answer of a completed Run.
 
 use crate::{ToolCallState, ToolOperation};

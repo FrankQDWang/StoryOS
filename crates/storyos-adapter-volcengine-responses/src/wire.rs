@@ -373,7 +373,7 @@ the Tool results of those turns are not here";
 pub(crate) const OLDER_TURNS_LEFT_OUT_LINE: &str = "Older turns are left out.";
 
 /// The section of the earlier turns: each turn with its number, oldest first, and each message
-/// with the line of its speaker, and the Host sentence of a turn with no complete answer (ADR 0102, ADR 0176).
+/// with the line of its speaker, and the Host sentence of a turn with no complete answer (ADR 0102, ADR 0177).
 fn earlier_turns_section(earlier: &storyos_core::EarlierTurns) -> String {
     let turns = (earlier.turns.iter().enumerate())
         .map(|(index, turn)| {
