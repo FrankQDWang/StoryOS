@@ -210,6 +210,8 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   const pressedCard = (of: ProseMirrorNode) => operation === undefined ? undefined
     : of.content.content.find(({ attrs }) => attrs.operationId === operation);
   const leaving = pressedCard(wanted) === undefined ? pressedCard(doc)?.attrs.blockId as string | undefined : undefined;
+  // Only 接受 changes the text, so only 接受 gives the caret a new place.
+  const accepted = document.activeElement?.matches("[data-proposal-accept]") === true ? leaving : undefined;
   // A replacement of the full document moves the caret to the end. An attribute change must not move it.
   if (sameShape(doc, wanted)) changeMarkup(transaction, doc, wanted, -1);
   else {
@@ -221,7 +223,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     const mapped = (place: ReturnType<typeof blockPlace>, position: number) => {
       const found = placeOf(transaction.doc, place);
       const { parent } = doc.resolve(position);
-      const block = found === undefined && parent.type.name === "blockProposal" ? String(parent.attrs.blockId) : leaving;
+      const block = found === undefined && parent.type.name === "blockProposal" ? String(parent.attrs.blockId) : accepted;
       if (block === undefined) return found;
       left = placeAfter(editor.state, block);
       return positionOf(transaction.doc, left);

@@ -197,7 +197,7 @@ describe("the focus of a pressed button", () => {
       await userEvent.click(button(way));
     },
   };
-  it.each((["接受 of a change", "拒绝 of a change", "接受 of a removal"] as const).flatMap((kind) =>
+  it.each((["接受 of a change", "接受 of a removal"] as const).flatMap((kind) =>
     (Object.keys(BY) as (keyof typeof BY)[]).map((by) => [kind, by] as const)))(
     "goes into the text with the caret at the end of the change after %s by %s", async (kind, by) => {
       const [fields, , way, text] = KINDS[kind]!;
@@ -212,6 +212,15 @@ describe("the focus of a pressed button", () => {
       await rests(workspace, text);
     });
 
+  it.each(Object.keys(BY) as (keyof typeof BY)[])(
+    "goes into the text with the caret where the author left it after 拒绝 by %s", async (by) => {
+      const workspace = await start(KINDS["拒绝 of a change"]![0], 2);
+      await BY[by]("reject");
+      await rests(workspace, ["Base", "Second", "Third"]);
+      await frames(5);
+      expect([inEditor(), caret()]).toEqual([true, ["Third", ""]]);
+    });
+
   it("goes into the text at the first of two cards, and Tab goes to the next one", async () => {
     const workspace = await start({ ...only(part(SECOND, {}), part(THIRD, { operation_id: OTHER_PART.operation_id })),
       bundle_policy: "independent" }, 0);
@@ -221,7 +230,7 @@ describe("the focus of a pressed button", () => {
     const text = [inEditor(), caret()];
     await userEvent.keyboard("{Tab}");
     expect([text, document.activeElement!.closest(".block-proposal") !== null, workspace.saveState()])
-      .toEqual([[true, ["Second", ""]], true, "saved"]);
+      .toEqual([[true, ["Base", ""]], true, "saved"]);
   });
 
   it("stays in the text when the Server refuses the decision and the card comes back", async () => {
@@ -237,6 +246,6 @@ describe("the focus of a pressed button", () => {
     workspace.server.release(ROUTES.reject);
     await expect.poll(() => element(".block-proposal")).not.toBeNull();
     await frames(5);
-    expect([away, inEditor(), caret()]).toEqual([[true, ["Second", ""]], true, ["Second", ""]]);
+    expect([away, inEditor(), caret()]).toEqual([[true, ["Base", ""]], true, ["Base", ""]]);
   });
 });

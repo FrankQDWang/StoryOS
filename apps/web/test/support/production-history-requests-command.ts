@@ -440,11 +440,10 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
       await page.locator(EDITOR).waitFor();
     });
     await step(async () => {
-      // The caret is in the paragraph of the rejected suggestion, and a request changes no paragraph after the caret.
-      const accepted = await suggestion(fresh[0]!);
+      const accepted = await suggestion(fresh[1]!);
       await press(page, accepted, "accept");
       await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
-      await expect(page.locator("[data-manuscript-editor] > p").nth(made.decided)).toHaveText(PROSE);
+      await expect(page.locator("[data-manuscript-editor] > p").nth(made.decided + 1)).toHaveText(PROSE);
       await page.locator(EDITOR).waitFor();
     });
     await step(async () => {

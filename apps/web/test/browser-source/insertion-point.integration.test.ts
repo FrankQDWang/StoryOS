@@ -206,6 +206,17 @@ it("sends the end of the paragraph for the location of a change that the author 
   expect(await sends(page)).toEqual(at(SECOND, TEXTS[1]!.length));
 });
 
+// The page puts the focus into the text when the button of the press has it.
+it.each(["the text", "the message field"])("sends the place from before the press after 拒绝, with the focus in %s", async (focus) => {
+  const page = await start((server) => { suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK }] }); });
+  await goesTo(page, 1, 4);
+  if (focus === "the message field") await userEvent.click(document.querySelector('textarea[name="assistant-message"]')!);
+  await click("[data-proposal-reject]");
+  await expect.poll(() => [document.querySelector(".block-proposal-text"), page.saveState()]).toEqual([null, "saved"]);
+  await frames(5);
+  expect(await sends(page)).toEqual(at(SECOND, 4));
+});
+
 it("sends the change of an Author Undo from outside the text", async () => {
   const page = await start((server) => {
     suggest(server, { ...ONE, operations: [{ ...FIRST_PART, manuscript_block_id: BLOCK }] });
