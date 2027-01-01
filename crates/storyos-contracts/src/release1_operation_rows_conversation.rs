@@ -1,11 +1,14 @@
 //! The rows of the Project Conversation queries in the operation table (ADR 0094).
 
+use serde_json::{Value, json};
 use ts_rs::TS;
 
+use super::agent_run_rows::GET_AGENT_RUN_RESPONSE;
 use super::{
     DATE_TIME, Edit, Fixture, Headers, OperationRow, Patch, QueryValue, SCHEMA_ID, SchemaSource,
-    SchemaSources, UUID, raw_schema,
+    SchemaSources, UUID, apply_patches, raw_schema,
 };
+use crate::release1_agent_run::{GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunResponse};
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_project_conversation::{
     ConversationBranchPoint, GET_PROJECT_CONVERSATION, GetProjectConversationRequest,
@@ -58,7 +61,7 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
         "project-conversation-response",
-        raw_schema::<GetProjectConversationResponse>,
+        raw_conversation_schema,
         "StoryOS Project Conversation Response",
         GET_PROJECT_CONVERSATION_RESPONSE,
     ))
@@ -73,6 +76,140 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
       "completeness": "complete",
       "conversation_id": "018f0000-0000-7001-8000-000000000d02",
       "correlation_id": "018f0000-0000-7001-8000-000000000d11",
+      "newest_run": {
+        "active_compaction": {
+          "kind": "absent"
+        },
+        "cache": {
+          "kind": "not_recorded"
+        },
+        "captured_memory_settings": {
+          "contribution_enabled": true,
+          "kind": "available",
+          "memory_settings_revision": "018f0000-0000-7001-8000-000000000a38",
+          "use_enabled": true
+        },
+        "context": {
+          "assembly_manifest_id": "018f0000-0000-7001-8000-000000000a3b",
+          "considered": [
+            {
+              "eligible": true,
+              "source_class": "host_control",
+              "source_version": "018f0000-0000-7001-8000-000000000a39",
+              "token_count": "0"
+            },
+            {
+              "eligible": true,
+              "source_class": "author_instruction",
+              "source_version": "018f0000-0000-7001-8000-000000000a3a",
+              "token_count": "23"
+            },
+            {
+              "eligible": true,
+              "source_class": "working_target",
+              "source_version": "018f0000-0000-7001-8000-000000000301",
+              "token_count": "0"
+            },
+            {
+              "eligible": true,
+              "source_class": "instruction_binding",
+              "source_version": "absent",
+              "token_count": "0"
+            }
+          ],
+          "current_availability": {
+            "working_target": {
+              "kind": "current"
+            }
+          },
+          "destination_context_manifest": {
+            "kind": "absent"
+          },
+          "destination_io": {
+            "kind": "none"
+          },
+          "host_control": {
+            "destination_visible": false,
+            "distinct_from_destination": true
+          },
+          "input_snapshot_id": "018f0000-0000-7001-8000-000000000a3a",
+          "operation_requirement_id": "018f0000-0000-7001-8000-000000000a39",
+          "outbound_disclosure_manifest": {
+            "kind": "absent"
+          },
+          "purpose": "current_passage_assistance",
+          "rejected": [],
+          "selected": [
+            {
+              "content": "Help with this passage.",
+              "projection_mode": "exact_required",
+              "source_class": "author_instruction",
+              "source_version": "018f0000-0000-7001-8000-000000000a3a",
+              "token_count": "23"
+            },
+            {
+              "content": "",
+              "projection_mode": "exact_required",
+              "source_class": "working_target",
+              "source_version": "018f0000-0000-7001-8000-000000000301",
+              "token_count": "0"
+            }
+          ],
+          "sufficiency": {
+            "kind": "complete"
+          },
+          "token_counting_profile": {
+            "algorithm_revision": "storyos.statistics.unicode-16.0.0.v1",
+            "item_token_limit": "32000",
+            "profile_revision": "storyos.token-counting.unicode-scalar.v1"
+          }
+        },
+        "conversation_id": "018f0000-0000-7001-8000-000000000d02",
+        "correlation_id": "018f0000-0000-7001-8000-000000000d11",
+        "decision": {
+          "continuation": {
+            "kind": "absent"
+          },
+          "decision_id": "018f0000-0000-7001-8000-000000000d13",
+          "kind": "advisory",
+          "selected": true,
+          "text": "The passage keeps its voice."
+        },
+        "items": [],
+        "memory_settings_revision": "018f0000-0000-7001-8000-000000000a38",
+        "model_attempt": {
+          "kind": "absent"
+        },
+        "original_result_retrieval": {
+          "kind": "absent"
+        },
+        "project_agent_id": "018f0000-0000-7001-8000-000000000a35",
+        "project_scope": {
+          "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+          "project_id": "018f0000-0000-7001-8000-000000000201"
+        },
+        "redaction_profile": "storyos.author.v1",
+        "reference_recovery": {
+          "kind": "absent"
+        },
+        "results": [
+          {
+            "decision_id": "018f0000-0000-7001-8000-000000000d13",
+            "kind": "answer",
+            "text": "The passage keeps its voice."
+          }
+        ],
+        "run_id": "018f0000-0000-7001-8000-000000000d12",
+        "schema_id": "storyos.query.agent-run.response.v4",
+        "started_at": "2026-11-16T09:30:00.000Z",
+        "status": "completed",
+        "unknown_create_successor": {
+          "kind": "absent"
+        },
+        "usage": {
+          "kind": "unknown"
+        }
+      },
       "project_scope": {
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000201"
@@ -102,10 +239,31 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
           "unknown_create_successor": {"kind": "absent"}
         }
       ],
-      "schema_id": "storyos.query.project-conversation.response.v3"
+      "schema_id": "storyos.query.project-conversation.response.v4"
     }"#,
     ),
 };
+
+/// The raw schema of the Conversation read, with the patched schema of the Run read in `newest_run`.
+fn raw_conversation_schema() -> Value {
+    let mut run = raw_schema::<GetAgentRunResponse>();
+    run["$id"] = json!(GET_AGENT_RUN_RESPONSE_SCHEMA_ID);
+    apply_patches(&mut run, GET_AGENT_RUN_RESPONSE);
+    let mut definitions = run["$defs"].take();
+    let run = run.as_object_mut().expect("a schema is an object");
+    for key in ["$schema", "$id", "title", "$defs"] {
+        run.remove(key);
+    }
+    definitions["GetAgentRunResponse"] = json!(run);
+    let mut schema = raw_schema::<GetProjectConversationResponse>();
+    for (name, definition) in definitions
+        .as_object()
+        .expect("the definitions of a schema")
+    {
+        schema["$defs"][name] = definition.clone();
+    }
+    schema
+}
 
 const LIST_PROJECT_CONVERSATIONS_RESPONSE: &[Patch] = &[
     Patch(
@@ -138,6 +296,7 @@ const LIST_PROJECT_CONVERSATIONS_RESPONSE: &[Patch] = &[
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];
 
+/// The shared definitions have the patches of the Run read (`raw_conversation_schema`).
 const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     Patch(
         UUID,
@@ -148,34 +307,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/ProjectConversationRun/properties/versions/items",
             "/$defs/ConversationBranchPoint/properties/conversation_id",
             "/$defs/ConversationBranchPoint/properties/run_id",
-            "/$defs/OptionalDecisionInspect/oneOf/2/properties/decision_id",
-            "/$defs/OptionalDecisionInspect/oneOf/3/properties/decision_id",
-            "/$defs/OptionalDecisionInspect/oneOf/4/properties/decision_id",
-            "/$defs/OptionalDecisionInspect/oneOf/5/properties/decision_id",
-            "/$defs/OptionalDecisionInspect/oneOf/5/properties/research_artifact_id",
-            "/$defs/OptionalOpenedProposalInspect/oneOf/1/properties/proposal_id",
-            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/model_invocation_id",
-            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/predecessor_model_attempt_id",
-            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/recovery_id",
-            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/successor_model_attempt_id",
-            "/$defs/ProseChangeLocationCurrent/properties/revision_id",
-            "/$defs/ProseChangeLocationInspect/properties/base_authoritative_revision_id",
-            "/$defs/ProseChangeLocationInspect/properties/chapter_id",
-            "/$defs/ProseChangeLocationInspect/properties/manuscript_block_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/operation_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/prior_revision_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/proposal_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/revision_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/validation_receipt_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/operation_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/proposal_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/revision_id",
-            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/validation_receipt_id",
-            "/$defs/ToolUseInspect/oneOf/0/properties/chapter_id",
-            "/$defs/SubrunEntryInspect/properties/subrun_id",
-            "/$defs/OptionalContinuationInspect/oneOf/1/properties/continuation_binding_id",
-            "/$defs/ProjectScope/properties/owner_user_id",
-            "/$defs/ProjectScope/properties/project_id",
+            "/$defs/AgentRunResultInspect/oneOf/5/properties/tool_call_id",
             "/properties/conversation_id",
             "/properties/correlation_id",
         ],
@@ -187,25 +319,17 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/ProjectConversationRun/properties/ended_at",
         ],
     ),
-    // The Run Timeline has the forms of the Run read.
     Patch(
         Edit::MinItems(1),
         &[
+            "/$defs/ProjectConversationRun/properties/plan",
             "/$defs/ProjectConversationRun/properties/timeline",
             "/$defs/ProjectConversationRun/properties/unknown_calls",
         ],
     ),
     Patch(
-        UUID,
-        &[
-            "/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id",
-            "/$defs/RunTimelineItemInspect/oneOf/3/properties/tool_call_id",
-            "/$defs/AgentRunSteeringInspect/properties/input_snapshot_id",
-            "/$defs/AgentRunSteeringInspect/properties/model_attempt_id",
-            "/$defs/AgentRunSteeringInspect/properties/steering_input_id",
-            "/$defs/UnknownResearchCallInspect/properties/decision_id",
-            "/$defs/UnknownResearchCallInspect/properties/tool_call_id",
-        ],
+        Edit::MaxItems(12),
+        &["/$defs/ProjectConversationRun/properties/plan"],
     ),
     Patch(
         Edit::MinLength(1),
@@ -214,73 +338,6 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MaxLength(8000),
         &["/$defs/ProjectConversationRun/properties/author_message"],
-    ),
-    Patch(
-        Edit::Pattern("^[a-z0-9]+(-[a-z0-9]+)*$"),
-        &[
-            "/$defs/SkillUseInspect/oneOf/0/properties/name",
-            "/$defs/SkillUseInspect/oneOf/1/properties/name",
-        ],
-    ),
-    Patch(
-        Edit::MaxLength(64),
-        &[
-            "/$defs/SkillUseInspect/oneOf/0/properties/name",
-            "/$defs/SkillUseInspect/oneOf/1/properties/name",
-        ],
-    ),
-    // The limits of the fields that the Run read has too.
-    Patch(
-        Edit::MinLength(1),
-        &[
-            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
-            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
-            "/$defs/ToolUseInspect/oneOf/1/properties/query",
-            "/$defs/ToolUseInspect/oneOf/2/properties/question",
-            "/$defs/PlanStepInspect/properties/text",
-            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
-            "/$defs/SubrunEntryInspect/properties/title",
-        ],
-    ),
-    Patch(
-        Edit::MaxLength(30),
-        &[
-            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
-            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
-        ],
-    ),
-    Patch(
-        UUID,
-        &[
-            "/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id",
-            "/$defs/AgentRunResultInspect/oneOf/3/properties/memory_entry_id",
-            "/$defs/AgentRunResultInspect/oneOf/5/properties/tool_call_id",
-            "/$defs/ToolUseInspect/oneOf/3/properties/memory_entry_id",
-        ],
-    ),
-    Patch(
-        Edit::MaxLength(512),
-        &[
-            "/$defs/ToolUseInspect/oneOf/1/properties/query",
-            "/$defs/ToolUseInspect/oneOf/2/properties/question",
-            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
-        ],
-    ),
-    Patch(
-        Edit::MaxLength(100),
-        &["/$defs/PlanStepInspect/properties/text"],
-    ),
-    Patch(
-        Edit::MaxLength(40),
-        &["/$defs/SubrunEntryInspect/properties/title"],
-    ),
-    Patch(
-        Edit::MinItems(1),
-        &["/$defs/ProjectConversationRun/properties/plan"],
-    ),
-    Patch(
-        Edit::MaxItems(12),
-        &["/$defs/ProjectConversationRun/properties/plan"],
     ),
     Patch(Edit::MaxItems(64), &["/properties/runs"]),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),

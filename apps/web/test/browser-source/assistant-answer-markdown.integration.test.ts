@@ -13,7 +13,7 @@ import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosEditorProps, storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse, noConversations } from "./scenario.ts";
 
 // The panel shows the answer of the model with a small set of Markdown, as React elements only.
 // Each other text of the panel and the candidate text of a Proposal stay text.
@@ -73,6 +73,7 @@ async function openPanel(runs: Run[], subrun?: object) {
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === `GET ${project}/conversations`) return jsonResponse(noConversations(scope));
     if (subrun !== undefined && route === `GET ${project}/subruns/${SUBRUN}`) return jsonResponse(subrun);
     for (const run of runs) {
       if (route === `GET ${project}/agent-runs/${run.run_id}`) return jsonResponse(run);

@@ -24,7 +24,7 @@ import { NoAnswerError } from "./no-answer.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
-  readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
+  readConversationRows, type BranchPoint, type ConversationRows, type OpenedConversation,
 } from "./project-conversation-read.ts";
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import {
@@ -64,12 +64,9 @@ export type TranscriptExchange = {
   versions?: string[];
 };
 
-/**
- * A Conversation that the panel opens: its rows after the Conversation read (ADR 0115). The panel shows it in place
- * of the earlier Conversation, and only the newest selection changes it.
- */
-export type OpeningConversation = { conversationId: string; read?: ConversationRows;
-  /** A change of the version: the read of the path through this Run. The shown path stays until its rows come. */
+/** A Conversation that the panel opens, in place of the earlier one. Only the newest selection changes it. */
+export type OpeningConversation = { conversationId: string;
+  /** A change of the version: the read of the path through this Run. The shown path stays until its answer comes. */
   through?: string };
 
 /** The labels and the references that one retained Steering Input added (ADR 0062). */
@@ -398,7 +395,7 @@ export function exchangeOf(reference: RequestReference, run: ShownRun, conversat
  * The earlier turns of a Conversation read. The rows of a branch have the Runs of its path in each Conversation, so each
  * of them keeps the Conversation of its row; each row of another read is a Run of the read Conversation.
  */
-export function openedTurns(read: ConversationRows, conversationId: string)
+function openedTurns(read: ConversationRows, conversationId: string)
   : (TranscriptExchange & { chapterId: string })[] {
   return read.rows.slice(0, -1).map((row) =>
     openedExchange(row, read.branchedFrom === undefined ? conversationId : row.conversation_id));
@@ -548,7 +545,7 @@ const snapshotOf = (state: State, stops: Pick<RunStops, "has">): RequestSnapshot
 
 export function createAssistantRequestRecord({
   scope, baseUrl, fetchImpl, cryptoImpl, timers, page, onAnswer, onOpenedProposal, onNewExchange,
-  clearDraft, onRefused, reportError, onMessageBack,
+  clearDraft, onRunAdmitted, onRefused, reportError, onMessageBack,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -564,6 +561,8 @@ export function createAssistantRequestRecord({
   onNewExchange: (cause: "open" | "send") => void;
   /** Removes the references with these draft keys from the composer: the Host admitted their Run. */
   clearDraft: (keys: readonly string[]) => void;
+  /** Runs after the Server admitted a Run of a message of this page, also of a stopped one. */
+  onRunAdmitted: () => void;
   /** Runs after the Server refused the command of a send, after the status sentence. */
   onRefused: (error: unknown, cause: "skills" | "command") => Promise<void>;
   /** Gets each error of a callback or of a subscriber. The error does not undo or stop the step that called it. */
@@ -889,10 +888,9 @@ export function createAssistantRequestRecord({
 
   /**
    * Opens a Conversation of the Project from the Host. From the selection, the module shows the exchanges
-   * of no other Conversation. The Conversation read gives the author message and the shown data of each Run, so each
-   * earlier exchange shows its results at once (ADR 0115). The newest Run is the current exchange. Only it gets a Run
-   * read, which gives each part of its exchange after the author message and the status line. When that read
-   * answered, the module records the Conversation as the current request.
+   * of no other Conversation. The one Conversation read gives the shown data of each Run (ADR 0115) and the Run read of
+   * the newest Run, which is the current exchange (ADR 0175). With its answer, the module records the Conversation as
+   * the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
    * selection change nothing. A failure after the page started to go away changes nothing: the state and the stored
    * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
@@ -913,23 +911,16 @@ export function createAssistantRequestRecord({
     if (state.opening === undefined) statusBeforeOpen = state.status;
     set({ status: "", openFailed: false, opening: { conversationId, ...(through === undefined ? {} : { through }) },
       shownSend: undefined });
-    const options = { scope, baseUrl, fetchImpl, conversationId };
-    const reading = readConversationRows({ ...options, ...(through === undefined ? {} : { throughRunId: through }) });
+    const reading = readConversationRows({ scope, baseUrl, fetchImpl, conversationId,
+      ...(through === undefined ? {} : { throughRunId: through }) });
     publish();
     // A change of the version keeps the place of the view.
     if (through === undefined) notify(() => onNewExchange("open"));
     try {
       const read = await reading;
       if (!shows(from)) return;
-      const { rows, opened } = read;
-      // Only the newest Run gets a Run read: the module follows it, and its controls and Proposals need it (ADR 0115).
-      // The read starts before the subscribers get the rows (rule 2 of #2150).
+      const { rows, newestRun: run, opened } = read;
       const row = rows.at(-1)!;
-      set({ opening: { conversationId, read, ...(through === undefined ? {} : { through }) } });
-      const newest = readNewestRun({ ...options, row });
-      publish();
-      const run = await newest;
-      if (!shows(from)) return;
       const next: RequestReference & { runId: string } = {
         scope, message: row.author_message, chapterId: row.chapter_id, correlationId: uuidV7(cryptoImpl),
         runId: row.run_id, conversationId, history: openedTurns(read, conversationId),
@@ -1074,6 +1065,7 @@ export function createAssistantRequestRecord({
       if (!state.sending) void startFollow(next, "idle").read("share").catch(() => {});
     }
     publish();
+    if (run !== undefined) notify(onRunAdmitted);
     // The follow of the record reads its current turn.
     if (run !== undefined && (!shows || state.sending)) void readStoppedRun(run).catch(reportError);
   };
@@ -1090,6 +1082,7 @@ export function createAssistantRequestRecord({
       // The Run exists, so its references go from the composer also after the end of the module.
       notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
       notify(() => origin?.onAdmitted());
+      notify(onRunAdmitted);
       await reading;
       change({ sending: false });
     } });

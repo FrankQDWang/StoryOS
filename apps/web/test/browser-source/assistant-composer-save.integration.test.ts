@@ -18,7 +18,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { historicalProblem } from "./historical-acknowledgement-fixture.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse, noConversations } from "./scenario.ts";
 
 // Each press and each message of the composer while the automatic save and the AgentRun change (#2341).
 const RUN = "018f0000-0000-7001-8000-000000023401";
@@ -73,6 +73,7 @@ async function openPanel(save: Save, { steer = "retained", held = false, run = {
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/conversations`) return jsonResponse(noConversations(scope));
     for (const runId of [RUN, NEXT_RUN]) {
       if (request === `GET ${PREFIX}/agent-runs/${runId}/watch`) return watch.answer(init);
     }

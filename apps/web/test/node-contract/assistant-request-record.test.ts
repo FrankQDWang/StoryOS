@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import {
   createAssistantRequestRecord, resultText, type HeldSend, type RecordRun, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
@@ -18,7 +19,6 @@ import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 const fixture = <Value>(name: string): Value => JSON.parse(readFileSync(
   new URL(`../../../../generated/golden-wire/storyos-public-release-1/${name}`, import.meta.url), "utf8")) as Value;
 const agentRun = fixture<GetAgentRunResponse>("get-agent-run.json");
-const conversation = fixture<{ runs: object[] }>("get-project-conversation.json");
 const created = fixture<{ effect: object }>("create-agent-run.json");
 const proposal = fixture<{ proposal: object }>("get-proposal.json");
 const cancelFixture = fixture<{ effect: object }>("cancel-agent-run.json");
@@ -64,11 +64,14 @@ const openedChange = (run: object) => ({ ...run, decision: { ...CHANGE, location
   validation_receipt_id: id("117") } }] } });
 const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.proposal, proposal_id: PROPOSAL,
   source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("112") } } };
-/** The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. */
-const conversationRead = (conversationId: string, runId: string, working = false, message = "Earlier.") => ({
-  ...conversation, project_scope: scope, conversation_id: conversationId, completeness: "complete",
-  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: message,
-    ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }] });
+/**
+ * The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. Its Run read has
+ * the fields `newest`.
+ */
+const conversationRead = (conversationId: string, runId: string, working = false, message = "Earlier.",
+  newest: object = {}) => conversationAnswer(scope, [{ message, chapterId: CHAPTER,
+  read: { ...working ? WORKING : DONE, run_id: runId, conversation_id: conversationId, ...newest } }],
+  { conversation_id: conversationId });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
 const admitted = { ...created, project_scope: scope, conversation_id: CONVERSATION,
@@ -200,6 +203,7 @@ afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 
 /** The steps of the panel that the module runs. A test can set them at each moment. */
 type Hooks = { onNewExchange?: (cause: "open" | "send") => void; clearDraft?: () => void; onAnswer?: () => void;
+  onRunAdmitted?: () => void;
   onOpenedProposal?: () => void; onRefused?: (error: unknown, cause: "skills" | "command") => Promise<void> };
 /** Starts a module on `server` with the record `record` in the storage. */
 function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, scope = PROJECT, start = true }: {
@@ -213,6 +217,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
   // Each message of an earlier page view that goes back to the composer of this module, and its Skills.
   const messagesBack: string[] = [];
   const skillsBack: string[] = [];
+  const admissions = { count: 0 };
   const module = createAssistantRequestRecord({ scope, baseUrl: "http://storyos.test", fetchImpl: server.fetchImpl,
     cryptoImpl: crypto, timers, page: { sessionStorage: storage, addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events) },
@@ -226,6 +231,10 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       cleared.push(keys);
       hooks.clearDraft?.();
     },
+    onRunAdmitted: () => {
+      admissions.count += 1;
+      hooks.onRunAdmitted?.();
+    },
     onRefused: async (error, cause) => { await hooks.onRefused?.(error, cause); },
     onMessageBack: ({ message }, skills) => {
       messagesBack.push(message);
@@ -236,7 +245,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
   // The number of the requests that went before the first `close()`.
   const closing = { served: undefined as number | undefined };
   const handle = {
-    module, storage, timers, located, cleared, reported, messagesBack, skillsBack, hooks,
+    module, storage, timers, located, cleared, reported, messagesBack, skillsBack, admissions, hooks,
     closing,
     page: (event: "pagehide" | "pageshow" | "online") => events.dispatchEvent(new Event(event)),
     close: () => {
@@ -363,16 +372,8 @@ async function settled(server: Server, storage?: Storage, hooks: Hooks = {}) {
   return record;
 }
 
-/** The two reads of the open of `OTHER`. `holdOpen` holds the read `late` and serves the read before it. */
-const OPEN_READS = [["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]];
-function holdOpen(server: Server, late: string, working = false) {
-  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, working));
-  return server.hold(late);
-}
-const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN);
 const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
   opening: undefined };
-const WORKING_OTHER = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
 /** What the panel shows of the record: the view, the author message, the answer, and the lines of the open. */
 const shownOf = (record: Handle) => {
   const { reference, run } = record.module.snapshot();
@@ -381,11 +382,11 @@ const shownOf = (record: Handle) => {
 };
 const LATER_SHOWN = { view: { ...SETTLED_VIEW, runId: NEW_RUN }, message: "Later.", answer: "Later answer.",
   opened: { conversationId: CONVERSATION, firstRunId: NEW_RUN, truncated: false } };
-/** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose newest Run is now `NEW_RUN`. */
-async function selectTwice(server: Server, record: Handle, late: string, { working = false } = {}) {
-  const held = holdOpen(server, late, working);
-  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, NEW_RUN, false, "Later."));
-  server.serve(NEW_RUN_READ, { ...DONE_NEW, decision: { ...DONE.decision, text: "Later answer." } });
+/** Selects `OTHER` with its read held, then selects `CONVERSATION`, whose newest Run is now `NEW_RUN`. */
+async function selectTwice(server: Server, record: Handle) {
+  const held = server.hold(OPEN(OTHER));
+  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, NEW_RUN, false, "Later.",
+    { decision: { ...DONE.decision, text: "Later answer." } }));
   record.module.select(OTHER);
   await until(() => held.state.asked);
   const first = record.module.snapshot().reference?.correlationId;
@@ -394,12 +395,11 @@ async function selectTwice(server: Server, record: Handle, late: string, { worki
 }
 
 describe("the open of a Conversation", () => {
-  it.each(OPEN_READS)("shows the later selection when %s of the earlier selection answers after it", async (_, late) => {
+  it("shows the later selection when the read of the earlier selection answers after it", async () => {
     const server = fakeServer();
     const record = await settled(server);
-    const held = holdOpen(server, late!);
+    const held = server.hold(OPEN(OTHER));
     server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
-    server.serve(RUN_READ, DONE);
 
     record.module.select(OTHER);
     await until(() => held.state.asked);
@@ -408,7 +408,7 @@ describe("the open of a Conversation", () => {
     await until(() => record.module.snapshot().reference?.correlationId !== first
       && record.module.snapshot().opening === undefined);
     const later = record.view();
-    held.give(openAnswer(late!));
+    held.give(conversationRead(OTHER, OTHER_RUN));
     await until(() => held.state.answered);
     await quiet();
 
@@ -417,11 +417,10 @@ describe("the open of a Conversation", () => {
       unexpected: [] });
   });
 
-  it.each(OPEN_READS)("refuses `新对话` and a send during %s of an open", async (_, late) => {
+  it("opens a Conversation with one request, and refuses `新对话` and a send during it", async () => {
     const server = fakeServer();
     const record = await settled(server);
-    const held = holdOpen(server, late!);
-    if (late === OPEN(OTHER)) server.serve(OTHER_RUN_READ, otherRun);
+    const held = server.hold(OPEN(OTHER));
     record.module.select(OTHER);
     await until(() => held.state.asked);
     const before = record.view();
@@ -429,21 +428,37 @@ describe("the open of a Conversation", () => {
     record.module.newConversation();
     const sent = record.send();
     const refused = { view: record.view(), choice: record.module.snapshot().reference?.conversationChoice, sent };
-    held.give(openAnswer(late!));
+    held.give(conversationRead(OTHER, OTHER_RUN));
     await until(() => record.view().conversationId === OTHER);
 
     expect({ refused, view: record.view(), served: server.served, unexpected: server.unexpected }).toEqual({
       refused: { view: before, choice: undefined, sent: false },
       view: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
         opening: undefined },
-      served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ], unexpected: [] });
+      served: [RUN_READ, OPEN(OTHER)], unexpected: [] });
   });
 
-  it.each(OPEN_READS)("keeps the earlier record when %s of an open fails after `pagehide`, and applies a later open",
-    async (_, late) => {
+  it.each([["another Run", { run_id: NEW_RUN }], ["another Conversation", { conversation_id: CONVERSATION }],
+    ["another Project", { project_scope: { ...scope, project_id: id("009") } }]])(
+    "fails the open when the answer has the Run read of %s", async (_, newest) => {
       const server = fakeServer();
       const record = await settled(server);
-      const failing = holdOpen(server, late!);
+      const read = conversationRead(OTHER, OTHER_RUN);
+      server.serve(OPEN(OTHER), { ...read, newest_run: { ...read.newest_run, ...newest } });
+      record.module.select(OTHER);
+      await until(() => record.view().opening === undefined);
+
+      expect({ view: record.view(), openFailed: record.module.snapshot().openFailed, stored: stored(record.storage),
+        unexpected: server.unexpected }).toEqual({
+        view: { runId: undefined, conversationId: undefined, run: undefined, status: OPEN_FAILED, sending: false,
+          opening: undefined }, openFailed: true, stored: null, unexpected: [] });
+    });
+
+  it("keeps the earlier record when an open fails after `pagehide`, and applies a later open",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const failing = server.hold(OPEN(OTHER));
       record.module.select(OTHER);
       await until(() => failing.state.asked);
 
@@ -452,7 +467,6 @@ describe("the open of a Conversation", () => {
       await until(() => record.view().opening === undefined);
       const failed = { view: record.view(), stored: stored(record.storage)?.conversationId };
       server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OTHER_RUN_READ, otherRun);
       record.module.select(OTHER);
       await until(() => record.view().conversationId === OTHER);
 
@@ -470,13 +484,12 @@ describe("the open of a Conversation", () => {
       const server = fakeServer();
       const record = await settled(server);
       const working = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
-      const held = server.hold(OTHER_RUN_READ);
+      const held = server.hold(OPEN(OTHER));
       record.module.select(OTHER);
       await until(() => held.state.asked);
 
       record.page("pagehide");
-      held.give(working);
+      held.give(conversationRead(OTHER, OTHER_RUN, true));
       await until(() => record.view().conversationId === OTHER);
       await quiet();
       const hidden = { view: record.view(), served: server.served.length, watches: server.watch.watches.length };
@@ -487,15 +500,15 @@ describe("the open of a Conversation", () => {
 
       expect({ hidden, again: server.served.slice(hidden.served), unexpected: server.unexpected }).toEqual({
         hidden: { view: { runId: OTHER_RUN, conversationId: OTHER, run: "claimed", status: "", sending: false,
-          opening: undefined }, served: 3, watches: 0 },
+          opening: undefined }, served: 2, watches: 0 },
         again: [OTHER_RUN_READ, OTHER_WATCH], unexpected: [] });
     });
 
-  it.each(OPEN_READS)("changes nothing when %s of the earlier selection fails after a later selection",
-    async (_, late) => {
+  it("changes nothing when the read of the earlier selection fails after a later selection",
+    async () => {
       const server = fakeServer();
       const record = await settled(server);
-      const { held, first } = await selectTwice(server, record, late!);
+      const { held, first } = await selectTwice(server, record);
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
       const selected = shownOf(record);
@@ -507,57 +520,55 @@ describe("the open of a Conversation", () => {
       expect({ selected, shown: shownOf(record), openFailed: record.module.snapshot().openFailed,
         stored: stored(record.storage)?.conversationId, served: server.served, unexpected: server.unexpected })
         .toEqual({ selected: LATER_SHOWN, shown: LATER_SHOWN, openFailed: false, stored: CONVERSATION,
-          served: [RUN_READ, ...late === OTHER_RUN_READ ? [OPEN(OTHER)] : [], late, OPEN(CONVERSATION), NEW_RUN_READ],
-          unexpected: [] });
+          served: [RUN_READ, OPEN(OTHER), OPEN(CONVERSATION)], unexpected: [] });
     });
 
-  it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later one",
+  it("opens no Run Watch for the working newest Run of an earlier selection whose read answers after a later one",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, { working: true });
+      const { held, first } = await selectTwice(server, record);
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
 
-      held.give(WORKING_OTHER);
+      held.give(conversationRead(OTHER, OTHER_RUN, true));
       await until(() => held.state.answered);
       await quiet();
 
       expect({ shown: shownOf(record), watches: server.watch.watches.length, served: server.served,
         unexpected: server.unexpected }).toEqual({ shown: LATER_SHOWN, watches: 0,
-        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OPEN(CONVERSATION), NEW_RUN_READ], unexpected: [] });
+        served: [RUN_READ, OPEN(OTHER), OPEN(CONVERSATION)], unexpected: [] });
     });
 
-  it("opens the Run Watch of the working newest Run of an open only after its Run read, and reads that Run one time",
+  it("opens the Run Watch of the working newest Run of an open only after the answer, with no Run read",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
-      const held = server.hold(OTHER_RUN_READ);
+      const held = server.hold(OPEN(OTHER));
       server.watched(OTHER_WATCH);
       record.module.select(OTHER);
       await until(() => held.state.asked);
       await quiet();
       const reading = { served: [...server.served], open: server.watch.open };
 
-      held.give(WORKING_OTHER);
+      held.give(conversationRead(OTHER, OTHER_RUN, true));
       await until(() => server.watch.open === 1);
 
       expect({ reading, served: server.served, run: record.view().run, unexpected: server.unexpected }).toEqual({
-        reading: { served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ], open: 0 },
-        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OTHER_WATCH], run: "claimed", unexpected: [] });
+        reading: { served: [RUN_READ, OPEN(OTHER)], open: 0 },
+        served: [RUN_READ, OPEN(OTHER), OTHER_WATCH], run: "claimed", unexpected: [] });
     });
 
-  it.each(OPEN_READS)("applies no answer of %s after the end of the module", async (_, late) => {
+  it("applies no answer of an open after the end of the module", async () => {
     const server = fakeServer();
     const record = await settled(server);
-    const held = holdOpen(server, late!);
+    const held = server.hold(OPEN(OTHER));
     record.module.select(OTHER);
     await until(() => held.state.asked);
     const before = { view: record.view(), stored: stored(record.storage) };
 
     record.close();
-    held.give(openAnswer(late!));
+    held.give(conversationRead(OTHER, OTHER_RUN));
     await until(() => held.state.answered);
     await quiet();
 
@@ -944,11 +955,12 @@ describe("a send with no answer", () => {
       const turns = record.module.snapshot().reference?.history?.map(({ runId, status }) => [runId, status]);
 
       expect({ view: record.view(), turns, after: sends ? inputOf(next[0]).conversation : undefined,
-        cancels: server.served.filter((name) => name === CANCEL).length, unexpected: server.unexpected }).toEqual({
+        cancels: server.served.filter((name) => name === CANCEL).length, unexpected: server.unexpected,
+        admissions: record.admissions.count }).toEqual({
         view: { ...SETTLED_VIEW, runId: sends ? LATER_RUN : NEW_RUN, run: sends ? "completed" : "cancelled" },
         turns: sends ? [[RUN, "completed"], [NEW_RUN, "cancelled"]] : [[RUN, "completed"]],
         after: sends ? { kind: "existing", conversation_id: CONVERSATION, after_run_id: NEW_RUN } : undefined,
-        cancels: 1, unexpected: [] });
+        cancels: 1, unexpected: [], admissions: sends ? 2 : 1 });
     });
 
   it.each<[string, (record: Handle) => void, object]>([
@@ -1588,6 +1600,7 @@ async function sendStep(server: Server, mode: Mode, place: string) {
   if (place === "subscriber at the admission") subscriber(record, act, (shown) => shown.reference?.runId === NEW_RUN);
   if (place === "onNewExchange") record.hooks.onNewExchange = act;
   if (place === "clearDraft") record.hooks.clearDraft = act;
+  if (place === "onRunAdmitted") record.hooks.onRunAdmitted = act;
   record.send({ ...place === "onRecorded" ? { onRecorded: act } : {}, ...place === "onAdmitted" ? { onAdmitted: act }
     : {} });
   await until(() => (mode !== "throws" && (place === "subscriber at the start" || place === "onNewExchange"
@@ -1616,13 +1629,11 @@ async function answerStep(server: Server, mode: Mode, place: string) {
 async function openStep(server: Server, mode: Mode, place: string) {
   const record = await settled(server);
   const opens = place === "onOpenedProposal with no read";
-  server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-  server.serve(OTHER_RUN_READ, opens ? openedChange(otherRun) : otherRun);
+  server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, false, "Earlier.", opens ? openedChange({}) : {}));
   const act = acting(mode, () => record);
   const seen: (string | undefined)[] = [];
   if (place === "onNewExchange") record.hooks.onNewExchange = act;
   if (place === "subscriber at the start") subscriber(record, act, (shown) => shown.opening !== undefined);
-  if (place === "subscriber between the reads") subscriber(record, act, (shown) => shown.opening?.read !== undefined);
   if (place === "subscriber at the end") subscriber(record, act, (shown) => shown.reference?.conversationId === OTHER);
   if (opens) record.hooks.onOpenedProposal = () => { seen.push(record.view().conversationId); act(); };
   record.module.select(OTHER);
@@ -1672,7 +1683,6 @@ async function holdStep(server: Server, mode: Mode, place: "onNewExchange" | "on
   record.hold(place === "onReturned" ? { onReturned: act } : {});
   if (place === "onReturned") {
     server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-    server.serve(OTHER_RUN_READ, otherRun);
     record.module.select(OTHER);
     await until(() => record.view().conversationId === OTHER || mode !== "throws");
   }
@@ -1693,7 +1703,7 @@ const ADMITTED = { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed
   stored: NEW_RUN, served: [...SENT, NEW_RUN_READ] };
 const ANSWERED = { ...SETTLED_VIEW, sending: undefined, opening: undefined, stored: RUN, served: [RUN_READ] };
 const OPENED = { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", opening: undefined,
-  stored: OTHER_RUN, served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ] };
+  stored: OTHER_RUN, served: [RUN_READ, OPEN(OTHER)] };
 const REFUSAL = (status: string, cause: string) => ({ ...SETTLED_VIEW, sending: undefined, status, stored: RUN,
   served: SENT, refusals: [cause] });
 const SKILLS = REFUSAL("所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。", "skills");
@@ -1717,6 +1727,8 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
   ["`clearDraft` of the admission", (server, mode) => sendStep(server, mode, "clearDraft"),
     ADMITTED, { ...ADMITTED, run: undefined }],
   ["`onAdmitted`", (server, mode) => sendStep(server, mode, "onAdmitted"), ADMITTED, { ...ADMITTED, run: undefined }],
+  ["`onRunAdmitted`", (server, mode) => sendStep(server, mode, "onRunAdmitted"),
+    ADMITTED, { ...ADMITTED, run: undefined }],
   ["a subscriber at a Run answer", (server, mode) => answerStep(server, mode, "subscriber at the answer"),
     ANSWERED, ANSWERED],
   ["`onAnswer`", (server, mode) => answerStep(server, mode, "onAnswer"), ANSWERED, ANSWERED],
@@ -1729,9 +1741,6 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
     OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)] }],
   ["`onNewExchange` of an open", (server, mode) => openStep(server, mode, "onNewExchange"),
     OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)] }],
-  ["a subscriber between the two reads of an open",
-    (server, mode) => openStep(server, mode, "subscriber between the reads"),
-    OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ] }],
   ["a subscriber at the end of an open", (server, mode) => openStep(server, mode, "subscriber at the end"),
     OPENED, OPENED],
   ["`onOpenedProposal` of a Proposal with no source read, at the end of an open",
@@ -1920,11 +1929,8 @@ describe("a full browser storage", () => {
 const addressed = (record: Handle, server: Server, hidden?: string) => ({ conversationId: record.view().conversationId,
   status: record.view().status, ...hidden === undefined ? {} : { hidden }, served: server.served,
   unexpected: server.unexpected });
-const serveOther = (server: Server) => {
-  server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-  server.serve(OTHER_RUN_READ, otherRun);
-};
-const OPENS = [OPEN(OTHER), OTHER_RUN_READ];
+const serveOther = (server: Server) => server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+const OPENS = [OPEN(OTHER)];
 const OPENED_ADDRESS = { conversationId: OTHER, status: "", unexpected: [] };
 /**
  * Starts a module on the stored record `STORED` and ends its first Run read with `pagehide`. Gives the status of the
@@ -2018,7 +2024,6 @@ describe("the open of the Conversation of the address", () => {
 // takes away (`replacedVersions`).
 describe("the versions of a turn", () => {
   const LATER = id("104");
-  const LATER_READ = `GET ${P}/agent-runs/${LATER}`;
   const refusal = (code: string) => ({ schema_id: "storyos.problem.v1", code, message: "No." });
   const THROUGH = (runId: string) => `${OPEN(CONVERSATION)}?through_run_id=${runId}`;
   /** A read of the path of `CONVERSATION` with one row for each turn, the oldest first. */
@@ -2026,9 +2031,9 @@ describe("the versions of a turn", () => {
     const read = conversationRead(CONVERSATION, turns[0]!.runId);
     return { ...read, completeness, runs: turns.map(({ runId, versions }, index) => ({ ...read.runs[0],
       run_id: runId, conversation_id: CONVERSATION, author_message: index === 0 ? "Earlier." : `Turn ${index}.`,
-      ...(versions === undefined ? {} : { versions }) })) };
+      ...(versions === undefined ? {} : { versions }) })),
+    newest_run: { ...read.newest_run, run_id: turns.at(-1)!.runId } };
   };
-  const settledOther = { ...otherRun, conversation_id: CONVERSATION };
   const REFERENCE: SelectionReference = { kind: "chapter_text", chapter_id: CHAPTER,
     base_authoritative_revision_id: id("114"), coordinate_profile: "storyos.editor.utf16-code-unit.v1",
     start: { manuscript_block_id: id("113"), offset: 0 }, end: { manuscript_block_id: id("113"), offset: 2 } };
@@ -2120,7 +2125,6 @@ describe("the versions of a turn", () => {
       const record = await settled(server);
       const sent = command(server, () => json(refusal("run_has_following_turn"), 409));
       server.serve(OPEN(CONVERSATION), pathRead([{ runId: OTHER_RUN }]));
-      server.serve(OTHER_RUN_READ, settledOther);
       let returned = 0;
 
       record.send({ ...fields, onReturned: () => { returned += 1; } });
@@ -2132,7 +2136,7 @@ describe("the versions of a turn", () => {
           opening: undefined },
         conversation: "regenerate" in fields ? { kind: "version", conversation_id: CONVERSATION, run_id: RUN }
           : { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN },
-        returned: returns, served: [OPEN(CONVERSATION), OTHER_RUN_READ], unexpected: [] });
+        returned: returns, served: [CREATE, OPEN(CONVERSATION)], unexpected: [] });
     });
 
   it("keeps the earlier record with the sentence of a failed open when the read after a 409 fails", async () => {
@@ -2203,7 +2207,6 @@ describe("the versions of a turn", () => {
       const server = fakeServer();
       const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN] });
       server.serve(THROUGH(OTHER_RUN), pathRead([{ runId: OTHER_RUN, versions: [RUN, OTHER_RUN] }, { runId: LATER }]));
-      server.serve(LATER_READ, { ...DONE, run_id: LATER });
 
       record.module.showVersion(OTHER_RUN);
       const atClick = { opening: record.module.snapshot().opening, shown: turnOf(record.module.snapshot().reference) };
@@ -2225,7 +2228,6 @@ describe("the versions of a turn", () => {
     const server = fakeServer();
     const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN] });
     server.serve(THROUGH(OTHER_RUN), pathRead([{ runId: LATER }], "truncated"));
-    server.serve(LATER_READ, { ...DONE, run_id: LATER });
 
     record.module.showVersion(OTHER_RUN);
     await until(() => record.view().runId === LATER && record.view().run === "completed");
@@ -2254,7 +2256,6 @@ describe("the versions of a turn", () => {
     const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN, NEW_RUN] });
     const first = server.hold(THROUGH(OTHER_RUN));
     server.serve(THROUGH(NEW_RUN), pathRead([{ runId: NEW_RUN, versions: [RUN, OTHER_RUN, NEW_RUN] }]));
-    server.serve(NEW_RUN_READ, DONE_NEW);
 
     record.module.showVersion(OTHER_RUN);
     await until(() => first.state.asked);
@@ -2569,7 +2570,6 @@ describe("a branch of a Conversation", () => {
       else if (choice === "新对话") reloaded.module.newConversation();
       else {
         server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-        server.serve(OTHER_RUN_READ, otherRun);
         reloaded.module.select(OTHER);
         await until(() => reloaded.view().conversationId === OTHER && reloaded.view().opening === undefined);
       }
@@ -2686,7 +2686,6 @@ describe("a branch of a Conversation", () => {
     record.module.branch(PRIOR);
     if (name !== "新对话") {
       server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OTHER_RUN_READ, otherRun);
     }
 
     leave(record);
@@ -2708,7 +2707,6 @@ describe("a branch of a Conversation", () => {
       server.serve(OPEN(BRANCH), { ...opened, branched_from: { conversation_id: CONVERSATION, run_id: RUN },
         runs: [{ ...opened.runs[0], run_id: RUN, conversation_id: CONVERSATION },
           { ...opened.runs[0], run_id: NEW_RUN, conversation_id: BRANCH, author_message: "Mine." }] });
-      server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
 
       record.module.select(BRANCH);
       await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");

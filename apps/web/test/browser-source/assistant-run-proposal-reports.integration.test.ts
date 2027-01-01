@@ -17,7 +17,7 @@ import "../support/short-poll.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario,
-  deleteJournal, emptyActivityStream, jsonResponse, trackDatabase,
+  deleteJournal, emptyActivityStream, jsonResponse, trackDatabase, noConversations,
 } from "./scenario.ts";
 
 // #2072: a Run answer whose Proposal results the editor already has starts no read of the open suggestions. The first
@@ -249,6 +249,7 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     if (name === `GET ${P}/activity`) return emptyActivityStream();
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
     // The tests are not about this read.
     if (name === `GET ${P}/manuscript/statistics`) {
       return problem(404, "resource_unavailable");

@@ -10,7 +10,8 @@ use storyos_contracts::{
 use storyos_core::AgentRunStatus;
 
 use crate::{
-    AgentRunDecisionInspect, ProjectReadError, ProjectScope, UnknownCreateSuccessorInspect,
+    AgentRunDecisionInspect, AgentRunRecord, ProjectReadError, ProjectScope,
+    UnknownCreateSuccessorInspect,
 };
 
 /// One Run on the path of a Project Conversation read (ADR 0137).
@@ -58,6 +59,8 @@ pub struct ConversationBranchPoint {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredConversationRuns {
     pub newest_first: Vec<ProjectConversationRunItem>,
+    /// The Run read of the first item of `newest_first` (ADR 0175).
+    pub newest_run: AgentRunRecord,
     pub older: bool,
     pub branched_from: Option<ConversationBranchPoint>,
 }
@@ -110,6 +113,8 @@ pub struct ProjectConversationList {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectConversationRead {
     pub runs: Vec<ProjectConversationRunItem>,
+    /// The Run read of the last item of `runs` (ADR 0175).
+    pub newest_run: AgentRunRecord,
     pub completeness: ProjectConversationCompleteness,
     pub branched_from: Option<ConversationBranchPoint>,
 }
@@ -185,6 +190,7 @@ pub async fn read_project_conversation(
     }
     Ok(Some(ProjectConversationRead {
         runs,
+        newest_run: stored.newest_run,
         completeness,
         branched_from: stored.branched_from,
     }))

@@ -46,13 +46,12 @@ async function lostDecision(control: Control, chapters: string) {
 }
 
 // The Project at the load: the next Chapter, a new first one after the delete of the only one, or no Chapter.
-it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].flatMap((shows) =>
-  [[control, shows, true], [control, shows, false]] as const)))(
-  "opens the Project after %s with no answer in a deleted Chapter: %s, a real load %s", async (control, shows, real) => {
+it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].map((shows) => [control, shows] as const)))(
+  "opens the Project after %s with no answer in a deleted Chapter: %s", async (control, shows) => {
     const workspace = await lostDecision(control, shows === "Beta" ? "one of three" : "the only Chapter");
     const { server } = workspace;
     if (shows === "none") {
-      await workspace.reload(real);
+      await workspace.reload();
       await expect.poll(page).toMatchObject({ title: undefined, cards: 0, attention: false, empty: true });
     }
     if (shows !== "Beta") {
@@ -60,7 +59,7 @@ it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].flatMap((shows) =>
       server.moveTo(CHAPTER_B);
     }
     const body = shows === "Beta" ? "Beta" : "New";
-    await workspace.reload(real);
+    await workspace.reload();
     await expect.poll(page).toMatchObject({ title: expect.stringContaining(body), cards: 0, attention: false });
     await workspace.typeAtEnd("z");
     await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${body}z`, "saved"]);
@@ -68,14 +67,14 @@ it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].flatMap((shows) =>
 
 // The delete moved the Session from one of three Chapters, so a new Session shows the card. The Session
 // of the only Chapter stays, and shows it too.
-it.each(CONTROLS.flatMap((control) => ["one of three", "the only Chapter", "another is current"].flatMap((back) =>
-  [[control, back, true], [control, back, false]] as const)))(
-  "opens the Project after %s with no answer in a Chapter that came back: %s, a real load %s", async (control, back, real) => {
+it.each(CONTROLS.flatMap((control) =>
+  ["one of three", "the only Chapter", "another is current"].map((back) => [control, back] as const)))(
+  "opens the Project after %s with no answer in a Chapter that came back: %s", async (control, back) => {
     const workspace = await lostDecision(control, back);
     const { server } = workspace;
     server.undoElsewhere();
     if (back === "another is current") server.moveTo(CHAPTER_B);
-    await workspace.reload(real);
+    await workspace.reload();
     await expect.poll(() => [page().title?.slice(0, 4), cards().length]).toEqual(
       [back === "another is current" ? "Beta" : "Base", back === "another is current" ? 0 : 1]);
     await expect.poll(() => [workspace.shown().editable, page().attention]).toEqual([true, false]);

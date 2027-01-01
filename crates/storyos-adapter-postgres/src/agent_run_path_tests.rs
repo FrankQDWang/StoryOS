@@ -361,6 +361,12 @@ async fn the_conversation_read_and_the_history_list_give_the_path_and_the_branch
                     .into_iter()
                     .map(|run| (run.run_id, run.conversation_id, run.versions))
                     .collect::<Vec<_>>();
+                // The Run read of the answer is of the last Run of the path.
+                let newest = (read.newest_run.run_id, read.newest_run.conversation_id);
+                assert_eq!(
+                    Some(newest),
+                    runs.last().map(|run| (run.0.clone(), run.1.clone()))
+                );
                 (runs, read.branched_from)
             })
     };

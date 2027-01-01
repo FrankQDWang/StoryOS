@@ -2,16 +2,19 @@ import { afterEach, expect, it } from "vitest";
 
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
+import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
+import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { conversationAnswer } from "../support/conversation-answer.ts";
 import { historicalProblem } from "./historical-acknowledgement-fixture.ts";
 import {
   CHAPTER, OWNER, PROJECT, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario, deleteJournal,
-  emptyActivityStream, jsonResponse, trackDatabase,
+  emptyActivityStream, jsonResponse, noConversations, trackDatabase,
 } from "./scenario.ts";
 
 // The workspace address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094, S7-D2c).
@@ -22,11 +25,14 @@ const VOLUME = "018f0000-0000-7001-8000-000000000815";
 const FOREIGN_CHAPTER = "018f0000-0000-7001-8000-000000000890";
 const CONVERSATION = "018f0000-0000-7001-8000-000000000891";
 const RUN = "018f0000-0000-7001-8000-000000000892";
+const DECISION = "018f0000-0000-7001-8000-000000000893";
+const ANSWER = "Answer in Chapter B.";
 // The Snapshot of Chapter B that `set-current-chapter.json` gives, and the SHA-256 of its empty body.
 const SNAPSHOT_B = "018f0000-0000-7001-8000-000000000925";
 const EMPTY_BODY_DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const NOT_FOUND = "找不到这个章节。";
-const CURRENT_CHAPTER_PATH = `/api/v1/projects/${PROJECT}/current-chapter`;
+const P = `/api/v1/projects/${PROJECT}`;
+const CURRENT_CHAPTER_PATH = `${P}/current-chapter`;
 
 interface ServerSetup {
   /** True: `setCurrentChapter` makes Chapter B current. Else the Server refuses it with the historical acknowledgement problem. */
@@ -37,7 +43,7 @@ interface ServerSetup {
 
 /**
  * A fake Server with Chapter A (current) and Chapter B in one Volume, and Conversation C with one Run on Chapter B.
- * Each other request gets 404.
+ * It records each other request and throws.
  */
 function fakeServer({ switches = false, empty = false }:
   ServerSetup) {
@@ -52,25 +58,25 @@ function fakeServer({ switches = false, empty = false }:
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: EMPTY_BODY_DIGEST } } };
   const requests: string[] = [];
+  const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = init?.method ?? "GET";
-    requests.push(`${method} ${path}`);
-    if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
-    if (path === "/api/v1/projects") {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    requests.push(name);
+    if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
+    if (name === "GET /api/v1/projects") {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
         projects: [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
     }
-    if (path === `/api/v1/projects/${PROJECT}`) {
+    if (name === `GET ${P}`) {
       return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() } });
     }
-    if (path === `/api/v1/projects/${PROJECT}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
-    if (path === `/api/v1/projects/${PROJECT}/chapters/${CHAPTER_B}`) {
+    if (name === `GET ${P}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
+    if (name === `GET ${P}/chapters/${CHAPTER_B}`) {
       return jsonResponse({ ...scenario.chapter, chapter: { chapter_id: CHAPTER_B, title: "Chapter B",
         current_revision: chapterRevision(REVISION_B, "") } });
     }
-    if (path === `/api/v1/projects/${PROJECT}/manuscript/tree`) {
+    if (name === `GET ${P}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scenario.project.project_scope,
         tree_revision: "3", snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032",
@@ -80,40 +86,46 @@ function fakeServer({ switches = false, empty = false }:
           { chapter_id: CHAPTER_B, title: "Chapter B", order: "2" },
         ] }] });
     }
-    if (path.endsWith("/editor-sessions")) return jsonResponse(session());
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
+    if (name === `POST ${P}/editor-sessions`) return jsonResponse(session());
+    if (name === `GET ${P}/editor-sessions/${SESSION}`) {
       return jsonResponse({ ...session(), schema_id: "storyos.query.editor-session.response.v2" });
     }
-    if (path.endsWith("/activity")) return emptyActivityStream();
-    if (path === CURRENT_CHAPTER_PATH && method === "PUT") {
+    if (name === `GET ${P}/activity`) return emptyActivityStream();
+    if (name === `PUT ${CURRENT_CHAPTER_PATH}`) {
       if (switches) {
         current = CHAPTER_B;
         return jsonResponse(setCurrentChapterFixture);
       }
       return historicalProblem("The original Set Current Chapter acknowledgement cannot be recovered.");
     }
-    if (path === `/api/v1/projects/${PROJECT}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path === `/api/v1/projects/${PROJECT}/conversations/${CONVERSATION}`) {
-      return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
-        runs: [{ ...conversationFixture.runs[0], run_id: RUN, chapter_id: CHAPTER_B }] });
+    if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (name === `GET ${P}/conversations/${CONVERSATION}`) {
+      return jsonResponse(conversationAnswer(scope, [{ message: "Help with this passage.", chapterId: CHAPTER_B,
+        read: { ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: CONVERSATION, status: "completed",
+          results: [{ kind: "answer", decision_id: DECISION, text: ANSWER }], decision: { kind: "advisory",
+            decision_id: DECISION, selected: true, text: ANSWER, continuation: { kind: "absent" } } } }]));
     }
-    if (path === `/api/v1/projects/${PROJECT}/agent-runs/${RUN}`) {
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: CONVERSATION,
-        status: "completed", results: [], decision: { kind: "advisory",
-          decision_id: "018f0000-0000-7001-8000-000000000893", selected: true, text: "Answer in Chapter B.", continuation: { kind: "absent" } } });
-    }
-    return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    if (name === `GET ${P}/conversations`) return jsonResponse(noConversations(scope));
+    if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/manuscript/statistics`) return jsonResponse({ ...statisticsFixture, project_scope: scope,
+      current_chapter: { ...statisticsFixture.current_chapter, chapter_id: current } });
+    const list = [CHAPTER, CHAPTER_B].find((chapterId) => name === `GET ${P}/chapters/${chapterId}/open-proposals`);
+    if (list !== undefined) return jsonResponse({ ...openProposalsFixture, project_scope: scope, chapter_id: list, proposals: [] });
+    unexpected.push(name);
+    throw new TypeError(`unexpected request ${name}`);
   };
-  return { scenario, requests, fetchImpl };
+  return { scenario, requests, unexpected, fetchImpl };
 }
 
 const openDatabases = new Set<IDBDatabase>();
 const unmounts: (() => void)[] = [];
+const servers: { unexpected: string[] }[] = [];
 const startAddress = location.href;
 
 /** Opens the workspace at the address with the query `search`, and waits for the manuscript tree. */
 async function openWorkspace(search: string, setup: ServerSetup = {}) {
   const server = fakeServer(setup);
+  servers.push(server);
   await deleteJournal(server.scenario.journalName);
   history.replaceState(null, "", `${location.pathname}${search}`);
   document.body.innerHTML = '<main id="app"></main>';
@@ -140,6 +152,7 @@ afterEach(async () => {
   sessionStorage.clear();
   history.replaceState(null, "", startAddress);
   await deleteJournal(createBrowserScenario().journalName);
+  expect(servers.splice(0).flatMap(({ unexpected }) => unexpected)).toEqual([]);
 });
 
 it("makes the Chapter of the address current and opens it", async () => {
@@ -182,7 +195,7 @@ it("opens the Chapter and then the Conversation of the same address", async () =
     { switches: true });
   const exchange = () => [...document.querySelectorAll("[data-assistant-current-run] .assistant-author-message, "
     + "[data-assistant-current-run] .assistant-result")].map((line) => line.textContent);
-  await expect.poll(exchange).toEqual(["Help with this passage.", "Answer in Chapter B."]);
+  await expect.poll(exchange).toEqual(["Help with this passage.", ANSWER]);
   expect(shown()).toEqual({ title: "Chapter B", alert: undefined, search: "" });
   const conversationRead = `GET /api/v1/projects/${PROJECT}/conversations/${CONVERSATION}`;
   expect(server.requests.filter((entry) => entry === conversationRead)).toEqual([conversationRead]);
