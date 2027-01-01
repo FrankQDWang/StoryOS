@@ -15,12 +15,14 @@ export async function suggested(server: TestServer, title: string) {
     (await client.getChapter({ ...call, chapterId })).chapter.current_revision));
   const [first, second, third] = story.chapterIds as [string, string, string];
   let expectedCurrentChapterId = first;
-  // The first Chapter is the open one at the end.
-  for (const [index, [chapterId, text]] of ([[third, "雨停了。"], [second, "小舟说，小舟靠岸了。"], [first, "林舟看林舟。"]] as const).entries()) {
+  // The last Chapter is the open one at the end, so the Run can read each Chapter.
+  for (const [index, [chapterId, text]] of ([[first, "林舟看林舟。"], [second, "小舟说，小舟靠岸了。"], [third, "雨停了。"]] as const).entries()) {
     const head = (await client.getChapter({ ...call, chapterId })).chapter.current_revision;
-    await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId, { chapterId, expectedCurrentChapterId,
-      expectedTargetRevisionId: head.revision_id }));
-    expectedCurrentChapterId = chapterId;
+    if (chapterId !== expectedCurrentChapterId) {
+      await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId, { chapterId, expectedCurrentChapterId,
+        expectedTargetRevisionId: head.revision_id }));
+      expectedCurrentChapterId = chapterId;
+    }
     await story.send("applyAuthorEdit", authorEditInput(story, { chapterId, editorSessionId, sequence: index + 1, head, from: 0, to: 0, text }));
   }
   const block = (await chapters())[1]!.blocks[0]!.manuscript_block_id;
@@ -29,7 +31,7 @@ export async function suggested(server: TestServer, title: string) {
     { text: "小舟", replacement: "小晚", places: { change: [{ block_id: block, match: 1 }],
       keep: [{ block_id: block, match: 2, reason: "说的是船" }], unsure: [] } }] });
   const created = await postRun(server.baseUrl, story.fetchImpl, story.projectId, story.key(),
-    runRequest(first, story.key(), `SCRIPT:propose_replacement ${script}`));
+    runRequest(third, story.key(), `SCRIPT:propose_replacement ${script}`));
   if (created.effect.kind !== "admitted") throw new Error("the Run must be admitted");
   const runId = created.effect.run_id;
   const run = await settleRun(server.baseUrl, story, runId);

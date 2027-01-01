@@ -31,12 +31,12 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
   const started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
   try {
     const story = await createStory(TestServer.at(started.baseUrl),
-      { title: "Evidence Novel", chapters: ["Chapter A", "Source", "Long"], assistance: true });
+      { title: "Evidence Novel", chapters: ["Source", "Long", "Chapter A"], assistance: true });
     const head = async (chapterId: string) => (await getChapter({ baseUrl: story.baseUrl, projectId: story.projectId,
       fetchImpl: story.fetchImpl, chapterId })).chapter.current_revision;
     const { editor_session: { editor_session_id: editorSessionId } } = await story.openEditorSession();
-    const [now, source, long] = story.chapterIds as [string, string, string];
-    let expectedCurrentChapterId = now;
+    const [source, long, now] = story.chapterIds as [string, string, string];
+    let expectedCurrentChapterId = source;
     for (const [index, [chapterId, text]] of ([[long, LONG + LAST], [source, SOURCE], [now, ""]] as const).entries()) {
       const before = await head(chapterId);
       await story.send("setCurrentChapter", setCurrentChapterInput(story, editorSessionId,
@@ -55,7 +55,8 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
     const { revision_id: sourceRevision, blocks: [passage] } = await head(source);
     const logs: string[] = [];
     const draft = async (text: string) => {
-      const { runId } = await admit(story, message(story, text), false);
+      const { runId } = await admit(story, { ...message(story, text),
+        working_target: { kind: "current_chapter", chapter_id: now } }, false);
       logs.push(await runWorker(["--once"], { extraEnv: { STORYOS_LOG: "debug" } }));
       assert.equal((await inspectRun(story.baseUrl, story, runId)).status, "completed");
       return runId;
@@ -63,7 +64,7 @@ test("the manuscript evidence keeps the delivery of a passage and the claim of t
     const search = "SCRIPT:search_manuscript brass key\n";
     const reversed = await draft(`${search}SCRIPT:propose_text ${block} Mara never hid the brass key.`);
     const kept = await draft(`${search}SCRIPT:propose_text ${passage!.manuscript_block_id} Mara hid the brass key.`);
-    const reads = await draft("SCRIPT:read_chapter 3,9;3:2-null");
+    const reads = await draft("SCRIPT:read_chapter 2,9;2:2-null");
 
     const claims = join(root, "claims.json");
     const longRevision = (await head(long)).revision_id;

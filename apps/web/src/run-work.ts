@@ -61,7 +61,7 @@ function toolUseWords(use: ToolUseInspect): string {
     case "chapter_read":
       return working ? use.number === undefined ? "正在读一章" : `正在读第 ${use.number} 章` : `读了「${use.title ?? ""}」`;
     case "keyword_search":
-      return working ? `正在全书搜索「${use.query}」` : `在全书中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
+      return working ? `正在正文中搜索「${use.query}」` : `在正文中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
     case "hybrid_search":
       return working ? `正在按意思搜索「${use.question}」` : `按意思搜索了「${use.question}」（${use.passages ?? 0} 处）`;
     case "memory_read":

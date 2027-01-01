@@ -274,7 +274,7 @@ it("shows the step that works as the live line, `正在思考…` when no step w
       // The live line is the newest step that works, and it opens the list of its group.
       expect({ states, unexpected: server.unexpected }).toEqual({
         states: [
-          { live: "正在打开网页「example.org」…", lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」",
+          { live: "正在打开网页「example.org」…", lines: ["正在读第 1 章", "正在正文中搜索「Lin」", "正在按意思搜索「谁在等船？」",
             "正在查看记忆", "正在检索记忆「铜铃」", "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」",
             "正在打开网页「example.org」"], order: ["status", "list"], fold: "", hidden: true },
           { live: "正在网上搜索「明代渡船」…", lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"],

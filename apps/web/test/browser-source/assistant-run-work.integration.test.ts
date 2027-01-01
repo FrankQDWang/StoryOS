@@ -419,7 +419,7 @@ it("shows each Work Note between the groups while the Run works, and in the list
     give({ timeline: [first, chapter(0x31), keyword(0x32), second, web(0x33, "working")] });
     await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "正在网上搜索「明代渡船」…"]);
     click(0);
-    await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
+    await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在正文中搜索了「林舟」（3 处）"]);
     // The call of `failed` has no Tool Use, for example a call that failed.
     const before = [first, chapter(0x31), keyword(0x32), second, web(0x33, "done"), failed, steering];
     give({ timeline: before });
@@ -430,7 +430,7 @@ it("shows each Work Note between the groups while the Run works, and in the list
       "「短一点。」", last.text, "正在思考…"]);
     give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
       timeline: [...before, last] });
-    const listed = [said(first), "读了「渡口」", "在全书中搜索了「林舟」（3 处）", said(second), "网上搜索了「明代渡船」",
+    const listed = [said(first), "读了「渡口」", "在正文中搜索了「林舟」（3 处）", said(second), "网上搜索了「明代渡船」",
       said(failed)];
     // The group that was open keeps its key, and so it stays open. The part after the input has no step, so its note
     // stays at its place (ADR 0177).
@@ -501,7 +501,7 @@ it("keeps a group open at the end when the author opened its second part", async
   end();
 
   await expect.poll(groups).toEqual([{ line: "用时 9 秒 · 读了 1 章 · 搜索了 1 次", live: false, open: "true",
-    lines: [`说：${first.text}`, "读了「渡口」", `说：${second.text}`, "在全书中搜索了「林舟」（3 处）"] }]);
+    lines: [`说：${first.text}`, "读了「渡口」", `说：${second.text}`, "在正文中搜索了「林舟」（3 处）"] }]);
 });
 
 it("keeps an open web search of the second part open at the end", async () => {
@@ -610,7 +610,7 @@ it("shows no line for a kind that the client does not know", async () => {
   await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "正在思考…"]);
   click(0);
 
-  await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
+  await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在正文中搜索了「林舟」（3 处）"]);
 });
 
 /** The result lines of the current turn: the lines of `decision.calls` while the Run works. */

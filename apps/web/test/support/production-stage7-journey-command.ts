@@ -230,10 +230,9 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator(`[data-assistant-conversation-entry="${first.conversationId}"]`).click();
     await turn(talk.runId).waitFor();
 
-    // 5. No text follows Chapter B, so the Runs that use the Memory work on Chapter B (#2781).
+    // 5. No text follows Chapter B, so the Runs that use the Memory or the text of Chapter B work on it (#2781, #2780).
     // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows one
-    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Then the author
-    // goes back to Chapter A. Statement 2 ends the quiet time of the index work. Run 3 finds the passage of Chapter B with
+    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 2 ends the quiet time of the index work. Run 3 finds the passage of Chapter B with
     // a keyword, reads Chapter B, and finds the passage by meaning, and the panel shows one line for each use.
     const openChapter = async (chapterId: string, title: string) => {
       const row = page.locator(`button[data-chapter-id="${chapterId}"]`);
@@ -266,7 +265,6 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.tool_calls WHERE run_id = '${recalled.runId}'::uuid AND function_name <> 'finish'`),
     "search_memory settled");
     await stepsOf([/^检索了记忆「铜铃」（\d+ 条）$/u]);
-    await openChapter(setup.chapterId, "第1章 Chapter A");
     await value(`UPDATE storyos.passage_index_work SET not_before = clock_timestamp() - interval '1 second'
       WHERE project_id = '${project}'::uuid`);
     await workUntil("the index work", async () => await value(`SELECT (count(*) > 0
@@ -275,15 +273,16 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const searched = await message("SCRIPT:search_manuscript 阿禾\nSCRIPT:read_chapter 2\n"
       + "SCRIPT:hybrid_search_manuscript 谁在渡口卖鱼？");
     await stepsOf([
-      /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「第2章 Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
+      /^在正文中搜索了「阿禾」（\d+ 处）$/u, "读了「第2章 Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`),
     "hybrid_search_manuscript settled, read_chapter settled, search_manuscript settled");
-    // The Run works on Chapter A. The keyword search, the read, and the hybrid search each give the passage of Chapter B.
+    // The Run works on Chapter B. The keyword search, the read, and the hybrid search each give the passage of Chapter B.
     assert.deepEqual(searched.request.create_agent_run_input.working_target,
-      { kind: "current_chapter", chapter_id: setup.chapterId });
+      { kind: "current_chapter", chapter_id: chapterB });
     assert.equal(await value(`SELECT count(*) FILTER (WHERE result_text LIKE '%阿禾在渡口卖鱼%')::text
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`), "3");
+    await openChapter(setup.chapterId, "第1章 Chapter A");
 
     // 6. The Chapter rate lets the next Chapter capture start 2 minutes
     // after the last start. Statement 3 moves that start back by the rate interval, and the time stays before its

@@ -65,7 +65,7 @@ test.each(CONTINUATION_CASES)("two replays of $id have the same sources, positio
     assert.deepEqual([writer.request, ...turns].filter((words) => !sent.includes(words)), []);
     const after = textsAfter(writer);
     assert.deepEqual(after.filter((words) => sent.includes(JSON.stringify(words).slice(1, -1))), []);
-    if (["insertion_halfway", "delayed_bridge_reveal"].includes(id)) assert.notDeepEqual(after, []);
+    if (["insertion_halfway", "delayed_bridge_reveal", "whole_book_review", "check_before_the_draft"].includes(id)) assert.notDeepEqual(after, []);
   });
 
 test("a replay with a missing source reports it and sends no model request", async () => {
@@ -113,6 +113,24 @@ test("the record has the requests of a Subrun, and the reason of each rejected r
   assert.deepEqual(attemptDifferences(parent, record), []);
   const rejected = await replay(id, { ...writer, request: "SCRIPT:read_chapter 1\nSCRIPT:step-reference-expires" });
   assert.deepEqual(rejected.run!.requests.map(({ rejection }) => rejection).filter((reason) => reason !== null), ["continuation_expired"]);
+});
+
+test("the record shows a review of the whole book, and only its Subrun gets the text after the position", async () => {
+  const search = "SCRIPT:search_manuscript 沈岩\nSCRIPT:read_chapter 2,3,4";
+  const reads = "SCRIPT:search_manuscript 怀表\nSCRIPT:read_chapter 2,3";
+  const found = [];
+  for (const [id, request] of [["whole_book_review", `SCRIPT:start_subrun whole_book\n${search}`],
+    ["check_before_the_draft", `SCRIPT:start_subrun task\n${reads}`], ["check_before_the_draft", reads]] as const) {
+    const { writer } = caseOf(id);
+    const { run, other_runs: subruns } = await replay(id, { ...writer, request });
+    const after = textsAfter(writer);
+    found.push([id, run!.tool_calls.filter((call) => call.function_name === "start_subrun")
+      .map((call) => (call.arguments as { whole_book: boolean }).whole_book),
+    [run!, ...subruns].map(({ requests }) => after.filter((text) => JSON.stringify(requests).includes(text)).length), after.length]);
+  }
+
+  assert.deepEqual(found, [["whole_book_review", [true], [0, 4], 4], ["check_before_the_draft", [false], [0, 0], 1],
+    ["check_before_the_draft", [], [0], 1]]);
 });
 
 test("the report finds a source that a read gave to the model, and the draft has each proposed Block at its place", async () => {

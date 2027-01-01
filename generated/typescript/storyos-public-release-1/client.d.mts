@@ -761,7 +761,7 @@ export type ReadReplacementPlacesRequest = { schema_id: string, source: Replacem
 
 export type ReplacementPlaceSide = "change" | "keep" | "unsure";
 
-export type ReplacementPlaceReason = { "kind": "assistant", text: string, } | { "kind": "paragraph_changed" } | { "kind": "paragraph_new" };
+export type ReplacementPlaceReason = { "kind": "assistant", text: string, } | { "kind": "paragraph_changed" } | { "kind": "paragraph_new" } | { "kind": "paragraph_after_caret" };
 
 export type ReplacementPlaceInspect = { pair: number, start: number, end: number, sentence_start: number, sentence_end: number, side: ReplacementPlaceSide, reason?: ReplacementPlaceReason, chosen: boolean, };
 

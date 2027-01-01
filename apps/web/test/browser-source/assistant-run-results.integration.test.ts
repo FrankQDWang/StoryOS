@@ -60,7 +60,7 @@ const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_
   { kind: "skill_load", state: "done", skill: "internal-comms" },
   { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
   { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }]) };
-const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
+const USE_LINES = ["在正文中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
 // The Memory writes of the turn are one memory line after its results (ADR 0130).
@@ -443,7 +443,7 @@ it("reads an earlier Run of a stored record from before the Run Timeline from th
       await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "短一点。"]);
       await act(async () => { history()!.querySelector<HTMLElement>(".assistant-steps > button")!.click(); });
       expect(work()).toEqual(
-        ["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章", "短一点。"]);
+        ["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在正文中搜索了「Lin」（2 处）", "子任务：通读前五章", "短一点。"]);
       release();
       await expect.poll(() => work()[0]).toBe("读了 1 章");
       expect(work()).toEqual(["读了 1 章", "短一点。"]);

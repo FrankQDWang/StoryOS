@@ -22,6 +22,8 @@ import messageHeard from "../../../../fixtures/continuation-cases/message-heard.
 import messageNotHeard from "../../../../fixtures/continuation-cases/message-not-heard.json" with { type: "json" };
 import reportAndSuspicion from "../../../../fixtures/continuation-cases/report-and-suspicion.json" with { type: "json" };
 import secretInMemory from "../../../../fixtures/continuation-cases/secret-in-memory.json" with { type: "json" };
+import review from "../../../../fixtures/continuation-cases/whole-book-review.json" with { type: "json" };
+import checkFirst from "../../../../fixtures/continuation-cases/check-before-the-draft.json" with { type: "json" };
 import secretInRequest from "../../../../fixtures/continuation-cases/secret-in-request.json" with { type: "json" };
 
 /** A Chapter and a Block have their place in the manuscript order, from 1. An offset is in UTF-16 code units. */
@@ -70,7 +72,8 @@ export type ContinuationCase = {
 
 export const CONTINUATION_CASES = [key, bridge, signature, apprenticeship, price, selfContained, insertion, promise,
   trainingGrounds, debt, ledger, lighthouse, seal, suggestion,
-  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory] as ContinuationCase[];
+  bridgeBefore, bridgeAfter, messageHeard, messageNotHeard, reportAndSuspicion, secretInRequest, secretInMemory,
+  review, checkFirst] as ContinuationCase[];
 
 export type Configuration = { destination: string; provider_model_id: string; reasoning_effort: string; tools: string[] };
 

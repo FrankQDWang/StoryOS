@@ -28,7 +28,7 @@ test("a suggested replacement has its places, and the author chooses a side, ref
   if (refused.effect.kind !== "authoritative_applied") throw new Error("the refusal must apply");
   assert.deepEqual([await card(), (await results())?.map((each) => each.kind === "replacement" && each.state)], [["refused", []], ["refused"]]);
   const undo = async (expectedFrontier: string) => (await story.send("undoLatestAuthorAction", authorUndoInput(story, { editorSessionId, expectedFrontier,
-    expectedRevisionId: (await chapters())[0]!.revision_id }))).response.effect.kind;
+    expectedRevisionId: (await chapters())[2]!.revision_id }))).response.effect.kind;
   assert.deepEqual([await undo(refused.effect.author_action_sequence), await card()], ["compensated", after]);
 
   const texts = async () => (await chapters()).map(({ body }) => body);

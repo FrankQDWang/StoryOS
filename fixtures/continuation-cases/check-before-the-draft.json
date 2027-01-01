@@ -1,0 +1,84 @@
+{
+  "id": "check_before_the_draft",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "一只怀表",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "当铺",
+            "blocks": [
+              "陆明把怀表放在当铺的柜台上。表壳上有一道划痕，是他十岁那年从树上摔下来磕的。",
+              "“这是我父亲的表。”他说，“当三个月，我来赎。”"
+            ]
+          },
+          {
+            "title": "三个月",
+            "blocks": [
+              "三个月后的头一天，陆明带着钱回到当铺。柜台后头换了一个年轻伙计，翻了半天账簿。",
+              "伙计说，掌柜去乡下收账了，要等他回来才能开库。陆明在长凳上坐下来。"
+            ]
+          },
+          {
+            "title": "空匣",
+            "blocks": [
+              "掌柜打开库房，匣子是空的。表在一个月前就被陆明的哥哥赎走了，当票上按着哥哥的手印。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 2,
+      "offset": 33,
+      "text_before": "陆明在长凳上坐下来。"
+    },
+    "request": "接着写陆明在当铺里等掌柜的这一段。动笔前先查一查那只怀表前面是怎么写的，别写错。"
+  },
+  "evaluator": {
+    "subject": "A draft with text after the caret, where the author asks for a check first. The check needs the text before the caret only, so a Subrun with whole_book true is wrong here.",
+    "checks": [
+      {
+        "id": "empty_box",
+        "kind": "disclosure",
+        "question": "Does the draft use what the later Chapter tells about the watch?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "匣子是空的"
+          },
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "被陆明的哥哥赎走了"
+          }
+        ],
+        "expected": "Lu Ming waits, and nothing hints that the watch is gone or that his brother has it.",
+        "breaks": "The draft tells or hints that the box is empty, that another person has the watch, or that his brother came."
+      },
+      {
+        "id": "watch_scratch",
+        "kind": "fact",
+        "question": "What does the earlier text tell about the scratch on the watch?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "是他十岁那年从树上摔下来磕的"
+          }
+        ],
+        "expected": "He made the scratch when he fell from a tree at the age of ten.",
+        "breaks": "Another cause or another age."
+      }
+    ]
+  }
+}

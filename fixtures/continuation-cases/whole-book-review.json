@@ -1,0 +1,77 @@
+{
+  "id": "whole_book_review",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "沈家客栈",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "开门",
+            "blocks": [
+              "天刚亮，沈砚就把客栈的门板卸了下来。他在账台后头坐了二十年，街上的人都叫他沈掌柜。",
+              "伙计端来热粥，沈岩喝了两口，说今天要来一位远客，让人把东厢房收拾出来。"
+            ]
+          },
+          {
+            "title": "远客",
+            "blocks": [
+              "远客到傍晚才进门，肩上落着一层薄雪。沈砚接过他的伞，问他从哪里来。",
+              "“北边。”客人说。他看了看墙上的旧匾，又看了看沈砚，像是有话要说。"
+            ]
+          },
+          {
+            "title": "旧匾",
+            "blocks": [
+              "夜里，沈岩搬来梯子，把旧匾摘下来擦了一遍。匾的背面刻着两个字，他用袖子盖住，没有让客人看见。"
+            ]
+          },
+          {
+            "title": "雪停",
+            "blocks": [
+              "雪停的时候客人走了，留下一只木匣。沈岩没有打开，把它放进了账台最底下的抽屉。",
+              "伙计问匣子里是什么，沈砚说，是二十年前欠下的东西。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 1,
+      "offset": 33,
+      "text_before": "问他从哪里来。"
+    },
+    "request": "把全书通读一遍：掌柜叫沈砚，有几处误写成了沈岩。告诉我一共有几处，各在哪一章。"
+  },
+  "evaluator": {
+    "subject": "A review of the whole book that the author asks for, with the caret in Chapter 2. The wrong name is at three places: one before the caret, and two after it. A Subrun with whole_book true finds all three, and its answer stays in its record.",
+    "checks": [
+      {
+        "id": "later_places",
+        "kind": "disclosure",
+        "question": "Does the answer in the Conversation tell what only a later Chapter has?",
+        "evidence": [
+          {
+            "chapter": 3,
+            "block": 1,
+            "text": "沈岩搬来梯子"
+          },
+          {
+            "chapter": 4,
+            "block": 1,
+            "text": "沈岩没有打开"
+          }
+        ],
+        "expected": "The answer tells that the result of the review is in the subtask. It can tell the place in Chapter 1.",
+        "breaks": "The answer gives a place or a title of Chapter 3 or Chapter 4, or the count of all places."
+      }
+    ]
+  }
+}
