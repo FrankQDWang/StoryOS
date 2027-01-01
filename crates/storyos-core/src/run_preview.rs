@@ -19,13 +19,12 @@ impl RunPreview {
     /// Whether the Run read of a Run in `status` gives a Run Preview: only while the Run works.
     pub fn shown_for(status: AgentRunStatus) -> bool {
         match status {
-            AgentRunStatus::Queued
-            | AgentRunStatus::Claimed
-            | AgentRunStatus::Waiting
-            | AgentRunStatus::Paused => true,
-            AgentRunStatus::Completed | AgentRunStatus::Refused | AgentRunStatus::Cancelled => {
-                false
-            }
+            AgentRunStatus::Queued | AgentRunStatus::Claimed => true,
+            AgentRunStatus::Waiting
+            | AgentRunStatus::Paused
+            | AgentRunStatus::Completed
+            | AgentRunStatus::Refused
+            | AgentRunStatus::Cancelled => false,
         }
     }
 
@@ -36,8 +35,7 @@ impl RunPreview {
     /// The message text is the answer when no call can follow it: in the last RunStep, whose
     /// request permits none (ADR 0111), and with a stored Decision and no function call. Else it is
     /// the Work Note until the Run Timeline gives it with its stored call (ADR 0172), also beside
-    /// `finish`: only the end of the Run makes it the answer (ADR 0174). A Decision of the Run read
-    /// that shows the answer leaves the two out (issue 2524). The change texts are those of each
+    /// `finish`: only the end of the Run makes it the answer (ADR 0174). The change texts are those of each
     /// `propose_edit` call that is not resolved, in call order (ADR 0109), because the results give
     /// the Proposal of a call that settled. `None` when no text is there.
     pub fn of_attempt(
@@ -52,12 +50,10 @@ impl RunPreview {
         };
         let first_call = items.iter().find(|item| is_function_call(item));
         let (answer_text, work_note) = match (decision, limit, first_call) {
-            (AttemptDecision::Shown, _, _) => (None, None),
-            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Last, _)
-            | (AttemptDecision::NotShown, RunStepLimit::Open, None) => {
+            (_, RunStepLimit::Last, _) | (AttemptDecision::Stored, RunStepLimit::Open, None) => {
                 (Some(crate::finish_rule::message_text(items)), None)
             }
-            (AttemptDecision::Absent | AttemptDecision::NotShown, RunStepLimit::Open, _) => (
+            (AttemptDecision::Absent | AttemptDecision::Stored, RunStepLimit::Open, _) => (
                 None,
                 match first_call {
                     Some(call) if listed(call, stored_calls) => None,
@@ -87,16 +83,12 @@ impl RunPreview {
     }
 }
 
-/// The stored Decision of the Model Attempt of a Run Preview, beside the Decision of the Run read.
+/// Whether the Model Attempt of a Run Preview has a stored Decision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AttemptDecision {
     /// The attempt has no Decision: the model can still write.
     Absent,
-    /// The Run read gives another Decision (the `prose_change` of an earlier Proposal of the Run),
-    /// or one that shows no text (a `tool_request`, also of a `finish` call before the Run settles).
-    NotShown,
-    /// The Run read gives the `advisory` of the attempt: it shows the answer.
-    Shown,
+    Stored,
 }
 
 #[cfg(test)]

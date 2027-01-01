@@ -201,7 +201,7 @@ it("opens the Chapter of a later result of another Chapter during the open, and 
 
   await expect.poll(() => workspace.shown().title).toBe("Chapter C");
   await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
-  expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
+  await expect.poll(() => workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
 });
 
 it("selects the match of a result that waits for a switch with a letter", async () => {
@@ -222,7 +222,7 @@ it("selects the match of a result that waits for a switch with a letter", async 
 
   await expect.poll(() => workspace.shown().title).toBe("Chapter C");
   await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
-  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
+  await expect.poll(() => ({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }))
     .toEqual({ stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
 });
 
@@ -277,7 +277,7 @@ it.each([
 
     await expect.poll(() => workspace.shown().title).toBe("Chapter C");
     await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
-    expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
+    await expect.poll(() => ({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }))
       .toEqual({ stored: typed ? "Beta?" : "Beta", switches });
   });
 

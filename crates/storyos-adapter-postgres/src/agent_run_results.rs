@@ -41,7 +41,7 @@ pub(crate) async fn call_results(
                     "call.project_id",
                     "call.tool_call_id::text"
                 ),
-                "::text END
+                "::text END, call.tool_call_id::text
                FROM storyos.tool_calls AS call
                JOIN storyos.model_attempts AS attempt
                  ON (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id) =
@@ -70,9 +70,11 @@ pub(crate) async fn call_results(
             call_position: row.get(/*idx*/ 1),
         };
         let decision_id: String = row.get(/*idx*/ 2);
+        let tool_call_id: String = row.get(/*idx*/ 7);
         if let Some(research_artifact_id) = row.get::<_, Option<String>>(/*idx*/ 3) {
             let artifact = AgentRunResultInspect::ResearchArtifact {
                 decision_id,
+                tool_call_id,
                 research_artifact_id,
             };
             results.push((position, artifact));
@@ -93,6 +95,7 @@ pub(crate) async fn call_results(
                 .unwrap_or_default();
         let proposal = AgentRunResultInspect::Proposal {
             decision_id,
+            tool_call_id,
             proposal_id: record["proposal_id"]
                 .as_str()
                 .unwrap_or_default()

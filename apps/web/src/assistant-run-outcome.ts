@@ -87,8 +87,8 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 
 /**
  * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
- * Run in progress, a Run that the Host refused, and a Run with no result. The panel shows the decision of such a Run,
- * and the Proposals of a Run in progress (`listedResults`). Memory writes
+ * Run in progress, a Run that the Host refused, and a Run with no result. The panel shows the decision of such a Run
+ * after it settled. Memory writes
  * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130). A Memory use
  * is a result of the memory line (ADR 0131).
  */
@@ -100,18 +100,18 @@ export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | un
 }
 
 /**
- * The results that the result list of the current turn shows: each result of a settled Run (`runResults`), and while
- * the Run works, its Proposals and its replacement, which the Run read gives in `results` from the read in which their call settles (issue
- * 2530). `undefined` when the list shows nothing.
+ * The answers of a settled Run: its answer results, or the text of its Decision for a completed Run with no result and
+ * for a stored record with no `results`. The Run Timeline gives the texts of a Run with another end (ADR 0177).
  */
-export function listedResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
-  if (settledRun(run)) return runResults(run);
-  const proposals = (run.results ?? []).filter((result) => result.kind === "proposal" || result.kind === "replacement");
-  return proposals.length > 0 ? proposals : undefined;
+export function answerTexts(run: ShownRun): string[] {
+  const results = runResults(run);
+  if (results !== undefined) return results.flatMap((result) => result.kind === "answer" ? [result.text] : []);
+  const read = run.status === "completed" || (settledRun(run) && run.results === undefined);
+  return read && run.decision.kind === "advisory" ? [run.decision.text] : [];
 }
 
 /**
- * Whether the `prose_change` Decision of `run` gives its Proposal in the current turn: only when the read has no
+ * Whether the `prose_change` Decision of `run` gives its Proposal: only when the read has no
  * `results`, because `results` gives each Proposal of the Run (issue 2530). A record of an earlier release has no
  * `results`.
  */
@@ -168,83 +168,17 @@ export function refusesAgain(run: Pick<ShownRun, "decision">): boolean {
 }
 
 /**
- * The Work Notes of `run` by their place among the notes of the Run (issue 2524): the notes of its Run Timeline in
- * Timeline order, then the note of its Run Preview. The place is the key of the line of a note and of its pacing, so the
- * two stay when its call is stored (ADR 0172).
- */
-export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
-  const stored = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [item.text] : []);
-  const preview = settledRun(run) ? [] : run.run_preview?.work_notes ?? [];
-  return { stored: stored.length, texts: [...stored, ...preview] };
-}
-
-/**
- * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
- * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run, or the answer of a
- * new Decision, which was the Work Note until then (ADR 0172). A text that `keptRun` keeps from an earlier read (a
- * decision) is not new, and a note that only went into the Run Timeline is not new.
- */
-export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
-  if (settledRun(result)) return false;
-  const now = result.run_preview;
-  const earlier = before?.run_id === result.run_id ? before : undefined;
-  const was = earlier?.run_preview;
-  const changed = (text: string | undefined, earlier: string | undefined) => (text ?? "") !== "" && text !== earlier;
-  const notes = runNotes(result);
-  const wasNotes = earlier === undefined ? [] : runNotes(earlier).texts;
-  const newAnswer = earlier !== undefined && result.decision.kind === "advisory"
-    && !(earlier.decision.kind === "advisory" && earlier.decision.decision_id === result.decision.decision_id);
-  return newAnswer || changed(now?.answer_text, was?.answer_text)
-    || (now?.change_texts ?? []).some((text, at) => changed(text, was?.change_texts?.[at]))
-    || notes.texts.slice(notes.stored).some((text, at) => changed(text, wasNotes[notes.stored + at]));
-}
-
-/**
- * The place of the current answer of a Run, and the stored answer after which it started. `whole`: the answer text of the
- * Run Preview is complete, because it was the Work Note of an earlier read (ADR 0172).
- */
-export type ShownAnswer = { readonly place: number; readonly after?: string; readonly whole: boolean };
-
-/**
- * The current answer of the Run after the read `result`. A new answer starts when the panel shows a stored answer of the
- * Run and the read gives an answer text or another stored answer: a request after a Steering Input answers again. Its
- * text then starts at its first character, and the earlier answer keeps its own pace (issue 2524). The place goes up
- * one time for each new answer, and no place is of two Runs, because the pace key also has the Run. The text of a response
- * that ended with no call goes from the Work Notes to the answer, so it starts with the text of the note that is gone.
- */
-export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, result: GetAgentRunResponse): ShownAnswer {
-  const earlier = shown?.run_id === result.run_id ? shown : undefined;
-  const text = result.run_preview?.answer_text ?? "";
-  const note = earlier !== undefined && runNotes(result).texts.length < runNotes(earlier).texts.length
-    ? earlier.run_preview?.work_notes?.at(-1) : undefined;
-  const whole = text !== "" && ((note !== undefined && text.startsWith(note))
-    || (answer.whole && text === earlier?.run_preview?.answer_text));
-  const before = earlier?.decision.kind === "advisory" ? earlier.decision.decision_id : undefined;
-  const again = before !== undefined && before !== answer.after
-    && (text !== "" || (result.decision.kind === "advisory" && result.decision.decision_id !== before));
-  return again ? { place: answer.place + 1, after: before, whole } : { ...answer, whole };
-}
-
-/**
  * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
- * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
- * of `result`, which gives the change texts and the answer text (ADR 0111).
+ * works, a read with no Decision keeps the one that the panel shows, for the line of its failed calls.
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
-  if (shown === undefined || settledRun(result)) return result;
-  const kept = { ...result,
-    decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
-  const answer = result.run_preview?.answer_text || undefined;
-  const changes = result.run_preview?.change_texts?.some((text) => text.length > 0)
-    ? result.run_preview.change_texts : undefined;
-  const notes = result.run_preview?.work_notes;
-  if (answer === undefined && changes === undefined && notes === undefined) {
-    delete kept.run_preview;
-    return kept;
-  }
-  return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
-    ...changes === undefined ? {} : { change_texts: changes }, ...notes === undefined ? {} : { work_notes: notes } } };
+  return shown === undefined || settledRun(result) || result.decision.kind !== "absent" ? result
+    : { ...result, decision: shown.decision };
 }
+
+/** True when a settled Run shows a text or a result that 复制 copies: an answer, or a Kept Text (ADR 0177). */
+export const copyable = (run: ShownRun): boolean => answered(run)
+  || (settledRun(run) && run.timeline?.some((item) => item.kind === "kept_text") === true);
 
 /**
  * True when a settled Run shows an answer: a result, or the text of its decision. A Run with only steps, a failure

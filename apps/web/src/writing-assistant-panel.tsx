@@ -6,9 +6,8 @@ import type {
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
-import { MemoryLine } from "./memory-line.tsx";
-import { AnswerText, answerPace } from "./answer-text.tsx";
-import { expectPacedText, pacedTextMoves, useTextReleases } from "./paced-text.ts";
+import { textIsNewest } from "./assistant-run-preview.ts";
+import { expectPacedText, pacedTextMoves, useTextGrows } from "./paced-text.ts";
 import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
@@ -20,22 +19,15 @@ import {
   type SentSkills,
 } from "./assistant-request-record.ts";
 import { ASSISTANCE_UNAVAILABLE_SENTENCE, turnVersions } from "./assistant-versions.ts";
-import { shownPreview } from "./assistant-run-preview.ts";
 import type { TimerHandle } from "./page-timers.ts";
-import {
-  answered, CANCELLED_SENTENCE, decisionProposal, listedResults, proposalSentence, runResults, settledRun,
-  type ShownRun,
-} from "./assistant-run-outcome.ts";
-import { ProposalLocationLinks, type OpenSuggestions } from "./proposal-location-links.tsx";
+import { CANCELLED_SENTENCE, copyable, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import type { OpenSuggestions } from "./proposal-location-links.tsx";
 import { ConversationHistoryMenu, LastConversationLine, useProjectConversations } from "./project-conversation-list.tsx";
-import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { closedReplacements, Replacements } from "./replacement-card.tsx";
-import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
-import { SkillUseList } from "./skill-use-list.tsx";
 import { LONG_SAVE_MS, useLasts } from "./save-state-line.tsx";
-import { ProcessingLine, RunWorkList, SendWaitsLine } from "./run-work-list.tsx";
+import { ProcessingLine, RunTurn, SendWaitsLine } from "./run-turn.tsx";
 import type { ProposalFocus } from "./proposal-focus.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -89,10 +81,14 @@ export type AssistantContext = {
   openMemoryEntry?: ((link: HTMLElement, target: MemoryEntryTarget) => void) | undefined;
 };
 
-/** The text of the answer of the model, which the panel shows with Markdown, or `undefined`. */
-function answerText(run: ShownRun): string | undefined {
-  return run.decision.kind === "advisory" ? run.decision.text : undefined;
-}
+/**
+ * The sentence of a settled Run with no result, or the line of the failed calls of a Run that works. The answer of the
+ * model is no sentence. `kept` is the sentence that the
+ * record has of an earlier turn: a record of an earlier release has another count sentence or none of its locations.
+ */
+const sentenceOf = (run: ShownRun, kept = resultText(run)) => run.decision.kind === "advisory"
+  || (!settledRun(run) && run.decision.kind !== "tool_request") ? undefined
+  : run.decision.kind === "prose_change" && (run.decision.locations?.length ?? 0) > 0 ? resultText(run) : kept;
 
 /** The time between two reads of the clock of the panel, which gives each relative time. */
 const CLOCK_STEP = 60_000;
@@ -239,7 +235,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }));
-  const { reference, shownSend, run, textGrew, answer, answerWhole, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
+  const { reference, shownSend, run, status, sending, stoppable, stopping, opening, openFailed, unresolved, exitsLocked,
     regenerable, branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -513,8 +509,6 @@ export function WritingAssistantPanel({
         : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
-  // The text that the model writes while the Run works (ADR 0109).
-  const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
   // The texts of a Run that works while the panel shows it, or that a send of the panel started, are paced from their
   // first character, and not shown as texts of the page load.
   const expected = currentTerminal ? undefined
@@ -532,9 +526,8 @@ export function WritingAssistantPanel({
   const noConnection = noAnswer || (held && !savesSlowly && stopsLong);
   // While a message waits for that end, only the line of the message shows.
   const stopLine = stopping && shownSend === undefined && shownOpening === undefined;
-  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在思考…` does not
-  // show, also between two reads of a text that grows.
-  const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
+  // While the newest text of the Run grows, `正在思考…` does not show below it. Below a step or a card it shows at once.
+  const textGrows = useTextGrows(currentRun?.run_id) && currentRun !== undefined && textIsNewest(currentRun);
   // The Run that works in the panel. After its end it stays here until the author is at the end or another Run shows, so
   // that 回到底部 tells of its result. A Run that the author stopped does not stay.
   const [unseenRun, setUnseenRun] = useState<string>();
@@ -570,7 +563,7 @@ export function WritingAssistantPanel({
   const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
   const closedCards = closedReplacements([...shownHistory, ...current === undefined ? [] : [current]].map((turn) => {
     const versions = turnVersions(turn, undefined);
-    return { results: turn.run && listedResults(turn.run), newest: versions === undefined || versions.shown === versions.all.length - 1 };
+    return { results: turn.run?.results, newest: versions === undefined || versions.shown === versions.all.length - 1 };
   }));
   const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
     actions: VersionSwitch | undefined) => <>
@@ -646,34 +639,17 @@ export function WritingAssistantPanel({
               {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
               <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} />
-              {exchange.run === undefined ? null
-                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} asEnded />}
-              {exchange.run !== undefined && listedResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={listedResults(exchange.run)!} context={context} catalog={skills} history closed={closedCards}
-                  tree={context?.tree} suggestions={suggestionsOf(exchange.runId)} onNavigate={onNavigateProposal} />
-                : <>
-                  {exchange.result === undefined ? null
-                    : exchange.run !== undefined && answerText(exchange.run) !== undefined
-                      ? <AnswerText text={exchange.result} className="assistant-result" />
-                      : <p className="assistant-result"
-                        data-answer-part={exchange.run !== undefined && answered(exchange.run) ? "" : undefined}>
-                        {/* A record of an earlier release has a count sentence that counts each location. */}
-                        {exchange.run?.decision.kind === "prose_change" && (exchange.run.decision.locations?.length ?? 0) > 0
-                          ? proposalSentence(exchange.run.decision.locations!) : exchange.result}</p>}
-                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
-                  {exchange.run === undefined ? null : <UnknownCallList run={exchange.run} />}
-                  {exchange.run === undefined || context === undefined ? null
-                    : <ResearchTurn context={context} run={exchange.run} />}
-                  {exchange.run?.decision.kind !== "prose_change" ? null
-                    : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      suggestions={suggestionsOf(exchange.runId)} onPointer={context?.onChapterPointer} onNavigate={onNavigateProposal} />}
-                  {exchange.run === undefined || !settledRun(exchange.run) ? null
-                    : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
-                </>}
+              {exchange.run === undefined
+                ? exchange.result === undefined ? null : <p className="assistant-result">{exchange.result}</p>
+                : <RunTurn key={exchange.run.run_id} run={exchange.run} history context={context} catalog={skills}
+                  input={steeringBubble(exchange.guidance)}
+                  sentence={sentenceOf(exchange.run, exchange.result)}
+                  closed={closedCards} tree={context?.tree} suggestions={suggestionsOf(exchange.runId)}
+                  onNavigate={onNavigateProposal} />}
               {exchange.run?.status !== "cancelled" ? null : <p className="assistant-result">{CANCELLED_SENTENCE}</p>}
-              {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
+              {(exchange.run !== undefined && copyable(exchange.run)) || versionSwitch(exchange) !== undefined
                 ? <AnswerActions key={exchange.runId} at={exchange.run?.ended_at ?? exchange.sentAt} now={now} newest={false}
-                  copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
+                  copyable={exchange.run !== undefined && copyable(exchange.run)} versions={versionSwitch(exchange)}
                   branch={branchAt(exchange.runId, exchange.run)} />
                 : null}</>}
             </section>
@@ -686,48 +662,14 @@ export function WritingAssistantPanel({
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessage text={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} />
-              {/* The live line is at the end of the work. It does not show above a text that grows. */}
-              {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
-                processing={works && !textGrows && !stopLine} asEnded={stopLine} input={steeringBubble(current.guidance)} />}
+              {currentRun === undefined ? null : <RunTurn key={currentRun.run_id} run={currentRun} context={context}
+                catalog={skills} answers={answers} processing={works && !textGrows && !stopLine} stopping={stopLine}
+                input={steeringBubble(current.guidance)} sentence={sentenceOf(currentRun)} closed={closedCards}
+                tree={context?.tree} onNavigate={onNavigateProposal} />}
               {currentRun !== undefined || !works || stopLine ? null
                 : savesSlowly ? <SendWaitsLine />
                   : noConnection ? <SendWaitsLine connection />
                     : <ProcessingLine startedAt={undefined} />}
-              {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
-                Run works keeps its rows (issue 2530). */}
-              {currentRun === undefined ? null : <>
-                {listedResults(currentRun) === undefined ? null
-                  : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
-                    catalog={skills}
-                    history={false} closed={closedCards}
-                    tree={context?.tree} onNavigate={onNavigateProposal} />}
-                {runResults(currentRun) !== undefined ? null
-                : <>{/* The answer of a stored Decision is complete. It goes on from the place of its Run Preview (issue
-                    2524), and a text that was the Work Note until then shows at once, also in the Run Preview (ADR 0172). */}
-                  {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
-                  {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
-                    : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
-                      pace={answerPace(currentRun.run_id, answer, true)} />
-                  // The results give the sentence of each Proposal of a read that has them.
-                  : resultText(currentRun) === undefined
-                    || (currentRun.decision.kind === "prose_change" && currentRun.results !== undefined) ? null
-                    : <p className="assistant-result" data-assistant-result=""
-                      data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
-                  {/* A result that the panel shows stays until the Run settles. */}
-                  {preview?.answer === undefined ? null
-                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
-                      pace={answerPace(currentRun.run_id, answer, answerWhole)} />}
-                  <SkillUseList run={currentRun} catalog={skills} />
-                  {/* The result list has the call lines of a turn with a shown result (issue 2539). */}
-                  {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}
-                  {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
-                  {!decisionProposal(currentRun) ? null
-                    : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree} decided={context?.decided}
-                      onPointer={context?.onChapterPointer} onNavigate={onNavigateProposal} />}
-                  {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
-                  {settledRun(currentRun)
-                    ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
-              </>}
               {currentRun?.status !== "cancelled" ? null
                 : <p className="assistant-result" role="status">{CANCELLED_SENTENCE}</p>}
               {!stopLine ? null : <ProcessingLine startedAt={currentRun?.started_at} stopping />}
@@ -737,7 +679,7 @@ export function WritingAssistantPanel({
                 {planShows ? <RunPlanList run={currentRun} /> : null}
                 {/* The row of the last turn of the shown path always shows. */}
                 {rowShows ? <AnswerActions key={current.runId ?? "pending"} at={currentRun?.ended_at ?? current.sentAt} now={now} newest
-                  copyable={currentRun !== undefined && answered(currentRun)} again={again}
+                  copyable={currentRun !== undefined && copyable(currentRun)} again={again}
                   versions={versionSwitch(current)}
                   branch={branchAt(current.runId, currentRun)} /> : null}
               </div>}</>}

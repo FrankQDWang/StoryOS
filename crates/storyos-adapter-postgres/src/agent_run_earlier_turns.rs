@@ -8,6 +8,7 @@ use storyos_core::{
 };
 
 use super::{agent_run_database_error, agent_run_parse_error};
+use crate::agent_run_texts::ResponseText;
 
 /// The columns `(status, capability, rejection)` of the ended Run with the alias `$run`, for
 /// `turn_is_sent`.
@@ -93,9 +94,10 @@ pub(crate) enum TurnsBefore<'a> {
 }
 
 /// The turn of each earlier Run on the path that ends at `before` (ADR 0137) that a later request
-/// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`) or the
-/// reason for none. After a compaction of the Run is installed, the summary is in the place of the
-/// earlier turns, so there is none.
+/// sends, oldest first: the messages of the author, and the answer (`turn_answer_rows`), or the
+/// Kept Text of the active RunStep, if any, with the reason why there is no complete answer (ADR
+/// 0177). After a compaction of the Run is installed, the summary is in the place of the earlier
+/// turns, so there is none.
 pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -115,7 +117,8 @@ pub(crate) async fn read(
             concat!(
                 "SELECT ",
                 ended_run_facts!("earlier"),
-                ", earlier.run_id::text, message.message_id, message.author, message.text
+                ", earlier.run_id::text, message.message_id, message.author, message.text,
+                   message.items::text, message.calls::text
                FROM ",
                 crate::agent_run_path::run_path_rows!(
                     "$1::text::uuid",
@@ -137,15 +140,30 @@ pub(crate) async fn read(
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
                     ($1::text::uuid, $2::text::uuid, path.run_id)
               CROSS JOIN LATERAL (
-                SELECT written.message_id, true AS author, written.text, written.position
+                SELECT written.message_id, true AS author, written.text, written.position,
+                       NULL::jsonb AS items, NULL::jsonb AS calls
                   FROM (",
                 turn_author_messages!("earlier"),
                 ") AS written
                 UNION ALL
-                SELECT answer.model_attempt_id::text, false, answer.text, 1e30
+                SELECT answer.model_attempt_id::text, false, answer.text, 1e30, NULL, NULL
                   FROM (",
                 crate::agent_run_final_answer::turn_answer_rows!("earlier", "$7::text[]"),
                 ") AS answer
+                UNION ALL
+                SELECT cut.model_attempt_id::text, false, cut.work_note, 1e30, cut.items, cut.calls
+                  FROM (",
+                crate::agent_run_texts::response_text_rows!(
+                    "earlier.owner_user_id",
+                    "earlier.project_id",
+                    "earlier.run_id"
+                ),
+                "
+                    AND attempt.decision_position = earlier.active_decision_position
+                  ) AS cut
+                 WHERE NOT EXISTS (",
+                crate::agent_run_final_answer::turn_answer_rows!("earlier", "$7::text[]"),
+                ")
               ) AS message
               WHERE ($3::text IS NULL OR path.depth > 0)
                 AND NOT EXISTS (
@@ -172,6 +190,17 @@ pub(crate) async fn read(
         let Some(status) = sent_status(&row).map_err(agent_run_parse_error)? else {
             continue;
         };
+        // Only the row of a cut answer has the calls of its response.
+        let (text, complete) = match row.get::<_, Option<&str>>(/*idx*/ 8) {
+            None => (row.get(/*idx*/ 6), true),
+            Some(calls) => {
+                let cut = ResponseText::of_columns(row.get(/*idx*/ 6), row.get(/*idx*/ 7), calls)?;
+                match cut {
+                    Some(ResponseText::ForAuthor(text)) => (text, false),
+                    Some(ResponseText::WorkNote(_)) | None => continue,
+                }
+            }
+        };
         let message = EarlierTurnMessage {
             source: EarlierTurnSource {
                 run_id: row.get(/*idx*/ 3),
@@ -181,11 +210,11 @@ pub(crate) async fn read(
                     false => EarlierMessageKind::Answer,
                 },
             },
-            text: row.get(/*idx*/ 6),
+            text,
         };
         let no_answer = match message.source.message_kind {
-            EarlierMessageKind::Answer => None,
-            EarlierMessageKind::Author => Some(NoAnswer::of(status)),
+            EarlierMessageKind::Answer if complete => None,
+            EarlierMessageKind::Answer | EarlierMessageKind::Author => Some(NoAnswer::of(status)),
         };
         match turns.last_mut() {
             // The answer is the last message of its turn.
@@ -204,7 +233,7 @@ pub(crate) async fn read(
 
 #[cfg(test)]
 #[path = "agent_run_earlier_turns_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "agent_run_unanswered_turns_tests.rs"]

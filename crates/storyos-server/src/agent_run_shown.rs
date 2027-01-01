@@ -54,6 +54,13 @@ pub(super) fn timeline(
             RunTimelineItem::WorkNote { tool_call_id, text } => {
                 contracts::RunTimelineItemInspect::WorkNote { tool_call_id, text }
             }
+            RunTimelineItem::KeptText {
+                model_attempt_id,
+                text,
+            } => contracts::RunTimelineItemInspect::KeptText {
+                model_attempt_id,
+                text,
+            },
         })
         .collect();
     (!items.is_empty()).then_some(items)

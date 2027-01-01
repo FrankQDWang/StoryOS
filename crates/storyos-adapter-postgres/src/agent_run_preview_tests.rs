@@ -458,92 +458,20 @@ pub(super) async fn reads_between_the_store_and_the_settlement(
     )
 }
 
-/// Issue 2524: the Run Preview gives no answer that the Decision of the same read gives. The
-/// `advisory` of the attempt gives its answer; a Decision of an earlier attempt (for example the
-/// `prose_change` of an earlier Proposal of the Run) does not, so the Run
-/// Preview keeps it. Issue 2530: the change texts go only when their call is resolved, also beside
-/// the `prose_change` of the attempt.
-#[test]
-fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give() {
-    let edit = NativeStreamItem {
-        arguments: Some(r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#.to_owned()),
-        name: Some("propose_edit".to_owned()),
-        ..finish_item("call_propose")
-    };
-    let loaded = |(limit, items, resolved)| super::LoadedPreview {
-        limit,
-        items,
-        stored_calls: vec!["call_propose".to_owned(), "call_finish".to_owned()],
-        resolved_calls: if resolved {
-            vec!["call_propose".to_owned()]
-        } else {
-            Vec::new()
-        },
-        decision_id: Some("decision-of-the-attempt".to_owned()),
-    };
-    let advisory = |decision_id: &str| AgentRunDecisionInspect::Advisory {
-        decision_id: decision_id.to_owned(),
-        selected: true,
-        text: "Done.".to_owned(),
-        continuation_binding_id: None,
-    };
-    let prose_change = |decision_id: &str| AgentRunDecisionInspect::ProseChange {
-        decision_id: decision_id.to_owned(),
-        selected: true,
-        text: String::new(),
-        producer_input: String::new(),
-        locations: None,
-        continuation_binding_id: None,
-        opened_proposal_id: None,
-    };
-    let text = || (RunStepLimit::Last, vec![text_item("Done.")], false);
-    let both = |resolved| {
-        (
-            RunStepLimit::Open,
-            vec![edit.clone(), finish_item("call_finish")],
-            resolved,
-        )
-    };
-    let shown = |items, decision: &AgentRunDecisionInspect| {
-        super::inspect(loaded(items), decision)
-            .map(|preview| (preview.answer_text, preview.change_texts))
-    };
-    let answer = Some("Done.".to_owned());
-    let changes = Some(vec!["Rain.".to_owned()]);
-
-    assert_eq!(
-        [
-            shown(text(), &advisory("decision-of-the-attempt")),
-            shown(text(), &prose_change("decision-of-an-earlier-attempt")),
-            shown(text(), &advisory("decision-of-an-earlier-attempt")),
-            shown(both(true), &prose_change("decision-of-the-attempt")),
-            shown(both(false), &prose_change("decision-of-the-attempt")),
-            shown(both(false), &AgentRunDecisionInspect::Absent),
-        ],
-        [
-            None,
-            Some((answer.clone(), None)),
-            Some((answer, None)),
-            None,
-            Some((None, changes.clone())),
-            Some((None, changes)),
-        ]
-    );
-}
-
-/// Issue 2524, finding 1: the answer of a text with no function call is in one field of each Run
-/// read. While the model writes, the Run Preview has it as the started Work Note, because a call can
-/// follow (issue 2752, row 7). After the commit of the Decision and before the settlement, the Run
-/// is `claimed`, the Decision has the text, and the Run Preview has none. After the settlement, only
-/// the Decision has it.
+/// The Run Preview gives a text with no function call until the Run settles. While the model writes, it
+/// is the started Work Note, because a call can follow (issue 2752, row 7). After the commit of the
+/// Decision, it is the answer.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement() {
+async fn the_run_preview_gives_a_text_answer_until_the_run_settles() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let answer = "雾港在海湾最北端。";
     let items = vec![text_item(answer)];
     let (reads, settled) = reads_between_the_store_and_the_settlement("e8d", false, items).await;
-    let read = |status| (status, "advisory", Some(answer.to_owned()), None, None);
+    let read = |status, shown: Option<&str>| {
+        let shown = shown.map(str::to_owned);
+        (status, "advisory", Some(answer.to_owned()), shown, None)
+    };
 
     assert_eq!(
         (reads.each_ref().map(texts), settled),
@@ -556,8 +484,8 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
                     None,
                     Some(vec![answer.to_owned()])
                 ),
-                read(AgentRunStatus::Claimed),
-                read(AgentRunStatus::Completed),
+                read(AgentRunStatus::Claimed, Some(answer)),
+                read(AgentRunStatus::Completed, None),
             ],
             true,
         )

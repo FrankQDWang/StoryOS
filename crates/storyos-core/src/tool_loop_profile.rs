@@ -26,11 +26,12 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// function call and no answer (ADR 0111), the paragraph of the text that the model writes beside
 /// its calls (ADR 0172), the open suggestions with the text of their new version (ADR 0117), the
 /// sentence of an earlier turn with no answer, with its section after the earlier author messages
-/// (ADR 0102), the mark `author_edited` of a character entry with its Host sentences (ADR 0171),
-/// and the Host Tool `propose_replacement` with its paragraph of the Host instructions, the section
-/// of the replacement suggestion, and the search that goes on after a Block (ADR 0170), and the
-/// sentence of the read Chapters that the author changed (ADR 0173).
-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v29";
+/// (ADR 0102), the cut answer of an earlier turn with its sentence (ADR 0177), the mark
+/// `author_edited` of a character entry with its Host sentences (ADR 0171), and the Host Tool
+/// `propose_replacement` with its paragraph of the Host instructions, the section of the
+/// replacement suggestion, and the search that goes on after a Block (ADR 0170), and the sentence
+/// of the read Chapters that the author changed (ADR 0173).
+pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v30";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
@@ -84,11 +85,11 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
 };
 
 /// The current Agent Plan Registration: the qualified dated version `doubao-seed-2-1-pro-260915`
-/// with qualified function calling and the mapping `v29`. Nothing is pending, so the link
+/// with qualified function calling and the mapping `v30`. Nothing is pending, so the link
 /// authorizes no probe. A later provider version is a new Registration that the author approves
-/// (ADR 0059). It replaces `fa43` with the mapping `v28`.
+/// (ADR 0059). It replaces `fa44` with the mapping `v29`.
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa44",
+    revision: "018f0000-0000-7001-8000-00000000fa45",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",

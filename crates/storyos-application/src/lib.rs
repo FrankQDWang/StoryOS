@@ -255,8 +255,8 @@ pub use replacement_places::{
     ShownPlacesChapter, ShownReason, replacement_places_page,
 };
 pub use run_timeline::{
-    CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,
-    run_timeline,
+    CallPlace, PlacedKeptText, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote,
+    RunTimelineItem, run_timeline,
 };
 pub use set_current_chapter::{
     CurrentChapterSelected, SetCurrentChapterInput, SetCurrentChapterSettlement,

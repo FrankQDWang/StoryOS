@@ -128,8 +128,8 @@ it.each([
   const panelState = () => ({
     status: host.querySelector("[data-assistant-run-status] .work-text")?.textContent ?? null,
     results: [...host.querySelectorAll("[data-assistant-result]")].map((line) => line.textContent),
-    answer: host.querySelector(".assistant-run-preview-answer")?.textContent ?? null,
-    bold: host.querySelector(".assistant-run-preview-answer strong")?.textContent ?? null,
+    answer: host.querySelector("[data-work-note]")?.textContent ?? null,
+    bold: host.querySelector("[data-work-note] strong")?.textContent ?? null,
     changes: [...host.querySelectorAll("[data-run-preview-change]")].map((line) => line.textContent),
   });
   try {
@@ -190,7 +190,7 @@ it("shows inline code, a link, and a table in the answer text of the Run Preview
       }));
     });
     await server.settle();
-    const answer = panel.host.querySelector(".assistant-run-preview-answer")!;
+    const answer = panel.host.querySelector("[data-work-note]")!;
     const link = answer.querySelector("a");
 
     expect({

@@ -607,8 +607,10 @@ pub enum OptionalDecisionInspect {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentRunResultInspect {
     /// The Proposal that one `propose_edit` call opened, revised, or grew, with its locations.
+    /// `tool_call_id` is its call in the Run Timeline.
     Proposal {
         decision_id: String,
+        tool_call_id: String,
         proposal_id: String,
         locations: Vec<ProseChangeLocationInspect>,
     },
@@ -616,6 +618,7 @@ pub enum AgentRunResultInspect {
     /// it.
     ResearchArtifact {
         decision_id: String,
+        tool_call_id: String,
         research_artifact_id: String,
     },
     /// The Memory Entry change that one settled `write_memory` call wrote, with the entry, its

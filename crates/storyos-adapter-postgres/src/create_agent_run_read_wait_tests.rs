@@ -61,10 +61,10 @@ async fn the_read_of_a_completed_run_with_an_answer_and_no_tool_call_waits_6_tim
         sent,
         (
             SentMessages {
-                round_trips: 20,
+                round_trips: 21,
                 simple_queries: 2,
                 parsed: Vec::new(),
-                executes: 18,
+                executes: 19,
             },
             6
         )
@@ -95,10 +95,10 @@ async fn the_read_of_a_run_with_a_suggestion_and_tool_calls_waits_6_times() {
         sent,
         (
             SentMessages {
-                round_trips: 22,
+                round_trips: 23,
                 simple_queries: 2,
                 parsed: Vec::new(),
-                executes: 20,
+                executes: 21,
             },
             6
         )
@@ -413,6 +413,7 @@ async fn a_failed_read_of_the_second_group_beside_a_chapter_reference_gives_its_
         },
         AgentRunResultInspect::Proposal {
             decision_id: new_id(),
+            tool_call_id: new_id(),
             proposal_id: new_id(),
             locations: vec![location],
         },

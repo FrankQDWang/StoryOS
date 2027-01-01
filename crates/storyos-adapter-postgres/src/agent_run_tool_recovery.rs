@@ -69,7 +69,14 @@ pub(crate) async fn fence_on_cancel(
             };
             match row.state {
                 ToolCallState::Pending => {
-                    refuse(client, &run, row, ToolCallState::Refused, "run_cancelled").await
+                    refuse(
+                        client,
+                        &run,
+                        row,
+                        ToolCallState::Refused,
+                        storyos_core::RUN_CANCELLED_REFUSAL,
+                    )
+                    .await
                 }
                 _ => settle_interrupted(client, &run, row, fence).await,
             }

@@ -4,8 +4,8 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { seedProseRequest } from "./assistant-panel-harness.ts";
-import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { send, sendMessage, view } from "./assistant-workspace.ts";
+import { openWorkspace, P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { lastInput, send, sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
 import { CHAPTER, OWNER, PROJECT } from "./scenario.ts";
@@ -90,7 +90,7 @@ function eachFrame(sample: () => void) {
 }
 
 it.each([
-  ["an answer text", ".assistant-answer", (text: string) => ({ answer_text: text })],
+  ["an answer text", ".text-blocks", (text: string) => ({ answer_text: text })],
   // The change texts are in the work. The author opens their line.
   ["an open change text", "[data-run-preview-change]", (text: string) => ({ change_texts: [text] })],
 ] as const)("keeps the plan at one place below %s that grows, with the text directly above it", async (_, selector, preview) => {
@@ -147,10 +147,10 @@ it.each([
   expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
     .toEqual([plan()]);
   // In rest, the last part above the plan has the free space of the end of the conversation, and the parts are in the
-  // order of the ticket. No RunStep read the input, so its bubble is below the change text.
-  const above = change ? "[data-steering-input]" : selector;
+  // order of the ticket. No RunStep read the input, so its bubble is below the text.
+  const above = "[data-steering-input]";
   expect(Math.round(top - turn().querySelector(above)!.getBoundingClientRect().bottom)).toBe(FREE);
-  const tops = [".assistant-work", ...change ? [selector, above] : [".proposal-locations", selector], "[data-assistant-plan]"]
+  const tops = [".assistant-work", ...change ? [] : [".proposal-locations"], selector, above, "[data-assistant-plan]"]
     .map((part) => turn().querySelector(part)!.getBoundingClientRect().top);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 }, 30_000);
@@ -158,7 +158,7 @@ it.each([
 it("leaves the plan at the end of the turn when the author scrolled up, and 回到底部 goes to it", async () => {
   const { give } = await sendMessage();
   give({ plan: PLAN, run_preview: { answer_text: TEXT } });
-  await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
+  await expect.poll(() => turn().querySelector(".text-blocks")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
   await scrollUp();
   const up = { last: parts().at(-1) === plan(), below: place() < 0, position: getComputedStyle(end()!).position };
@@ -172,7 +172,7 @@ it("moves the plan down below a text that grows until the turn fills the view, w
   const { give } = await sendMessage();
   give({ plan: PLAN });
   await expect.poll(plan).not.toBeNull();
-  const text = () => turn().querySelector(".assistant-answer");
+  const text = () => turn().querySelector(".text-blocks");
   const rooms: number[] = [];
   const places: number[] = [];
   const stop = eachFrame(() => {
@@ -213,14 +213,14 @@ it("hides no part of a line behind the plan with reduced motion", async () => {
     await expect.poll(plan).not.toBeNull();
     const spaces: number[] = [];
     const stop = eachFrame(() => {
-      const text = turn().querySelector(".assistant-answer");
+      const text = turn().querySelector(".text-blocks");
       if (text !== null) spaces.push(Math.round(plan()!.getBoundingClientRect().top - text.getBoundingClientRect().bottom));
     });
     for (let length = 60; length < TEXT.length + 60; length += 60) {
       give({ run_preview: { answer_text: TEXT.slice(0, length) } });
       await frames(4);
     }
-    await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段")).toBe(true);
+    await expect.poll(() => turn().querySelector(".text-blocks")?.textContent?.includes("第 14 段")).toBe(true);
     await frames(3);
     stop();
     expect({ scrolled: view().scrollTop > 0, spaces: [...new Set(spaces)] }).toEqual({ scrolled: true, spaces: [FREE] });
@@ -230,13 +230,18 @@ it("hides no part of a line behind the plan with reduced motion", async () => {
 });
 
 it("moves a Steering Input to 10 px below the top, with the plan at the end of the turn", async () => {
-  const { give } = await sendMessage();
-  give({ plan: PLAN, timeline: [SEARCH], run_preview: { answer_text: TEXT } });
-  await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
-    { timeout: 10_000 }).toBe(true);
+  const { workspace, give } = await sendMessage();
+  give({ plan: PLAN, timeline: [SEARCH] });
+  // The RunStep that read the input writes a long text before the reply to the input comes.
+  const steer = `POST ${P}/agent-runs/${RUN}/steering-inputs`;
+  workspace.server.holdAnswer(steer);
   await send("再短一点。");
+  await expect.poll(() => workspace.server.isHeld(steer)).toBe(true);
+  give({ timeline: [SEARCH, lastInput(workspace).read], run_preview: { answer_text: TEXT } });
   const bubble = () => turn().querySelector("[data-steering-input]");
-  await expect.poll(bubble).not.toBeNull();
+  await expect.poll(() => turn().querySelector(".text-blocks")?.textContent?.includes("第 14 段") === true && lag() < 1,
+    { timeout: 10_000 }).toBe(true);
+  workspace.server.release(steer);
   await expect.poll(() => Math.round(bubble()!.getBoundingClientRect().top - view().getBoundingClientRect().top)).toBe(10);
   await frames(3);
 
@@ -270,7 +275,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
     give({ run_preview: { answer_text: TEXT.slice(0, length) } });
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
+  await expect.poll(() => turn().querySelector(".text-blocks")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
   await frameEnd();
   stop();
@@ -278,7 +283,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   const counter = row()!.querySelector("[data-version-counter]")?.textContent;
   // The spring of 回到底部 moves the text behind the plan, the row, and the free space below them.
   await scrollUp();
-  const text = turn().querySelector(".assistant-answer")!;
+  const text = turn().querySelector(".text-blocks")!;
   const behind: boolean[] = [];
   const shows: number[] = [];
   const stopCover = eachFrame(() => {

@@ -24,4 +24,10 @@ pub enum RunTimelineItemInspect {
     /// The Work Note of one call (ADR 0172). It comes before the item of its call, and a call with
     /// no Tool Use, for example a failed call, can have one.
     WorkNote { tool_call_id: String, text: String },
+    /// The Kept Text of one Model Attempt (ADR 0177): a text for the author that is not the final
+    /// answer, because a steering input, a cancellation, or an error came.
+    KeptText {
+        model_attempt_id: String,
+        text: String,
+    },
 }

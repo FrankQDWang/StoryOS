@@ -94,6 +94,7 @@ async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str)
                 decision_id,
                 proposal_id,
                 locations,
+                ..
             } => Some((
                 decision_id.clone(),
                 proposal_id.clone(),
@@ -170,7 +171,7 @@ fn expected(rows: Vec<Row>, shown: Option<&Shown>) -> Vec<Read> {
         .collect()
 }
 
-pub(super) fn projection() -> WirePayloadProjection {
+pub(crate) fn projection() -> WirePayloadProjection {
     WirePayloadProjection {
         execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
         mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
@@ -190,7 +191,7 @@ pub(super) fn complete(items: Vec<NativeStreamItem>) -> Observation {
     })
 }
 
-pub(super) fn provisional(items: &[NativeStreamItem]) -> Vec<NativeStreamItem> {
+pub(crate) fn provisional(items: &[NativeStreamItem]) -> Vec<NativeStreamItem> {
     (items.iter().cloned())
         .map(|item| NativeStreamItem {
             state: StreamItemState::Provisional,
@@ -211,7 +212,7 @@ pub(super) async fn next_request(
     }
 }
 
-pub(super) async fn record(
+pub(crate) async fn record(
     store: &PostgresProjectReader,
     claim: &ClaimedAgentRun,
     (dispatch, request): (&DispatchClaim, &DestinationRequest),

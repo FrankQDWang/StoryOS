@@ -33,12 +33,12 @@ const advisory = (text: string) => ({ kind: "advisory", decision_id: id("fb6"), 
   continuation: { kind: "absent" } });
 const runRead = (runId: string, message: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId,
   status: "completed", decision: advisory(answerTo(message)) });
-// A kept answer of the current Run that is higher than the panel.
-const LONG_ANSWER = Array.from({ length: 16 }, (_, at) => `保留的第${at + 1}行`).join("\n");
+// A text of the current Run that is higher than the panel.
+const LONG_ANSWER = Array.from({ length: 16 }, (_, at) => `后写的第${at + 1}行`).join("\n");
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
 const style = document.createElement("style");
-style.textContent = ".assistant-conversation { height: 200px; overflow: auto; } .assistant-result { white-space: pre-wrap; }";
+style.textContent = ".assistant-conversation { height: 200px; overflow: auto; } .text-blocks { white-space: pre-wrap; }";
 document.head.append(style);
 
 const closers: Array<() => Promise<void>> = [];
@@ -47,12 +47,12 @@ afterEach(async () => {
 });
 
 /**
- * Opens the panel on a claimed Run after two earlier exchanges. With `kept`, the Run shows that answer, else it has no
- * decision yet. The fake serves only the exact routes of `ROUTES` and records each
- * other request. When the steering input arrives, the Server keeps it, so each later Run read and event gives it. The
- * steering reply waits for `releaseSteer`.
+ * Opens the panel on a claimed Run after two earlier exchanges. With `text`, the
+ * RunStep that reads the steering input writes that text. The fake serves only the exact routes of `ROUTES` and records
+ * each other request. When the steering input arrives, the Server keeps it, so each later Run read and event gives it.
+ * The steering reply waits for `releaseSteer`.
  */
-async function openPanel(kept: string | undefined) {
+async function openPanel(text: string | undefined) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER, correlationId: id("fb2"),
     idempotencyKey: id("fb3"), runId: RUN, conversationId: agentRunFixture.conversation_id,
     history: EARLIER.map((run, at) => ({ requestId: id(["fb9", "fba"][at]!), chapterId: CHAPTER,
@@ -65,8 +65,11 @@ async function openPanel(kept: string | undefined) {
   const unexpected: string[] = [];
   const watch = runWatchFake();
   const claimedRun = () => ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
-    decision: kept === undefined ? { kind: "absent" } : advisory(kept), ...steered ? { timeline: [{ kind: "steering_input",
-      steering_input: { steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE } }] } : {} });
+    decision: { kind: "absent" }, ...steered ? { timeline: [{ kind: "steering_input", steering_input: {
+      steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE,
+      // A RunStep read the input before it wrote the text.
+      ...text === undefined ? {} : { input_snapshot_id: id("fbc"), model_attempt_id: id("fbd") } } }],
+      ...text === undefined ? {} : { run_preview: { answer_text: text } } } : {} });
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
@@ -112,6 +115,8 @@ async function openPanel(kept: string | undefined) {
     collapse: () => render(true),
     expand: () => render(false),
     shown: () => guidance() !== undefined,
+    /** True when `text` shows up to its last lines: the end of a text that works waits for more text. */
+    grown: () => text === undefined || host.querySelector("[data-work-note]")?.textContent?.includes("后写的第14行") === true,
     /** The number of open Run Watches. */
     watching: () => watch.open,
     /** Sends the current Run as an event of the Run Watch. */
@@ -144,18 +149,16 @@ async function openPanel(kept: string | undefined) {
 }
 
 it.each([
-  ["no result, and the steering reply comes before the event that gives the input", undefined, false, false],
-  ["no result, and an event gives the input before the steering reply comes", undefined, true, false],
-  ["a kept result higher than the panel, and the steering reply comes first", LONG_ANSWER, false, false],
-  ["a kept result higher than the panel, and the event that gives the input comes first", LONG_ANSWER, true, false],
-  ["a kept result, the panel collapsed during the send, and the steering reply first", LONG_ANSWER, false, true],
-  ["a kept result, the panel collapsed during the send, and the event first", LONG_ANSWER, true, true],
+  ["no text, and the steering reply comes before the event that gives the input", undefined, false, false],
+  ["no text, and an event gives the input before the steering reply comes", undefined, true, false],
+  ["a later text higher than the panel, and the event that gives the input comes first", LONG_ANSWER, true, false],
+  ["a later text, the panel collapsed during the send, and the event first", LONG_ANSWER, true, true],
 ] as const)("shows a steering input that the author sends after a scroll up, for a Run with %s", async (
-  _, kept, early, collapsed,
+  _, text, early, collapsed,
 ) => {
-  const panel = await openPanel(kept);
+  const panel = await openPanel(text);
   // The panel shows the answers at the bottom, read the Run, and opened the Run Watch.
-  await expect.poll(() => panel.results() === (kept === undefined ? 2 : 3) && panel.atBottom()
+  await expect.poll(() => panel.results() === 2 && panel.atBottom()
     && panel.runReads() === 1 && panel.watching() === 1).toBe(true);
   await panel.scrollUp();
   await panel.send(GUIDANCE);
@@ -163,7 +166,7 @@ it.each([
   if (collapsed) await panel.collapse();
   if (early) {
     await panel.event();
-    await expect.poll(panel.shown).toBe(true);
+    await expect.poll(() => panel.shown() && panel.grown(), { timeout: 5000 }).toBe(true);
   }
   panel.releaseSteer();
   // The page took the reply, and the panel has the input. The reply shows no sentence (#2501).
@@ -171,9 +174,9 @@ it.each([
   expect(panel.status()).toBe(null);
   if (collapsed) await panel.expand();
 
-  // With no result, the input is at the bottom, as a sent request is. Else it is 10 px below the top,
+  // With no later text, the input is at the bottom, as a sent request is. Else it is 10 px below the top,
   // and the button 回到底部 shows.
-  await expect.poll(() => document.querySelector('button[aria-label="回到底部"]') !== null).toBe(kept !== undefined);
-  expect({ visible: panel.visible(), bottom: panel.atBottom(), top: kept === undefined ? "bottom" : panel.top() })
-    .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : 10 });
+  await expect.poll(() => document.querySelector('button[aria-label="回到底部"]') !== null).toBe(text !== undefined);
+  expect({ visible: panel.visible(), bottom: panel.atBottom(), top: text === undefined ? "bottom" : panel.top() })
+    .toEqual({ visible: true, bottom: text === undefined, top: text === undefined ? "bottom" : 10 });
 });

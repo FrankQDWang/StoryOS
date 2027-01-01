@@ -33,16 +33,29 @@ const start = (control: Control, prepare?: Parameters<typeof open>[1]) =>
 /** The limits in the tests. Each other timer of the page keeps its time. */
 const SHORT = new Map([[DECISION_SEND_LIMIT_MS, 400], [DECISION_RETRY_LIMIT_MS, 900], [SLOW_SAVE_MS, 200]]);
 const AFTER_LIMITS = { timeout: 7_000 };
-/** Makes the limits short, and gives the limits of the requests that the page starts from now on. */
+/**
+ * Makes the limits short. `started` has the limits of the requests that the page starts from now on, and `open` the
+ * ones of the requests that did not end.
+ */
 function shortLimits() {
   const started: number[] = [];
-  const timeout = window.setTimeout.bind(window);
+  const open = new Set<unknown>();
+  const [timeout, clear] = [window.setTimeout.bind(window), window.clearTimeout.bind(window)];
   vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
     const short = SHORT.get(ms ?? 0);
-    if (short !== undefined && ms !== SLOW_SAVE_MS) started.push(ms!);
-    return timeout(run, short ?? ms);
+    const timer = timeout(run, short ?? ms);
+    if (short !== undefined && ms !== SLOW_SAVE_MS) {
+      started.push(ms!);
+      open.add(timer);
+    }
+    return timer;
   }) as typeof window.setTimeout);
-  return started;
+  // A request clears its limit at its end, also after the limit ended it.
+  vi.spyOn(window, "clearTimeout").mockImplementation((timer) => {
+    open.delete(timer);
+    clear(timer);
+  });
+  return { started, open };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -66,7 +79,7 @@ it.each(CONTROLS)("gives the candidate of %s back after the limits when the Serv
     const { server } = workspace;
     const keys = lose(workspace, control, () => false, true);
     server.silent = () => true;
-    const limits = shortLimits();
+    const { started: limits, open: openRequests } = shortLimits();
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => cards()).toEqual([]);
     await expect.poll(() => shows(workspace), AFTER_LIMITS).toEqual(notApplied(control, "本次请求未能执行。"));
@@ -79,6 +92,9 @@ it.each(CONTROLS)("gives the candidate of %s back after the limits when the Serv
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
     await expect.poll(() => keys.length).toBe(1);
+    // The result shows at the press. A decision that is open at the end of the test starts its next request in the next
+    // test.
+    await expect.poll(() => openRequests.size).toBe(0);
   });
 
 // The number of the requests that get no answer.

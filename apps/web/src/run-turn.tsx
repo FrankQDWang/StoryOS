@@ -5,20 +5,25 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { type AnswerPace, InkedText, useTextBlocks } from "./answer-text.tsx";
-import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
-import { shownPreview } from "./assistant-run-preview.ts";
-import { usePacedText } from "./paced-text.ts";
 import {
-  groupLabel, liveTime, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
-  type WorkNote, type WorkPart, type WorkStep,
+  answered, decisionProposal, failedCallLines, runResults, settledRun, type ShownRun,
+} from "./assistant-run-outcome.ts";
+import { MemoryLine } from "./memory-line.tsx";
+import { usePacedText } from "./paced-text.ts";
+import { ProposalLocationLinks } from "./proposal-location-links.tsx";
+import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
+import { type CardContext, RunCard } from "./run-card.tsx";
+import {
+  groupLabel, liveTime, liveWords, type RunText, sourceChip, stepLine, stepSources, turnParts, workingStep, workTime,
+  type TurnPart, type WorkGroup, type WorkStep,
 } from "./run-work.ts";
 import { shownSkillName } from "./skill-selection.ts";
+import { SkillUseList } from "./skill-use-list.tsx";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import {
   ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, RenameSymbol, SearchSymbol, SkillSymbol, TextLinesSymbol,
   WindowSymbol,
 } from "./ui-symbols.tsx";
-import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The words of the live line when no step works and no text grows. */
 const PROCESSING_WORDS = "正在思考…";
@@ -140,10 +145,28 @@ function controlOf(element: HTMLElement): string | undefined {
   return assistantSubrun === undefined ? undefined : `[data-assistant-subrun="${CSS.escape(assistantSubrun)}"]`;
 }
 
-/** A Work Note, with the blocks and the pace of an answer: until its end, a complete answer with no call is a Work Note. */
-function NoteLine({ element: Line, text, pace }: { element: "div" | "li"; text: string; pace: AnswerPace }) {
-  const { blocks, busy } = useTextBlocks(text, pace);
-  return <Line className="work-say text-blocks" data-work-note="" aria-busy={busy ? true : undefined}>{blocks}</Line>;
+/** A Work Note in a group. */
+function NoteLine({ text }: { text: string }) {
+  return <li className="work-say text-blocks" data-work-note="">{useTextBlocks(text, undefined).blocks}</li>;
+}
+
+/**
+ * A text of the Run. From its first character to the end of the turn it is one element, which keeps its pace, so it
+ * does not move when it becomes a Kept Text or the answer (ADR 0177). `halted`: 停止 of the author came and the Run has
+ * no other end, so the text keeps the characters that show.
+ */
+function TextPart({ part, pace, halted, current }: { part: RunText; pace: AnswerPace | undefined;
+  halted: "stops" | "stopped" | undefined; current: boolean }) {
+  const { blocks, busy } = useTextBlocks(part.text, pace);
+  const [still, setStill] = useState<ReactNode[]>();
+  // A page that did not show the text at 停止 shows the text of the store.
+  const stays = halted === "stops" || (halted === "stopped" && still !== undefined);
+  if (stays && still === undefined) setStill(blocks);
+  if (!stays && still !== undefined) setStill(undefined);
+  const mine = part.form === "note" || part.form === "growing" ? { className: "work-say text-blocks", "data-work-note": "" }
+    : { className: "assistant-result assistant-answer text-blocks", "data-answer-part": "",
+      ...part.form === "kept" ? { "data-kept-text": "" } : current ? { "data-assistant-result": "" } : {} };
+  return <div {...mine} aria-busy={busy && !stays ? true : undefined}>{stays ? still ?? blocks : blocks}</div>;
 }
 
 /** The step of a change that the model writes, for its live line. */
@@ -176,9 +199,8 @@ function ChangeLine({ texts, startedAt, paceKey, group }: { texts: readonly stri
 }
 
 /** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
-function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: {
+function StepLines({ group, id, line: label, open, steps, onSubrun }: {
   group: WorkGroup;
-  notePace: (note: WorkNote) => AnswerPace;
   id: string;
   /** The identity of the line of the group, which names the list. */
   line: string;
@@ -188,7 +210,7 @@ function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: 
 }) {
   return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
     {group.items.map((step) => {
-      if (step.kind === "note") return <NoteLine key={step.key} element="li" text={step.text} pace={notePace(step)} />;
+      if (step.kind === "text") return <NoteLine key={step.key} text={step.text} />;
       const line = stepLine(step);
       if (stepSources(step).length > 0) {
         return <SourcesLine key={step.key} step={step} text={line.text} open={steps.open.has(step.key)}
@@ -214,9 +236,8 @@ function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: 
 type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
 
 /** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
-function Group({ group, label, live, startedAt, open, steps, notePace, onToggle, onSubrun }: {
+function Group({ group, label, live, startedAt, open, steps, onToggle, onSubrun }: {
   group: WorkGroup;
-  notePace: (note: WorkNote) => AnswerPace;
   label: string;
   live: WorkStep | undefined;
   startedAt: string | undefined;
@@ -234,29 +255,35 @@ function Group({ group, label, live, startedAt, open, steps, notePace, onToggle,
       : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
         data-assistant-run-status="" data-group-keys={group.keys.join(" ")} onClick={onToggle}>
         <LiveText step={live} startedAt={startedAt} /></button>}
-    <StepLines group={group} id={list} line={line} open={open} steps={steps} notePace={notePace} onSubrun={onSubrun} />
+    <StepLines group={group} id={list} line={line} open={open} steps={steps} onSubrun={onSubrun} />
   </div>;
 }
 
 /**
- * The work of a Run (ADR 0172; the UI standards give the form). While the model writes a change, its live line
- * is the last part of the RunStep that works, above a Steering Input that no RunStep read. With `processing`, the line
- * `正在思考…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
- * take it as new content.
+ * The turn of a Run below the message of the author (ADR 0177; the UI standards give the form): its work, its cards,
+ * and its texts as one list (`turnParts`), then the sentence of a Run with no result, and the memory line. A fold
+ * changes only the `hidden` attribute of its list, so the panel does not take it as new content.
  */
-export function RunWorkList({ run, processing = false, asEnded = false, context, answers, input, catalog }: {
+export function RunTurn({ run, processing = false, stopping = false, history = false, sentence, answers, input, catalog,
+  ...cards }: CardContext & {
   run: ShownRun;
   /** The Skills that the page read, which give the name of a Skill for the author. */
   catalog: readonly SkillCatalogEntry[] | undefined;
   /** The bubble of a Steering Input. */
   input: (input: AgentRunSteeringInspect) => ReactNode;
+  /** `正在思考…` shows when no step works and no change is written. */
   processing?: boolean;
-  /** The work shows as after the end of the Run, also when that end did not come yet after 停止. */
-  asEnded?: boolean;
-  context: AssistantContext | undefined;
+  /** From 停止 to the end of the Run: the work shows as after the end. */
+  stopping?: boolean;
+  /** An earlier turn. */
+  history?: boolean;
+  /** The sentence of a settled Run with no result, or the line of the failed calls of a Run that works. */
+  sentence: string | undefined;
   /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
   answers?: RunAnswers | undefined;
 }) {
+  const { context } = cards;
+  const asEnded = stopping || history;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<{ subrunId: string; line: HTMLButtonElement }>();
@@ -271,7 +298,7 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
       [...work.current?.querySelectorAll<HTMLElement>(last.control) ?? []].at(-1)?.focus();
     }
   });
-  const parts = workParts(run, (name) => shownSkillName(name, catalog), asEnded);
+  const parts = turnParts(run, (name) => shownSkillName(name, catalog), asEnded);
   const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
   const settled = settledRun(run);
   const live = (group: WorkGroup) => settled || asEnded ? undefined : workingStep(group);
@@ -302,35 +329,41 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
     return next;
   }) };
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
-  const changes = asEnded ? [] : shownPreview(run)?.changes ?? [];
+  const writes = parts.some((part) => part.kind === "change");
   // The next change of the Run has its own line and pacing: the key has the count of the changes that are done.
   const changeKey = `change ${groups.flatMap((group) => group.steps).filter((step) =>
     step.kind === "tool_use" && step.use.kind === "change_proposal").length}`;
-  const processingLine = processing && changes.length === 0 && !groups.some((group) => live(group) !== undefined);
+  const processingLine = processing && !writes && !groups.some((group) => live(group) !== undefined);
   // Only the last live line shows the time.
-  const timed = processingLine || changes.length > 0 ? undefined : groups.filter((group) => live(group) !== undefined).at(-1);
-  // The place of a note among the notes of the Run (`runNotes`) is the key of its line and of its pace, so it stays one
-  // line when it is stored (ADR 0172).
-  const { stored: storedCount, texts: noteTexts } = runNotes(run);
-  const previewNotes = asEnded ? [] : noteTexts.slice(storedCount);
-  const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
-  const notePace = (at: number, ended: boolean): AnswerPace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
-  const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
-  const noteLine = (text: string, pace: AnswerPace) => <NoteLine key={pace.key} element="div" text={text} pace={pace} />;
-  if (parts.length === 0 && !processingLine && previewNotes.length === 0 && changes.length === 0) return null;
+  const timed = processingLine || writes ? undefined : groups.filter((group) => live(group) !== undefined).at(-1);
   const last = groups.at(-1);
-  const partLine = (part: WorkPart) => part.kind === "input"
-    ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
-    : part.kind === "note" ? noteLine(part.note.text, stored(part.note))
-      : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
-        startedAt={part.group === timed ? run.started_at : undefined} notePace={stored}
+  const halted = stopping ? "stops" : run.status === "cancelled" ? "stopped" : undefined;
+  // The Skills are after the first result. The calls with an unknown outcome are there too, or with the Research
+  // Artifact.
+  const results = parts.filter((part) => part.kind === "card" || (part.kind === "text" && part.form === "answer"));
+  const unknownAt = results.find((part) => part.kind === "card" && part.result.kind === "research_artifact") ?? results[0];
+  const linesOf = (part: TurnPart) => <>
+    {settled && part === results[0] ? <SkillUseList run={run} catalog={catalog} /> : null}
+    {part === unknownAt ? <UnknownCallList run={run} /> : null}</>;
+  const shownPart = (part: TurnPart): ReactNode => {
+    switch (part.kind) {
+      case "input": return <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>;
+      case "text": return <Fragment key={part.key}>
+        <TextPart part={part} current={!history} halted={history ? undefined : halted} pace={history ? undefined
+          : { key: `${run.run_id} ${part.key}`, group: run.run_id, ended: part.form !== "growing" }} />
+        {linesOf(part)}</Fragment>;
+      case "card": return <Fragment key={part.key}>
+        <RunCard {...cards} run={run} result={part.result} current={!history} lines={linesOf(part)} /></Fragment>;
+      case "change": return <ChangeLine key={changeKey} texts={part.texts} startedAt={run.started_at}
+        paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />;
+      case "group": return <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)}
+        steps={steps} startedAt={part.group === timed ? run.started_at : undefined}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group)} onSubrun={onSubrun} />;
-  // The texts of the Run Preview are of a RunStep that did not read the inputs at the end of the Run Timeline, so they
-  // are above these inputs, where the Run Timeline puts their calls.
-  const firstUnread = parts.findIndex((part) => part.kind === "input" && part.input.input_snapshot_id === undefined);
-  const unread = firstUnread === -1 ? parts.length : firstUnread;
-  return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
+    }
+  };
+  return <>{parts.length === 0 && !processingLine ? null
+    : <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
     const control = controlOf(event.target);
     focused.current = control === undefined ? undefined : { element: event.target, control };
   }} onBlur={(event) => {
@@ -340,13 +373,43 @@ export function RunWorkList({ run, processing = false, asEnded = false, context,
       if (element.isConnected && focused.current?.element === element) focused.current = undefined;
     });
   }}>
-    {[...parts.slice(0, unread).map(partLine),
-      ...previewNotes.map((text, at) => noteLine(text, notePace(storedCount + at, false))),
-      ...changes.length === 0 ? [] : [<ChangeLine key={changeKey} texts={changes} startedAt={run.started_at}
-        paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />],
-      ...parts.slice(unread).map(partLine)]}
+    {parts.map(shownPart)}
     {processingLine ? <ProcessingLine startedAt={run.started_at} /> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer key={opened.subrunId} context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
-  </div>;
+  </div>}
+  <TurnEnd run={run} withResult={results.length > 0} current={!history} sentence={sentence} catalog={catalog} {...cards} /></>;
+}
+
+/** The lines below the parts of a turn. */
+function TurnEnd({ run, withResult, current, sentence, catalog, context, tree, suggestions, onNavigate }: CardContext & {
+  run: ShownRun;
+  withResult: boolean;
+  current: boolean;
+  sentence: string | undefined;
+  catalog: readonly SkillCatalogEntry[] | undefined;
+}) {
+  const settled = settledRun(run);
+  const memory = settled ? <MemoryLine results={run.results ?? []} onOpen={context?.openMemoryEntry} /> : null;
+  const mark = current ? "" : undefined;
+  const lines = withResult ? null : <>
+    <SkillUseList run={run} catalog={catalog} />
+    <UnknownCallList run={run} /></>;
+  if (runResults(run) !== undefined) {
+    const failed = run.decision.kind === "tool_request" ? failedCallLines(run.decision.calls) : undefined;
+    // A Run with only Memory writes and uses shows its Skills and its call lines below the memory line.
+    return <>
+      {failed === undefined ? null : <p className="assistant-result" data-assistant-result={mark}>{failed}</p>}
+      {memory}{lines}</>;
+  }
+  return <>
+    {sentence === undefined ? null : <p className="assistant-result" data-assistant-result={mark}
+      data-answer-part={answered(run) ? "" : undefined}>{sentence}</p>}
+    {lines}
+    {context === undefined ? null : <ResearchTurn context={context} run={run} />}
+    {!settled || !decisionProposal(run) ? null
+      : <ProposalLocationLinks locations={run.decision.locations ?? []} tree={tree} decided={context?.decided}
+        suggestions={suggestions} onPointer={context?.onChapterPointer} onNavigate={onNavigate} />}
+    {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
+    {memory}</>;
 }

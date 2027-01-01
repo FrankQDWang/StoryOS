@@ -222,7 +222,13 @@ async fn shown_runs(
                     )
                 }
             };
-            let shown = shown(reads.shown, head.status, decision, binding)?;
+            let shown = shown(
+                reads.shown,
+                head.status,
+                &head.decision_position,
+                decision,
+                binding,
+            )?;
             Ok((
                 head,
                 reads.steering_inputs,
@@ -245,7 +251,7 @@ async fn shown_runs(
     runs.into_iter()
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
             let timeline = super::read_groups::timeline(
-                &shown.work_notes,
+                &shown.texts,
                 &shown.tool_uses,
                 &shown.subruns,
                 &steering_inputs,
@@ -326,7 +332,7 @@ async fn first_group(
             run_id,
             &head.decision_position,
         ),
-        shown_reads(client, scope, run_id),
+        shown_reads(client, scope, run_id, head.status, &head.decision_position),
     );
     let steering_inputs = own_failure(steering_inputs)?;
     let unknown_create_successor = own_failure(unknown_create_successor)?;

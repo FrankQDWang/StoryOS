@@ -5,8 +5,8 @@ import { lastInput, sendMessage, sendSteering } from "./assistant-workspace.ts";
 import { frames } from "./frames.ts";
 
 // The text that the model writes beside its calls is the Work Note of the response (ADR 0172), and the text of the response
-// that ends the Run is the answer (ADR 0174). Each test gives the reads of the Run Watch in the order of the Server, and takes
-// one sample in each animation frame.
+// that ends the Run is the answer (ADR 0174), in the same line (ADR 0177). Each test gives the reads of the Run Watch
+// in the order of the Server, and takes one sample in each animation frame.
 useArrivalWorkspace();
 
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
@@ -97,26 +97,26 @@ it("shows the bold text, the list, and the paragraphs of a note that grows, and 
 });
 
 // Row 7: the response is complete with no call, so its text is the answer. The Server stores the Decision, and then the
-// Run settles. In each frame the text shows one time, and it does not start again at the place of the answer.
-it("shows a text with no call at the place of the answer, and does not start it again", async () => {
+// Run settles. In each frame the text shows one time in the same element, and it does not start again.
+it("keeps the element of a text with no call when it becomes the answer", async () => {
   const { workspace, give } = await sendMessage();
   const sampled = eachFrame();
   give({ run_preview: { work_notes: [TEXT] } });
   await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
-  give({ status: "claimed", decision: advisory, run_preview: undefined });
-  await expect.poll(() => answers().length, { interval: 1 }).toBe(1);
+  const line = notes()[0];
+  give({ status: "claimed", decision: advisory });
   await frames(3);
-  give({ status: "completed", results: [{ kind: "answer", decision_id: DECISION, text: TEXT }] });
+  give({ status: "completed", run_preview: undefined, results: [{ kind: "answer", decision_id: DECISION, text: TEXT }] });
   await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await expect.poll(() => answers()[0]?.textContent).toBe(TEXT);
   await sampled.stop();
   const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.lines.length > 0));
-  const first = shown.findIndex((sample) => sample.answers.length > 0);
 
-  expect({ one: shown.every((sample) => sample.notes.length + sample.answers.length === 1),
+  expect({ same: answers()[0] === line, one: shown.every((sample) => sample.notes.length + sample.answers.length === 1),
     falls: falls(shown.map((sample) => [...sample.notes, ...sample.answers].join("").length)),
-    whole: shown.slice(first).every((sample) => sample.answers[0] === TEXT), live: new Set(shown.map((sample) => sample.live)),
+    live: new Set(shown.map((sample) => sample.live)),
     unexpected: workspace.server.unexpected })
-    .toEqual({ one: true, falls: false, whole: true, live: new Set([null]), unexpected: [] });
+    .toEqual({ same: true, one: true, falls: false, live: new Set([null]), unexpected: [] });
 });
 
 const step = { kind: "tool_use", tool_call_id: id(0x10f04),
@@ -126,9 +126,9 @@ const stored = (text: string) => ({ kind: "work_note", tool_call_id: CALL, text 
 const ended = (text: string) => ({ status: "completed", decision: { ...advisory, text }, run_preview: undefined,
   results: [{ kind: "answer", decision_id: DECISION, text }] });
 
-// Issue 2762, rows 1 and 2: the text beside `finish` is the newest Work Note until the Run ends. Then it goes in one frame
-// to the place of the answer. No frame has it at the two places or at none of them, and it does not start again.
-it("moves the text beside finish in one frame from the newest Work Note to the answer", async () => {
+// Issue 2762, rows 1 and 2: the text beside `finish` becomes the answer at the end of the Run. Each frame has it one
+// time, and it does not start again.
+it("shows the text beside finish one time in each frame, also when it becomes the answer", async () => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [EARLIER, step] });
   await expect.poll(() => notes().length).toBe(1);
@@ -137,10 +137,8 @@ it("moves the text beside finish in one frame from the newest Work Note to the a
   await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
   give({ timeline: [EARLIER, step], run_preview: { work_notes: [ANSWER] } });
   await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(20);
-  give({ timeline: [EARLIER, step, stored(ANSWER)], run_preview: undefined });
-  await frames(3);
   give({ timeline: [EARLIER, step], ...ended(ANSWER) });
-  await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await expect.poll(() => answers()[0]?.textContent).toBe(ANSWER);
   await sampled.stop();
   const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.notes.length > 1));
   const first = shown.findIndex((sample) => sample.answers.length > 0);
@@ -148,8 +146,8 @@ it("moves the text beside finish in one frame from the newest Work Note to the a
 
   expect({ earlier: new Set(shown.map((sample) => sample.notes[0])), one: places.every((texts) => texts.length === 1),
     falls: falls(places.map(([text]) => text!.length)), note: first > 0,
-    answer: new Set(shown.slice(first).map((sample) => sample.answers[0])), unexpected: workspace.server.unexpected })
-    .toEqual({ earlier: new Set([EARLIER.text]), one: true, falls: false, note: true, answer: new Set([ANSWER]), unexpected: [] });
+    unexpected: workspace.server.unexpected })
+    .toEqual({ earlier: new Set([EARLIER.text]), one: true, falls: false, note: true, unexpected: [] });
 });
 
 // Issue 2762, row 3: `finish` starts and then does not count. Its text stays one Work Note, and only the text of the
@@ -166,14 +164,15 @@ it("keeps the text beside a finish call that does not count as a Work Note in ea
   await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
   const kept = notes()[0] === line;
   give({ timeline: [stored(TEXT), step], ...ended(ANSWER) });
-  await expect.poll(() => turn()?.querySelector("[data-copy-answer]") !== null).toBe(true);
+  await expect.poll(() => answers()[0]?.textContent).toBe(ANSWER);
   await sampled.stop();
   const shown = sampled.samples.slice(sampled.samples.findIndex((sample) => sample.notes.length > 0));
 
   expect({ kept, falls: falls(shown.map((sample) => sample.notes[0]?.length ?? 0)),
     start: shown.every((sample) => TEXT.startsWith(sample.notes[0]!)),
-    answers: new Set(shown.flatMap((sample) => sample.answers)), unexpected: workspace.server.unexpected })
-    .toEqual({ kept: true, falls: false, start: true, answers: new Set([ANSWER]), unexpected: [] });
+    answers: shown.flatMap((sample) => sample.answers).every((text) => ANSWER.startsWith(text)),
+    unexpected: workspace.server.unexpected })
+    .toEqual({ kept: true, falls: false, start: true, answers: true, unexpected: [] });
 });
 
 // Row 10: the Model Attempt fails while its text grows, and the text of the new attempt comes in one line.
@@ -192,19 +191,6 @@ it("shows only the text of the new attempt after an attempt failed", async () =>
 
   expect({ lines: texts.every((shown) => shown.length === 1), later: later.every(([text]) => ANSWER.startsWith(text!)),
     unexpected: workspace.server.unexpected }).toEqual({ lines: true, later: true, unexpected: [] });
-});
-
-// Row 11: 停止 shows the work as after its end, so the text whose call never came goes at the press.
-it("removes the text that grows at the press of 停止", async () => {
-  const { workspace, give } = await sendMessage();
-  give({ run_preview: { work_notes: [TEXT] } });
-  await expect.poll(length, { interval: 1 }).toBeGreaterThan(10);
-  workspace.server.hold(`POST ${P}/agent-runs/${RUN}/cancel`);
-  document.querySelector<HTMLButtonElement>('[data-writing-assistant] button[aria-label="停止"]')!.click();
-  await expect.poll(live).toBe("正在停止…");
-
-  expect({ notes: notes().length, answers: answers().length, unexpected: workspace.server.unexpected })
-    .toEqual({ notes: 0, answers: 0, unexpected: [] });
 });
 
 // Row 13: the author sends a Steering Input while the text grows. No RunStep read the input, so the line stays above its

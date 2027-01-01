@@ -599,6 +599,24 @@ it("opens a Conversation of 3 Runs with one request, and shows each result", asy
   });
 });
 
+it("keeps a suggestion below the steering input that came before its call in an earlier turn", async () => {
+  const CALL = id("f95");
+  const suggestion: AgentRunResultInspect = { kind: "proposal", tool_call_id: CALL, decision_id: id("f96"), proposal_id: id("f97"),
+    locations: [] };
+  const panel = await openPanel({ requested: A,
+    runs: ["f11", "f12"].map((run) => ({ runId: id(run), conversationId: A, message: "Shorten it.", status: "completed", before: [suggestion] })),
+    runOverride: { timeline: [
+      { kind: "kept_text", model_attempt_id: id("f93"), text: "The first answer." },
+      { kind: "steering_input", steering_input: { steering_input_id: id("f94"), input_position: "1", author_message: "And the end?",
+        input_snapshot_id: id("f9a"), model_attempt_id: id("f9b") } },
+      { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "change_proposal", state: "done" } }] } });
+  const parts = (turn: string) => [...panel.host.querySelectorAll(
+    `[${turn}] :is(.assistant-result, [data-steering-input], .assistant-steps > button)`)].map((part) => part.textContent);
+
+  const shown = ["The first answer.", "And the end?", "写了修改建议", "本次修改建议已生成，可以在正文中查看。", "Answer to Shorten it."];
+  await expect.poll(() => [parts("data-assistant-history-run"), parts("data-assistant-current-run")]).toEqual([shown, shown]);
+});
+
 it("opens an earlier Conversation when the browser storage is full, and only the reload record is lost", async () => {
   const panel = await openPanel({ runs: earlier, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
     truncated: true });
@@ -661,32 +679,32 @@ it("shows no 正在思考… above the growing answer of the newest Run of an op
   const panel = await openPanel({ runs: [earlier[0]!, claimed], stored: current,
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } });
   await panel.open(A);
-  await expect.poll(() => document.querySelector("[data-assistant-current-run] .assistant-answer")?.textContent)
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-work-note]")?.textContent)
     .toBe("节奏偏慢。");
 
   expect(panel.runStatus()).toBe(null);
 });
 
-// #2523: the answer of the open is known to the pacing, and the next text of the Run is paced from its first character.
-it("paces the first Work Note of the newest Run of an opened Conversation that has an answer", async () => {
+// #2523: the text of the open is known to the pacing, and the next text of the Run is paced from its first character.
+it("paces the next text of the newest Run of an opened Conversation that has a text", async () => {
   const claimed = run(id("f14"), A, "A in progress", { status: "claimed" });
   const setup: Setup = { runs: [earlier[0]!, claimed], stored: current,
     list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } };
   const panel = await openPanel(setup);
   await panel.open(A);
-  await expect.poll(() => document.querySelector("[data-assistant-current-run] .assistant-answer")?.textContent)
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] [data-work-note]")?.textContent)
     .toBe("节奏偏慢。");
   const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
   const lengths: number[] = [];
   let sampling = true;
   const sample = () => {
     if (!sampling) return;
-    const note = document.querySelector("[data-work-note]");
+    const note = document.querySelectorAll("[data-work-note]")[1] ?? null;
     if (note !== null) lengths.push(note.textContent!.length);
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
-  setup.runOverride = { run_preview: { answer_text: "节奏偏慢。", work_notes: [said] } };
+  setup.runOverride = { run_preview: { work_notes: ["节奏偏慢。", said] } };
   await panel.refresh();
   await expect.poll(() => lengths.at(-1), { timeout: 5000 }).toBe(said.length);
   sampling = false;

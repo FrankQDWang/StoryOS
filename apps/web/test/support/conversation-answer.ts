@@ -3,11 +3,21 @@ import type { ProjectScope } from "../../../../generated/typescript/storyos-publ
 
 /** The Run read answer of a fake Server. */
 type RunAnswer = { run_id: string; conversation_id: string; status: string; started_at: string; correlation_id: string;
-  decision: object; results?: readonly object[]; unknown_create_successor: object };
+  decision: object; results?: readonly object[]; timeline?: readonly { kind: string; steering_input?: object }[]; unknown_create_successor: object };
 type Turn<Read> = { read: Read; message: string; chapterId: string; versions?: readonly string[] };
 
 // The optional shown data of a Run, which its row and its Run read have with the same values (ADR 0115).
 const OPTIONAL = ["ended_at", "skill_uses", "plan", "timeline", "unknown_calls"] as const;
+
+/**
+ * The Run Timeline of a row: only the Run read gives the snapshot and the Model Attempt of an input
+ * (agent_run_shown.rs).
+ */
+const rowTimeline = (timeline: readonly { kind: string; steering_input?: object }[]) => timeline.map((item) => {
+  if (item.kind !== "steering_input") return item;
+  const { input_snapshot_id: _snapshot, model_attempt_id: _attempt, ...input } = item.steering_input as Record<string, unknown>;
+  return { ...item, steering_input: input };
+});
 
 /**
  * The getProjectConversation answer for `turns`, the oldest first. Each row comes from the Run read answer of its turn,
@@ -21,6 +31,7 @@ export function conversationAnswer<Read extends RunAnswer>(scope: ProjectScope, 
       ...versions === undefined ? {} : { versions }, author_message: message, chapter_id: chapterId, status: read.status,
       created_at: read.started_at, decision: read.decision, results: read.results ?? [],
       ...Object.fromEntries(Object.entries(read).filter(([name]) => OPTIONAL.some((field) => field === name))),
+      ...read.timeline === undefined ? {} : { timeline: rowTimeline(read.timeline) },
       unknown_create_successor: read.unknown_create_successor })),
     newest_run: newest, ...more };
 }

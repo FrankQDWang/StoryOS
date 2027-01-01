@@ -122,13 +122,9 @@ const nextTask = () => new Promise((resolve) => {
 const searching: Read["decision"] = { kind: "tool_request", decision_id: DECISION,
   calls: [{ kind: "search", query: "1890 年的潮汐表", outcome: "failed" }] };
 
-it.each([
-  ["the tool lines of a tool step", searching, "有一次联网检索没有完成。"],
-  ["the text of an answer", advisory(DECISION, "先看第二句。"), "先看第二句。"],
-] as const satisfies ReadonlyArray<readonly [string, Read["decision"], string]>)("keeps %s on the screen until the Run settles, when an event with no decision follows", async (
-  _, decision, text,
-) => {
-  const panel = await openPanel([{ status: "claimed", decision }, { status: "claimed", decision: absent }, settled]);
+it("keeps the tool lines of a tool step on the screen until the Run settles, when an event with no decision follows", async () => {
+  const text = "有一次联网检索没有完成。";
+  const panel = await openPanel([{ status: "claimed", decision: searching }, { status: "claimed", decision: absent }, settled]);
   await expect.poll(() => panel.shown().results).toEqual([text]);
   const shown = panel.shown();
   await panel.event();
@@ -144,10 +140,9 @@ it.each([
   });
 });
 
-it("shows the settled outcome, and not the kept text, when the Run settles with no decision", async () => {
-  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") },
-    { status: "completed", decision: absent }]);
-  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+it("shows the settled outcome, and not the kept line, when the Run settles with no decision", async () => {
+  const panel = await openPanel([{ status: "claimed", decision: searching }, { status: "completed", decision: absent }]);
+  await expect.poll(() => panel.shown().results).toEqual(["有一次联网检索没有完成。"]);
   await panel.event();
 
   // The settled last turn has its row, with 重新生成 and no 复制.

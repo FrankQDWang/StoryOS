@@ -1,4 +1,4 @@
-//! The Run Timeline: the Work Notes, the Tool Uses, the Subrun Requests, and the Steering Inputs of
+//! The Run Timeline: the Work Notes, the Kept Texts, the Tool Uses, the Subrun Requests, and the Steering Inputs of
 //! a Run in time order. The store gives the stored items with their places, and this module gives
 //! the order.
 
@@ -18,6 +18,11 @@ pub enum RunTimelineItem {
     /// The Work Note of one call (ADR 0172). It comes before the item of its call.
     WorkNote {
         tool_call_id: String,
+        text: String,
+    },
+    /// The Kept Text of one Model Attempt (ADR 0177), at the place of a Work Note.
+    KeptText {
+        model_attempt_id: String,
         text: String,
     },
 }
@@ -52,6 +57,14 @@ pub struct PlacedWorkNote {
     pub text: String,
 }
 
+/// The Kept Text of one Model Attempt, with its RunStep.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlacedKeptText {
+    pub decision_position: u64,
+    pub model_attempt_id: String,
+    pub text: String,
+}
+
 /// One Steering Input, with its stored input position.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlacedSteeringInput {
@@ -76,7 +89,7 @@ enum Place {
 /// The part of a call in the Run Timeline.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum CallPart {
-    WorkNote,
+    Text,
     Item,
 }
 
@@ -95,10 +108,11 @@ impl From<CallPlace> for Place {
     }
 }
 
-/// The Run Timeline of `notes`, `tool_uses`, `subruns`, and `inputs`. The RunStep at the position
+/// The Run Timeline of `notes`, `kept`, `tool_uses`, `subruns`, and `inputs`. The RunStep at the position
 /// of a Steering Input read it when the input has an input snapshot.
 pub fn run_timeline(
     notes: &[PlacedWorkNote],
+    kept: &[PlacedKeptText],
     tool_uses: &[PlacedToolUse],
     subruns: &[PlacedSubrun],
     inputs: &[PlacedSteeringInput],
@@ -108,7 +122,18 @@ pub fn run_timeline(
             tool_call_id: placed.tool_call_id.clone(),
             text: placed.text.clone(),
         };
-        (placed.place.part(CallPart::WorkNote), item)
+        (placed.place.part(CallPart::Text), item)
+    });
+    let kept = kept.iter().map(|placed| {
+        let place = CallPlace {
+            decision_position: placed.decision_position,
+            call_position: 0,
+        };
+        let item = RunTimelineItem::KeptText {
+            model_attempt_id: placed.model_attempt_id.clone(),
+            text: placed.text.clone(),
+        };
+        (place.part(CallPart::Text), item)
     });
     let tool_uses = tool_uses.iter().map(|placed| {
         let item = RunTimelineItem::ToolUse {
@@ -136,6 +161,7 @@ pub fn run_timeline(
         (place, RunTimelineItem::SteeringInput(placed.input.clone()))
     });
     let mut placed: Vec<(Place, RunTimelineItem)> = notes
+        .chain(kept)
         .chain(tool_uses)
         .chain(subruns)
         .chain(inputs)

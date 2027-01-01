@@ -15,10 +15,12 @@ const holders = new Map<string, number>();
 // The keys whose texts are paced from their first character.
 const waiting = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
-// The group of each key, and the keys whose released text is shorter than the text that can show now.
+// The group of each key, and the keys of the texts that grow, each with the timer of its end.
 const groups = new Map<string, string>();
-const releasing = new Set<string>();
-const releaseListeners = new Set<() => void>();
+const growing = new Map<string, ReturnType<typeof setTimeout>>();
+const growthListeners = new Set<() => void>();
+/** A text grows until no new character came for this time, also a complete text. Two reads of a text are nearer. */
+const QUIET_MS = 2_000;
 let loop: number | undefined;
 let lastFrame = 0;
 
@@ -32,16 +34,32 @@ function shownOf(pacing: Pacing): Paced {
 const same = (a: Paced, b: Paced) => a.released === b.released && a.batches === b.batches && a.busy === b.busy
   && a.text === b.text && a.bound === b.bound && a.ended === b.ended;
 
-/** Keeps the release state of `key`, and tells each listener of the release state when it changes. */
-function markRelease(key: string, releases: boolean) {
-  if (releasing.has(key) === releases) return;
-  if (releases) releasing.add(key);
-  else releasing.delete(key);
-  for (const listener of releaseListeners) listener();
+const tellGrowth = () => { for (const listener of growthListeners) listener(); };
+
+/** No new character of the text of `key` came for `QUIET_MS`, or the page does not show the text now. */
+function rest(key: string) {
+  const timer = growing.get(key);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  growing.delete(key);
+  tellGrowth();
+}
+
+/** A new character of the text of `key` came. */
+function grow(key: string) {
+  const timer = growing.get(key);
+  clearTimeout(timer);
+  growing.set(key, setTimeout(() => rest(key), QUIET_MS));
+  if (timer === undefined) tellGrowth();
+}
+
+/** True when `pacing` has a new character. A complete text of the page load has none. */
+function hasNew(before: Pacing | undefined, pacing: Pacing): boolean {
+  return pacing.text !== "" && (before === undefined ? !pacing.ended : pacing.text !== before.text || pacing.released !== before.released);
 }
 
 function put(key: string, pacing: Pacing) {
-  markRelease(key, pacing.released < pacing.bound);
+  if (hasNew(pacings.get(key), pacing)) grow(key);
   const before = shownTexts.get(key);
   const shown = shownOf(pacing);
   pacings.set(key, pacing);
@@ -83,7 +101,7 @@ function hold(key: string): () => void {
       pacings.delete(key);
       shownTexts.delete(key);
       groups.delete(key);
-      markRelease(key, false);
+      rest(key);
     });
   };
 }
@@ -153,15 +171,15 @@ export function usePacedText(key: string | undefined, text: string, bound: numbe
   }, [stored, key, text, bound, ended, group]);
 }
 
-const subscribeReleases = (listener: () => void) => {
-  releaseListeners.add(listener);
+const subscribeGrowth = (listener: () => void) => {
+  growthListeners.add(listener);
   return () => {
-    releaseListeners.delete(listener);
+    growthListeners.delete(listener);
   };
 };
 
-/** True while a text of the group `group` (a key, or the group of a key) has characters that wait to show. */
-export function useTextReleases(group: string | undefined): boolean {
-  const read = () => group !== undefined && [...releasing].some((key) => (groups.get(key) ?? key) === group);
-  return useSyncExternalStore(subscribeReleases, read, read);
+/** True while a text of the group `group` grows, also between two reads of it. */
+export function useTextGrows(group: string | undefined): boolean {
+  const read = () => group !== undefined && [...growing.keys()].some((key) => groups.get(key) === group);
+  return useSyncExternalStore(subscribeGrowth, read, read);
 }

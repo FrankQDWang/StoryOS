@@ -9,14 +9,15 @@
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
     AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect,
-    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
-    ReferenceRecoveryInspect, RunTimelineItem, UnknownCreateSuccessorInspect,
+    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, ProjectScope, ReferenceRecoveryInspect,
+    RunTimelineItem, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, UnknownResearchCallInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse};
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
+use crate::agent_run_texts::RunTexts;
 use crate::create_agent_run::own_failure;
 use crate::statement_cache::Client;
 
@@ -48,7 +49,7 @@ pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) work_notes: Vec<PlacedWorkNote>,
+    pub(super) texts: RunTexts,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) unknown_calls: Vec<UnknownResearchCallInspect>,
     pub(super) plan: Option<Vec<PlanStep>>,
@@ -64,17 +65,17 @@ pub(super) struct Shown {
     pub(super) answer: Option<AgentRunResultInspect>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) work_notes: Vec<PlacedWorkNote>,
+    pub(super) texts: RunTexts,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) unknown_calls: Vec<UnknownResearchCallInspect>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
 }
 
-/// The Run Timeline of the Work Notes `notes`, `tool_uses`, `subruns`, and the Steering Inputs
+/// The Run Timeline of `texts`, `tool_uses`, `subruns`, and the Steering Inputs
 /// `inputs`. The Run read and the Conversation read give it.
 pub(super) fn timeline(
-    notes: &[PlacedWorkNote],
+    texts: &RunTexts,
     tool_uses: &[PlacedToolUse],
     subruns: &[PlacedSubrun],
     inputs: &[AgentRunSteeringInspect],
@@ -91,7 +92,11 @@ pub(super) fn timeline(
         })
         .collect::<Result<Vec<_>, CreateAgentRunError>>()?;
     Ok(storyos_application::run_timeline(
-        notes, tool_uses, subruns, &inputs,
+        &texts.notes,
+        &texts.kept,
+        tool_uses,
+        subruns,
+        &inputs,
     ))
 }
 
@@ -170,7 +175,7 @@ async fn current_reads(
     };
     let (steering_inputs, shown, run_preview) = tokio::join!(biased;
         crate::agent_run_steering::inspect(client, scope, run_id),
-        shown_reads(client, scope, run_id),
+        shown_reads(client, scope, run_id, status, decision_position),
         run_preview,
     );
     let steering_inputs = own_failure(steering_inputs)?;
@@ -183,17 +188,22 @@ async fn current_reads(
     })
 }
 
-/// The reads of the shown data of the Run `run_id`. They go together.
+/// The reads of the shown data of the Run `run_id` with its `status` and its active
+/// `decision_position`. They go together.
 pub(super) async fn shown_reads(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
+    status: AgentRunStatus,
+    decision_position: &str,
 ) -> Result<ShownReads, CreateAgentRunError> {
+    let previewed = RunPreview::shown_for(status).then_some(decision_position);
     let (
         counted_answer,
         call_results,
         selection,
         calls,
+        texts,
         subruns,
         last_proposed_edit,
         research_artifacts,
@@ -202,6 +212,7 @@ pub(super) async fn shown_reads(
         crate::agent_run_results::call_results(client, scope, run_id),
         crate::agent_run_skill_uses::selection(client, scope, run_id),
         crate::agent_run_tool_uses::shown_calls(client, scope, run_id),
+        crate::agent_run_texts::load(client, scope, run_id, previewed),
         crate::subrun_read::load_entries(client, scope, run_id),
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
         crate::research_artifact_decision::research_artifacts(client, scope, run_id),
@@ -210,6 +221,7 @@ pub(super) async fn shown_reads(
     let call_results = own_failure(call_results)?;
     let selection = own_failure(selection)?;
     let calls = own_failure(calls)?;
+    let texts = own_failure(texts)?;
     let subruns = own_failure(subruns)?;
     let last_proposed_edit = own_failure(last_proposed_edit)?;
     let research_artifacts = own_failure(research_artifacts)?;
@@ -222,7 +234,7 @@ pub(super) async fn shown_reads(
         counted_answer,
         call_results,
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
-        work_notes: crate::agent_run_tool_uses::work_notes(&calls),
+        texts: texts?,
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         unknown_calls: crate::agent_run_tool_uses::unknown_calls(&calls)?,
         plan: crate::agent_run_tool_uses::plan(&calls),
@@ -233,10 +245,12 @@ pub(super) async fn shown_reads(
 }
 
 /// The shown data of a Run of `status` from `reads`. `decision` is the decision of the head
-/// read or of the successor selection, and `answer_binding` is its continuation binding.
+/// read or of the successor selection, `answer_binding` is its continuation binding, and
+/// `decision_position` is the active RunStep.
 pub(super) fn shown(
     reads: ShownReads,
     status: AgentRunStatus,
+    decision_position: &str,
     mut decision: AgentRunDecisionInspect,
     answer_binding: Option<String>,
 ) -> Result<Shown, CreateAgentRunError> {
@@ -247,7 +261,13 @@ pub(super) fn shown(
     );
     let answer = crate::agent_run_results::answer(status, &decision);
     let mut call_results = reads.call_results;
-    let mut work_notes = reads.work_notes;
+    let mut texts = reads.texts;
+    if answer.is_some() {
+        let active: u64 = decision_position
+            .parse()
+            .map_err(crate::create_agent_run::agent_run_parse_error)?;
+        texts.kept.retain(|text| text.decision_position != active);
+    }
     if let Some(row) = reads.counted_answer.as_ref() {
         let position = storyos_core::RunCallPosition {
             decision_position: row.get(/*idx*/ 3),
@@ -259,12 +279,6 @@ pub(super) fn shown(
             position,
             row.get(/*idx*/ 5),
         )?);
-        // The text of the response that ended the Run is its answer (ADR 0174).
-        if row.get(/*idx*/ 6) {
-            let step = u64::try_from(position.decision_position)
-                .map_err(crate::create_agent_run::agent_run_parse_error)?;
-            work_notes.retain(|note| note.place.decision_position != step);
-        }
     }
     crate::agent_run_propose_edit::public_decision(
         reads.last_proposed_edit.as_ref(),
@@ -276,7 +290,7 @@ pub(super) fn shown(
         answer,
         call_results,
         skill_uses: reads.skill_uses,
-        work_notes,
+        texts,
         tool_uses: reads.tool_uses,
         unknown_calls: reads.unknown_calls,
         plan: reads.plan,

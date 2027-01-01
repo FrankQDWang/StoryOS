@@ -174,7 +174,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await expect(turn.locator("[data-assistant-steps]")).toHaveText(/^用时 \d+ 秒 · 做了 1 步$/);
     const delegatedAnswer = subrunRun.results?.[0];
     assert.ok(delegatedAnswer?.kind === "answer" && delegatedAnswer.text.includes(subrun.answer));
-    await expect(turn.locator("[data-assistant-work] + .assistant-result")).toHaveText(delegatedAnswer.text);
+    await expect(turn.locator("[data-assistant-work] > .assistant-result")).toHaveText(delegatedAnswer.text);
 
     // 3. The fake model answers a simple request with its text answer, and with no plan and no Subrun.
     const simple = await message(SIMPLE);

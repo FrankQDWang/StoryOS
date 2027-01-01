@@ -9,7 +9,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, refusesAgain, runResults,
-  settledRun, keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
+  settledRun, keptRun, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView, turnBefore } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -137,12 +137,6 @@ export type RequestSnapshot = {
   readonly shownSend: ShownSend | undefined;
   /** The Run of the current turn of the record (`recordRun`). */
   readonly run: RecordRun | undefined;
-  /** True when a text of the last Run read is new (`readTextGrew`). */
-  readonly textGrew: boolean;
-  /** The place of the current answer among the answers of the Run (`nextAnswer`). It is a part of its pace key. */
-  readonly answer: number;
-  /** True when the answer text of the Run Preview is complete (`nextAnswer`). */
-  readonly answerWhole: boolean;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -166,8 +160,7 @@ export type RequestSnapshot = {
 };
 
 /** The snapshot of a panel with no Project. */
-export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrew: false,
-  answer: 0, answerWhole: false, status: "",
+export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, status: "",
   sending: false, stoppable: false, stopping: false, opening: undefined, openFailed: false, unresolved: false,
   exitsLocked: false, regenerable: false, branchOpen: false };
 
@@ -466,10 +459,6 @@ type State = {
   /** The exchange of a send or of a held message before the record of the send exists. */
   shownSend: ShownSend | undefined;
   run: GetAgentRunResponse | undefined;
-  /** True when a text of the last Run read of `run` is new (`RequestSnapshot.textGrew`). */
-  textGrew: boolean;
-  /** The current answer of the Run (`RequestSnapshot.answer`). */
-  answer: ShownAnswer;
   status: string;
   /**
    * The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
@@ -487,7 +476,7 @@ type State = {
 };
 
 /**
- * The one reader path of the Run of the current turn: the Run read of the module after `keptRun` (ADR 0109), or else
+ * The one reader path of the Run of the current turn: the Run read of the module, or else
  * the Run of a branch view from the page (ADR 0140).
  */
 const recordRun = (state: State): RecordRun | undefined => state.run ?? state.reference?.shownRun;
@@ -534,8 +523,7 @@ const exitsLocked = (state: State) => unresolved(state) && !stoppable(state);
 const snapshotOf = (state: State, stops: Pick<RunStops, "has">): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
   return { reference, shownSend: shownSend && withPresentRun(shownSend, state), run: recordRun(state),
-    textGrew: state.run !== undefined && state.textGrew,
-    answer: state.answer.place, answerWhole: state.answer.whole, sending, stoppable: stoppable(state), stopping: stopping(state, stops), opening, openFailed,
+    sending, stoppable: stoppable(state), stopping: stopping(state, stops), opening, openFailed,
     unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state), stopped: state.stopped,
@@ -576,8 +564,7 @@ export function createAssistantRequestRecord({
   const kept = readStoppedMessage(storage, scope, (raw) => readReference(raw, scope));
   // The end of the module.
   const ending = new AbortController();
-  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
-    answer: { place: 0, whole: false }, status: "",
+  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, status: "",
     failure: undefined, sending: false, trying: false, opening: undefined, openFailed: false, controlHeld: false,
     // From the first render, so the editor hides the candidates of a stopped 重新生成 until the outcome of its key.
     stopped: kept !== undefined && editsProject(scope.project_id) ? replacedBy(kept) : undefined };
@@ -826,17 +813,15 @@ export function createAssistantRequestRecord({
    * them.
    */
   const applyAnswer = (result: GetAgentRunResponse, from: Mark): void => {
-    // Between two steps of a Run, a read has no decision of the next step yet. A send and the open of a Conversation
-    // clear the shown Run, so the kept decision is always of this Run. A sentence of the
-    // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
+    // A send and the open of a Conversation clear the shown Run, so the kept decision is always of this Run. A sentence
+    // of the follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
     const run = keptRun(state.run, result);
     // The read replaces the Run of a branch view, so no older copy stays.
     const { shownRun: _, ...shownReference } = state.reference!;
     const current = { ...shownReference, conversationId: result.conversation_id,
       ...(shownReference.conversationChoice === "branch" ? { shownRun: run } : {}) };
     const last = newOutcome(from);
-    record(current, { failure: undefined, run, textGrew: readTextGrew(result, state.run),
-      answer: nextAnswer(state.run, state.answer, result),
+    record(current, { failure: undefined, run,
       status: state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
@@ -927,7 +912,7 @@ export function createAssistantRequestRecord({
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
         ...(read.branchedFrom === undefined ? {} : { branchedFrom: read.branchedFrom }),
       };
-      record(next, { opening: undefined, run, textGrew: readTextGrew(run, undefined),
+      record(next, { opening: undefined, run,
         ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");

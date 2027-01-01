@@ -2,7 +2,7 @@
 //! Attempt that runs now for the active decision position. It is a display only.
 
 use serde_json::Value;
-use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
+use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
     AgentRunKind, AttemptDecision, NativeStreamItem, RunPreview, RunStepLimit, StreamItemState,
@@ -13,13 +13,14 @@ use crate::model_attempt_items::{ItemText, StoredRole};
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
 /// The stored parts of the Run Preview of one Model Attempt: the limit of its RunStep, its items, the
-/// `call_id` of each of its stored calls and of each of its resolved calls, and its stored Decision.
+/// `call_id` of each of its stored calls and of each of its resolved calls, and whether it has a
+/// stored Decision.
 pub(crate) struct LoadedPreview {
     limit: RunStepLimit,
     items: Vec<NativeStreamItem>,
     stored_calls: Vec<String>,
     resolved_calls: Vec<String>,
-    decision_id: Option<String>,
+    decision: AttemptDecision,
 }
 
 /// The stored parts of the Run Preview of the successor attempt of `decision_position`, else of its
@@ -45,7 +46,7 @@ pub(crate) async fn load(
                              AND call.project_id = attempt.project_id
                              AND call.model_attempt_id = attempt.model_attempt_id
                              AND call.state NOT IN ('pending', 'dispatched')),
-                    attempt.decision_id::text
+                    attempt.decision_id IS NOT NULL
                FROM storyos.model_attempts AS attempt
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
@@ -80,31 +81,21 @@ pub(crate) async fn load(
         items: preview_items(items.as_ref()),
         stored_calls: row.get(1),
         resolved_calls: row.get(2),
-        decision_id: row.get(3),
+        decision: match row.get(3) {
+            true => AttemptDecision::Stored,
+            false => AttemptDecision::Absent,
+        },
     }))
 }
 
-/// The Run Preview of `loaded` beside the public Decision `decision` of the same Run read, or
-/// `None` when no text is there.
-pub(crate) fn inspect(
-    loaded: LoadedPreview,
-    decision: &AgentRunDecisionInspect,
-) -> Option<RunPreviewInspect> {
-    let decision = match (&loaded.decision_id, decision) {
-        (None, _) => AttemptDecision::Absent,
-        (Some(of_attempt), AgentRunDecisionInspect::Advisory { decision_id, .. })
-            if of_attempt == decision_id =>
-        {
-            AttemptDecision::Shown
-        }
-        (Some(_), _) => AttemptDecision::NotShown,
-    };
+/// The Run Preview of `loaded`, or `None` when no text is there.
+pub(crate) fn inspect(loaded: LoadedPreview) -> Option<RunPreviewInspect> {
     RunPreview::of_attempt(
         &loaded.items,
         loaded.limit,
         &loaded.stored_calls,
         &loaded.resolved_calls,
-        decision,
+        loaded.decision,
     )
     .map(|preview| RunPreviewInspect {
         answer_text: preview.answer_text,
@@ -144,7 +135,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "agent_run_preview_change_tests.rs"]
-mod change_tests;
+pub(crate) mod change_tests;
 
 #[cfg(test)]
 #[path = "agent_run_work_note_tests.rs"]

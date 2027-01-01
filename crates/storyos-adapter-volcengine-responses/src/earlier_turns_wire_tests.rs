@@ -53,7 +53,8 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, &str)]) -> EarlierTurn {
 /// ADR 0102: the section of the earlier turns comes directly before the author request,
 /// with its exact heading, the line of the left-out turns when the limit left out a turn, the
 /// number of each turn, and the speaker of each message. A turn with no answer has the Host sentence
-/// of its reason in place of the answer (#2656).
+/// of its reason in place of the answer (#2656), and a turn whose answer was cut has the cut text and
+/// then the sentence that says so (ADR 0177).
 #[tokio::test]
 async fn the_request_sends_the_earlier_turns_directly_before_the_author_request() {
     use EarlierMessageKind::{Answer, Author};
@@ -76,16 +77,27 @@ async fn the_request_sends_the_earlier_turns_directly_before_the_author_request(
             no_answer: Some(NoAnswer::NotReceived),
             ..turn("run-3", &[(Author, "Name the inn.")])
         },
+        EarlierTurn {
+            no_answer: Some(NoAnswer::Stopped),
+            ..turn("run-4", &[(Author, "Why?"), (Answer, "Because the")])
+        },
+        EarlierTurn {
+            no_answer: Some(NoAnswer::NotReceived),
+            ..turn("run-5", &[(Author, "And then?"), (Answer, "Then she")])
+        },
     ];
     let text = |left_out: &str| {
         json!([{"role": "user", "content": [{"type": "input_text", "text": format!(
             "Earlier turns of this conversation, oldest first. Each turn has the exact words \
              of the author and your final answer, or a sentence of StoryOS when you gave no \
-             answer. The Tool calls and the Tool results of those turns are not here:\n{left_out}[turn 1]\nAuthor:\nWho is Mara?\n\nAssistant:\nMara \
+             complete answer. The Tool calls and the Tool results of those turns are not here:\n{left_out}[turn 1]\nAuthor:\nWho is Mara?\n\nAssistant:\nMara \
              keeps the inn.\n\n[turn 2]\nAuthor:\nMake her older.\n\nAuthor:\nKeep her \
              voice.\nOnly that.\n\nStoryOS:\nThe author stopped the work on this turn before you \
              gave an answer.\n\n[turn 3]\nAuthor:\nName the inn.\n\nStoryOS:\nStoryOS received \
-             no answer from you for this turn.\n\nAuthor request:\nTighten this paragraph.\n\nWorking \
+             no answer from you for this turn.\n\n[turn 4]\nAuthor:\nWhy?\n\nAssistant:\nBecause \
+             the\n\nStoryOS:\nThe author stopped the work on this turn before your answer was \
+             complete.\n\n[turn 5]\nAuthor:\nAnd then?\n\nAssistant:\nThen she\n\nStoryOS:\n\
+             StoryOS did not receive your complete answer for this turn.\n\nAuthor request:\nTighten this paragraph.\n\nWorking \
              text:\nThe rain fell hard.\n\nTarget blocks:\n[block_id: \
              018f0000-0000-7001-8000-0000000000b1]\nThe rain fell hard on the old roof."
         )}]}])

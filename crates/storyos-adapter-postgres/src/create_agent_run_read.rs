@@ -225,6 +225,7 @@ pub(super) async fn load_agent_run(
         let shown = super::read_groups::shown(
             current.shown,
             status,
+            &decision_position,
             std::mem::replace(&mut record.decision, AgentRunDecisionInspect::Absent),
             answer_binding,
         )?;
@@ -233,7 +234,7 @@ pub(super) async fn load_agent_run(
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
         record.timeline = Some(super::read_groups::timeline(
-            &shown.work_notes,
+            &shown.texts,
             &shown.tool_uses,
             &shown.subruns,
             &current.steering_inputs,
@@ -250,9 +251,7 @@ pub(super) async fn load_agent_run(
         &mut record.decision,
     ))
     .await?;
-    // The Decision of the read is final here, so the Run Preview has no text that it gives.
-    record.run_preview =
-        preview.and_then(|preview| crate::agent_run_preview::inspect(preview, &record.decision));
+    record.run_preview = preview.and_then(crate::agent_run_preview::inspect);
     if requested_attempt.is_none() {
         record.results = Some(storyos_core::run_results(call_results, answer));
     }

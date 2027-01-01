@@ -1,7 +1,7 @@
 //! The text of a response as the final answer of a Run of the author (ADR 0174): each row of the
 //! table of issue 2762 in the store. Test prefixes `019`, `01c` to `020`, `02f`, `039`, `04b` to
 //! `04f`, `060`, `065` to `067`, `06a`, `06e`, `06f`, `080`, `088`, `089`, `09b`, `09c`, `2e7` to
-//! `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, and `4d5` to `4f5`.
+//! `2e9`, `4a4`, `4a5`, `4ce`, `4cf`, `4d0`, `4d5` to `4f5`, `a8e`, and `a8f`.
 
 use std::sync::Mutex;
 
@@ -346,35 +346,73 @@ async fn each_row_of_the_table_ends_the_run_or_continues_it() {
     }
 }
 
-/// Row 9: a Steering Input arrives while the model writes a text and `finish`. The Run goes on, so
-/// the text is a Work Note, and the text of the response that ends the Run is the answer.
+/// Row 9: a Steering Input arrives while the model writes a text that would end the Run. The Run goes
+/// on, so the text is a Kept Text before the input (ADR 0177), and the text of the response that ends
+/// the Run is the answer.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_text_before_a_steering_input_is_a_work_note_and_not_the_answer() {
+async fn a_text_before_a_steering_input_is_a_kept_text_and_not_the_answer() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let destination = DeploymentDestination::HostFakeToolLoop;
-    let (scope, _, run_id) = queued_run(&store, "4d0", destination).await;
-    let input = steering(&store, &scope, 0x4ce0, &run_id, "Keep the voice.", None).await;
-    let author = AuthorAt::new(
-        &store,
-        Moment::DuringRequest(1),
-        AuthorAction::Steer(vec![input]),
-    );
-    settle(&store, &admin, &scope, &run_id, &author)
-        .await
-        .unwrap();
-
-    assert_eq!(
-        shown(&store, &admin, &scope, &run_id).await,
-        [
-            json!("Completed"),
-            json!([ADVISORY_TEXT]),
-            json!([["answer", ADVISORY_TEXT]]),
-            json!([ADVISORY_TEXT]),
+    let planned = json!([0, "update_plan", "settled", null, null]);
+    let cases: [(&str, u16, &'static [Response], Value); 3] = [
+        (
+            "4d0",
+            0x4ce0,
+            &[("First.", &[FINISH]), (ANSWER, &[FINISH])],
             json!([counted(0), counted(1)]),
-        ]
-    );
+        ),
+        ("a8e", 0xa8e8, &[("First.", &[]), (ANSWER, &[])], json!([])),
+        (
+            "a8f",
+            0xa8f8,
+            &[("First.", &[PLAN, FINISH]), (ANSWER, &[FINISH])],
+            json!([planned, counted(0), counted(1)]),
+        ),
+    ];
+    for (lead, suffix, responses, calls) in cases {
+        let destination = DeploymentDestination::HostFakeToolLoop;
+        let (scope, _, run_id) = queued_run(&store, lead, destination).await;
+        let input = steering(&store, &scope, suffix, &run_id, "Why this one?", None).await;
+        let author = AuthorAt::with_model(
+            Scripted {
+                responses,
+                requests: Mutex::new(0),
+            },
+            &store,
+            Moment::DuringRequest(1),
+            AuthorAction::Steer(vec![input]),
+        );
+        settle(&store, &admin, &scope, &run_id, &author)
+            .await
+            .unwrap();
+        let run = (store.read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current))
+            .await
+            .unwrap()
+            .unwrap();
+        let texts: Vec<Value> = (run.timeline.iter().flatten())
+            .map(|item| match item {
+                RunTimelineItem::KeptText { text, .. } => json!(["kept_text", text]),
+                RunTimelineItem::SteeringInput(input) => json!(["input", input.author_message]),
+                other => json!(format!("{other:?}")),
+            })
+            .collect();
+
+        assert_eq!(
+            (json!(texts), shown(&store, &admin, &scope, &run_id).await),
+            (
+                json!([["kept_text", "First."], ["input", "Why this one?"]]),
+                [
+                    json!("Completed"),
+                    json!([]),
+                    json!([["answer", ANSWER]]),
+                    json!([ANSWER]),
+                    calls,
+                ]
+            ),
+            "{lead}"
+        );
+    }
 }
 
 /// Row 13: a result from before a Steering Input that the Run read does not answer that input, so

@@ -331,7 +331,7 @@ const LOCATION = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authori
   outcome: { kind: "opened" as const, proposal_id: PROPOSAL, operation_id: "018f0000-0000-7001-8000-000000023413",
     revision_id: "018f0000-0000-7001-8000-000000023414", validation_receipt_id: "018f0000-0000-7001-8000-000000023415" } };
 const SUGGESTION: Partial<GetAgentRunResponse> = {
-  results: [{ kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }],
+  results: [{ kind: "proposal", tool_call_id: "call", decision_id: DECISION, proposal_id: PROPOSAL, locations: [LOCATION] }],
   decision: { kind: "prose_change", decision_id: DECISION, selected: true, text: "", producer_input: "[]",
     locations: [LOCATION], continuation: { kind: "absent" }, authoritative: false,
     opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
@@ -348,7 +348,8 @@ it.each([
   ["waits with an unknown outcome after it opened a suggestion", { ...SUGGESTION, status: "waiting" }, SUGGESTION_LINE],
   ["has a paused recovery after it opened a suggestion", { ...SUGGESTION, ...PAUSED_RECOVERY }, SUGGESTION_LINE],
   ["waits with an unknown outcome after an answer", { status: "waiting", decision: { kind: "advisory",
-    decision_id: DECISION, selected: true, text: "潮水在十点上涨。", continuation: { kind: "absent" } } },
+    decision_id: DECISION, selected: true, text: "潮水在十点上涨。", continuation: { kind: "absent" } },
+    timeline: [{ kind: "kept_text", model_attempt_id: "018f0000-0000-7001-8000-000000023419", text: "潮水在十点上涨。" }] },
   "潮水在十点上涨。"],
   ["waits with an unknown outcome after its Tool calls", { status: "waiting", decision: { kind: "tool_request",
     decision_id: DECISION, calls: [] } }, "没有收到这次的结果，正文没有改动。请重新发送。"],

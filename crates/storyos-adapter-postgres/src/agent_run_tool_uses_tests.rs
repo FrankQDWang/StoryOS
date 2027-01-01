@@ -6,8 +6,8 @@ use storyos_application::{
     AgentRunReadSelection, ConversationSelection, ProjectScope, RunTimelineItem,
 };
 use storyos_core::{
-    AUTHOR_FINISH_TOOL_SPEC, AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC,
-    READ_CHAPTER_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, ToolUse, ToolUseState,
+    AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,
+    SEARCH_MANUSCRIPT_TOOL_SPEC, ToolUse, ToolUseState,
 };
 
 use crate::PostgresProjectReader;
@@ -294,8 +294,6 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
             vec![
                 (stored[0].0.clone(), head(&stored[0].1)),
                 (stored[1].0.clone(), head(&stored[1].1)),
-                // The `finish` call keeps the answer, and it has no result for the rules.
-                (Some(AUTHOR_FINISH_TOOL_SPEC.revision.to_owned()), None),
             ],
             vec![Some(true), Some(true)],
         )
@@ -385,7 +383,7 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
 /// so the read takes none of them (issue 2547). A `propose_edit` call with a Work Note (the fake
 /// writes no text beside it, so the setup puts one in its column) has its note and `null`
 /// arguments, and its stored arguments do not change. The Run Timeline gives the change at the
-/// place of its call: after the read of the RunStep before it, and after its own Work Note.
+/// place of its call: after the read of the RunStep before it. Its Proposal names the same call.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it() {
@@ -411,7 +409,7 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
     let calls = super::shown_calls(&admin, &scope, &run_id).await.unwrap();
     let first = calls[0].tool_call_id.clone();
     let read: Vec<_> = (calls.into_iter().skip(1))
-        .map(|call| (call.tool_spec_revision, call.work_note, call.arguments))
+        .map(|call| (call.tool_spec_revision, call.arguments))
         .collect();
     let run = store
         .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
@@ -427,12 +425,20 @@ async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it()
         (
             vec![(
                 Some(PROPOSE_EDIT_TOOL_SPEC.revision.to_owned()),
-                Some("先改第一段。".to_owned()),
                 serde_json::Value::Null,
             )],
             true,
         )
     );
+    let of_calls: Vec<&String> = (run.results.iter().flatten())
+        .filter_map(|result| match result {
+            storyos_contracts::AgentRunResultInspect::Proposal { tool_call_id, .. } => {
+                Some(tool_call_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(of_calls, [&change]);
     assert_eq!(
         run.timeline,
         Some(vec![

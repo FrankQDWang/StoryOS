@@ -2,7 +2,7 @@
 
 While a Run works, the author sees what the assistant does and not why. An argument `note` of each Tool gave the reason (the deleted ADR 0144). But in four live rounds, 43 of the 56 responses with a call other than `finish` also had the news as a text beside the call. StoryOS dropped that text, so the author missed the news. The author decided to use the way of ChatGPT ([#2752](https://github.com/FrankQDWang/StoryOS/issues/2752)): the text beside the calls is the Work Note, and no Tool has the argument.
 
-The text of the response that ends the Run is no Work Note: it is the answer ([ADR 0174](0174-take-the-final-answer-from-the-text-of-the-response-that-ends-the-run.md)). A Subrun and a background Run have no Work Note, because no author reads their work while it runs.
+The text of the response that ends the Run is no Work Note: it is the answer ([ADR 0174](0174-take-the-final-answer-from-the-text-of-the-response-that-ends-the-run.md)) or a Kept Text ([ADR 0177](0177-keep-each-text-for-the-author-at-its-place.md)). A Subrun and a background Run have no Work Note, because no author reads their work while it runs.
 
 ## Considered options
 
