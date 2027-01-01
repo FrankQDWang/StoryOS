@@ -91,11 +91,8 @@ test("重新生成 admits a version with the message, the Working Target, and th
     end: { manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, offset: 4 } };
   const text = "What does this line need?";
   const blockId = reference.start.manuscript_block_id;
-  // The Chapter of a request does not have the Block or the Revision of another Chapter, or a place after the end of the Block.
-  const pointRefusals = [];
-  for (const point of [insertionPoint(first, id("e4"), 0), insertionPoint(id("e3"), blockId, 0), insertionPoint(first, blockId, 11)]) {
-    pointRefusals.push(await refusal(story, { ...message(story, text), insertion_point: point }));
-  }
+  // The store test has each point that the Chapter does not have.
+  const pointRefusal = await refusal(story, { ...message(story, text), insertion_point: insertionPoint(first, id("e4"), 0) });
   const turn = await run(story, { conversation: { kind: "new" }, author_message: { text }, insertion_point: insertionPoint(first, blockId, 4),
     working_target: { kind: "selection_references", source_chapter_id: chapterId, references: [reference] },
     skill_selections: [DIALOGUE] }, false);
@@ -150,7 +147,7 @@ test("重新生成 admits a version with the message, the Working Target, and th
       JOIN storyos.author_command_admissions AS admission USING (owner_user_id, project_id, author_command_admission_id)
      WHERE event.payload ->> 'run_id' = '${second.runId}';`)) as unknown;
 
-  assert.deepEqual(pointRefusals, ["422 invalid_chapter_join", "422 invalid_chapter_join", "422 invalid_chapter_join"]);
+  assert.equal(pointRefusal, "422 invalid_chapter_join");
   // Each version has the point of the first one.
   assert.deepEqual(scopes, Array.from({ length: 4 }, () => ({ kind: "permitted_prefix", insertion_point: { chapter_id: chapterId,
     base_authoritative_revision_id: first, place: { kind: "caret", point: { manuscript_block_id: blockId, offset: 4 } } } })));

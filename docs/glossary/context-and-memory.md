@@ -81,8 +81,12 @@ The manuscript text before an Insertion Point in manuscript order: each earlier 
 _Avoid_: Earlier Chapters by number, previous context
 
 **Writing Scope**:
-The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary: only the Permitted Prefix, also for a question. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference comes in addition, and the text around it does not.
+The manuscript text that one piece of work can use, resolved from the Insertion Point and the manuscript order and stored in the Operation Requirement. With manuscript text after the point, it is the Writing Boundary. With no text after the point, and for a Whole-Book Review, it is the whole manuscript. The exact text of each Selection Reference comes in addition, and the text around it does not.
 _Avoid_: Working Target, search filter, Instruction about spoilers
+
+**Writing Boundary**:
+The Writing Scope of work whose Insertion Point has manuscript text after it: only the Permitted Prefix, for a draft request and for a question.
+_Avoid_: Chapter limit, spoiler setting
 
 **Whole-Book Review**:
 Work on the whole manuscript that the words of the author start. It has its own context and its own Writing Scope, and it does not change the Writing Scope of the next request.
