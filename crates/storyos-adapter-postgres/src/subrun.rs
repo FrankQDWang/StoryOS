@@ -93,8 +93,11 @@ pub(crate) async fn begin(
         };
         let parent = step_scope(client, claim).await?;
         let own = step_scope(client, &subrun_claim).await?;
-        let admitted = parent.is_some_and(|scope| scope.admits_answer(own.as_ref()));
-        let Some(result) = storyos_core::subrun_result(end, admitted) else {
+        let scopes = storyos_core::SubrunScopes {
+            parent: parent.as_ref(),
+            subrun: own.as_ref(),
+        };
+        let Some(result) = storyos_core::subrun_result(end, scopes) else {
             return Ok(Some(SubrunWork {
                 subrun_run_id: subrun.get(/*idx*/ 0),
             }));

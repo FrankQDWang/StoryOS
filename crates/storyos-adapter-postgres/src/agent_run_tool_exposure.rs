@@ -115,9 +115,11 @@ pub(crate) async fn tool_exposure(
     .map(serde_json::from_str)
     .transpose()
     .map_err(complete_unavailable)?;
-    // With only a part of the Memory and no entry in the Index, each call of the Tools gives nothing.
     let memory_use = row.get::<_, bool>(/*idx*/ 0)
-        && (run.kind.uses_all_memory(writing_scope.as_ref()) || row.get(/*idx*/ 2));
+        && (run.kind).has_memory_tools(
+            writing_scope.as_ref(),
+            /*index_listed*/ row.get(/*idx*/ 2),
+        );
     let hybrid_search = crate::agent_run_hybrid_search::possible(client, claim).await?;
     Ok(ToolExposure::compute(&ExposureFacts {
         bound: &bound,

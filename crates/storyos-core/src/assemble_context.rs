@@ -197,8 +197,8 @@ pub struct OperationRequirementRecord {
     pub memory_revision: Option<u64>,
     /// The addresses of the Chapters that the Run read and whose text changed after it (ADR 0173).
     pub changed_chapters: Vec<i64>,
-    /// The manuscript text that a Run of the author can use. Each RunStep resolves it again. A record
-    /// from before it, a background Run, and a Run whose Chapter left the manuscript have none.
+    /// The manuscript text that a Run of the author can use. Each RunStep of it resolves it again, and a
+    /// Subrun keeps the one of the RunStep that started it. A record from before it, a background Run, and a Run whose Chapter left the manuscript have none.
     pub writing_scope: Option<super::WritingScope>,
     /// The Blocks that the request shows in part or only because the author names them, when it has a
     /// Writing Boundary.

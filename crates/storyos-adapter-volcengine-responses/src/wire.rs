@@ -659,8 +659,8 @@ pub(crate) fn summary_body(
 }
 
 /// The words that go with a target block of which the request shows only one range.
-const PART_MARK: &str = "(a part of the block: candidate_text replaces only this text, and StoryOS keeps the \
-     rest of the block)";
+const PART_MARK: &str = "(a part of the block: candidate_text replaces only this text, an empty \
+     candidate_text deletes only this text, and StoryOS keeps the rest of the block)";
 
 /// The author request, the selected Context, and the declared targets as one user message. The
 /// earlier author messages go before the author request. The Skill sections, the Chapter list,

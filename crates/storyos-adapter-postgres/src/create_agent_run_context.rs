@@ -7,6 +7,7 @@ use storyos_core::{
 use super::agent_run_database_error;
 use super::earlier_turns::{self, TurnsBefore};
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
+use crate::ordinary_passage_targets::{MessagePassages, of_message};
 use crate::passage_collection;
 
 pub(crate) struct PassageContextInput<'a> {
@@ -140,37 +141,31 @@ pub(crate) async fn assemble(
                 }
                 _ => passage_collection::assemble(working, &source, targets, whole),
             },
-            None => match storyos_core::parse_ordinary_passage_request(command.author_message) {
-                None => assemble_current_passage_context(&source),
-                Some(request) => {
-                    let targets = request.ok().and_then(|references| {
-                        crate::ordinary_passage_targets::resolve(
-                            working,
-                            command.chapter_id,
-                            &references,
-                        )
-                    });
-                    let targets = targets.map(|named| match current {
-                        Some(current) => storyos_core::with_current_chapter(current, named),
-                        None => named,
-                    });
-                    // A request that does not resolve keeps the Current Chapter as its working
-                    // text and targets, as a message with no passage request does. The model
-                    // reads the message and decides what to change.
-                    let (mut record, resolution) = match targets {
-                        Some(targets) => (
+            // A request that does not resolve keeps the Current Chapter as its working text and targets,
+            // as a message with no passage request does. The model reads the message and decides what
+            // to change.
+            None => {
+                let passages = of_message(working, command.chapter_id, command.author_message);
+                let (mut record, resolution) = match passages {
+                    MessagePassages::None => (assemble_current_passage_context(&source), None),
+                    MessagePassages::Unclear => (
+                        assemble_current_passage_context(&source),
+                        Some(storyos_core::OrdinaryPassageResolution::Clarification),
+                    ),
+                    MessagePassages::Named(named) => {
+                        let targets = match current {
+                            Some(current) => storyos_core::with_current_chapter(current, named),
+                            None => named,
+                        };
+                        (
                             passage_collection::assemble(working, &source, &targets, whole),
-                            storyos_core::OrdinaryPassageResolution::Resolved,
-                        ),
-                        None => (
-                            assemble_current_passage_context(&source),
-                            storyos_core::OrdinaryPassageResolution::Clarification,
-                        ),
-                    };
-                    record.operation_requirement.ordinary_resolution = Some(resolution);
-                    record
-                }
-            },
+                            Some(storyos_core::OrdinaryPassageResolution::Resolved),
+                        )
+                    }
+                };
+                record.operation_requirement.ordinary_resolution = resolution;
+                record
+            }
         }
     };
     record.operation_requirement.writing_scope = writing_scope;

@@ -86,6 +86,13 @@ impl AgentRunKind {
         }
     }
 
+    /// Whether the work gets the Tools that read the Memory, when the settings of the author permit its use.
+    /// `index_listed` tells if the request has a Memory Index. With only a part of the Memory and no entry
+    /// in the Index, each call gives nothing.
+    pub fn has_memory_tools(self, scope: Option<&WritingScope>, index_listed: bool) -> bool {
+        self.uses_all_memory(scope) || index_listed
+    }
+
     /// Whether the work can use this Memory Entry. A writing preference that the author asked for is a
     /// rule of the author, as the Project Instruction is, so it always stays.
     pub fn uses_memory_entry(

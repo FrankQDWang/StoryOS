@@ -110,7 +110,8 @@ pub fn assemble_subrun_context(input: &SubrunAssembly<'_>) -> CurrentPassageAsse
 }
 
 /// The Context Assembly of a later RunStep of a Subrun: the items of the first RunStep, which the
-/// RunStep `before` keeps, and the result of each resolved call of the Subrun (ADR 0085).
+/// RunStep `before` keeps, and the result of each resolved call of the Subrun (ADR 0085). The Writing Scope
+/// stays too.
 pub fn next_subrun_context(
     before: &CurrentPassageAssemblyRecord,
     operation_requirement_id: String,

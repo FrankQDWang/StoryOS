@@ -1,8 +1,8 @@
 //! How the Selection References of a Run follow its Proposals and the heads of its Chapters.
 
-use crate::writing_scope::{Side, follow_point, moved};
+use crate::writing_scope::{Align, Side, follow_point, moved};
 use crate::{
-    AdmittedSelection, LimitedBlock, ManuscriptBlock, SelectionReference, TextPoint,
+    AdmittedSelection, LimitedBlock, ManuscriptBlock, SelectionReference, TextPoint, WritingScope,
     select_candidate_text, select_chapter_text,
 };
 
@@ -36,15 +36,16 @@ pub fn shown_references(
 /// the Proposal shares the revision. The revised candidate gets a new text, so its reference
 /// covers all of that text. The ranges of the other Operations stay. A reference that an earlier
 /// location of the same growth already moved to the new revision still gets its new range. A reference
-/// to a candidate of `limited` covers only the range that the request showed.
-pub fn advance_candidate_references<'a>(
-    references: impl IntoIterator<Item = &'a mut AdmittedSelection>,
+/// to a candidate of `limited` covers only the range that the request showed, and it goes out when no text of
+/// the range stays.
+pub fn advance_candidate_references(
+    references: &mut Vec<AdmittedSelection>,
     revised: &super::ProposalCandidateTarget,
     new_revision_id: &str,
     new_text: &str,
     limited: &[LimitedBlock],
 ) {
-    for admitted in references {
+    references.retain_mut(|admitted| {
         let shown = limited_block(admitted, limited);
         if let SelectionReference::ProposalCandidateText {
             proposal_id,
@@ -61,9 +62,11 @@ pub fn advance_candidate_references<'a>(
             if *operation_id == revised.operation_id {
                 (*start_offset, *end_offset) = range_of(new_text, shown);
                 admitted.candidate_text = Some(new_text.to_owned());
+                return select_candidate_text(new_text, *start_offset, *end_offset).is_some();
             }
         }
-    }
+        true
+    });
 }
 
 /// The UTF-16 range of `text` that the request showed: all of it, or the range of `shown`.
@@ -113,9 +116,17 @@ pub fn follow_current_candidates(
             match admitted.candidate_text.as_deref() {
                 Some(earlier) if earlier == now => {}
                 Some(earlier) if shown.is_some() => {
-                    let place = |units, side| moved_units(units, side, earlier, now);
-                    *start_offset = place(*start_offset, Side::RangeStart);
-                    *end_offset = place(*end_offset, Side::RangeEnd);
+                    let range = |align| {
+                        let place = |units, side| moved_units(units, side, align, earlier, now);
+                        (
+                            place(*start_offset, Side::RangeStart),
+                            place(*end_offset, Side::RangeEnd),
+                        )
+                    };
+                    (*start_offset, *end_offset) =
+                        shorter([Align::Start, Align::End].map(range), |(start, end)| {
+                            end.saturating_sub(*start) as usize
+                        });
                     return *start_offset < *end_offset;
                 }
                 Some(_) | None => (*start_offset, *end_offset) = range_of(now, None),
@@ -125,8 +136,17 @@ pub fn follow_current_candidates(
     });
 }
 
+/// The shorter of two places of one range. With equal characters at a change, the longer one can have
+/// text that came in outside the range.
+fn shorter<T>([first, second]: [T; 2], length: impl Fn(&T) -> usize) -> T {
+    match length(&second) < length(&first) {
+        true => second,
+        false => first,
+    }
+}
+
 /// The UTF-16 offset in `now` of the edge `units` of a range of `earlier`.
-fn moved_units(units: u32, side: Side, earlier: &str, now: &str) -> u32 {
+fn moved_units(units: u32, side: Side, align: Align, earlier: &str, now: &str) -> u32 {
     let wanted = usize::try_from(units).unwrap_or(usize::MAX);
     let at = (earlier.chars())
         .scan(0, |length, char| {
@@ -135,7 +155,7 @@ fn moved_units(units: u32, side: Side, earlier: &str, now: &str) -> u32 {
         })
         .count();
     let (earlier, now): (Vec<char>, Vec<char>) = (earlier.chars().collect(), now.chars().collect());
-    let place = moved(at, side, &earlier, &now);
+    let place = moved(at, side, align, &earlier, &now);
     let units: usize = now[..place].iter().map(|char| char.len_utf16()).sum();
     u32::try_from(units).unwrap_or(u32::MAX)
 }
@@ -149,6 +169,37 @@ pub enum ChapterHeadPlace {
     Dropped,
 }
 
+/// Move a Chapter text reference of a RunStep with the Writing Scope `scope` from its base to the head
+/// `head_revision_id` of its Chapter. At a Writing Boundary the range does not grow.
+pub fn follow_chapter_selection(
+    reference: &SelectionReference,
+    scope: Option<&WritingScope>,
+    base: &[ManuscriptBlock],
+    head_revision_id: &str,
+    head: &[ManuscriptBlock],
+) -> Option<ChapterHeadPlace> {
+    match scope {
+        Some(WritingScope::PermittedPrefix { .. }) => {
+            follow_selected_range(reference, base, head_revision_id, head)
+        }
+        Some(WritingScope::NoLaterText { .. } | WritingScope::WholeBookReview) | None => {
+            follow_chapter_head(
+                reference,
+                &texts_of(base),
+                head_revision_id,
+                &texts_of(head),
+            )
+        }
+    }
+}
+
+/// The `(block id, text)` pairs of `blocks`.
+fn texts_of(blocks: &[ManuscriptBlock]) -> Vec<(String, String)> {
+    (blocks.iter())
+        .map(|block| (block.manuscript_block_id.clone(), block.text.clone()))
+        .collect()
+}
+
 /// Move a Chapter text reference from its base to the head `head_revision_id` of its Chapter.
 /// `base` and `head` are the `(block id, text)` pairs of the two revisions in block
 /// order. A start or an end whose block has the same text in the head stays. A changed or removed
@@ -156,7 +207,7 @@ pub enum ChapterHeadPlace {
 /// to the end of the last covered block in the head. `None` leaves the reference as it is: the
 /// reference is not a Chapter text reference, its base is the head, or its range has no text at
 /// its base.
-pub fn follow_chapter_head(
+fn follow_chapter_head(
     reference: &SelectionReference,
     base: &[(String, String)],
     head_revision_id: &str,
@@ -220,7 +271,7 @@ pub fn follow_chapter_head(
 /// Move a Chapter text reference of a request at a Writing Boundary to the head `head_revision_id` of its
 /// Chapter, as the Insertion Point moves. The range does not grow, so text that the author adds outside it
 /// stays out. `None` leaves the reference as `follow_chapter_head` does.
-pub fn follow_selected_range(
+fn follow_selected_range(
     reference: &SelectionReference,
     base: &[ManuscriptBlock],
     head_revision_id: &str,
@@ -235,20 +286,24 @@ pub fn follow_selected_range(
     else {
         return None;
     };
-    let pairs = |blocks: &[ManuscriptBlock]| -> Vec<_> {
-        (blocks.iter())
-            .map(|block| (block.manuscript_block_id.clone(), block.text.clone()))
-            .collect()
-    };
     if base_authoritative_revision_id == head_revision_id {
         return None;
     }
-    select_chapter_text(&pairs(base), start, end)?;
-    let range = follow_point(start, Side::RangeStart, base, head)
-        .zip(follow_point(end, Side::RangeEnd, base, head))
-        .filter(|(start, end)| select_chapter_text(&pairs(head), start, end).is_some());
+    select_chapter_text(&texts_of(base), start, end)?;
+    let head_texts = texts_of(head);
+    let range = |align| {
+        follow_point(start, Side::RangeStart, align, base, head)
+            .zip(follow_point(end, Side::RangeEnd, align, base, head))
+            .and_then(|(start, end)| {
+                let (text, _) = select_chapter_text(&head_texts, &start, &end)?;
+                Some((start, end, text.len()))
+            })
+    };
+    let range = shorter([Align::Start, Align::End].map(range), |range| {
+        (range.as_ref()).map_or(0, |(.., length)| *length)
+    });
     Some(match range {
-        Some((start, end)) => ChapterHeadPlace::Moved(SelectionReference::ChapterText {
+        Some((start, end, _)) => ChapterHeadPlace::Moved(SelectionReference::ChapterText {
             chapter_id: chapter_id.clone(),
             base_authoritative_revision_id: head_revision_id.to_owned(),
             start,
@@ -329,11 +384,14 @@ pub fn reference_joined_candidates(
         if keep {
             moved.push(admitted);
         }
-        moved.extend(added.into_iter().map(|candidate| {
+        moved.extend(added.into_iter().filter_map(|candidate| {
             let shown = (limited.iter())
                 .find(|block| block.manuscript_block_id == candidate.manuscript_block_id);
             let (start_offset, end_offset) = range_of(candidate.candidate_text, shown);
-            AdmittedSelection {
+            // With no text in the range that the request showed, no reference stays.
+            let selected =
+                select_candidate_text(candidate.candidate_text, start_offset, end_offset)?;
+            Some(AdmittedSelection {
                 reference: SelectionReference::ProposalCandidateText {
                     chapter_id: candidate.chapter_id.to_owned(),
                     proposal_id: candidate.target.proposal_id.clone(),
@@ -342,15 +400,15 @@ pub fn reference_joined_candidates(
                     start_offset,
                     end_offset,
                 },
-                selected_text: select_candidate_text(
-                    candidate.candidate_text,
-                    start_offset,
-                    end_offset,
-                ),
+                selected_text: Some(selected),
                 manuscript_block_ids: vec![candidate.manuscript_block_id.to_owned()],
                 candidate_text: Some(candidate.candidate_text.to_owned()),
-            }
+            })
         }));
     }
     moved
 }
+
+#[cfg(test)]
+#[path = "followed_references_tests.rs"]
+mod tests;

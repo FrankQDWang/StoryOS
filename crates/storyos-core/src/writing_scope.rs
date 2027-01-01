@@ -142,7 +142,7 @@ impl InsertionPoint {
         let place = match &self.place {
             InsertionPlace::ChapterEnd => InsertionPlace::ChapterEnd,
             InsertionPlace::Caret { point } => InsertionPlace::Caret {
-                point: follow_point(point, Side::Point, base, head)?,
+                point: follow_point(point, Side::Point, Align::Start, base, head)?,
             },
         };
         Some(Self {
@@ -151,6 +151,15 @@ impl InsertionPoint {
             place,
         })
     }
+}
+
+/// From the narrowest to the widest scope. Work with no later text at its start can read text that the author
+/// adds after the point.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Width {
+    Prefix,
+    UpToNow,
+    Manuscript,
 }
 
 impl WritingScope {
@@ -164,11 +173,19 @@ impl WritingScope {
         }
     }
 
-    /// Whether the answer of delegated work in the scope `answer` can go into work in this scope. The work
-    /// and its delegated work have one Insertion Point. A Whole-Book Review, or work with no scope, can
-    /// have later text.
+    /// Whether the answer of delegated work in the scope `answer` can go into work in this scope: the scope of
+    /// the answer is not wider. The work and its delegated work have one Insertion Point. An answer with no
+    /// scope can have text of the whole manuscript.
     pub fn admits_answer(&self, answer: Option<&Self>) -> bool {
-        *self == Self::WholeBookReview || answer.and_then(Self::insertion_point).is_some()
+        answer.map_or(Width::Manuscript, Self::width) <= self.width()
+    }
+
+    fn width(&self) -> Width {
+        match self {
+            Self::PermittedPrefix { .. } => Width::Prefix,
+            Self::NoLaterText { .. } => Width::UpToNow,
+            Self::WholeBookReview => Width::Manuscript,
+        }
     }
 
     /// The part of the Chapter `chapter_id` that this scope lets the work use. `chapters` has each
@@ -269,6 +286,7 @@ fn index_of(blocks: &[ManuscriptBlock], id: &str) -> Option<usize> {
 pub(crate) fn follow_point(
     point: &TextPoint,
     side: Side,
+    align: Align,
     base: &[ManuscriptBlock],
     head: &[ManuscriptBlock],
 ) -> Option<TextPoint> {
@@ -293,6 +311,7 @@ pub(crate) fn follow_point(
     let mut left = moved(
         earlier_blocks + before.chars().count(),
         side,
+        align,
         &joined(&base[from..to]),
         &joined(&head[head_from..head_to]),
     );
@@ -323,16 +342,39 @@ pub(crate) enum Side {
     RangeEnd,
 }
 
+/// Which equal characters of two texts match first. With equal characters at a change, the two ways put the
+/// change at two places.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Align {
+    Start,
+    End,
+}
+
 /// The place `at` of `earlier` in `now`. A place inside the changed part goes to the start of the
 /// change, so no later text comes before it. The start of a range goes to the end of the change, so the
 /// range does not grow.
-pub(crate) fn moved(at: usize, side: Side, earlier: &[char], now: &[char]) -> usize {
-    let start = (earlier.iter().zip(now))
-        .take_while(|(before, after)| before == after)
-        .count();
-    let end = (earlier[start..].iter().rev().zip(now[start..].iter().rev()))
-        .take_while(|(before, after)| before == after)
-        .count();
+pub(crate) fn moved(at: usize, side: Side, align: Align, earlier: &[char], now: &[char]) -> usize {
+    let same_start = |earlier: &[char], now: &[char]| {
+        (earlier.iter().zip(now))
+            .take_while(|(before, after)| before == after)
+            .count()
+    };
+    let same_end = |earlier: &[char], now: &[char]| {
+        (earlier.iter().rev().zip(now.iter().rev()))
+            .take_while(|(before, after)| before == after)
+            .count()
+    };
+    let (start, end) = match align {
+        Align::Start => {
+            let start = same_start(earlier, now);
+            (start, same_end(&earlier[start..], &now[start..]))
+        }
+        Align::End => {
+            let end = same_end(earlier, now);
+            let (earlier, now) = (&earlier[..earlier.len() - end], &now[..now.len() - end]);
+            (same_start(earlier, now), end)
+        }
+    };
     let (change_end, now_end) = (earlier.len() - end, now.len() - end);
     match side {
         Side::RangeStart if at == start && start < change_end => at,

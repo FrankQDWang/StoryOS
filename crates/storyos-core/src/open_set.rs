@@ -40,7 +40,8 @@ pub struct GotChapterBlocks {
 /// Each Chapter whose revision the Working text of the request record gives, with that revision.
 /// A Chapter of the record is in the Working text when its revision is the version of a selected
 /// Working Target source. At a Writing Boundary, the request shows only its target Blocks of the Chapter of
-/// the Insertion Point and of each later one.
+/// the Insertion Point and of each later one. Each later Chapter of the record has a limited Block
+/// (`BoundaryRequest::text`), so a Chapter with none is an earlier one, and its text is whole.
 pub fn request_chapters(record: &CurrentPassageAssemblyRecord) -> Vec<ShownChapter> {
     let selected = |revision_id: &str| {
         record.selected.iter().any(|source| {

@@ -120,13 +120,6 @@ pub(super) async fn install_or_refuse(
         .as_ref()
         .ok_or_else(|| unavailable("Compaction requires the decision Context Assembly"))?;
     let (revision_id, body) = current_target(client, claim, run.chapter()?).await?;
-    let assembled = assemble_current_passage_context(&assembly_input(
-        claim,
-        run,
-        &parse_json(&run.assembly_payload)?,
-        revision_id.clone(),
-        body.clone(),
-    )?);
     let at_boundary = matches!(
         decision.operation_requirement.writing_scope,
         Some(storyos_core::WritingScope::PermittedPrefix { .. })
@@ -138,6 +131,13 @@ pub(super) async fn install_or_refuse(
         (_, Some(_)) => body.as_str(),
         (_, None) => "",
     };
+    let assembled = assemble_current_passage_context(&assembly_input(
+        claim,
+        run,
+        &parse_json(&run.assembly_payload)?,
+        revision_id.clone(),
+        current_body.to_owned(),
+    )?);
     let checked = decide_compaction_install(&CompactionInstallFacts {
         source_restricted: source_restricted(&source.payload),
         exact_required_satisfied: matches!(assembled.sufficiency, ContextSufficiency::Complete),

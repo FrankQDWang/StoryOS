@@ -17,7 +17,7 @@ fn chapter(id: &str) -> ChapterListEntry {
     }
 }
 
-fn block(id: &str, text: &str) -> ManuscriptBlock {
+pub(crate) fn block(id: &str, text: &str) -> ManuscriptBlock {
     ManuscriptBlock {
         manuscript_block_id: id.to_owned(),
         text: text.to_owned(),
@@ -26,13 +26,13 @@ fn block(id: &str, text: &str) -> ManuscriptBlock {
 }
 
 /// The Blocks of `marked` texts. `<` and `>` mark the selected range, and `|` the Insertion Point.
-struct Marked {
-    blocks: Vec<ManuscriptBlock>,
-    references: Vec<AdmittedSelection>,
-    point: TextPoint,
+pub(crate) struct Marked {
+    pub blocks: Vec<ManuscriptBlock>,
+    pub references: Vec<AdmittedSelection>,
+    pub point: TextPoint,
 }
 
-fn marked(texts: &[(&str, &str)]) -> Marked {
+pub(crate) fn marked(texts: &[(&str, &str)]) -> Marked {
     let clean = |text: &str| text.replace(['<', '>', '|'], "");
     let place = |mark: char| {
         (texts.iter()).find_map(|(id, text)| {
@@ -63,7 +63,7 @@ fn marked(texts: &[(&str, &str)]) -> Marked {
     }
 }
 
-fn at(point: TextPoint) -> WritingScope {
+pub(crate) fn at(point: TextPoint) -> WritingScope {
     WritingScope::PermittedPrefix {
         insertion_point: InsertionPoint {
             chapter_id: "now".to_owned(),
@@ -73,7 +73,7 @@ fn at(point: TextPoint) -> WritingScope {
     }
 }
 
-fn chapters() -> Vec<ChapterListEntry> {
+pub(crate) fn chapters() -> Vec<ChapterListEntry> {
     ["before", "now", "later"].map(chapter).to_vec()
 }
 
@@ -108,7 +108,7 @@ fn targets(
         .collect()
 }
 
-fn open(block_id: &str, text: &str) -> OpenCandidate {
+pub(crate) fn open(block_id: &str, text: &str) -> OpenCandidate {
     OpenCandidate {
         manuscript_block_id: block_id.to_owned(),
         chapter_id: "now".to_owned(),

@@ -65,14 +65,14 @@ impl LimitedBlock {
 
 /// What the author names in a request: each Block of a paragraph number, and each Selection Reference.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct NamedText<'a> {
+pub(crate) struct NamedText<'a> {
     pub block_ids: &'a [String],
     pub references: &'a [AdmittedSelection],
 }
 
 /// The text of one Chapter in a request at a Writing Boundary.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ShownText {
+pub(crate) struct ShownText {
     /// The Working text.
     pub body: String,
     /// The Blocks that a call can change, in Block order.
@@ -88,7 +88,7 @@ impl WritingScope {
     /// touches it, or else the last selected range. An open suggestion shows the same range: it goes
     /// out when its text does not have the hidden text of the Block around that range. A Chapter
     /// before the one of the Insertion Point gives its whole text and only the Blocks that the author names.
-    pub fn shown_text(
+    pub(crate) fn shown_text(
         &self,
         chapters: &[ChapterListEntry],
         (chapter_id, blocks): (&str, &[ManuscriptBlock]),
@@ -233,4 +233,4 @@ fn same_range(text: &str, range: Range<usize>, suggestion: &str) -> Option<Range
 
 #[cfg(test)]
 #[path = "limited_block_tests.rs"]
-mod tests;
+pub(crate) mod tests;

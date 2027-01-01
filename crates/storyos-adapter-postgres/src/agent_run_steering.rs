@@ -166,13 +166,15 @@ async fn move_revised_candidates(
                 operation_id: operation_id.clone(),
                 revision_id: prior_revision_id.clone(),
             };
-            storyos_core::advance_candidate_references(
-                requirement.selection_references.iter_mut().flatten(),
-                &prior,
-                revision_id,
-                &location.candidate_text,
-                &requirement.limited_blocks,
-            );
+            if let Some(references) = &mut requirement.selection_references {
+                storyos_core::advance_candidate_references(
+                    references,
+                    &prior,
+                    revision_id,
+                    &location.candidate_text,
+                    &requirement.limited_blocks,
+                );
+            }
             grown.push(storyos_core::GrownCandidate {
                 chapter_id: &location.chapter_id,
                 manuscript_block_id: &location.manuscript_block_id,

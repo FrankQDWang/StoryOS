@@ -4,7 +4,7 @@ use super::{
     START_SUBRUN_TOOL_SPEC, SubrunEnd, SubrunRefusal, refused_subrun_call, subrun_refusal,
     subrun_result,
 };
-use crate::{AgentRunStatus, IntakeRefusal, ToolCallState, ToolIntake};
+use crate::{AgentRunStatus, IntakeRefusal, SubrunScopes, ToolCallState, ToolIntake, WritingScope};
 
 /// ADR 0103: a call is accepted when the title has 1 through 40
 /// characters on one line, the brief has 1 through 4000 characters, neither is only white space,
@@ -108,16 +108,33 @@ fn the_intake_takes_the_title_and_the_brief() {
 /// record cannot hold, give the sentence of no result.
 #[test]
 fn the_result_is_the_final_answer_or_the_sentence_of_the_end() {
-    let end_in = |status, final_answer, too_long, admitted| {
+    let (review, bounded) = (
+        WritingScope::WholeBookReview,
+        WritingScope::PermittedPrefix {
+            insertion_point: crate::InsertionPoint {
+                chapter_id: "chapter-1".to_owned(),
+                base_authoritative_revision_id: "revision-1".to_owned(),
+                place: crate::InsertionPlace::ChapterEnd,
+            },
+        },
+    );
+    let end_in = |status, final_answer, too_long, parent| {
         let end = SubrunEnd {
             status,
             final_answer,
             too_long,
         };
-        subrun_result(end, admitted).map(|result| result.text)
+        subrun_result(
+            end,
+            SubrunScopes {
+                parent: Some(parent),
+                subrun: Some(&review),
+            },
+        )
+        .map(|result| result.text)
     };
-    let end = |status, final_answer, too_long| end_in(status, final_answer, too_long, true);
-    let withheld = |status, final_answer| end_in(status, final_answer, false, false);
+    let end = |status, final_answer, too_long| end_in(status, final_answer, too_long, &review);
+    let withheld = |status, final_answer| end_in(status, final_answer, false, &bounded);
     let no_result = Some("The Subrun ended with no result.".to_owned());
     let long = "雪".repeat(crate::TOOL_RESULT_TEXT_MAX_BYTES / 3 + 1);
     assert_eq!(

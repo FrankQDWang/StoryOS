@@ -86,6 +86,19 @@ pub(crate) async fn current_memory(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
 ) -> Result<(u64, u64, Vec<CurrentMemoryEntry>), Box<dyn std::error::Error + Send + Sync>> {
+    let (revision, next, entries) = current_memory_with_origins(client, scope).await?;
+    let entries = entries.into_iter().map(|(entry, _)| entry).collect();
+    Ok((revision, next, entries))
+}
+
+/// `current_memory` with the origin of each entry.
+pub(crate) async fn current_memory_with_origins(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+) -> Result<
+    (u64, u64, Vec<(CurrentMemoryEntry, MemoryEntryOrigin)>),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
     let values: [&(dyn tokio_postgres::types::ToSql + Sync); 2] =
         [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
     let statement = format!(
@@ -121,7 +134,8 @@ pub(crate) async fn current_memory(
         .map(|row| {
             let entry_type = MemoryEntryType::parse(row.get(3))
                 .ok_or_else(|| invalid("A Memory Entry type is invalid"))?;
-            Ok(CurrentMemoryEntry {
+            let origin = entry_origin(row.get(8))?;
+            let entry = CurrentMemoryEntry {
                 memory_entry_id: row.get(0),
                 number: numeric(row.get(1))?,
                 version: numeric(row.get(2))?,
@@ -130,9 +144,10 @@ pub(crate) async fn current_memory(
                 description: row.get(5),
                 text: row.get(6),
                 flagged: row.get(7),
-                author_part: author_part(entry_type, row.get(8))?,
+                author_part: storyos_core::memory_author_part(entry_type, origin),
                 author_text: row.get(9),
-            })
+            };
+            Ok((entry, origin))
         })
         .collect::<Result<_, Box<dyn std::error::Error + Send + Sync>>>()?;
     Ok((revision, next, entries))

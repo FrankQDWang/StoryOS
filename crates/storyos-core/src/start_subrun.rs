@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{
     AgentRunStatus, IntakeRefusal, ToolCallState, ToolIntake, ToolOperation, ToolResultText,
-    ToolSpec,
+    ToolSpec, WritingScope,
 };
 
 pub const START_SUBRUN_TOOL_SPEC: ToolSpec = ToolSpec {
@@ -157,14 +157,22 @@ pub fn subrun_works(status: AgentRunStatus) -> bool {
     matches!(status, AgentRunStatus::Queued | AgentRunStatus::Claimed)
 }
 
+/// The Writing Scope of the RunStep of the parent that gets the result, and the one of the Subrun.
+#[derive(Clone, Copy, Debug)]
+pub struct SubrunScopes<'a> {
+    pub parent: Option<&'a WritingScope>,
+    pub subrun: Option<&'a WritingScope>,
+}
+
 /// The result of the call of the parent for its Subrun at `end`, or `None` while the Subrun
 /// works. The result is the final answer text of a completed Subrun when the ToolCall record can
-/// hold it (ADR 0103) and the Writing Scope of the parent admits it (`answer_admitted`). A Subrun refused because its request was too long gives
-/// `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
-pub fn subrun_result(end: SubrunEnd<'_>, answer_admitted: bool) -> Option<ToolResultText> {
+/// hold it (ADR 0103) and the Writing Scope of the parent admits it. A Subrun refused because its
+/// request was too long gives `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
+pub fn subrun_result(end: SubrunEnd<'_>, scopes: SubrunScopes<'_>) -> Option<ToolResultText> {
+    let admitted = (scopes.parent).is_some_and(|parent| parent.admits_answer(scopes.subrun));
     let text = match subrun_result_kind(end.status, end.final_answer.map(str::len), end.too_long) {
         SubrunResultKind::Working => return None,
-        SubrunResultKind::Answer if !answer_admitted => SUBRUN_ANSWER_WITHHELD,
+        SubrunResultKind::Answer if !admitted => SUBRUN_ANSWER_WITHHELD,
         SubrunResultKind::Answer => end.final_answer?,
         SubrunResultKind::TooLong => SUBRUN_TOO_LONG,
         SubrunResultKind::NoResult => SUBRUN_NO_RESULT,

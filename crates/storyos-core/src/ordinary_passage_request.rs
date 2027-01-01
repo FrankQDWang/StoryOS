@@ -105,30 +105,7 @@ pub fn parse_ordinary_passage_request(
                 } else {
                     return Err(());
                 };
-                let lower = remainder.to_ascii_lowercase();
-                let from_end = lower.contains("last ") || lower.contains('后');
-                let first_range = lower.contains("first ") || lower.contains('前') || from_end;
-                let words = lower.replace(['第', '前', '后', '段', '至', '-', '到'], " ");
-                let tokens: Vec<_> = words.split_whitespace().collect();
-                if tokens.iter().any(|word| {
-                    word.bytes().all(|byte| byte.is_ascii_digit()) && number(word).is_none()
-                }) {
-                    return Err(());
-                }
-                let numbers: Vec<_> = tokens
-                    .into_iter()
-                    .filter(|word| !first_range || *word != "first")
-                    .filter_map(number)
-                    .collect();
-                let (first, last) = match numbers.as_slice() {
-                    [] if lower.contains("first paragraph") || lower.contains("last paragraph") => {
-                        (1, 1)
-                    }
-                    [count] if first_range => (1, *count),
-                    [position] => (*position, *position),
-                    [first, last] if !first_range => (*first, *last),
-                    _ => return Err(()),
-                };
+                let (first, last, from_end) = positions(&remainder).ok_or(())?;
                 if first == 0 || last < first || last > ORDINARY_REFERENCE_POSITION_LIMIT {
                     return Err(());
                 }
@@ -143,6 +120,139 @@ pub fn parse_ordinary_passage_request(
     )
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Word {
+    Paragraph,
+    Paragraphs,
+    /// `段`, which has its number before it.
+    Duan,
+    Number(usize),
+    /// `前`, or `first` before a number.
+    First,
+    /// `后` after which a number comes, or `last`.
+    Last,
+    /// A mark between two numbers.
+    Dash,
+    To,
+    Other,
+}
+
+/// The numbers at one word for a paragraph, and the places of their first and their last word.
+struct Numbered {
+    words: (usize, usize),
+    first: usize,
+    last: usize,
+    from_end: bool,
+}
+
+/// The first and the last paragraph that `clause` names, and whether they count from the end. A number names a
+/// paragraph only at a word for a paragraph, and two numbers are a range only with a word between them.
+fn positions(clause: &str) -> Option<(usize, usize, bool)> {
+    let mut text = clause.to_ascii_lowercase().replace('第', " ");
+    for (mark, spaced) in [
+        ("段", " 段 "),
+        ("前", " 前 "),
+        ("后", " 后 "),
+        ("至", " - "),
+        ("到", " - "),
+        ("-", " - "),
+    ] {
+        text = text.replace(mark, spaced);
+    }
+    let tokens: Vec<_> = text.split_whitespace().collect();
+    let words: Vec<Word> = (tokens.iter().enumerate())
+        .map(|(index, token)| {
+            let before_number = (tokens.get(index + 1)).is_some_and(|next| number(next).is_some());
+            match *token {
+                "段" => Word::Duan,
+                "-" => Word::Dash,
+                "to" | "through" => Word::To,
+                "前" => Word::First,
+                "first" if before_number => Word::First,
+                "后" if before_number => Word::Last,
+                "last" => Word::Last,
+                _ if token.starts_with("paragraphs") => Word::Paragraphs,
+                _ if token.starts_with("paragraph") => Word::Paragraph,
+                _ => number(token).map_or(Word::Other, Word::Number),
+            }
+        })
+        .collect();
+    let numbered: Vec<_> = (0..words.len())
+        .filter_map(|at| numbered(&words, at))
+        .collect();
+    match numbered.as_slice() {
+        [one] => Some((one.first, one.last, one.from_end)),
+        [first, second]
+            if matches!(words[first.words.1 + 1], Word::Dash | Word::To)
+                && first.words.1 + 2 == second.words.0
+                && !first.from_end
+                && !second.from_end =>
+        {
+            Some((first.first, second.last, false))
+        }
+        _ => None,
+    }
+}
+
+fn numbered(words: &[Word], at: usize) -> Option<Numbered> {
+    let before = |distance: usize| at.checked_sub(distance).map(|index| words[index]);
+    let after = |distance: usize| words.get(at + distance).copied();
+    if !matches!(words[at], Word::Duan | Word::Paragraph | Word::Paragraphs) {
+        return None;
+    }
+    let (first, last, start) = match (before(3), before(2), before(1)) {
+        (Some(Word::Number(first)), Some(Word::Dash | Word::To), Some(Word::Number(last))) => {
+            (first, last, at - 3)
+        }
+        (_, range, Some(Word::Number(count))) => match range {
+            Some(Word::First) => (1, count, at - 2),
+            Some(Word::Last) => {
+                return Some(Numbered {
+                    words: (at - 2, at),
+                    first: 1,
+                    last: count,
+                    from_end: true,
+                });
+            }
+            _ => (count, count, at - 1),
+        },
+        (.., Some(Word::Last)) if words[at] != Word::Duan => {
+            return Some(Numbered {
+                words: (at - 1, at),
+                first: 1,
+                last: 1,
+                from_end: true,
+            });
+        }
+        _ if words[at] == Word::Duan => return None,
+        _ => {
+            let Some(Word::Number(first)) = after(1) else {
+                return None;
+            };
+            // "paragraph 2 to 3 sentences" names one paragraph.
+            let (last, end) = match (after(2), after(3)) {
+                (Some(Word::Dash), Some(Word::Number(last))) => (last, at + 3),
+                (Some(Word::To), Some(Word::Number(last))) if words[at] == Word::Paragraphs => {
+                    (last, at + 3)
+                }
+                _ => (first, at + 1),
+            };
+            return Some(Numbered {
+                words: (at, end),
+                first,
+                last,
+                from_end: false,
+            });
+        }
+    };
+    Some(Numbered {
+        words: (start, at),
+        first,
+        last,
+        from_end: false,
+    })
+}
+
 fn number(word: &str) -> Option<usize> {
     match word.trim_matches(['.', ',', '。', '的']) {
         "first" | "one" | "一" => Some(1),
@@ -153,3 +263,7 @@ fn number(word: &str) -> Option<usize> {
         value => value.parse().ok(),
     }
 }
+
+#[cfg(test)]
+#[path = "ordinary_passage_request_tests.rs"]
+mod tests;

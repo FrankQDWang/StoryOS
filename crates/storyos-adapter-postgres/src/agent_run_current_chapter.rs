@@ -107,22 +107,13 @@ async fn place(
     if base.is_empty() || head.is_empty() {
         return Ok(None);
     }
-    Ok(match writing_scope {
-        Some(WritingScope::PermittedPrefix { .. }) => {
-            storyos_core::follow_selected_range(reference, &base, &head_revision_id, &head)
-        }
-        Some(WritingScope::NoLaterText { .. } | WritingScope::WholeBookReview) | None => {
-            let (base, head) = (text_pairs(base), text_pairs(head));
-            storyos_core::follow_chapter_head(reference, &base, &head_revision_id, &head)
-        }
-    })
-}
-
-/// The `(block id, text)` pairs of `blocks`.
-fn text_pairs(blocks: Vec<storyos_core::ManuscriptBlock>) -> Vec<(String, String)> {
-    (blocks.into_iter())
-        .map(|block| (block.manuscript_block_id, block.text))
-        .collect()
+    Ok(storyos_core::follow_chapter_selection(
+        reference,
+        writing_scope,
+        &base,
+        &head_revision_id,
+        &head,
+    ))
 }
 
 #[cfg(test)]

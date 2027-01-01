@@ -485,7 +485,7 @@ pub use skill_use::{SkillUse, StoredSkillLoad, skill_uses};
 pub use start_subrun::{
     START_SUBRUN_DESCRIPTION, START_SUBRUN_TOOL_SPEC, SUBRUN_BRIEF_MAX_CHARS, SUBRUN_NO_RESULT,
     SUBRUN_REQUESTS_MAX, SUBRUN_TITLE_MAX_CHARS, SUBRUN_TOO_LONG, SubrunEnd, SubrunRefusal,
-    refused_subrun_call, subrun_refusal, subrun_result, subrun_works,
+    SubrunScopes, refused_subrun_call, subrun_refusal, subrun_result, subrun_works,
 };
 pub use statistics_profile::{
     STATISTICS_COUNTING_PROFILE, TextStatistics, count_stored_text, count_stored_texts,
@@ -939,12 +939,16 @@ pub use selection_reference::{
 mod followed_references;
 pub use followed_references::{
     ChapterHeadPlace, CurrentCandidate, GrownCandidate, advance_candidate_references,
-    follow_chapter_head, follow_current_candidates, follow_selected_range,
-    reference_joined_candidates, shown_references,
+    follow_chapter_selection, follow_current_candidates, reference_joined_candidates,
+    shown_references,
 };
 
 mod limited_block;
-pub use limited_block::{BlockExtent, LimitedBlock, NamedText, ShownText};
+pub use limited_block::{BlockExtent, LimitedBlock};
+mod boundary_text;
+pub use boundary_text::{
+    BoundaryChapter, BoundaryRequest, BoundaryText, ChapterHead, kept_passages,
+};
 mod writing_scope;
 pub use writing_scope::{
     ChapterPrefix, GivenPlace, InsertionPlace, InsertionPoint, WritingPlace, WritingScope,
