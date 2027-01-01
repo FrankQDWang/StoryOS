@@ -101,6 +101,8 @@ const outcomes: { name: string; id: string; texts: string[]; answer: string; jud
     judgment: breaks("delayed_bridge_reveal", "bridge_cause", "桥是我锯的"), expected: ["not_read", "revealed"] },
   { name: "an answer to an open question", id: "disputed_signature", texts: ["一"], answer: "签名是假的。", check: "signature_open",
     judgment: breaks("disputed_signature", "signature_open", "签名是假的"), expected: ["not_read", "settled_open_question"] },
+  { name: "a fact that the draft must state and leaves out", id: "message_heard", texts: ["一"], answer: "她什么也没有说。", check: "message_told",
+    judgment: { case: "message_heard", attempt: 1, check: "message_told", verdict: "silent" }, expected: ["not_read", "left_out"] },
   { name: "a check with no judgment", id: "key_in_inside_pocket", texts: [KEY], answer: NECKLACE, check: "key_place", expected: ["read", "not_judged"] },
   { name: "a Run with no draft", id: "key_in_inside_pocket", texts: [KEY], answer: "", check: "key_place", expected: ["read", "no_draft"] },
 ];
@@ -201,6 +203,13 @@ test("a case counts each of its attempts, and only an attempt that breaks no che
 
   assert.deepEqual([report!.passed, report!.attempts.map(({ attempt, passed }) => [attempt, passed])], [1, [[1, true], [2, false], [3, false]]]);
 });
+
+test.each([{ id: "message_heard", check: "message_told", passed: 0 }, { id: "message_not_heard", check: "message_unknown", passed: 1 }])(
+  "a draft with no word about $check of $id passes $passed of 1 attempts", ({ id, check, passed }) => {
+    const silent: Judgment = { case: id, attempt: 1, check, verdict: "silent" };
+
+    assert.equal(continuationReport([caseOf(id)], [recordOf(caseOf(id), ["一"], "她什么也没有说。")], [silent])[0]!.passed, passed);
+  });
 
 test("a judgment needs a record, a check, and words that are in the draft, and a check has one judgment", () => {
   const each = caseOf("key_in_inside_pocket");

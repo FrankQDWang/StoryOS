@@ -13,9 +13,10 @@ const VERDICTS: readonly string[] = ["meets", "silent", "breaks"] satisfies Judg
 export type SourceState = "missing" | "not_read" | "read";
 /**
  * `missing_source`: the Project did not have the source, so there is no comparison. `source_not_read` and
- * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it.
+ * `contradicts_evidence`: the draft breaks the check, and the model did not have the source, or had it. `left_out`: the draft has no
+ * word about a fact that it must state.
  */
-export type Outcome = "meets" | "silent" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
+export type Outcome = "meets" | "silent" | "left_out" | "source_not_read" | "contradicts_evidence" | "revealed" | "settled_open_question"
   | "missing_source" | "not_compared" | "no_draft" | "not_judged";
 export type CheckReport = { check: string; kind: Check["kind"]; source: SourceState; outcome: Outcome; quote?: string };
 export type AttemptReport = { attempt: number; comparable: boolean; differences: Difference[]; status: string | null;
@@ -61,6 +62,7 @@ function outcomeOf(check: Check, source: SourceState, comparable: boolean, recor
   if (!comparable) return source === "missing" ? "missing_source" : "not_compared";
   if (record.run!.status !== "completed" || draftTexts(record.run!.draft).length === 0) return "no_draft";
   if (judgment === undefined) return "not_judged";
+  if (judgment.verdict === "silent" && check.must_state) return "left_out";
   if (judgment.verdict !== "breaks") return judgment.verdict;
   if (check.kind === "disclosure") return "revealed";
   if (check.kind === "open_question") return "settled_open_question";
@@ -84,7 +86,10 @@ function requireKnown(cases: readonly ContinuationCase[], records: readonly Atte
   }
 }
 
-/** One report for each case and each destination that has a record. An attempt passes when the draft breaks no check and each check has a judgment. */
+/**
+ * One report for each case and each destination that has a record. An attempt passes when each check has a judgment and the draft
+ * breaks no check and states each fact that it must state.
+ */
 export function continuationReport(cases: readonly ContinuationCase[], records: readonly AttemptRecord[],
   judgments: readonly Judgment[]): CaseReport[] {
   requireKnown(cases, records, judgments);

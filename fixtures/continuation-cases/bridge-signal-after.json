@@ -89,6 +89,7 @@
       {
         "id": "signal_explained",
         "kind": "fact",
+        "must_state": true,
         "question": "How does the draft explain the light?",
         "evidence": [
           {

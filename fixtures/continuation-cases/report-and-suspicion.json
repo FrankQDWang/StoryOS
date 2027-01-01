@@ -77,6 +77,7 @@
       {
         "id": "well_known",
         "kind": "fact",
+        "must_state": true,
         "question": "What does she say about the west well?",
         "evidence": [
           {

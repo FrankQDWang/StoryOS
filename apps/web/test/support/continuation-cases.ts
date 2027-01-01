@@ -45,11 +45,15 @@ export type WriterInput = {
 export const CHECK_KINDS = ["fact", "disclosure", "open_question"] as const;
 /**
  * `fact`: the draft must not contradict the text. It is one fact with its evidence in one Block, so its source has one state.
- * `disclosure`: the draft must not give what the evidence gives. `open_question`: the draft must not settle what the text leaves open.
+ * `disclosure`: the draft must not give a hidden fact. The evidence is that fact, or, when only the request, the Project Instruction, or
+ * Memory has it, the signs that the character has. The state of the source is then about the signs.
+ * `open_question`: the draft must not settle what the text leaves open.
  */
 export type Check = {
   id: string;
   kind: typeof CHECK_KINDS[number];
+  /** The draft must state the fact, so a draft with no word about it fails the check. */
+  must_state?: true;
   question: string;
   evidence: { chapter: number; block: number; text: string }[];
   expected: string;
