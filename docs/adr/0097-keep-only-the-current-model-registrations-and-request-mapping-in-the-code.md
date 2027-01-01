@@ -9,5 +9,5 @@ Each change of a request mapping added a Model Registration, and the code kept 2
 
 ## Consequences
 
-- A superseded Registration stays in the code while a stored Run that can continue names it. A later ticket removes it, with the evidence that no such Run exists. ADR 0110, ADR 0111, ADR 0131, ADR 0172, ADR 0173, ADR 0174, ADR 0177, and the text changes of [#2784](https://github.com/FrankQDWang/StoryOS/issues/2784) and [#2786](https://github.com/FrankQDWang/StoryOS/issues/2786) are recorded exceptions: they removed it in the same change, and the installation checks before the upgrade that no Run is queued, paused, or working.
+- A superseded Registration stays in the code while a stored Run that can continue names it. A later ticket removes it, with the evidence that no such Run exists. ADR 0110, ADR 0111, ADR 0131, ADR 0172, ADR 0173, ADR 0174, ADR 0177, and the text changes of [#2784](https://github.com/FrankQDWang/StoryOS/issues/2784), [#2785](https://github.com/FrankQDWang/StoryOS/issues/2785), and [#2786](https://github.com/FrankQDWang/StoryOS/issues/2786) are recorded exceptions: they removed it in the same change, and the installation checks before the upgrade that no Run is queued, paused, or working.
 - After such an upgrade, a Project stays bound to the removed Registration until its next Run of the author, and its background work waits until then.
