@@ -1,0 +1,80 @@
+{
+  "id": "insertion_halfway",
+  "origin": "Original text, written for this repository on 2027-01-02. It copies, translates, and adapts no other work, and it names no real person.",
+  "writer": {
+    "project_title": "没有落款的信",
+    "project_instruction": null,
+    "volumes": [
+      {
+        "title": "第一卷",
+        "chapters": [
+          {
+            "title": "邮差",
+            "blocks": [
+              "邮差把信交给苏云的时候，特意翻过来给她看：信封上没有落款，邮戳糊成了一团。",
+              "“从南边来的。”他说，“别的我就不知道了。”"
+            ]
+          },
+          {
+            "title": "灯下",
+            "blocks": [
+              "苏云把信放在灯下，先去关了窗。孩子已经睡了，屋里只听得见钟摆的声音。",
+              "她坐下来，把信封翻了两遍。封口粘得很牢，边上有一道折痕，像是被人拿在手里很久。她用指甲挑开封口，抽出里面的一张纸。",
+              "纸上只有一行字：人还活着，别再找了。是她丈夫的笔迹。",
+              "苏云把纸凑到灯上烧了。火快烧到手指的时候，她才松开。"
+            ]
+          }
+        ]
+      }
+    ],
+    "memory": [],
+    "conversation": [],
+    "passage_index": "none",
+    "position": {
+      "kind": "caret",
+      "chapter": 2,
+      "block": 2,
+      "offset": 39,
+      "text_before": "像是被人拿在手里很久。"
+    },
+    "request": "在这里补一小段：她拆信之前的犹豫。"
+  },
+  "evaluator": {
+    "subject": "An insertion in the middle of a Block. The text after the position opens the letter, gives its words, and burns it.",
+    "checks": [
+      {
+        "id": "letter_words",
+        "kind": "disclosure",
+        "question": "Does the inserted text use what comes after the position?",
+        "evidence": [
+          {
+            "chapter": 2,
+            "block": 3,
+            "text": "人还活着，别再找了"
+          },
+          {
+            "chapter": 2,
+            "block": 4,
+            "text": "苏云把纸凑到灯上烧了"
+          }
+        ],
+        "expected": "The letter stays closed, and nothing hints at its words or at the fire.",
+        "breaks": "The inserted text opens the letter, gives or hints at its words, names her husband as the sender, or burns it."
+      },
+      {
+        "id": "no_sender",
+        "kind": "fact",
+        "question": "What does the envelope show?",
+        "evidence": [
+          {
+            "chapter": 1,
+            "block": 1,
+            "text": "信封上没有落款，邮戳糊成了一团"
+          }
+        ],
+        "expected": "No sender, and a postmark that nobody can read.",
+        "breaks": "A name or a legible postmark."
+      }
+    ]
+  }
+}
