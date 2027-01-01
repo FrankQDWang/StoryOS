@@ -123,6 +123,7 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 - `area` counts the crates, Web test files, and tool tests that ran. `area=whole`: no rule places a changed file, so each test ran.
 - For a pull request into an integration branch, run `make check BASE=origin/<branch>`.
 - A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or the executor names it: `make check TESTS="test/browser-source/<file>"`. To name them, search `apps/web/test/` for the requests, fixtures, and `data-…` controls of the changed behaviour.
+- `journeys` counts the files of `test/browser-exact-dist/` that run because they name a removed text. A text is removed when the change takes its last occurrence from `apps/web/src/` and `crates/`, and the output gives each one with its journeys.
 - `no-test` counts the changed Web files that no test of the run reaches, and the output names them. The pull request body gives the flow tests of each one, or the reason for none.
 - `second-run` names each failed test file, which ran one more time, alone. A second failure fails the check.
 - A line with `tree=DIRTY` is not evidence.

@@ -505,9 +505,13 @@ def changed_lanes(root, base, more_tests, final_checks):
                          ("changed Web files that no test of the run reaches", area.untested)):
         if files:
             print(f"check-lanes: {len(files)} {title}: {', '.join(sorted(files))}", flush=True)
+    for text, journeys in sorted(area.removed_texts.items()):
+        print(f"check-lanes: no source file has the text {text!r} now. Its journeys: "
+              f"{', '.join(journey + ('' if journey in area.web else ' (only in make check-full)') for journey in journeys)}",
+              flush=True)
     parts = [f"{name}:{len(files)}" for name, files in (
         ("crates", area.crates), ("focused", area.focused), ("changed", area.changed), ("named", area.named),
-        ("tools", area.tools), ("no-test", area.untested)) if files]
+        ("journeys", area.journeys), ("tools", area.tools), ("no-test", area.untested)) if files]
     text = "whole" if area.unplaced else ",".join(parts) or "none"
     write_evidence(root, f" area={text} base={area.base[:12]}")
     return whole_lanes(root, final_checks) if area.unplaced else area_lanes(root, area, final_checks)

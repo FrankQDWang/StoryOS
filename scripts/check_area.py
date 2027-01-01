@@ -12,6 +12,8 @@ Each other file, for example a script, a fixture, or a lockfile, is in `unplaced
 A flow test opens the whole page, or it needs the packaged Server. The import of the page root shows the first kind,
 and the directory shows the second kind. A flow test runs only when its file changed or when the caller names it. Each
 other Web test file is focused, and it also runs when it reaches a changed file.
+A journey of test/browser-exact-dist/ also runs when it names a text that the change removes from the sources of the
+product (scripts/web-journey-texts.mjs gives the texts).
 """
 
 import json
@@ -29,6 +31,9 @@ GENERATED = "generated/"
 FAST_TESTS = "apps/web/test/node-contract/"
 NOT_FOCUSED = ("apps/web/test/node-postgresql/", "apps/web/test/node-process-cut/", "apps/web/test/browser-exact-dist/",
                FAST_TESTS)
+# A text that the author sees comes from one of these directories.
+TEXT_SOURCES = (PRODUCT, "crates/")
+JOURNEY_TEXTS = Path(__file__).resolve().parent / "web-journey-texts.mjs"
 # These test files read the release package. The Makefile has the same list, and a self-test compares them.
 PACKAGE_TESTS = ("test/node-contract/protocol-http.integration.test.ts", "test/node-contract/production-build.test.ts")
 # A change of the configuration changes the run of each test.
@@ -44,13 +49,15 @@ class Area:
         self.crates, self.tools = set(), set()
         # The Web test files that the graph, the change, and the caller select.
         self.focused, self.changed, self.named = set(), set(), set()
+        # The journeys of each text that the change removes, and those of them that no other rule selects.
+        self.removed_texts, self.journeys = {}, set()
         # The changed Web files that no test of the run reaches. It is empty when each test runs.
         self.untested = []
         self.unplaced, self.base = [], ""
 
     @property
     def web(self):
-        return self.focused | self.changed | self.named
+        return self.focused | self.changed | self.named | self.journeys
 
 
 def output(root, *command, codes=(0,)):
@@ -111,7 +118,29 @@ def changed_area(root, base, more_tests=()):
     area = Area()
     area.base = output(root, "git", "merge-base", base, "HEAD").strip()
     names = output(root, "git", "diff", "--name-only", "--no-renames", "-z", area.base, "HEAD")
-    return select(root, area, [path for path in names.split("\0") if path], more_tests)
+    paths = [path for path in names.split("\0") if path]
+    area.removed_texts = removed_texts(root, area.base, paths)
+    return select(root, area, paths, more_tests)
+
+
+def removed_texts(root, base, paths):
+    """{text: its journeys} for each text of a journey that a source file had at the base and no source file has now."""
+    def at_base(path):
+        # A source directory can have a file that is not text. A new file has no content at the base.
+        return subprocess.run(["git", "show", f"{base}:{path}"], cwd=root, capture_output=True,
+                              timeout=COMMAND_SECONDS).stdout.decode(errors="replace")
+
+    def has(sources, text):
+        return any(text in source for source in sources)
+
+    before = [at_base(path) for path in paths if path.startswith(TEXT_SOURCES)]
+    if not any(before):
+        return {}
+    texts = {text: journeys for text, journeys in json.loads(output(root, "node", str(JOURNEY_TEXTS))).items()
+             if has(before, text)}
+    now = [(root / path).read_text(errors="replace")
+           for path in output(root, "git", "ls-files", "-z", "--", *TEXT_SOURCES).split("\0") if (root / path).is_file()]
+    return {text: journeys for text, journeys in texts.items() if not has(now, text)}
 
 
 def select(root, area, paths, more_tests=()):
@@ -154,6 +183,9 @@ def select(root, area, paths, more_tests=()):
         area.named.add(path)
     area.focused -= area.changed
     area.named -= area.changed | area.focused
+    # The graph does not have the file of the recovery drill, which runs only after a restore.
+    area.journeys = {journey for journeys in area.removed_texts.values() for journey in journeys
+                     if journey in graph["tests"]} - area.changed - area.named
     package_tests = {f"apps/web/{test}" for test in PACKAGE_TESTS}
     in_run = area.web | {test for test in graph["tests"] if test.startswith(FAST_TESTS)} - package_tests
     area.untested = [] if area.unplaced else sorted(path for path in web_files if not tests_of(path) & in_run)

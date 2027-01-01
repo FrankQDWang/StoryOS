@@ -2,6 +2,8 @@
 """Tests of the second runs, the lanes of a changed area, and the Check Evidence Line (issue 2666): scripts/check-lanes.py,
 scripts/check-phases.py, and scripts/check-evidence.sh."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,7 +12,9 @@ import subprocess
 import tempfile
 import types
 import unittest
+from unittest import mock
 
+import check_area
 from lane_test_tools import ROOT, load, run_lanes, runner_module, wait_for
 
 FAKE_BROWSER_VITEST = """\
@@ -176,6 +180,23 @@ class SecondRunTests(unittest.TestCase):
         area = types.SimpleNamespace(crates=set(), web={"apps/web/test/new-project/a.test.ts"}, tools=set())
         with self.assertRaisesRegex(ValueError, "no lane runs these selected files: test/new-project/a.test.ts"):
             module.area_lanes(root, area, [])
+
+    def test_the_journeys_of_a_removed_text_run_with_the_release_package_and_are_in_the_evidence(self):
+        module, journey = runner_module(), "apps/web/test/browser-exact-dist/a.test.ts"
+        drill = "apps/web/test/browser-exact-dist/drill.test.ts"
+        for removed, lanes, evidence, lines in (
+                ({"保存": [journey, drill]}, ["package", "journeys-1"], " area=journeys:1 base=abc", [
+                    f"check-lanes: no source file has the text '保存' now. Its journeys: {journey}, {drill} "
+                    "(only in make check-full)"]),
+                ({}, [], " area=none base=abc", [])):
+            with self.subTest(removed=removed):
+                root, area = Path(tempfile.mkdtemp(prefix="storyos-removed-text-")), check_area.Area()
+                area.base, area.removed_texts, area.journeys = "abc", removed, {journey} if removed else set()
+                with mock.patch.object(check_area, "changed_area", lambda *_: area), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    made = module.changed_lanes(root, "base", [], [])
+                self.assertEqual(([lane.name for lane in made], (root / module.EVIDENCE_FILE).read_text(),
+                                  output.getvalue().splitlines()), (lanes, evidence, lines))
 
     def test_each_lane_of_store_tests_gives_its_failed_test_one_second_run(self):
         module = runner_module()
