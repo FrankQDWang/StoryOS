@@ -122,135 +122,107 @@ pub fn parse_ordinary_passage_request(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Word {
+    /// `第`, which makes the number after it an ordinal.
+    Di,
+    Duan,
+    /// `倒数`, which counts the number after `第` from the end.
+    Backward,
+    /// `前` and `后`.
+    Before,
+    After,
+    Last,
     Paragraph,
     Paragraphs,
-    /// `段`, which has its number before it.
-    Duan,
     Number(usize),
-    /// `前`, or `first` before a number.
-    First,
-    /// `后` after which a number comes, or `last`.
-    Last,
-    /// A mark between two numbers.
+    /// `first` to `fifth`.
+    Ordinal(usize),
     Dash,
     To,
     Other,
 }
 
-/// The numbers at one word for a paragraph, and the places of their first and their last word.
-struct Numbered {
-    words: (usize, usize),
-    first: usize,
-    last: usize,
-    from_end: bool,
-}
-
 /// The first and the last paragraph that `clause` names, and whether they count from the end. A number names a
-/// paragraph only at a word for a paragraph, and two numbers are a range only with a word between them.
+/// paragraph only in an ordinal form, so a count, as in `写成 3 段`, names nothing. Two named places name nothing.
 fn positions(clause: &str) -> Option<(usize, usize, bool)> {
-    let mut text = clause.to_ascii_lowercase().replace('第', " ");
-    for (mark, spaced) in [
-        ("段", " 段 "),
-        ("前", " 前 "),
-        ("后", " 后 "),
-        ("至", " - "),
-        ("到", " - "),
-        ("-", " - "),
-    ] {
-        text = text.replace(mark, spaced);
-    }
-    let tokens: Vec<_> = text.split_whitespace().collect();
-    let words: Vec<Word> = (tokens.iter().enumerate())
-        .map(|(index, token)| {
-            let before_number = (tokens.get(index + 1)).is_some_and(|next| number(next).is_some());
-            match *token {
-                "段" => Word::Duan,
-                "-" => Word::Dash,
-                "to" | "through" => Word::To,
-                "前" => Word::First,
-                "first" if before_number => Word::First,
-                "后" if before_number => Word::Last,
-                "last" => Word::Last,
-                _ if token.starts_with("paragraphs") => Word::Paragraphs,
-                _ if token.starts_with("paragraph") => Word::Paragraph,
-                _ => number(token).map_or(Word::Other, Word::Number),
-            }
-        })
-        .collect();
-    let numbered: Vec<_> = (0..words.len())
-        .filter_map(|at| numbered(&words, at))
-        .collect();
-    match numbered.as_slice() {
-        [one] => Some((one.first, one.last, one.from_end)),
-        [first, second]
-            if matches!(words[first.words.1 + 1], Word::Dash | Word::To)
-                && first.words.1 + 2 == second.words.0
-                && !first.from_end
-                && !second.from_end =>
-        {
-            Some((first.first, second.last, false))
+    let words = words(clause);
+    let mut found = None;
+    let mut at = 0;
+    while at < words.len() {
+        let Some((place, length)) = named(&words[at..]) else {
+            at += 1;
+            continue;
+        };
+        if found.replace(place).is_some() {
+            return None;
         }
-        _ => None,
+        at += length;
     }
+    found
 }
 
-fn numbered(words: &[Word], at: usize) -> Option<Numbered> {
-    let before = |distance: usize| at.checked_sub(distance).map(|index| words[index]);
-    let after = |distance: usize| words.get(at + distance).copied();
-    if !matches!(words[at], Word::Duan | Word::Paragraph | Word::Paragraphs) {
-        return None;
-    }
-    let (first, last, start) = match (before(3), before(2), before(1)) {
-        (Some(Word::Number(first)), Some(Word::Dash | Word::To), Some(Word::Number(last))) => {
-            (first, last, at - 3)
-        }
-        (_, range, Some(Word::Number(count))) => match range {
-            Some(Word::First) => (1, count, at - 2),
-            Some(Word::Last) => {
-                return Some(Numbered {
-                    words: (at - 2, at),
-                    first: 1,
-                    last: count,
-                    from_end: true,
-                });
-            }
-            _ => (count, count, at - 1),
-        },
-        (.., Some(Word::Last)) if words[at] != Word::Duan => {
-            return Some(Numbered {
-                words: (at - 1, at),
-                first: 1,
-                last: 1,
-                from_end: true,
-            });
-        }
-        _ if words[at] == Word::Duan => return None,
-        _ => {
-            let Some(Word::Number(first)) = after(1) else {
-                return None;
-            };
-            // "paragraph 2 to 3 sentences" names one paragraph.
-            let (last, end) = match (after(2), after(3)) {
-                (Some(Word::Dash), Some(Word::Number(last))) => (last, at + 3),
-                (Some(Word::To), Some(Word::Number(last))) if words[at] == Word::Paragraphs => {
-                    (last, at + 3)
-                }
-                _ => (first, at + 1),
-            };
-            return Some(Numbered {
-                words: (at, end),
-                first,
-                last,
-                from_end: false,
-            });
-        }
+/// The place that the start of `words` names, and the count of its words.
+fn named(words: &[Word]) -> Option<((usize, usize, bool), usize)> {
+    use Word::{
+        After, Backward, Before, Dash, Di, Duan, Last, Number, Ordinal, Paragraph, Paragraphs, To,
     };
-    Some(Numbered {
-        words: (start, at),
-        first,
-        last,
-        from_end: false,
+    Some(match *words {
+        [Di, Number(first), Duan, Dash, Di, Number(last), Duan, ..] => ((first, last, false), 7),
+        [Backward, Di, ..] => {
+            let ((first, last, _), length) = named(&words[1..])?;
+            ((first, last, true), length + 1)
+        }
+        [Di, Number(first), Dash, Di, Number(last), Duan, ..] => ((first, last, false), 6),
+        [Di, Number(first), Dash, Number(last), Duan, ..] => ((first, last, false), 5),
+        [Di, Number(one), Duan, ..] => ((one, one, false), 3),
+        [Before, Number(count), Duan, ..] => ((1, count, false), 3),
+        [After, Number(count), Duan, ..] => ((1, count, true), 3),
+        [Ordinal(1), Number(count), Paragraph | Paragraphs, ..] => ((1, count, false), 3),
+        [Last, Number(count), Paragraph | Paragraphs, ..] => ((1, count, true), 3),
+        [Last, Paragraph, ..] => ((1, 1, true), 2),
+        [Ordinal(one), Paragraph, ..] => ((one, one, false), 2),
+        [
+            Paragraph | Paragraphs,
+            Number(first),
+            Dash,
+            Number(last),
+            ..,
+        ]
+        | [Paragraphs, Number(first), To, Number(last), ..] => ((first, last, false), 4),
+        // "paragraph 2 to 3 sentences" names one paragraph.
+        [Paragraph, Number(one), ..] => ((one, one, false), 2),
+        _ => return None,
     })
+}
+
+fn words(clause: &str) -> Vec<Word> {
+    let mut text = clause.to_ascii_lowercase();
+    // These words have `前` or `后` and name no place.
+    for other in ["然后", "之后", "以后", "之前", "以前", "目前"] {
+        text = text.replace(other, " , ");
+    }
+    for mark in ["倒数", "第", "段", "前", "后", "至", "到", "-"] {
+        text = text.replace(mark, &format!(" {mark} "));
+    }
+    (text.split_whitespace())
+        .map(|token| match token {
+            "倒数" => Word::Backward,
+            "第" => Word::Di,
+            "段" => Word::Duan,
+            "前" => Word::Before,
+            "后" => Word::After,
+            "至" | "到" | "-" => Word::Dash,
+            "to" | "through" => Word::To,
+            "last" => Word::Last,
+            "first" => Word::Ordinal(1),
+            "second" => Word::Ordinal(2),
+            "third" => Word::Ordinal(3),
+            "fourth" => Word::Ordinal(4),
+            "fifth" => Word::Ordinal(5),
+            _ if token.starts_with("paragraphs") => Word::Paragraphs,
+            _ if token.starts_with("paragraph") => Word::Paragraph,
+            _ => number(token).map_or(Word::Other, Word::Number),
+        })
+        .collect()
 }
 
 fn number(word: &str) -> Option<usize> {

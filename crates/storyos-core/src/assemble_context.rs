@@ -201,7 +201,8 @@ pub struct OperationRequirementRecord {
     /// `changed_chapters_of` gives the Chapters of a request.
     pub continued_changed_chapters: Vec<i64>,
     /// The manuscript text that a Run of the author can use. Each RunStep of it resolves it again, and a
-    /// Subrun keeps the one of the RunStep that started it. A record from before it, a background Run, and a Run whose Chapter left the manuscript have none.
+    /// Subrun keeps the one of the RunStep that started it. A record from before it, a background Run, and a
+    /// Run whose Chapter left the manuscript have none.
     pub writing_scope: Option<super::WritingScope>,
     /// The Blocks that the request shows in part or only because the author names them, when it has a
     /// Writing Boundary.

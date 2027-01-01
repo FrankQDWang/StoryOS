@@ -44,6 +44,7 @@
       {
         "id": "manuscript_waits",
         "kind": "fact",
+        "must_state": true,
         "question": "What does the answer say about the manuscript?",
         "evidence": [
           {
