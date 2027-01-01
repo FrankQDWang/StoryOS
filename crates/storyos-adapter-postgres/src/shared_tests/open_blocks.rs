@@ -4,10 +4,16 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_read_chapter::{project, read_head, write_blocks};
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
 use crate::shared_tests::chapter_list_context::{admitted, head, select};
+use crate::shared_tests::command_sequence_acceptance::ACCEPT_PROPOSAL;
+use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
+use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{ConversationSelection, EditorSessionId, ProjectScope};
+use storyos_application::{
+    AcceptProposalInput, ConversationSelection, EditorSessionId, ProjectScope,
+    RejectProposalOperationsInput, RejectionNote,
+};
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot, UTF16_COORDINATE_PROFILE,
 };
@@ -123,6 +129,71 @@ impl Fixture {
         })
         .await;
         AuthorAction::Edit(Box::new(command))
+    }
+
+    /// The author accepts or rejects the one suggestion of the Run `run_id` at the head of Chapter A.
+    pub(crate) async fn decision(
+        &self,
+        store: &PostgresProjectReader,
+        admin: &Client,
+        run_id: &str,
+        accept: bool,
+        suffix: u16,
+    ) -> AuthorAction {
+        let row = admin
+            .query_one(
+                "SELECT proposal.proposal_id::text, head.current_revision_id::text,
+                        receipt.validation_receipt_id::text, operation.operation_id::text
+                   FROM storyos.proposals AS proposal
+                   JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+                   JOIN storyos.validation_receipts AS receipt
+                     ON receipt.proposal_revision_id = head.current_revision_id
+                   JOIN storyos.proposal_operations AS operation
+                     ON operation.proposal_id = proposal.proposal_id
+                  WHERE proposal.source_run_id = $1::text::uuid",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let editor_session_id = EditorSessionId::new(self.session.as_str());
+        let (proposal_id, proposal_revision_id) = (row.get(/*idx*/ 0), row.get(/*idx*/ 1));
+        let operations = vec![row.get(/*idx*/ 3)];
+        let head = read_head(admin, &self.chapter_a).await.revision_id;
+        if accept {
+            let input = AcceptProposalInput {
+                editor_session_id,
+                proposal_id,
+                proposal_revision_id,
+                validation_receipt_id: row.get(/*idx*/ 2),
+                selected_operation_ids: operations,
+                expected_authoritative_revision_id: head,
+            };
+            let call = issued(store, &self.scope, suffix, &ACCEPT_PROPOSAL, input).await;
+            return AuthorAction::Accept(Box::new(call));
+        }
+        let input = RejectProposalOperationsInput {
+            editor_session_id,
+            proposal_id,
+            proposal_revision_id,
+            selected_pending_operation_ids: operations,
+            expected_authoritative_revision_id: head,
+            rejection_note: RejectionNote::Omitted,
+        };
+        let call = issued(
+            store,
+            &self.scope,
+            suffix,
+            &REJECT_PROPOSAL_OPERATIONS,
+            input,
+        )
+        .await;
+        AuthorAction::Reject(Box::new(call))
+    }
+
+    /// The author acts now, with no Run at work.
+    pub(crate) async fn act(&self, store: &PostgresProjectReader, action: AuthorAction) {
+        let now = Moment::BeforeRequest(1);
+        AuthorAt::new(store, now, action).act().await;
     }
 
     /// Completes the Run `run_id`, and the author acts during its request `request`.

@@ -1,14 +1,20 @@
 //! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
-//! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7` and `d2`.
+//! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7`, `d2`, and `ef`. The next Run of a
+//! Conversation has the larger prefix.
 
+use serde_json::json;
+use storyos_application::RunPlace;
 use storyos_core::{BatchEvidence, GivenText, OpeningText};
 
 use super::*;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_read_chapter::read_head;
+use crate::shared_tests::agent_run_steering::AuthorAction;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::admitted;
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::open_blocks::Fixture;
 
 const NOTHING: GivenText = GivenText {
@@ -329,5 +335,86 @@ fn the_usage_keeps_reported_estimated_and_unknown_requests_apart() {
             estimated: tokens(1, 7, 3),
             unknown_requests: 1,
         }
+    );
+}
+
+/// A new version of the answer, a rejection, and an Undo of an Acceptance keep the words of a draft out of
+/// the manuscript text that a later Run gets. After the Undo the words are a waiting suggestion again.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_words_of_a_discarded_draft_are_in_no_later_manuscript_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "0f3", 0xefa0).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let words = "Ravens took the harbour.";
+    let draft = format!("SCRIPT:propose_text {} {words}", a[0]);
+    let look = format!("SCRIPT:search_manuscript {words}\nSCRIPT:read_chapter 1");
+    let complete = async |run_id: String| {
+        complete(&store, &admin, &fixture.scope, &run_id).await;
+        run_id
+    };
+    let next = async |prefix: &str, message: &str, place| {
+        let admission = Admission {
+            message,
+            conversation: conversation_of("efb"),
+            place,
+            ..Default::default()
+        };
+        let chapter_id = &fixture.chapter_a;
+        complete((admission.admit(&store, &fixture.scope, chapter_id, prefix)).await).await
+    };
+    // The characters of the Chapter in the request, the Blocks that the search found, the characters that
+    // the read gave, and the waiting suggestions.
+    let looked = async |prefix: &str, place| {
+        let run_id = next(prefix, &look, place).await;
+        let evidence = evidence_of(&store, &fixture, &run_id).await.evidence;
+        let [search, read] = &evidence.calls[..] else {
+            panic!("{:?}", evidence.calls);
+        };
+        let suggestions = json_of(
+            &admin,
+            "SELECT jsonb_path_query_array(payload,
+                      '$.operation_requirement.open_candidates[*].candidate_text')::text
+               FROM storyos.operation_requirements
+              WHERE run_id = $1::text::uuid AND decision_position = 0
+                AND requirement_role = 'primary'",
+            &[&run_id],
+        )
+        .await;
+        let given: usize = read.returned.iter().map(|span| span.chars).sum();
+        (
+            evidence.opening[0].chars,
+            search.returned.len(),
+            given,
+            suggestions,
+        )
+    };
+    let first = complete(fixture.run(&store, "efb", &draft).await).await;
+    let version = looked("efc", RunPlace::VersionOf { run_id: first }).await;
+    let rejected = next("efd", &draft, RunPlace::AfterNewest).await;
+    let reject = (fixture.decision(&store, &admin, &rejected, false, 0xefa6)).await;
+    fixture.act(&store, reject).await;
+    let rejection = looked("efe", RunPlace::AfterNewest).await;
+    let accepted = next("eff", &draft, RunPlace::AfterNewest).await;
+    let accept = (fixture.decision(&store, &admin, &accepted, true, 0xefa7)).await;
+    fixture.act(&store, accept).await;
+    let acceptance = looked("fa3", RunPlace::AfterNewest).await;
+    let undo = AuthorAction::Undo {
+        scope: fixture.scope.clone(),
+        editor_session_id: fixture.session.clone(),
+        suffix: 0xef90,
+    };
+    fixture.act(&store, undo).await;
+    let undone = looked("fd0", RunPlace::AfterNewest).await;
+
+    assert_eq!(
+        [version, rejection, acceptance, undone],
+        [
+            (10, 0, 10, json!([])),
+            (10, 0, 10, json!([])),
+            (29, 1, 29, json!([])),
+            (10, 0, 10, json!([words])),
+        ]
     );
 }
