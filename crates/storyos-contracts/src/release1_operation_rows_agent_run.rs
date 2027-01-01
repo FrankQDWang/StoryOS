@@ -358,7 +358,7 @@ const CREATE_AGENT_RUN_RESPONSE: &[Patch] = &[
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];
 
-const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
+pub(super) const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     Patch(
         UUID,
         &[

@@ -6,7 +6,7 @@ use ts_rs::TS;
 
 use crate::release1::{HttpMethod, ProjectScope, QueryOperation};
 use crate::release1_agent_run::{
-    AgentRunResultInspect, AgentRunStatus, OptionalDecisionInspect,
+    AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, OptionalDecisionInspect,
     OptionalUnknownCreateSuccessorInspect,
 };
 use crate::{PlanStepInspect, SkillUseInspect};
@@ -164,6 +164,8 @@ pub struct GetProjectConversationResponse {
     pub conversation_id: String,
     pub completeness: ProjectConversationCompleteness,
     pub runs: Vec<ProjectConversationRun>,
+    // The Run read answer of the last item of `runs` (ADR 0175).
+    pub newest_run: GetAgentRunResponse,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub branched_from: Option<ConversationBranchPoint>,

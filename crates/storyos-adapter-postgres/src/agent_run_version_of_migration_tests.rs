@@ -3,7 +3,11 @@
 //! reader gives the line of today: the Runs of the Conversation in the order of admission.
 
 use storyos_application::{ProjectConversationReader, ProjectId, ProjectScope, UserId};
+use storyos_core::{
+    CurrentPassageAssembly, InstructionBindingInput, assemble_current_passage_context,
+};
 
+use crate::create_agent_run::context::insert_assembly;
 use crate::create_agent_run::earlier_turns::{self, TurnsBefore};
 use crate::recovery_visibility_proof_tests::open_isolated_proof;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -19,8 +23,16 @@ const CHAPTER: &str = "018f0000-0000-7001-8000-000000000003";
 /// `other` with one Run that has a place in the order between them. Gives the two Conversations
 /// and the Runs of each, the oldest first.
 async fn write_rows_of_today(admin: &Client) -> ([String; 2], [Vec<String>; 2]) {
-    let [receipt, admission, command, key, agent, conversation, other] =
-        [(); 7].map(|()| uuid::Uuid::now_v7().to_string());
+    let [
+        receipt,
+        admission,
+        command,
+        key,
+        agent,
+        conversation,
+        other,
+        registration,
+    ] = [(); 8].map(|()| uuid::Uuid::now_v7().to_string());
     let runs: Vec<(String, &str, &str)> = [
         (&conversation, "First turn."),
         (&other, "Other turn."),
@@ -49,12 +61,15 @@ async fn write_rows_of_today(admin: &Client) -> ([String; 2], [Vec<String>; 2]) 
          INSERT INTO storyos.project_conversations
            (owner_user_id, project_id, conversation_id, project_agent_id, created_receipt_id)
          VALUES ('{OWNER}', '{PROJECT}', '{conversation}', '{agent}', '{receipt}'),
-                ('{OWNER}', '{PROJECT}', '{other}', '{agent}', '{receipt}');",
+                ('{OWNER}', '{PROJECT}', '{other}', '{agent}', '{receipt}');
+         INSERT INTO storyos.model_registration_revisions
+           (model_registration_revision, model_kind, api_surface, provider_model_id,
+            capability_profile_revision)
+         VALUES ('{registration}', 'host_fake', 'fake', 'fake', 'fake');",
         digest = "0".repeat(64)
     );
     for (run_id, conversation_id, message) in &runs {
-        let [memory, grant, binding, registration] =
-            [(); 4].map(|()| uuid::Uuid::now_v7().to_string());
+        let [memory, grant, binding] = [(); 3].map(|()| uuid::Uuid::now_v7().to_string());
         statements.push_str(&format!(
             "INSERT INTO storyos.agent_runs
                (owner_user_id, project_id, run_id, project_agent_id, conversation_id,
@@ -67,6 +82,27 @@ async fn write_rows_of_today(admin: &Client) -> ([String; 2], [Vec<String>; 2]) 
         ));
     }
     run_without_foreign_keys(admin, &statements).await;
+    // The Run read of the newest Run, which the Conversation read gives, needs its assembly.
+    let newest = &runs[3].0;
+    let assembly = CurrentPassageAssembly {
+        operation_requirement_id: uuid::Uuid::now_v7().to_string(),
+        input_snapshot_id: uuid::Uuid::now_v7().to_string(),
+        run_id: newest.clone(),
+        owner_user_id: OWNER.to_owned(),
+        project_id: PROJECT.to_owned(),
+        author_message: runs[3].2.to_owned(),
+        chapter_id: CHAPTER.to_owned(),
+        chapter_revision_id: None,
+        proposal_target_block_ids: None,
+        chapter_body: String::new(),
+        instruction: InstructionBindingInput::Absent,
+        destination_identity: "fake".to_owned(),
+    };
+    let record = assemble_current_passage_context(&assembly);
+    let scope = ProjectScope::new(UserId::new(OWNER), ProjectId::new(PROJECT));
+    insert_assembly(admin, &scope, newest, Some(&receipt), "0", &record)
+        .await
+        .unwrap();
     let of = |conversation: &str| -> Vec<String> {
         runs.iter()
             .filter(|run| run.1 == conversation)
@@ -183,6 +219,7 @@ async fn migration_0016_keeps_the_line_of_today_for_each_path_reader() {
             .map(|run| (run.as_str(), conversation.as_str(), 1))
             .collect();
         assert_eq!(rows, expected, "{through:?}");
+        assert_eq!(read.newest_run.run_id, first[2]);
         assert_eq!((read.older, read.branched_from), (false, None));
     }
 

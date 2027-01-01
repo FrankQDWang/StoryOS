@@ -79,6 +79,7 @@ pub(super) async fn get_project_conversation(
         conversation_id,
         completeness: read.completeness,
         runs: read.runs.into_iter().map(conversation_run).collect(),
+        newest_run: super::create_agent_run::agent_run_response(&scope, read.newest_run),
         branched_from: read.branched_from.map(branch_point),
     }))
 }
