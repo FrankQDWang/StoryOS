@@ -388,7 +388,8 @@ async fn the_same_number_reads_the_chapter_of_the_project_of_each_run() {
         let run_id = admitted(&store, &scope, &chapter_id, prefix, message, new).await;
         complete(&store, &admin, &scope, &run_id).await;
         let revision = read_head(&admin, &chapter_id).await;
-        let text = read_text(1, (title, &chapter_id, &revision), &[""]);
+        let shown = format!("第1章 {title}");
+        let text = read_text(1, (&shown, &chapter_id, &revision), &[""]);
         results.push((calls(&admin, &run_id).await[1][0].clone(), settled(&text)));
     }
 

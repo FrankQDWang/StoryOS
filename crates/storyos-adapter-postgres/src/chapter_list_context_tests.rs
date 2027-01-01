@@ -236,7 +236,7 @@ async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a
                 [
                     "decision",
                     1,
-                    ["{\"volume\":\"Volume A\"}\n[1,0,\"Harbor\",\"current\"]"],
+                    ["{\"volume\":\"Volume A\"}\n[1,0,\"第1章 Harbor\",\"current\"]"],
                     true
                 ]
             ]),
