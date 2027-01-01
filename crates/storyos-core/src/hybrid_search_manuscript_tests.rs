@@ -277,3 +277,49 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
         )
     );
 }
+
+/// The record of a hybrid search has the Blocks of the passages below the last rank, and the place of
+/// each part of a long Block.
+#[test]
+fn a_hybrid_search_records_the_passages_below_the_last_rank_and_each_part_of_a_block() {
+    let limit = crate::PASSAGE_CHARACTER_LIMIT;
+    // Two passages are parts of Block 1, and each separator ends the passage of one Block.
+    let mut texts = vec!["潮".repeat(limit + 5)];
+    for _ in 0..8 {
+        texts.extend(["潮".to_owned(), "＊".to_owned()]);
+    }
+    let chapters = crate::current_passages(&[crate::ReadableChapter {
+        chapter_id: "chapter-1".to_owned(),
+        address: 1,
+        title: "一".to_owned(),
+        revision_id: "revision-1".to_owned(),
+        blocks: (texts.into_iter().enumerate())
+            .map(|(index, text)| ReadableBlock {
+                block_id: format!("b{}", index + 1),
+                text,
+            })
+            .collect(),
+    }]);
+    let terms = PassageTerms::new(&["潮".to_owned()]).unwrap();
+    let unshown = hybrid_search_result(&chapters, None, &terms, "call-1").unshown_blocks;
+    let part = |first_char: usize, chars: usize| crate::PartialBlock {
+        chapter_id: "chapter-1".to_owned(),
+        revision_id: "revision-1".to_owned(),
+        block: 1,
+        first_char,
+        chars,
+    };
+    assert_eq!(
+        unshown,
+        crate::UnshownBlocks {
+            partial: vec![part(0, limit), part(limit, 5)],
+            omitted: vec![crate::OmittedBlocks {
+                chapter_id: "chapter-1".to_owned(),
+                revision_id: "revision-1".to_owned(),
+                reason: crate::OmissionReason::RankLimit,
+                blocks: vec![14, 16],
+            }],
+            omitted_unnamed: 0,
+        }
+    );
+}

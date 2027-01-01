@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::read_chapter::{block_line, bounded_result};
+use crate::unshown_blocks::cut_chars;
 use crate::{
     IntakeRefusal, ReadableChapter, TOOL_RESULT_TEXT_MAX_BYTES, ToolIntake, ToolOperation,
     ToolResultText, ToolSpec,
@@ -168,6 +169,10 @@ pub fn admit_manuscript_search(
         )));
     }
     let readable = |(chapter, block, _): (usize, usize, usize)| &chapters[chapter].blocks[block];
+    let matches = |count: usize| match count {
+        1 => "1 match".to_owned(),
+        count => format!("{count} matches"),
+    };
     let parts: Vec<String> = (hits.iter().enumerate())
         .map(|(index, &hit)| {
             let (chapter, block, count) = hit;
@@ -184,12 +189,8 @@ pub fn admit_manuscript_search(
                 ),
                 false => String::new(),
             };
-            let matches = match count {
-                1 => "1 match".to_owned(),
-                count => format!("{count} matches"),
-            };
             let readable = readable(hit);
-            let line = block_line(block + 1, Some(&matches), &readable.block_id);
+            let line = block_line(block + 1, Some(&matches(count)), &readable.block_id);
             format!("{chapter_line}\n{line}\n{}", readable.text)
         })
         .collect();
@@ -203,9 +204,35 @@ pub fn admit_manuscript_search(
         )
     };
     let (mut result, kept) = bounded_result(&parts, header, more, call_id);
+    // The projection cuts one Block that is over the limit, and a part is no read of the Block.
+    let (chapter, block, count) = hits[0];
+    let first = readable(hits[0]);
+    let line = block_line(block + 1, Some(&matches(count)), &first.block_id);
+    let cut = cut_chars(&result.text, &line, first.text.chars().count(), call_id);
     result.shown_chapters = crate::ShownChapter::each_once(
-        (hits[..kept].iter()).map(|&hit| (hit.0, Some(readable(hit).block_id.as_str()))),
+        (hits[..kept].iter()).map(|&hit| {
+            let whole = cut.is_none().then_some(readable(hit).block_id.as_str());
+            (hit.0, whole)
+        }),
         |chapter| crate::ShownChapter::of(&chapters[chapter]),
+    );
+    let unshown = &mut result.unshown_blocks;
+    unshown.partial.extend(cut.map(|chars| crate::PartialBlock {
+        chapter_id: chapters[chapter].chapter_id.clone(),
+        revision_id: chapters[chapter].revision_id.clone(),
+        block: block + 1,
+        first_char: 0,
+        chars,
+    }));
+    unshown.omit(
+        crate::OmissionReason::ResultLimit,
+        (hits[kept..].iter()).map(|&(chapter, block, _)| (chapter, block + 1)),
+        |chapter| {
+            (
+                &chapters[chapter].chapter_id,
+                &chapters[chapter].revision_id,
+            )
+        },
     );
     Ok(result)
 }

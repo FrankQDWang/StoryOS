@@ -11,6 +11,7 @@ import sys
 import time
 
 import agent_trace_findings
+import agent_trace_manuscript
 
 
 def summary(record):
@@ -281,12 +282,49 @@ def follow(directory, request, text, explain):
             delay = min(8, delay * 2 or 1)
 
 
+def ask(directory, origin, session, project, operation, fields):
+    """One record, or `None` when the Server refuses the read."""
+    request = json.dumps(dict(operation=operation, origin=origin, session=session, project_id=project, **fields)).encode()
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(15)
+        connect(client, directory)
+        client.sendall(len(request).to_bytes(2, "big") + request)
+        with client.makefile("rb") as response:
+            line = response.readline()
+    return json.loads(line) if line.endswith(b"\n") else None
+
+
+def manuscript(arguments, text):
+    directory, origin, _, project, run = arguments[:5]
+    options = dict(zip(arguments[5::2], arguments[6::2]))
+    if len(arguments) % 2 == 0 or not options.keys() <= {"--block", "--claims"} or len(options) > 1:
+        sys.exit("Agent Trace unavailable.")
+    claims = agent_trace_manuscript.read_claims(options["--claims"]) if "--claims" in options else None
+    session = sys.stdin.buffer.read(65536).decode("ascii").rstrip("\r\n")
+    reader = (os.path.abspath(directory), origin, session, project)
+    record = ask(*reader, "manuscript", dict(run_id=run))
+    if record is None:
+        sys.exit("Agent Trace unavailable.")
+    render = agent_trace_manuscript.evidence
+    if "--block" in options:
+        chapter, _, block = options["--block"].rpartition(":")
+        record, render = agent_trace_manuscript.block_path(record, chapter, int(block)), agent_trace_manuscript.block_lines
+    if claims is not None:
+        def item(source, name, index=None, field=None):
+            found = ask(*reader, "item", dict(run_id=run, source=source, id=name, index=index, field=field))
+            return found and found["content"]
+        record["claims"] = agent_trace_manuscript.check_claims(record, claims, item)
+    print(display(record, render, text))
+
+
 def main(arguments):
     text = arguments[-1:] == ["--text"]
     if text:
         arguments = arguments[:-1]
     if sys.stdin.isatty():
         sys.exit("Give a session on standard input.")
+    if arguments[2:3] == ["manuscript"] and len(arguments) >= 5:
+        return manuscript(arguments, text)
     gateway_log = None
     views = arguments[2:3] in (["steps"], ["compare"])
     if views and arguments[-2:-1] == ["--gateway-log"]:
@@ -320,26 +358,20 @@ def main(arguments):
     else:
         sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | follow PROJECT RUN [--explain] | "
                  "item PROJECT RUN SOURCE [ID [INDEX [FIELD]]] | "
+                 "manuscript PROJECT RUN [--block CHAPTER:NUMBER | --claims FILE] | "
                  "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--explain] [--gateway-log FILE] | "
                  "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT [--explain [--gateway-log FILE]]} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
     session = sys.stdin.buffer.read(65536).decode("ascii").rstrip("\r\n")
     if explain and operation == "compare":
         fields["run_id"] = fields.pop("left")
-    request = json.dumps(dict(operation="explain" if explain and views else operation, origin=origin, session=session,
-                              project_id=project, **fields)).encode()
-    frame = len(request).to_bytes(2, "big") + request
+    sent = "explain" if explain and views else operation
     if operation == "follow":
-        return follow(os.path.abspath(directory), frame, text, explain)
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(15)
-        connect(client, directory)
-        client.sendall(frame)
-        with client.makefile("rb") as response:
-            line = response.readline()
-            if not line.endswith(b"\n"):
-                sys.exit("Agent Trace unavailable.")
-            record = json.loads(line)
+        request = json.dumps(dict(operation=sent, origin=origin, session=session, project_id=project, **fields)).encode()
+        return follow(os.path.abspath(directory), len(request).to_bytes(2, "big") + request, text, explain)
+    record = ask(directory, origin, session, project, sent, fields)
+    if record is None:
+        sys.exit("Agent Trace unavailable.")
     sources = record.pop("sources") if explain else [record]
     if explain and operation == "steps":
         sources[0]["attempts"] = record["attempts"]

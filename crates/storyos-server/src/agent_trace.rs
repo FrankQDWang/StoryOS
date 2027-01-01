@@ -19,6 +19,8 @@ use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_read
 
 #[path = "agent_trace_follow.rs"]
 mod follow;
+#[path = "agent_trace_manuscript.rs"]
+mod manuscript;
 #[cfg(test)]
 #[path = "agent_trace_tests.rs"]
 mod tests;
@@ -103,6 +105,9 @@ enum Operation {
     Calls {
         run_id: String,
         after: Option<String>,
+    },
+    Manuscript {
+        run_id: String,
     },
     Steps {
         run_id: String,
@@ -362,6 +367,11 @@ async fn read(
                 })),
                 "calls": page.calls.iter().map(tool_call).collect::<Vec<_>>(),
             }));
+        }
+        Operation::Manuscript { run_id } => {
+            let run_id = canonical_uuid(&run_id).ok()?;
+            let run = reader.agent_trace_manuscript(scope, &run_id).await;
+            return Some(manuscript::record(project_id, &run_id, run.ok()??));
         }
         Operation::Steps { run_id, after } => {
             let run_id = canonical_uuid(&run_id).ok()?;

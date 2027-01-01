@@ -259,7 +259,7 @@ fn preview(item_id: &str, role: StreamItemRole, text: Option<&str>) -> NativeStr
     NativeStreamItem {
         item_id: item_id.to_owned(),
         role,
-        state: StreamItemState::Provisional,
+        state: StreamItemState::Complete,
         text: text.map(str::to_owned),
         summary: None,
         call_id: None,
@@ -307,7 +307,10 @@ fn reader_2_the_run_preview_gives_the_original_text_and_drops_an_item_with_an_un
         (
             "a state that the writer does not write",
             json!([with(message(), "state", json!("streaming"))]),
-            vec![complete.clone()],
+            vec![NativeStreamItem {
+                state: StreamItemState::Unknown,
+                ..complete.clone()
+            }],
         ),
         (
             "an item with no phase",

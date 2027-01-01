@@ -1,0 +1,251 @@
+//! The evidence of a Run with real PostgreSQL and the fake model of the tool loop profile. Chapter A
+//! has "Rain." and "Wind.", and Fog has "Fog came." and "Fog left.". Test prefix leads `e7` and `d2`.
+
+use storyos_core::{BatchEvidence, GivenText, OpeningText};
+
+use super::*;
+use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
+use crate::shared_tests::agent_run_read_chapter::read_head;
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::chapter_list_context::admitted;
+use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::open_blocks::Fixture;
+
+const NOTHING: GivenText = GivenText {
+    new: 0,
+    overlap_in_batch: 0,
+    repeat_of_opening: 0,
+    repeat_of_earlier_call: 0,
+    repeat_of_earlier_run: 0,
+    reread: 0,
+};
+
+async fn evidence_of(
+    store: &PostgresProjectReader,
+    fixture: &Fixture,
+    run_id: &str,
+) -> AgentTraceManuscript {
+    (store.agent_trace_manuscript(&fixture.scope, run_id).await)
+        .unwrap()
+        .expect("the evidence of the Run")
+}
+
+/// Criteria 1 and 2: each call names the response that made it and the request that had its result, and
+/// each batch counts new text, overlap, and repeats. The next Run of the Conversation counts the text of
+/// this Run as a repeat.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_evidence_follows_each_read_to_its_request_and_counts_the_repeats() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "e73", 0xe750).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let message = format!(
+        "SCRIPT:read_chapter 2:1-1;2,2;9\nSCRIPT:propose_block {}",
+        fog[1]
+    );
+    let first = fixture.run(&store, "e76", &message).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let next = admitted(
+        &store,
+        &fixture.scope,
+        &fixture.chapter_a,
+        "e77",
+        "SCRIPT:read_chapter 1,2",
+        conversation_of("e76"),
+    )
+    .await;
+    complete(&store, &admin, &fixture.scope, &next).await;
+
+    let run = evidence_of(&store, &fixture, &first).await;
+    let a_head = read_head(&admin, &fixture.chapter_a).await.revision_id;
+    let fog_head = read_head(&admin, &fixture.fog).await.revision_id;
+    assert_eq!(
+        run.scope,
+        AgentTraceScope {
+            manuscript: "project",
+            current_chapter: Some((fixture.chapter_a.clone(), a_head.clone())),
+        }
+    );
+    let opening = OpeningText {
+        decision_position: 0,
+        chapter_id: fixture.chapter_a.clone(),
+        revision_id: a_head,
+        blocks: 2,
+        chars: 10,
+    };
+    assert_eq!(run.evidence.opening, [opening]);
+    let calls: Vec<_> = (run.calls.iter())
+        .map(|call| {
+            let delivery = call.delivery.as_ref().expect("the request with the result");
+            assert_ne!(
+                delivery.attempt_id.as_deref(),
+                Some(call.attempt_id.as_str())
+            );
+            assert_eq!(delivery.state, AgentTraceRequestState::Sent);
+            (
+                call.position,
+                call.call_position,
+                call.state,
+                call.refusal.as_deref(),
+                call.omission_record,
+                delivery.position,
+            )
+        })
+        .collect();
+    let (settled, refused) = (ToolCallState::Settled, ToolCallState::Refused);
+    let not_found = storyos_core::ChapterReadRefusal::NotFound.label();
+    assert_eq!(
+        calls,
+        [
+            (0, 0, settled, None, true, 1),
+            (1, 0, settled, None, true, 2),
+            (1, 1, settled, None, true, 2),
+            (2, 0, refused, Some(not_found), false, 3),
+        ]
+    );
+    let batch = |decision_position, calls, given| BatchEvidence {
+        decision_position,
+        calls,
+        given,
+    };
+    assert_eq!(
+        run.evidence.batches,
+        [
+            batch(0, 1, GivenText { new: 9, ..NOTHING }),
+            batch(
+                1,
+                2,
+                GivenText {
+                    new: 9,
+                    overlap_in_batch: 9,
+                    repeat_of_earlier_call: 18,
+                    reread: 27,
+                    ..NOTHING
+                }
+            ),
+            batch(2, 1, NOTHING),
+        ]
+    );
+    let [draft] = &run.drafts[..] else {
+        panic!("{:?}", run.drafts);
+    };
+    assert_eq!(
+        (
+            draft.position,
+            &draft.base_revision_id,
+            draft.block,
+            draft.proposal_id.is_some()
+        ),
+        (3, &fog_head, Some(2), true)
+    );
+    assert_eq!((run.model_turns, run.continued_runs), (4, 0));
+    let (change, answer) = (run.first_paragraph.change_us, run.first_paragraph.answer_us);
+    assert!(change.is_some_and(|change| change > 0) && answer >= change);
+    assert_eq!(
+        (run.usage.model_requests, run.usage.unknown_requests),
+        (4, 4)
+    );
+
+    let run = evidence_of(&store, &fixture, &next).await;
+    assert_eq!(run.continued_runs, 1);
+    let given = GivenText {
+        repeat_of_opening: 10,
+        repeat_of_earlier_run: 18,
+        reread: 28,
+        ..NOTHING
+    };
+    assert_eq!(run.evidence.batches, [batch(0, 2, given)]);
+}
+
+/// Criterion 1: a read whose Block is above the limit gives a part of it and leaves out the next Block,
+/// and a later call goes on from it. A call from before the record does not say what it left out.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_evidence_gives_the_cut_block_the_omitted_block_and_the_call_that_goes_on() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let limit = usize::try_from(storyos_core::CONTEXT_ITEM_TOKEN_LIMIT).unwrap();
+    let long = "x".repeat(limit - 20);
+    let sentences = [long.as_str(), "Wind."];
+    let fixture = Fixture::with(&store, &admin, "d23", 0xd250, &sentences).await;
+    let message = "SCRIPT:read_chapter 1;1:2-null";
+    let run_id = fixture.run(&store, "d26", message).await;
+    complete(&store, &admin, &fixture.scope, &run_id).await;
+
+    let run = evidence_of(&store, &fixture, &run_id).await;
+    let [first, second] = &run.evidence.calls[..] else {
+        panic!("{:?}", run.evidence.calls);
+    };
+    let [cut] = &first.returned[..] else {
+        panic!("{:?}", first.returned);
+    };
+    assert_eq!(
+        (cut.block, cut.first_char, cut.block_chars),
+        (1, 0, limit - 20)
+    );
+    assert!(cut.chars > 0 && cut.chars < cut.block_chars);
+    let omitted: Vec<_> = (first.omitted.iter())
+        .map(|omitted| (omitted.reason, &omitted.blocks[..]))
+        .collect();
+    assert_eq!(
+        omitted,
+        [(storyos_core::OmissionReason::ResultLimit, &[2][..])]
+    );
+    assert_eq!(second.expands, std::slice::from_ref(&first.tool_call_id));
+    let kept = |call: usize| {
+        run.calls[call]
+            .delivery
+            .as_ref()
+            .unwrap()
+            .kept_result_tokens
+    };
+    assert!(kept(0).is_some_and(|kept| kept > 0));
+    assert_eq!(kept(1), None);
+
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET payload = payload - 'unshown_blocks' - 'first_paragraph_at'
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    let old = evidence_of(&store, &fixture, &run_id).await;
+    assert!(old.calls.iter().all(|call| !call.omission_record));
+    assert_eq!(old.first_paragraph, AgentTraceFirstParagraph::default());
+}
+
+#[test]
+fn the_usage_keeps_reported_estimated_and_unknown_requests_apart() {
+    let reported = ModelUsage::Reported {
+        input_tokens: 100,
+        output_tokens: 10,
+    };
+    let estimated = ModelUsage::Estimated {
+        input_tokens: 7,
+        output_tokens: 3,
+    };
+    let requests = [
+        (reported, Some(40)),
+        (reported, None),
+        (estimated, None),
+        (ModelUsage::Unknown, None),
+    ];
+    let tokens = |requests, input, output| AgentTraceTokens {
+        requests,
+        input,
+        output,
+    };
+    assert_eq!(
+        usage(&requests),
+        AgentTraceUsage {
+            model_requests: 4,
+            reported: tokens(2, 200, 20),
+            cached_input: 40,
+            cached_requests: 1,
+            estimated: tokens(1, 7, 3),
+            unknown_requests: 1,
+        }
+    );
+}

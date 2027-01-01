@@ -26,6 +26,7 @@ macro_rules! memory_use_rows {
                         'memory_entry_id', entry.memory_entry_id::text,
                         'entry_type', COALESCE(reading.entry_type, pinned.entry_type),
                         'title', COALESCE(reading.title, pinned.title),
+                        'version', COALESCE(reading.version, pinned.version),
                         'sentence', item.value ->> 'sentence', 'read_text', reading.text,
                         'current', latest.state = 'current') ORDER BY item.place), '[]')::text
                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(", $finish, ".arguments -> 'used_memory')
@@ -44,7 +45,7 @@ macro_rules! memory_use_rows {
                         (entry.owner_user_id, entry.project_id, entry.memory_entry_id)
                   ORDER BY version.version DESC LIMIT 1) AS latest
                LEFT JOIN LATERAL (
-                 SELECT version.text, version.entry_type, version.title
+                 SELECT version.text, version.entry_type, version.title, version.version
                    FROM storyos.memory_entry_reads AS read
                    JOIN storyos.tool_calls AS call
                      ON (call.owner_user_id, call.project_id, call.tool_call_id) =
@@ -58,7 +59,7 @@ macro_rules! memory_use_rows {
                   ORDER BY read.read_at DESC, call.decision_position DESC, call.call_position DESC
                   LIMIT 1) AS reading ON TRUE
                LEFT JOIN LATERAL (
-                 SELECT version.state, version.entry_type, version.title
+                 SELECT version.state, version.entry_type, version.title, version.version
                    FROM storyos.memory_entry_versions AS version
                   WHERE (version.owner_user_id, version.project_id, version.memory_entry_id) =
                         (entry.owner_user_id, entry.project_id, entry.memory_entry_id)
@@ -71,7 +72,7 @@ macro_rules! memory_use_rows {
                        ORDER BY manifest.decision_position LIMIT 1)
                   ORDER BY version.memory_revision DESC LIMIT 1) AS at_pin ON TRUE
                LEFT JOIN LATERAL (
-                 SELECT at_pin.entry_type, at_pin.title WHERE at_pin.state = 'current') AS pinned
+                 SELECT at_pin.entry_type, at_pin.title, at_pin.version WHERE at_pin.state = 'current') AS pinned
                  ON TRUE
               WHERE reading.text IS NOT NULL OR at_pin.state = 'current'"
         )

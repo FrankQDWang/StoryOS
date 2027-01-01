@@ -10,7 +10,8 @@ use serde_json::json;
 
 use crate::read_chapter::{block_line, bounded_result};
 use crate::{
-    PassageBlock, ReadableBlock, ReadableChapter, ToolResultText, cut_passages, exact_matches,
+    OmissionReason, PartialBlock, PassageBlock, ReadableBlock, ReadableChapter, ToolResultText,
+    cut_passages, exact_matches,
 };
 
 /// The number of passages in the result. The coordinator set the initial values on 2026-11-16
@@ -220,8 +221,7 @@ pub fn vector_list(chapters: &[ChapterPassages], nearest: &[NearestPassage]) -> 
 /// plus its rank in that list, from 1. A higher score goes first, and equal scores go in
 /// manuscript order. The score is an exact fraction, so two equal sums are equal (#1696). With
 /// two lists, its denominator is at most the product of two ranks, so each comparison fits in
-/// `u128` for lists of less than one billion passages. The result has at most
-/// `PASSAGE_RESULT_LIMIT` passages.
+/// `u128` for lists of less than one billion passages.
 pub fn fuse_passage_lists(lists: [&[PassagePlace]; 2]) -> Vec<PassagePlace> {
     let mut scores: BTreeMap<PassagePlace, FusedScore> = BTreeMap::new();
     for list in lists {
@@ -234,9 +234,7 @@ pub fn fuse_passage_lists(lists: [&[PassagePlace]; 2]) -> Vec<PassagePlace> {
         .map(|(place, score)| (score, place))
         .collect();
     ranked.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-    (ranked.into_iter().take(PASSAGE_RESULT_LIMIT))
-        .map(|(_, place)| place)
-        .collect()
+    ranked.into_iter().map(|(_, place)| place).collect()
 }
 
 /// A fused score as an exact fraction in lowest terms. The default is zero.
@@ -292,8 +290,8 @@ fn greatest_common_divisor(mut left: u128, mut right: u128) -> u128 {
     left
 }
 
-/// The result of the ranked passages `ranked` for the native call `call_id`. A `notice` is the
-/// first line, and its cost is in the cost of the header. The next line is
+/// The result of the first `PASSAGE_RESULT_LIMIT` passages of `ranked` for the native call
+/// `call_id`. A `notice` is the first line, and its cost is in the cost of the header. The next line is
 /// the canonical JSON object `{"passages", "passages_returned", "terms"}`. Each passage then has
 /// the line of its Chapter, one line with the numbers of its Blocks, and its current text. The
 /// result has whole passages in rank order while its `tool_result` item, with its boundary and
@@ -307,6 +305,7 @@ pub fn admit_passage_ranking(
     notice: Option<&str>,
     call_id: &str,
 ) -> ToolResultText {
+    let (ranked, below) = ranked.split_at(ranked.len().min(PASSAGE_RESULT_LIMIT));
     let header = |returned: usize| {
         let header = crate::project_archive::canonical_json(&json!({
             "passages": ranked.len(),
@@ -369,6 +368,41 @@ pub fn admit_passage_ranking(
             read_blocks: None,
         },
     );
+    let located = |place: &PassagePlace| &chapters[place.chapter].passages[place.passage];
+    let blocks = |places: &[PassagePlace]| -> Vec<(usize, usize)> {
+        (places.iter())
+            .flat_map(|place| {
+                let passage = located(place);
+                (passage.first_block..=passage.last_block).map(|block| (place.chapter, block))
+            })
+            .collect()
+    };
+    let chapter = |index: usize| {
+        let chapter: &ChapterPassages = &chapters[index];
+        (chapter.chapter_id.as_str(), chapter.revision_id.as_str())
+    };
+    let unshown = &mut result.unshown_blocks;
+    for place in ranked[..kept].iter().filter(|place| located(place).part) {
+        let passage = located(place);
+        let (chapter_id, revision_id) = chapter(place.chapter);
+        // The parts of a long Block follow each other, and together they are its text.
+        let before = (chapters[place.chapter].passages[..place.passage].iter())
+            .filter(|earlier| earlier.part && earlier.first_block == passage.first_block)
+            .map(|earlier| earlier.text.chars().count());
+        unshown.partial.push(PartialBlock {
+            chapter_id: chapter_id.to_owned(),
+            revision_id: revision_id.to_owned(),
+            block: passage.first_block,
+            first_char: before.sum(),
+            chars: passage.text.chars().count(),
+        });
+    }
+    unshown.omit(
+        OmissionReason::ResultLimit,
+        blocks(&ranked[kept..]),
+        chapter,
+    );
+    unshown.omit(OmissionReason::RankLimit, blocks(below), chapter);
     result
 }
 

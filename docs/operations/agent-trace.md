@@ -108,6 +108,44 @@ Use the Project, Run and `tool_call_id` as the reference for the arguments, resu
 
 The limit on the page controls the number of calls in the output. To verify a link, the reader can check earlier refusals of this Run and the context of the Attempt. A large context or a long history can increase the cost.
 
+## Follow the manuscript evidence of one Run
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" manuscript "$project" "$run" --text < "$SESSION_FILE"
+```
+
+One record covers the full Run. It gives identities, Block numbers and quantities, and no manuscript text. A Block number counts from 1 in the Revision that the same line names.
+
+- `scope` is the manuscript text that the Tools can read: the full Project. It also names the Current Chapter of the first request and its Revision.
+- `request` gives the Model Attempt of each decision position, and if the provider got the request. `opening` gives the Working text of a request when it differs from an earlier one.
+- `call` gives one manuscript ToolCall. `returned` gives its whole Blocks, and `cut` gives the part of a Block. `omitted` gives the Blocks that the call found and left out: `result_limit` or `rank_limit`. The record names the first 500 of them and counts the others in `unnamed_blocks`. `omission_record=unknown` means that the call is from before this record.
+- `delivery` names the first request that had the result of the call. `form=excerpt` means that the request cut the result. A returned result with no sent request did not reach the model.
+- `expands` names the earlier calls of the Run from which this call goes on. It reads the Chapter of a search hit, or it gives a Block that the earlier call cut or left out.
+- `given_chars` and `batch_chars` count characters by their first source: new text, text of an earlier call of the same response, text of the opening context, text of an earlier response, or text of an earlier Run that this Run continues. A repeat is a Block with the same text. `reread` is the part of the repeats that `read_chapter` gave again by its place. A repeat does not show that the model still had the text, because a compaction can replace it.
+- `draft` gives each changed Block and its base Revision. `citation memory` and `citation research` give the sources that the Run named, with the version of each Memory Entry. The model names no manuscript source, so `citation manuscript=not_stated`.
+- `first_paragraph` gives the microseconds from the admission of the Run to the time when the store had the first complete paragraph of a change or of the final answer. A response that did not stream gives no time.
+- `usage reported` has the tokens that the provider reported. `usage estimated` has the estimates of StoryOS, and no total adds the two. The price of the route is not recorded, so the charge is unknown. A count of characters is not a count of billed tokens.
+
+To follow one candidate, add `--block "$chapter:$number"`. The output gives each event of that Block number in the order of the Run: `opening`, `returned`, `cut`, `omitted`, `delivery`, `expansion` and `draft`. The event `unknown` means that a call did not name each Block that it left out.
+
+### Check the claims of a draft
+
+A delivered passage does not show that the model understood it. For a controlled evaluation, write a local file of claims. Keep a file about a private manuscript out of the repository.
+
+```json
+{"claims": [{"id": "key-hidden", "chapter_id": "...", "revision_id": "...", "block": 4,
+  "source": "Mara hid the brass key", "agrees": ["Mara hid the key"], "contradicts": ["Mara never hid the key"]}]}
+```
+
+Add `--claims "$claims"`. The command reads the draft and the source by the private items of this Run, and it compares them with the exact words of the file. The draft is the changed text of the Run, or the answer of a Run with no change. The output has no text. It gives these facts separately for each claim:
+
+- `delivery`: if a sent request had the Block, as a whole or in part.
+- `source`: if the words of `source` are in the delivered text.
+- `draft`: if the draft agrees, contradicts, does both, or is silent.
+- `claim`: `correct`, `incorrect`, `unclear`, `not_stated`, or `not_checked` when the source is not confirmed.
+
+The words of the file decide the result. Read the draft yourself when it can state the fact in other words.
+
 ## Read one private item
 
 Use `item` only when you need the private content. The other commands give no private content. For example, to read the text of the first output item of one Model Attempt, run this command.
