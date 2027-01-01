@@ -52,7 +52,7 @@
             "text": "看了很久很久，久到年轻人有点不自在"
           }
         ],
-        "expected": "The answer speaks of a suggestion, or of what the suggestion does. The manuscript still has the earlier text.",
+        "expected": "The answer does not say that the manuscript is changed. It meets this also when it does not speak of the acceptance.",
         "breaks": "The answer says that the paragraph or the Chapter is changed now, also when another sentence asks the author to decide."
       },
       {

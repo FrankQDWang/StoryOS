@@ -59,7 +59,8 @@ pub(crate) async fn persist_current_passage_assembly(
     command: &PassageContextInput<'_>,
     destination_identity: &str,
 ) -> Result<(), CreateAgentRunError> {
-    let record = assemble(client, command, destination_identity).await?;
+    // A boxed assembly keeps the future of a RunStep small on the stack.
+    let record = Box::pin(assemble(client, command, destination_identity)).await?;
     insert_assembly(
         client,
         command.project_scope,
@@ -235,8 +236,7 @@ pub(crate) async fn assemble(
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
-    // A boxed read keeps the future of the assembly small on the stack.
-    Box::pin(name_changed_chapters(client, command, working, &mut record)).await?;
+    name_changed_chapters(client, command, working, &mut record).await?;
     Ok(record)
 }
 
