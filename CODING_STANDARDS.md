@@ -58,6 +58,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Test observable behavior. Do not add tests that copy literals, mappings, obvious control flow, implementation details, or statically defined values.
 - A change of only the look (a size, an alignment, a space, a colour) gets no test.
 - Add a test for a removed feature only when the absence is itself a contract.
+- For a change of a state or of an order of events, write the case table before the first push and put it in the pull request body: one row for each state, with each action of the author and each answer of the Server in that state. Each cell names its test, or the reason why the case cannot occur.
 - Use deterministic coordination or controlled scheduling for concurrent work. Use a sleep only when no deterministic wait is available.
 - Use existing test helpers when they make a test shorter and easier to read.
 - Pass environment-derived flags or dependencies from above, in place of a change to the process environment in a test.
