@@ -261,7 +261,8 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
             (2, "HIDE-LEFT，KEEP-PICK"),
         )])
     };
-    let (boundary, _) = run(both, &chapter, "61d", TWO_STEPS, halfway.clone(), pick()).await;
+    let (boundary, boundary_run) =
+        run(both, &chapter, "61d", TWO_STEPS, halfway.clone(), pick()).await;
     let (no_later_text, _) = run(both, &chapter, "61e", TWO_STEPS, end.clone(), pick()).await;
     let script = storyos_adapter_fake_destination::START_SUBRUN_SCRIPT;
     let delegate = async |prefix: &str, place| {
@@ -327,6 +328,18 @@ async fn each_input_channel_gives_only_the_text_of_the_writing_scope() {
         let found = [&limited, &all].map(|sent| [hidden, kept].map(|text| sent.have(text).0));
         assert_eq!(found, [[false, true], [true, true]], "{call}");
     }
+    // Each RunStep assembles its context again, and the rule of the author stays in force.
+    let rules = json_of(
+        &admin,
+        "SELECT jsonb_agg(jsonb_path_query_array(payload,
+                  '$.selected[*] ? (@.source_class == \"instruction_binding\").content')
+                  ORDER BY decision_position)::text
+           FROM storyos.context_assembly_manifests
+          WHERE run_id = $1::text::uuid AND manifest_role = 'decision'",
+        &[&boundary_run],
+    )
+    .await;
+    assert_eq!(rules, json!([["KEEP-RULE"], ["KEEP-RULE"]]));
     // A Subrun gets the brief, the Chapter list, the Memory, and the Project Instruction.
     for (text, expected) in [
         ("HIDE-TITLE", [false, true]),
