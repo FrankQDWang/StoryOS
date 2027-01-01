@@ -6,9 +6,9 @@
 //! its final answer is `SUBRUN_ANSWER_PREFIX` and the result of each `start_subrun` call, one for
 //! each line. `SCRIPT:start_subrun <count>` gets `<count>` such calls in one response, with
 //! the call identifiers `call_start_subrun_0`, `call_start_subrun_1`, and so on. The count is at
-//! most `SUBRUN_SCRIPT_CALLS_MAX`. `SCRIPT:start_subrun task` and `SCRIPT:start_subrun whole_book` get one call
-//! whose brief is the rest of the message, and the second one has `whole_book` true. The script can follow the compaction prefix of the Host fake
-//! (ADR 0093).
+//! most `SUBRUN_SCRIPT_CALLS_MAX`. `SCRIPT:start_subrun task` and `SCRIPT:start_subrun whole_book`
+//! get one call whose brief is the rest of the message, and the second one has `whole_book` true.
+//! The script can follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
 use storyos_core::{
